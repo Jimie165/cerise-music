@@ -1,4 +1,4 @@
-import { MdAdd } from 'react-icons/md';
+import { IoAdd } from 'react-icons/io5';
 import { useSelectionStore } from '@/store/useSelectionStore';
 
 interface PlaylistListActionsProps {
@@ -11,9 +11,9 @@ export default function PlaylistListActions({ setIsCreateOpen }: PlaylistListAct
     <button
       disabled={disabled}
       onClick={() => setIsCreateOpen(true)}
-      className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-[8px] bg-primary px-3.5 text-[13px] font-semibold text-on-primary shadow-xs transition-all duration-150 hover:opacity-90 active:scale-97 disabled:opacity-40 disabled:pointer-events-none"
+      className="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full bg-primary px-3 text-[12px] font-semibold text-on-primary transition-all duration-150 hover:opacity-90 active:scale-97 disabled:opacity-40 disabled:pointer-events-none"
     >
-      <MdAdd className="text-[17px]" />
+      <IoAdd className="text-[16px]" />
       新建播放列表
     </button>
   );

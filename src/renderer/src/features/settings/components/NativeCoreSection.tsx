@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MdRefresh } from 'react-icons/md';
+import { IoRefresh } from 'react-icons/io5';
 import type { CoreProbe } from '@shared/playback';
 import { SettingsGroup, SettingsRow } from '@/features/settings/components/SettingsControls';
 
@@ -88,7 +88,7 @@ export default function NativeCoreSection() {
             disabled={probe.status === 'loading'}
             className="settings-control inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[12px] font-medium text-on-surface disabled:opacity-45"
           >
-            <MdRefresh className="text-[14px]" />
+            <IoRefresh className="text-[14px]" />
             重新检测
           </button>
         </div>

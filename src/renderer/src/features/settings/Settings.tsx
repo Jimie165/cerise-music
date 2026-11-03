@@ -2,7 +2,13 @@ import { viewMotion } from '@/utils/viewTransition';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { IconType } from 'react-icons';
-import { MdFolder, MdInfoOutline, MdMemory, MdPalette, MdTune } from 'react-icons/md';
+import {
+  IoFolder,
+  IoInformationCircleOutline,
+  IoHardwareChipOutline,
+  IoColorPaletteOutline,
+  IoOptionsOutline,
+} from 'react-icons/io5';
 import clsx from 'clsx';
 
 import PageContainer from '@/components/layout/PageContainer';
@@ -19,11 +25,11 @@ import NativeCoreSection from '@/features/settings/components/NativeCoreSection'
 type SettingsTab = 'general' | 'appearance' | 'files' | 'advanced' | 'about';
 
 const TABS: { id: SettingsTab; label: string; icon: IconType }[] = [
-  { id: 'general', label: '通用', icon: MdTune },
-  { id: 'appearance', label: '外观', icon: MdPalette },
-  { id: 'files', label: '资料库', icon: MdFolder },
-  { id: 'advanced', label: '核心', icon: MdMemory },
-  { id: 'about', label: '关于', icon: MdInfoOutline },
+  { id: 'general', label: '通用', icon: IoOptionsOutline },
+  { id: 'appearance', label: '外观', icon: IoColorPaletteOutline },
+  { id: 'files', label: '资料库', icon: IoFolder },
+  { id: 'advanced', label: '核心', icon: IoHardwareChipOutline },
+  { id: 'about', label: '关于', icon: IoInformationCircleOutline },
 ];
 
 export default function Settings() {

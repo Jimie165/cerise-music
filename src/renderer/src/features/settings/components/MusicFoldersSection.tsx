@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
-import { MdAdd, MdDelete, MdExpandLess, MdExpandMore, MdFolder } from 'react-icons/md';
+import { IoAdd, IoTrashOutline, IoChevronUp, IoChevronDown, IoFolder } from 'react-icons/io5';
 import { openFileDialog } from '@/services/dialogService';
 import { libraryService } from '@/services/libraryService';
 import CustomTooltip from '@/components/common/CustomTooltip';
@@ -107,7 +107,7 @@ export default function MusicFoldersSection() {
           (foldersExpanded ? musicFolders : musicFolders.slice(0, FOLDER_PREVIEW_COUNT)).map(
             (folder) => (
               <div key={folder.id} className="group flex min-h-11 items-center gap-3 px-3.5 py-2">
-                <MdFolder className="shrink-0 text-lg text-primary" />
+                <IoFolder className="shrink-0 text-lg text-primary" />
                 <CustomTooltip text={folder.path} onlyWhenOverflow className="block min-w-0 flex-1">
                   <p className="truncate text-sm text-on-surface">{folder.path}</p>
                 </CustomTooltip>
@@ -119,7 +119,7 @@ export default function MusicFoldersSection() {
                     aria-label="移除此文件夹"
                     className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-on-surface-variant opacity-60 transition-all hover:bg-error/10 hover:text-error hover:opacity-100 active:scale-95 group-hover:opacity-100"
                   >
-                    <MdDelete className="text-base" />
+                    <IoTrashOutline className="text-base" />
                   </button>
                 </CustomTooltip>
               </div>
@@ -134,12 +134,12 @@ export default function MusicFoldersSection() {
             >
               {foldersExpanded ? (
                 <>
-                  <MdExpandLess className="text-base" />
+                  <IoChevronUp className="text-base" />
                   收起
                 </>
               ) : (
                 <>
-                  <MdExpandMore className="text-base" />
+                  <IoChevronDown className="text-base" />
                   展开剩余 {musicFolders.length - FOLDER_PREVIEW_COUNT} 项
                 </>
               )}
@@ -154,7 +154,7 @@ export default function MusicFoldersSection() {
             disabled={isAddingFolder}
             className="settings-control flex items-center gap-1 rounded-md px-3 py-1 text-[13px] font-medium text-on-surface transition-transform active:scale-[0.97] disabled:cursor-wait disabled:text-on-surface-variant"
           >
-            <MdAdd className="text-base" />
+            <IoAdd className="text-base" />
             {isAddingFolder ? '添加中…' : '添加文件夹…'}
           </button>
         </div>

@@ -3,7 +3,7 @@ import { Fragment } from 'react';
 import type React from 'react';
 import { Dialog, DialogTitle, Transition, TransitionChild } from '@headlessui/react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { MdClose } from 'react-icons/md';
+import { IoClose } from 'react-icons/io5';
 
 export interface MetadataEditTab<T extends string> {
   id: T;
@@ -104,7 +104,7 @@ export default function MetadataEditDialogShell<T extends string>({
                       disabled={saving}
                       className="absolute right-6 top-4 grid h-8 w-8 place-items-center text-neutral-900 transition-colors hover:text-[#ff2d46] disabled:opacity-50 dark:text-neutral-100"
                     >
-                      <MdClose className="text-2xl" />
+                      <IoClose className="text-2xl" />
                     </button>
 
                     <div className="flex items-start gap-3 pr-10">

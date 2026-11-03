@@ -1,5 +1,5 @@
 import type React from 'react';
-import { MdUndo } from 'react-icons/md';
+import { IoArrowUndo } from 'react-icons/io5';
 import clsx from 'clsx';
 import CustomTooltip from '@/components/common/CustomTooltip';
 
@@ -62,7 +62,7 @@ export function MetadataEditField({
               onClick={onRestore}
               className="grid h-8 w-10 place-items-center rounded-md border border-(--dialog-outline-color) bg-white text-neutral-700 shadow-sm transition-colors hover:border-primary hover:text-primary active:scale-95 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-primary dark:hover:text-primary base-theme:bg-surface base-theme:text-primary base-theme:hover:bg-primary-container"
             >
-              <MdUndo className="text-xl" />
+              <IoArrowUndo className="text-xl" />
             </button>
           </CustomTooltip>
         )}

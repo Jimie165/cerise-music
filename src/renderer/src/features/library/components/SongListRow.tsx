@@ -1,7 +1,7 @@
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
 import React from 'react';
-import { MdFavorite, MdFavoriteBorder } from 'react-icons/md';
+import { IoHeart, IoHeartOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 
 import type { SongMetadata } from '@/types';
@@ -96,7 +96,7 @@ function SongListRowImpl({
       style={gridStyle}
       className={clsx(
         'group isolate grid items-center relative before:absolute before:inset-y-0 before:-z-10 before:pointer-events-none before:transition-colors before:duration-100',
-        hideCover ? 'h-[46px]' : 'h-[54px]',
+        hideCover ? 'h-[46px]' : 'h-11',
         'before:right-0',
         showFavoriteColumn ? 'before:left-6' : 'before:left-0',
         gridGapClass,
@@ -107,8 +107,8 @@ function SongListRowImpl({
               index % 2 === 0 && 'before:bg-black/[0.025] dark:before:bg-white/[0.03]',
               'hover:before:bg-black/[0.06] dark:hover:before:bg-white/[0.06] active:before:bg-black/[0.09] dark:active:before:bg-white/[0.09]',
             ],
-        (!selected || !previousSelected) && 'before:rounded-t-[7px]',
-        (!selected || !nextSelected) && 'before:rounded-b-[7px]',
+        (!selected || !previousSelected) && 'before:rounded-t-[6px]',
+        (!selected || !nextSelected) && 'before:rounded-b-[6px]',
         'cursor-default text-[13px]',
       )}
     >
@@ -133,9 +133,9 @@ function SongListRowImpl({
                 )}
               >
                 {isFav ? (
-                  <MdFavorite className="text-[14px]" />
+                  <IoHeart className="text-[14px]" />
                 ) : (
-                  <MdFavoriteBorder className="text-[14px]" />
+                  <IoHeartOutline className="text-[14px]" />
                 )}
               </button>
             </CustomTooltip>
@@ -145,7 +145,7 @@ function SongListRowImpl({
 
       <div className="flex items-center gap-3 overflow-hidden">
         {!hideCover && (
-          <div className="size-10 rounded-[5px] shrink-0 bg-surface-container overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.1)] ring-1 ring-black/[0.08] dark:ring-white/[0.08] relative group/cover cursor-pointer">
+          <div className="size-9 rounded-[4px] shrink-0 bg-surface-container overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.1)] ring-1 ring-black/[0.08] dark:ring-white/[0.08] relative group/cover cursor-pointer">
             <SongCoverOverlay
               song={song}
               className="w-full h-full"
@@ -193,8 +193,7 @@ function SongListRowImpl({
         <div
           role="presentation"
           className={clsx(
-            'truncate transition-colors',
-            selected ? 'text-on-surface' : 'text-on-surface-variant',
+            'truncate text-on-surface transition-colors',
             !hasOnlineArtistLinks &&
               !isSelectionMode &&
               (onOpenArtist || song.online) &&
@@ -230,8 +229,7 @@ function SongListRowImpl({
         <div
           role="presentation"
           className={clsx(
-            'truncate transition-colors',
-            selected ? 'text-on-surface' : 'text-on-surface-variant',
+            'truncate text-on-surface transition-colors',
             !isSelectionMode &&
               (onOpenAlbum || song.online?.album_id) &&
               song.album &&

@@ -1,7 +1,7 @@
 import AlbumDetailHeader from '@/features/library/components/AlbumDetailHeader';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useMemo } from 'react';
-import { MdPlayArrow, MdShuffle } from 'react-icons/md';
+import { IoPlay, IoShuffle } from 'react-icons/io5';
 import SongListView from '@/features/library/components/SongListView';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
@@ -90,17 +90,17 @@ export default function AlbumDetailView({
           <>
             <button
               onClick={onPlayAll}
-              className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 rounded-[6px] bg-primary hover:opacity-90 text-on-primary text-[13px] font-semibold transition-all active:scale-97"
+              className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 rounded-full bg-primary hover:opacity-90 text-on-primary text-[14px] font-semibold transition-all active:scale-97"
             >
-              <MdPlayArrow className="text-[18px]" />
+              <IoPlay className="text-[18px]" />
               播放
             </button>
 
             <button
               onClick={onShuffle}
-              className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 rounded-[6px] bg-primary hover:opacity-90 text-on-primary text-[13px] font-semibold transition-all active:scale-97"
+              className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 rounded-full bg-primary hover:opacity-90 text-on-primary text-[14px] font-semibold transition-all active:scale-97"
             >
-              <MdShuffle className="text-[16px]" />
+              <IoShuffle className="text-[16px]" />
               随机播放
             </button>
 
@@ -136,7 +136,7 @@ export default function AlbumDetailView({
           context="album_detail"
           footerSpacerClassName="h-2"
         />
-        <footer className="mt-6 pt-2 text-[12px] leading-[18px] text-on-surface-variant">
+        <footer className="mt-6 pt-2 text-[13px] leading-[18px] text-on-surface-variant">
           {album.songs[0]?.year ? <p>{album.songs[0].year}年</p> : null}
           <p>
             {album.songs.length} 首歌曲、{formatDuration(totalDuration)}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MdAttachFile, MdCheck, MdSearch } from 'react-icons/md';
+import { IoAttach, IoCheckmark, IoSearch } from 'react-icons/io5';
 import { openFileDialog, readLocalTextFile } from '@/services/dialogService';
 import { audioService } from '@/services/audioService';
 import type { SongEditFormValues } from '@/features/library/dialogs/song-edit/songEditForm';
@@ -181,7 +181,7 @@ export default function SongLyricsFields({
           <span
             className={`grid h-5 w-5 place-items-center rounded-[5px] border-2 transition-colors ${customEnabled ? 'border-primary bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary' : 'border-neutral-400 text-transparent dark:border-neutral-500'}`}
           >
-            <MdCheck className="text-base" />
+            <IoCheckmark className="text-base" />
           </span>
           <span className="text-[15px] text-neutral-900 dark:text-neutral-100">自定义歌词</span>
         </button>
@@ -194,7 +194,7 @@ export default function SongLyricsFields({
             }}
             className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-transparent px-3 text-sm font-medium text-primary hover:bg-primary/10 transition-colors"
           >
-            <MdAttachFile className="h-5 w-5 shrink-0" />
+            <IoAttach className="h-5 w-5 shrink-0" />
             选择本地歌词
           </button>
           <button
@@ -202,7 +202,7 @@ export default function SongLyricsFields({
             onClick={onSearchOnline}
             className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-primary px-3 text-sm font-medium text-primary transition-colors hover:bg-primary/10"
           >
-            <MdSearch className="h-5 w-5 shrink-0" />
+            <IoSearch className="h-5 w-5 shrink-0" />
             在线搜索歌词
           </button>
         </div>

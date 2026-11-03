@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
-import { MdCheck, MdSort } from 'react-icons/md';
+import { IoCheckmark, IoSwapVertical } from 'react-icons/io5';
 import clsx from 'clsx';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import MenuDismiss from '@/components/common/MenuDismiss';
@@ -57,12 +57,12 @@ export default function SortMenu<T extends string>({
                 dropdownTriggerClassName,
                 open
                   ? 'bg-menu-highlight text-on-surface shadow-sm'
-                  : 'bg-on-surface/5 text-on-surface-variant hover:bg-menu-hover hover:text-on-surface',
+                  : 'text-on-surface-variant hover:bg-menu-hover hover:text-on-surface',
               )}
             >
-              <MdSort
+              <IoSwapVertical
                 className={clsx(
-                  'text-xl transition-[scale] duration-200 motion-reduce:transition-none',
+                  'text-[18px] transition-[scale] duration-200 motion-reduce:transition-none',
                   open && 'scale-110',
                 )}
               />
@@ -84,7 +84,7 @@ export default function SortMenu<T extends string>({
                   className={itemClassName}
                 >
                   {option.label}
-                  {value === option.value && <MdCheck className="shrink-0 text-lg" />}
+                  {value === option.value && <IoCheckmark className="shrink-0 text-lg" />}
                 </button>
               </MenuItem>
             ))}
@@ -100,7 +100,7 @@ export default function SortMenu<T extends string>({
                       className={itemClassName}
                     >
                       {direction === 'asc' ? '升序' : '降序'}
-                      {order.value === direction && <MdCheck className="shrink-0 text-lg" />}
+                      {order.value === direction && <IoCheckmark className="shrink-0 text-lg" />}
                     </button>
                   </MenuItem>
                 ))}

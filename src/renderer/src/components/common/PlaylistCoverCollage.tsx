@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { MdMusicNote } from 'react-icons/md';
+import { IoMusicalNote } from 'react-icons/io5';
 import clsx from 'clsx';
 import { getCoverThumbnailPath, resolveMediaPath } from '@/utils/mediaPath';
 import type { SongMetadata } from '@/types';
@@ -81,7 +81,7 @@ export default function PlaylistCoverCollage({
           className,
         )}
       >
-        <MdMusicNote className={clsx('text-4xl text-neutral-400', iconClassName)} />
+        <IoMusicalNote className={clsx('text-4xl text-neutral-400', iconClassName)} />
       </div>
     );
   }
@@ -108,7 +108,7 @@ export default function PlaylistCoverCollage({
             key={index}
             className="w-full h-full bg-neutral-300 dark:bg-neutral-700 flex items-center justify-center"
           >
-            <MdMusicNote className="text-neutral-400" />
+            <IoMusicalNote className="text-neutral-400" />
           </div>
         ),
       )}

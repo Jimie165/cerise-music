@@ -1,7 +1,7 @@
 import { DialogBackdrop, DialogPanel } from '@/components/common/DialogSurface';
 import { Fragment, useEffect, useState } from 'react';
 import { Dialog, DialogTitle, Transition, TransitionChild } from '@headlessui/react';
-import { MdRestore } from 'react-icons/md';
+import { IoRefreshCircleOutline } from 'react-icons/io5';
 
 import CoverImage from '@/components/common/CoverImage';
 import type { SongMetadata } from '@/types';
@@ -83,7 +83,7 @@ export default function RestoreExcludedSongsDialog({
                 <div className="p-5 pb-4">
                   <div className="flex items-center gap-3">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                      <MdRestore className="text-xl" />
+                      <IoRefreshCircleOutline className="text-xl" />
                     </div>
                     <div className="min-w-0">
                       <DialogTitle className="text-lg font-medium text-on-surface">

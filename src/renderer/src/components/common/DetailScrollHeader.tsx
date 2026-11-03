@@ -10,6 +10,7 @@ export default function DetailScrollHeader({ className }: { className?: string }
     <>
       <div ref={topSentinelRef} className="absolute top-0 h-1 w-full pointer-events-none z-0" />
       <div
+        data-detail-scroll-header
         className={clsx(
           'sticky top-0 left-0 right-0 h-10 z-60 transition-all duration-300',
           isScrolled ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none',

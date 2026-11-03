@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { MdFavorite, MdFavoriteBorder } from 'react-icons/md';
+import { IoHeart, IoHeartOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 
 import CustomTooltip from '@/components/common/CustomTooltip';
@@ -187,9 +187,9 @@ export const SongListItem = memo(
               )}
             >
               {isFav ? (
-                <MdFavorite className="text-[14px]" />
+                <IoHeart className="text-[14px]" />
               ) : (
-                <MdFavoriteBorder className="text-[14px]" />
+                <IoHeartOutline className="text-[14px]" />
               )}
             </button>
           </CustomTooltip>

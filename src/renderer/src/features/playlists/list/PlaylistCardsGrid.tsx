@@ -1,7 +1,7 @@
 import SharedCover from '@/components/common/SharedCover';
 import PlaylistCard from '@/features/playlists/list/PlaylistCard';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
-import { MdCheck } from 'react-icons/md';
+import { IoCheckmark } from 'react-icons/io5';
 import favoritesCover from '@/assets/favorites-cover.svg';
 import clsx from 'clsx';
 import type { Playlist } from '@/types';
@@ -120,7 +120,7 @@ export default function PlaylistCardsGrid({
                         : 'bg-black/25 backdrop-blur-md text-white border border-white/30 opacity-100',
                     )}
                   >
-                    {isSelected ? <MdCheck className="text-lg" /> : null}
+                    {isSelected ? <IoCheckmark className="text-lg" /> : null}
                   </div>
                 )}
 
@@ -222,7 +222,7 @@ export default function PlaylistCardsGrid({
                     : 'bg-black/25 backdrop-blur-md text-white border border-white/30 opacity-100',
                 )}
               >
-                {isSelected ? <MdCheck className="text-lg" /> : null}
+                {isSelected ? <IoCheckmark className="text-lg" /> : null}
               </div>
             )}
 

@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { MdSearch, MdClose } from 'react-icons/md';
+import { IoSearch, IoClose } from 'react-icons/io5';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import { useSelectionStore } from '@/store/useSelectionStore';
 
@@ -36,18 +36,18 @@ export default function PlaylistSearchControl({
         onMouseLeave={() => setSuppressTooltip(false)}
         className={clsx(
           disabled && 'opacity-40 pointer-events-none',
-          'flex h-10 items-center bg-on-surface/5 hover:bg-on-surface/10 focus-within:bg-on-surface/10 base-theme:bg-secondary-container/50 base-theme:hover:bg-secondary-container base-theme:focus-within:bg-secondary-container backdrop-blur-md border border-on-surface/10 transition-all duration-300 ease-[cubic-bezier(0.2,0,0,1)] overflow-hidden rounded-full',
+          'flex h-8 items-center transition-all duration-300 ease-[cubic-bezier(0.2,0,0,1)] overflow-hidden rounded-full',
           isSearchOpen
-            ? 'w-64 mr-2'
-            : 'w-10 text-on-surface-variant hover:text-primary cursor-pointer',
+            ? 'w-56 mr-1 bg-on-surface/[0.06] focus-within:bg-on-surface/[0.09]'
+            : 'w-8 text-on-surface-variant hover:bg-menu-hover hover:text-on-surface cursor-pointer',
         )}
         onClick={() => !disabled && !isSearchOpen && setIsSearchOpen(true)}
       >
-        <div className="flex items-center w-full px-3 py-1.5 h-full">
-          <MdSearch
+        <div className="flex items-center w-full px-[7px] h-full">
+          <IoSearch
             className={clsx(
-              'text-xl shrink-0 transition-colors transform',
-              isSearchOpen ? 'text-on-surface-variant translate-x-0' : '-translate-x-[3px]',
+              'text-[18px] shrink-0 transition-colors',
+              isSearchOpen && 'text-on-surface-variant',
             )}
           />
           <input
@@ -78,7 +78,7 @@ export default function PlaylistSearchControl({
               }}
               className="p-1 hover:bg-on-surface/10 rounded-full text-on-surface-variant transition-colors shrink-0"
             >
-              <MdClose />
+              <IoClose />
             </button>
           )}
         </div>

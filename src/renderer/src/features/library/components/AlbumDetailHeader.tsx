@@ -39,10 +39,10 @@ export default function AlbumDetailHeader({
         </SharedCover>
         <div className="flex w-full min-h-[270px] flex-col justify-between min-w-0 flex-1 @min-[720px]:w-auto">
           <div className="flex flex-1 flex-col justify-center">
-            <h1 className="text-[24px] @min-[720px]:text-[28px] font-bold text-on-surface wrap-break-words leading-[1.15] tracking-[-0.02em]">
+            <h1 className="text-[22px] leading-[26px] @min-[720px]:text-[26px] @min-[720px]:leading-[30px] font-bold text-on-surface wrap-break-words tracking-[-0.015em]">
               {name}
             </h1>
-            <div className="mt-0.5 text-[19px] @min-[720px]:text-[22px] leading-[1.2] font-normal text-primary wrap-break-words [&_button:hover]:underline [&_a:hover]:underline">
+            <div className="text-[22px] leading-[26px] @min-[720px]:text-[26px] @min-[720px]:leading-[30px] font-normal text-primary wrap-break-words [&_button:hover]:underline [&_a:hover]:underline">
               {artist}
             </div>
             <div className="mt-1.5 text-[12px] font-semibold uppercase tracking-[0.02em] text-on-surface-variant flex flex-wrap items-center justify-center @min-[720px]:justify-start gap-1.5">

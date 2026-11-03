@@ -7,7 +7,7 @@ import { useNavigationStore } from '@/store/useNavigationStore';
 import { useSongOperations } from '@/hooks/menu/useSongOperations';
 import type { MusicMenuContext } from '@/hooks/menu/useSongOperations';
 import type { MusicItem } from '@/utils/musicItemUtils';
-import { MdClose, MdCheckBoxOutlineBlank, MdCheckBox } from 'react-icons/md';
+import { IoClose, IoEllipseOutline, IoCheckmarkCircle } from 'react-icons/io5';
 
 const fadeVariants = { hidden: { opacity: 0 }, visible: { opacity: 1 } };
 
@@ -185,9 +185,9 @@ export default function SelectionMenuBar({ leftOffset }: { leftOffset: number })
                 }`}
               >
                 {allSelected ? (
-                  <MdCheckBox className="text-[22px]" />
+                  <IoCheckmarkCircle className="text-[22px]" />
                 ) : (
-                  <MdCheckBoxOutlineBlank className="text-[22px]" />
+                  <IoEllipseOutline className="text-[22px]" />
                 )}
               </button>
 
@@ -199,7 +199,7 @@ export default function SelectionMenuBar({ leftOffset }: { leftOffset: number })
                   onClick={() => clearSelection()}
                   className="p-1 px-1.5 rounded-lg hover:bg-on-surface/8 transition-colors shrink-0 text-on-surface-variant hover:text-on-surface"
                 >
-                  <MdClose className="text-lg" />
+                  <IoClose className="text-lg" />
                 </button>
               </div>
 

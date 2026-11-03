@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MdAdd, MdDeleteOutline } from 'react-icons/md';
+import { IoAdd, IoTrashOutline } from 'react-icons/io5';
 import { openFileDialog } from '@/services/dialogService';
 import CoverImage from '@/components/common/CoverImage';
 import CursorContextMenu from '@/components/common/CursorContextMenu';
@@ -81,7 +81,7 @@ export default function ArtworkEditor({
           onClick={handleRemove}
           className="inline-flex h-9 items-center gap-1.5 rounded-md px-2 text-[15px] font-medium text-red-500 transition-colors hover:bg-red-500/10 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300"
         >
-          <MdDeleteOutline className="text-[20px]" />
+          <IoTrashOutline className="text-[20px]" />
           移除封面
         </button>
       ) : (
@@ -94,7 +94,7 @@ export default function ArtworkEditor({
         }}
         className={`inline-flex h-9 items-center gap-1.5 rounded-md px-2 text-[15px] font-medium text-primary transition-colors hover:bg-primary/10 ${actionsContainer !== undefined ? 'order-first' : ''}`}
       >
-        <MdAdd className="text-[24px]" />
+        <IoAdd className="text-[24px]" />
         添加封面
       </button>
     </div>
@@ -147,7 +147,7 @@ export default function ArtworkEditor({
               {
                 id: removeMenuId,
                 label: '移除封面',
-                icon: MdDeleteOutline,
+                icon: IoTrashOutline,
                 variant: 'danger',
                 onClick: handleRemove,
               },

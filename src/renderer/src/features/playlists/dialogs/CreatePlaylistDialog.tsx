@@ -1,7 +1,7 @@
 import { DialogBackdrop, DialogPanel } from '@/components/common/DialogSurface';
 import { Fragment, useState } from 'react';
 import { Dialog, Transition, TransitionChild, DialogTitle } from '@headlessui/react';
-import { MdAdd, MdImage, MdDelete } from 'react-icons/md';
+import { IoAdd, IoImageOutline, IoTrashOutline } from 'react-icons/io5';
 import { openFileDialog } from '@/services/dialogService';
 import CoverImage from '@/components/common/CoverImage';
 import { getSelectedPath } from '@/utils/dialogSelection';
@@ -107,12 +107,12 @@ export default function CreatePlaylistDialog({
                             thumbnail={false}
                           />
                         ) : (
-                          <MdImage className="text-4xl text-neutral-400 group-hover:text-primary transition-colors" />
+                          <IoImageOutline className="text-4xl text-neutral-400 group-hover:text-primary transition-colors" />
                         )}
 
                         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity duration-200 backdrop-blur-[2px]">
                           <div className="w-10 h-10 rounded-full bg-primary/90 text-white flex items-center justify-center shadow-lg">
-                            <MdAdd className="text-xl" />
+                            <IoAdd className="text-xl" />
                           </div>
                         </div>
                       </div>
@@ -122,7 +122,7 @@ export default function CreatePlaylistDialog({
                           onClick={() => setCoverPath(undefined)}
                           className="inline-flex items-center gap-1 mt-1 text-xs text-red-500 hover:text-red-600 font-medium"
                         >
-                          <MdDelete className="text-sm" />
+                          <IoTrashOutline className="text-sm" />
                           删除自定义封面
                         </button>
                       )}

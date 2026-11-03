@@ -2,7 +2,7 @@ import SharedCover from '@/components/common/SharedCover';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useIsPresent } from 'framer-motion';
-import { MdPlayArrow, MdShuffle, MdEdit } from 'react-icons/md';
+import { IoPlay, IoShuffle, IoPencil } from 'react-icons/io5';
 import favoritesCover from '@/assets/favorites-cover.svg';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -447,7 +447,7 @@ export default function PlaylistDetail({
                     onClick={() => setIsEditOpen(true)}
                     className="p-3 rounded-full bg-[#3c3c43]/60 backdrop-blur-xl text-white hover:bg-primary transition-all transform hover:scale-105"
                   >
-                    <MdEdit className="text-xl" />
+                    <IoPencil className="text-xl" />
                   </button>
                 </CustomTooltip>
               </div>
@@ -457,11 +457,11 @@ export default function PlaylistDetail({
           {/* Metadata */}
           <div className="flex-1 min-w-0 min-h-[270px] flex flex-col justify-between text-center md:text-left items-center md:items-start">
             <div className="flex flex-1 flex-col justify-center items-center md:items-start">
-              <h1 className="text-[24px] md:text-[28px] font-bold tracking-[-0.02em] leading-[1.15] text-on-surface text-balance">
+              <h1 className="text-[22px] leading-[26px] md:text-[26px] md:leading-[30px] font-bold tracking-[-0.015em] text-on-surface text-balance">
                 {displayName}
               </h1>
 
-              <div className="mt-0.5 text-[19px] md:text-[22px] leading-[1.2] font-normal text-primary">
+              <div className="text-[22px] leading-[26px] md:text-[26px] md:leading-[30px] font-normal text-primary">
                 {isFavorites ? '个人收藏' : '播放列表'}
               </div>
 
@@ -478,18 +478,18 @@ export default function PlaylistDetail({
                 onClick={() => {
                   void handlePlayAll().catch(console.error);
                 }}
-                className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 bg-primary hover:opacity-90 text-on-primary rounded-[6px] transition-all text-[13px] font-semibold active:scale-97"
+                className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 bg-primary hover:opacity-90 text-on-primary rounded-full transition-all text-[14px] font-semibold active:scale-97"
               >
-                <MdPlayArrow className="text-[18px]" />
+                <IoPlay className="text-[18px]" />
                 播放
               </button>
               <button
                 onClick={() => {
                   void handleShuffle().catch(console.error);
                 }}
-                className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 bg-primary hover:opacity-90 text-on-primary rounded-[6px] transition-all text-[13px] font-semibold active:scale-97"
+                className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 bg-primary hover:opacity-90 text-on-primary rounded-full transition-all text-[14px] font-semibold active:scale-97"
               >
-                <MdShuffle className="text-[16px]" />
+                <IoShuffle className="text-[16px]" />
                 随机播放
               </button>
             </div>
@@ -518,7 +518,7 @@ export default function PlaylistDetail({
             playlistId={typeof id === 'number' ? id : undefined}
             context={id === 'favorites' ? 'library' : 'playlist'}
           />
-          <footer className="mt-6 pt-2 text-[12px] leading-[18px] text-on-surface-variant">
+          <footer className="mt-6 pt-2 text-[13px] leading-[18px] text-on-surface-variant">
             <p>
               {sortedSongs.length} 首歌曲、{formatTotalDuration(totalDuration)}
             </p>

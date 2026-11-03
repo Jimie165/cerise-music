@@ -7,7 +7,7 @@ import ArtistGridView, { type ArtistData } from '@/features/library/components/A
 import AlbumGridView, { type AlbumData } from '@/features/library/components/AlbumGridView';
 import CoverImage from '@/components/common/CoverImage';
 import CardPlayButton from '@/components/common/CardPlayButton';
-import { MdSearch, MdClose } from 'react-icons/md';
+import { IoSearch, IoClose } from 'react-icons/io5';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
@@ -167,36 +167,42 @@ export default function SearchPage() {
   }, [matchingArtists, matchingAlbums, matchingSongs]);
 
   return (
-    <PageContainer hideHeader>
-      <div className="mx-auto mb-8 flex h-11 w-full max-w-2xl items-center gap-2.5 rounded-lg border border-black/10 bg-black/[0.04] px-3 dark:border-white/10 dark:bg-white/[0.06] focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
-        <MdSearch aria-hidden="true" className="shrink-0 text-xl text-on-surface-variant" />
-        <input
-          ref={inputRef}
-          type="search"
-          aria-label="搜索资料库"
-          placeholder="搜索歌曲、艺人或专辑"
-          value={query}
-          onChange={(event) => updateQuery(event.target.value)}
-          className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-on-surface outline-none placeholder:text-on-surface-variant [&::-webkit-search-cancel-button]:appearance-none"
-        />
-        {query && (
-          <button
-            type="button"
-            aria-label="清除搜索"
-            onClick={() => {
-              updateQuery('');
-              inputRef.current?.focus();
-            }}
-            className="flex size-6 shrink-0 items-center justify-center rounded-full text-on-surface-variant hover:bg-on-surface/10 focus-visible:outline-2 focus-visible:outline-primary"
-          >
-            <MdClose aria-hidden="true" />
-          </button>
-        )}
-      </div>
+    <PageContainer
+      compactHeader
+      headerCenter={
+        <div className="flex h-8 w-[min(360px,50vw)] items-center gap-1.5 rounded-full bg-surface-container-lowest pr-1 pl-2.5 shadow-[0_1px_3px_rgba(0,0,0,0.12),0_0_0_0.5px_rgba(0,0,0,0.06)] dark:bg-white/[0.1] dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.1)] focus-within:outline-2 focus-within:outline-primary">
+          <IoSearch aria-hidden="true" className="shrink-0 text-[15px] text-on-surface-variant" />
+          <input
+            ref={inputRef}
+            type="search"
+            aria-label="搜索资料库"
+            placeholder="搜索歌曲、艺人或专辑"
+            value={query}
+            onChange={(event) => updateQuery(event.target.value)}
+            className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-on-surface outline-none placeholder:text-on-surface-variant [&::-webkit-search-cancel-button]:appearance-none"
+          />
+          {query && (
+            <button
+              type="button"
+              aria-label="清除搜索"
+              onClick={() => {
+                updateQuery('');
+                inputRef.current?.focus();
+              }}
+              className="flex size-6 shrink-0 items-center justify-center rounded-full text-on-surface-variant hover:bg-on-surface/10 focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <IoClose aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      }
+    >
       {!query.trim() ? (
-        <div className="flex h-64 flex-col items-center justify-center text-on-surface-variant">
-          <MdSearch aria-hidden="true" className="mb-3 text-5xl opacity-25" />
-          <p className="text-[15px]">搜索你的资料库</p>
+        <div className="flex h-72 flex-col items-center justify-center text-center">
+          <IoSearch aria-hidden="true" className="mb-3 text-[56px] text-on-surface-variant/45" />
+          <p className="text-[22px] leading-7 font-bold tracking-[-0.015em] text-on-surface">
+            搜索你的资料库
+          </p>
         </div>
       ) : loading ? (
         <div className="flex h-64 items-center justify-center text-on-surface-variant">
@@ -207,10 +213,10 @@ export default function SearchPage() {
           <p className="text-[15px] font-medium">{error}</p>
         </div>
       ) : hasAnyResults ? (
-        <div className="pb-12 flex flex-col gap-9">
+        <div className="pt-4 pb-12 flex flex-col gap-9">
           {topResults.length > 0 && (
             <section>
-              <h2 className="text-[17px] font-bold leading-[1.29] tracking-[-0.015em] mb-3.5 text-on-surface">
+              <h2 className="text-[17px] font-bold leading-[22px] tracking-[-0.015em] mb-3.5 text-on-surface">
                 最佳结果
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -222,7 +228,7 @@ export default function SearchPage() {
                         key={`top-artist-${artist.name}`}
                         role="presentation"
                         onClick={() => push({ type: 'artist_detail', data: artist })}
-                        className="group relative grid grid-cols-[80px_minmax(0,1fr)] items-center gap-3.5 p-3 rounded-[8px] bg-black/[0.05] dark:bg-white/[0.07] hover:bg-black/[0.08] dark:hover:bg-white/[0.10] shadow-[inset_0_0_0_0.5px_rgba(128,128,128,0.12)] cursor-pointer transition-colors select-none"
+                        className="group relative grid grid-cols-[80px_minmax(0,1fr)] items-center gap-3.5 p-3 rounded-[10px] bg-black/[0.035] dark:bg-white/[0.06] hover:bg-black/[0.06] dark:hover:bg-white/[0.09] cursor-pointer transition-colors select-none"
                       >
                         <div className="relative size-20 rounded-full overflow-hidden bg-surface-container apple-lockup-shadow">
                           <CoverImage
@@ -249,10 +255,10 @@ export default function SearchPage() {
                           </div>
                         </div>
                         <div className="min-w-0">
-                          <div className="truncate text-[14px] font-semibold text-on-surface">
+                          <div className="truncate text-[15px] font-semibold text-on-surface">
                             {artist.name}
                           </div>
-                          <div className="mt-0.5 truncate text-[12px] text-on-surface-variant">
+                          <div className="mt-0.5 truncate text-[13px] text-on-surface-variant">
                             艺人 · {artist.count} 首歌曲
                           </div>
                         </div>
@@ -266,7 +272,7 @@ export default function SearchPage() {
                         key={`top-album-${album.name}-${album.artist}`}
                         role="presentation"
                         onClick={() => push({ type: 'album_detail', data: album })}
-                        className="group relative grid grid-cols-[80px_minmax(0,1fr)] items-center gap-3.5 p-3 rounded-[8px] bg-black/[0.05] dark:bg-white/[0.07] hover:bg-black/[0.08] dark:hover:bg-white/[0.10] shadow-[inset_0_0_0_0.5px_rgba(128,128,128,0.12)] cursor-pointer transition-colors select-none"
+                        className="group relative grid grid-cols-[80px_minmax(0,1fr)] items-center gap-3.5 p-3 rounded-[10px] bg-black/[0.035] dark:bg-white/[0.06] hover:bg-black/[0.06] dark:hover:bg-white/[0.09] cursor-pointer transition-colors select-none"
                       >
                         <div className="relative size-20 rounded-[6px] overflow-hidden bg-surface-container apple-lockup-shadow">
                           <CoverImage
@@ -293,10 +299,10 @@ export default function SearchPage() {
                           </div>
                         </div>
                         <div className="min-w-0">
-                          <div className="truncate text-[14px] font-semibold text-on-surface">
+                          <div className="truncate text-[15px] font-semibold text-on-surface">
                             {album.name}
                           </div>
-                          <div className="mt-0.5 truncate text-[12px] text-on-surface-variant">
+                          <div className="mt-0.5 truncate text-[13px] text-on-surface-variant">
                             专辑 · {album.artist}
                           </div>
                         </div>
@@ -313,7 +319,7 @@ export default function SearchPage() {
                           console.error,
                         );
                       }}
-                      className="group relative grid grid-cols-[80px_minmax(0,1fr)] items-center gap-3.5 p-3 rounded-[8px] bg-black/[0.05] dark:bg-white/[0.07] hover:bg-black/[0.08] dark:hover:bg-white/[0.10] shadow-[inset_0_0_0_0.5px_rgba(128,128,128,0.12)] cursor-pointer transition-colors select-none"
+                      className="group relative grid grid-cols-[80px_minmax(0,1fr)] items-center gap-3.5 p-3 rounded-[10px] bg-black/[0.035] dark:bg-white/[0.06] hover:bg-black/[0.06] dark:hover:bg-white/[0.09] cursor-pointer transition-colors select-none"
                     >
                       <div className="relative size-20 rounded-[6px] overflow-hidden bg-surface-container apple-lockup-shadow">
                         <CoverImage
@@ -335,10 +341,10 @@ export default function SearchPage() {
                         </div>
                       </div>
                       <div className="min-w-0">
-                        <div className="truncate text-[14px] font-semibold text-on-surface">
+                        <div className="truncate text-[15px] font-semibold text-on-surface">
                           {song.title}
                         </div>
-                        <div className="mt-0.5 truncate text-[12px] text-on-surface-variant">
+                        <div className="mt-0.5 truncate text-[13px] text-on-surface-variant">
                           歌曲 · {song.artist}
                         </div>
                       </div>
@@ -351,7 +357,7 @@ export default function SearchPage() {
 
           {matchingArtists.length > 0 && (
             <section>
-              <h2 className="text-[17px] font-bold leading-[1.29] tracking-[-0.015em] mb-3.5 text-on-surface">
+              <h2 className="text-[17px] font-bold leading-[22px] tracking-[-0.015em] mb-3.5 text-on-surface">
                 艺人
               </h2>
               <ArtistGridView
@@ -373,7 +379,7 @@ export default function SearchPage() {
 
           {matchingAlbums.length > 0 && (
             <section>
-              <h2 className="text-[17px] font-bold leading-[1.29] tracking-[-0.015em] mb-3.5 text-on-surface">
+              <h2 className="text-[17px] font-bold leading-[22px] tracking-[-0.015em] mb-3.5 text-on-surface">
                 专辑
               </h2>
               <AlbumGridView
@@ -400,7 +406,7 @@ export default function SearchPage() {
 
           {matchingSongs.length > 0 && (
             <section>
-              <h2 className="text-[17px] font-bold leading-[1.29] tracking-[-0.015em] mb-2 text-on-surface">
+              <h2 className="text-[17px] font-bold leading-[22px] tracking-[-0.015em] mb-2 text-on-surface">
                 歌曲
               </h2>
               <SongListView
@@ -414,9 +420,11 @@ export default function SearchPage() {
         </div>
       ) : (
         <div className="flex flex-col h-64 items-center justify-center text-on-surface-variant">
-          <MdSearch className="text-5xl mb-3 opacity-25" />
-          <p className="text-[15px] font-semibold text-on-surface">没有找到相关结果</p>
-          <p className="text-[13px] text-on-surface-variant mt-1">
+          <IoSearch aria-hidden="true" className="mb-3 text-[56px] text-on-surface-variant/45" />
+          <p className="text-[22px] leading-7 font-bold tracking-[-0.015em] text-on-surface">
+            没有找到相关结果
+          </p>
+          <p className="mt-1.5 text-[15px] leading-5 text-on-surface-variant">
             尝试搜索其他歌曲、艺人或专辑名称
           </p>
         </div>

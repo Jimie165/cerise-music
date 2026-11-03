@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useContext } from 'react';
-import { MdMusicNote, MdVideocam } from 'react-icons/md';
+import { IoMusicalNote, IoVideocamOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 import { getCoverThumbnailPath, resolveCover, resolveMediaPath } from '@/utils/mediaPath';
 import type { CoverThumbnailSize } from '@/utils/mediaPath';
@@ -150,9 +150,9 @@ export default function CoverImage({
       )}
     >
       {isVideo(song) ? (
-        <MdVideocam className={clsx('w-1/2 h-1/2', iconClassName)} />
+        <IoVideocamOutline className={clsx('w-1/2 h-1/2', iconClassName)} />
       ) : (
-        <MdMusicNote className={clsx('w-1/2 h-1/2', iconClassName)} />
+        <IoMusicalNote className={clsx('w-1/2 h-1/2', iconClassName)} />
       )}
     </div>
   );

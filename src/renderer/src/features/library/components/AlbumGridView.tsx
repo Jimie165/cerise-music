@@ -2,7 +2,7 @@ import SharedCover from '@/components/common/SharedCover';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useState, useEffect } from 'react';
-import { MdCheckBox, MdCheckBoxOutlineBlank } from 'react-icons/md';
+import { IoCheckmarkCircle, IoEllipseOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 
 import CoverImage from '@/components/common/CoverImage';
@@ -186,9 +186,9 @@ export default function AlbumGridView({
                       className="size-6 rounded-md bg-white/80 dark:bg-black/65 backdrop-blur-md flex items-center justify-center transition-colors"
                     >
                       {isSelected ? (
-                        <MdCheckBox className="selection-accent text-primary text-xl" />
+                        <IoCheckmarkCircle className="selection-accent text-primary text-xl" />
                       ) : (
-                        <MdCheckBoxOutlineBlank className="text-on-surface/75 text-xl" />
+                        <IoEllipseOutline className="text-on-surface/75 text-xl" />
                       )}
                     </div>
                   </div>

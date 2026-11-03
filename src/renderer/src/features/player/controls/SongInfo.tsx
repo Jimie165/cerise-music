@@ -1,7 +1,7 @@
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
 import clsx from 'clsx';
-import { MdFavorite } from 'react-icons/md';
+import { IoHeart } from 'react-icons/io5';
 import { FiMaximize2 } from 'react-icons/fi';
 
 import type { SongMetadata } from '@/types';
@@ -21,7 +21,7 @@ export default function SongInfo({ metadata, isFullScreen, onToggleFullScreen }:
 
   return (
     <div className="player-song-info flex min-w-0 justify-start transition-opacity duration-200">
-      <div className="group relative flex h-16 w-full min-w-0 items-center rounded-md pb-2 text-left">
+      <div className="group relative flex h-14 w-full min-w-0 items-center pb-1.5 text-left">
         <button
           type="button"
           aria-label="展开正在播放"
@@ -30,7 +30,7 @@ export default function SongInfo({ metadata, isFullScreen, onToggleFullScreen }:
             'group/cover relative shrink-0 flex items-center justify-center overflow-hidden bg-surface-container shadow-sm ring-1 ring-black/5 transition-all duration-500 ease-[cubic-bezier(0.2,0,0,1)] dark:ring-white/10',
             isFullScreen
               ? 'w-0 h-14 opacity-0 -translate-y-12 scale-150 mr-0'
-              : 'w-12 h-12 opacity-100 translate-y-0 scale-100 mr-2.5 rounded-[6px] hover:scale-105 focus-visible:scale-105',
+              : 'size-[34px] opacity-100 translate-y-0 scale-100 mr-2 rounded-[6px] hover:scale-105 focus-visible:scale-105',
           )}
         >
           <CoverImage
@@ -40,22 +40,22 @@ export default function SongInfo({ metadata, isFullScreen, onToggleFullScreen }:
             iconClassName="text-2xl text-on-surface-variant"
           />
           <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-white opacity-0 transition-opacity duration-150 group-hover/cover:opacity-100 group-focus-visible/cover:opacity-100">
-            <FiMaximize2 className="rotate-90 text-xl" />
+            <FiMaximize2 className="rotate-90 text-base" />
           </span>
         </button>
 
         <div className="flex min-w-0 flex-1 flex-col justify-center pr-1">
-          <div className="flex w-full min-w-0 items-center gap-1 text-[14px] font-semibold leading-5 text-on-surface transition-colors">
+          <div className="flex w-full min-w-0 items-center gap-1 text-[13px] font-semibold leading-4 text-on-surface transition-colors">
             <OverflowMarquee
               className="shrink"
               resetToken={`title-${metadata?.path || metadata?.title || 'empty'}`}
             >
               <span className="whitespace-nowrap">{metadata?.title || '未播放音乐'}</span>
             </OverflowMarquee>
-            {metadata?.is_favorite && <MdFavorite className="text-primary text-xs shrink-0" />}
+            {metadata?.is_favorite && <IoHeart className="text-primary text-xs shrink-0" />}
           </div>
           <OverflowMarquee
-            className="mt-0.5 w-full text-[12px] leading-4 text-on-surface-variant"
+            className="w-full text-[12px] leading-[15px] font-medium text-on-surface-variant"
             contentClassName="flex w-max items-center whitespace-nowrap"
             resetToken={`meta-${metadata?.path || metadata?.artist || 'empty'}-${metadata?.album || ''}`}
           >

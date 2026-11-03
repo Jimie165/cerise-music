@@ -4,6 +4,11 @@
   padding-inline: clamp(25px, 3.5%, 40px);
 }
 
+/* 紧凑标题栏的背景已向上覆盖窗口标题栏，隐藏通用滚动背景，避免两层模糊衔接不一致。 */
+[data-scroll-viewport]:has([data-compact-page-header]) [data-detail-scroll-header] {
+  visibility: hidden;
+}
+
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant base-theme (&:not(:where([data-artwork-theme], [data-artwork-theme] *)));
 
@@ -672,6 +677,42 @@ body {
   @container main-content (min-width: 1360px) {
     .content-grid-cover {
       grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+  }
+
+  /* 主页横向书架与封面网格使用相同的列数断点。 */
+  .home-recent-shelf {
+    --shelf-gap: 20px;
+    --shelf-item-width: calc((100% - 20px) / 2);
+  }
+
+  @container main-content (min-width: 520px) {
+    .home-recent-shelf {
+      --shelf-item-width: calc((100% - 40px) / 3);
+    }
+  }
+
+  @container main-content (min-width: 700px) {
+    .home-recent-shelf {
+      --shelf-item-width: calc((100% - 60px) / 4);
+    }
+  }
+
+  @container main-content (min-width: 920px) {
+    .home-recent-shelf {
+      --shelf-item-width: calc((100% - 80px) / 5);
+    }
+  }
+
+  @container main-content (min-width: 1140px) {
+    .home-recent-shelf {
+      --shelf-item-width: calc((100% - 100px) / 6);
+    }
+  }
+
+  @container main-content (min-width: 1360px) {
+    .home-recent-shelf {
+      --shelf-item-width: calc((100% - 120px) / 7);
     }
   }
 

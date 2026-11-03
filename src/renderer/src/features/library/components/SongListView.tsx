@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { MdAccessTime, MdArrowDropUp, MdArrowDropDown } from 'react-icons/md';
+import { IoCaretUp, IoCaretDown } from 'react-icons/io5';
 import clsx from 'clsx';
 import { Virtuoso } from 'react-virtuoso';
 import type { SongMetadata } from '@/types';
@@ -216,9 +216,9 @@ export default function SongListView({
   const renderSortIcon = (colKey: SortKey) => {
     if (sortKey !== colKey) return null;
     return sortOrder === 'asc' ? (
-      <MdArrowDropUp className="inline text-lg -ml-1" />
+      <IoCaretUp className="inline text-lg -ml-1" />
     ) : (
-      <MdArrowDropDown className="inline text-lg -ml-1" />
+      <IoCaretDown className="inline text-lg -ml-1" />
     );
   };
 
@@ -232,7 +232,7 @@ export default function SongListView({
       role="presentation"
       onClick={() => allowSort && !disableSort && handleSort(colKey)}
       className={clsx(
-        'flex items-center gap-1 select-none transition-colors',
+        'flex h-4 items-center gap-1 select-none transition-colors',
         allowSort && !disableSort && !isSelectionMode ? 'cursor-pointer hover:text-on-surface' : '',
         allowSort && isSelectionMode && 'opacity-40 pointer-events-none',
         className,
@@ -391,30 +391,28 @@ export default function SongListView({
         ref={headerRef}
         style={gridStyle}
         className={clsx(
-          'sticky z-45 grid pt-1.5 pb-2.5 mb-1 after:absolute after:bottom-0 after:right-2 after:border-b after:border-black/[0.08] dark:after:border-white/[0.08] after:pointer-events-none',
+          'sticky z-45 grid pt-2 pb-2 mb-0.5 after:absolute after:bottom-0 after:right-2 after:border-b after:border-black/[0.08] dark:after:border-white/[0.08] after:pointer-events-none',
           showFavoriteColumn ? 'after:left-8' : 'after:left-2',
           headerTopClass,
           gridGapClass,
           headerPaddingClass,
-          'text-[12px] text-on-surface-variant font-semibold',
+          'text-[12px] text-on-surface font-semibold',
+          // 列标题之间用细分隔线区分，与表格视图一致。
+          '[&>[role=presentation]+[role=presentation]]:relative [&>[role=presentation]+[role=presentation]]:before:absolute [&>[role=presentation]+[role=presentation]]:before:inset-y-0 [&>[role=presentation]+[role=presentation]]:before:-left-1 [&>[role=presentation]+[role=presentation]]:before:border-l [&>[role=presentation]+[role=presentation]]:before:border-black/[0.1] dark:[&>[role=presentation]+[role=presentation]]:before:border-white/[0.1]',
+          context === 'album_detail' && 'hidden',
         )}
       >
         <ScrollHeaderBackdrop
           className={clsx(
-            'transition-opacity duration-150 motion-reduce:transition-none',
+            'bg-surface/60 dark:bg-surface/35 transition-opacity duration-150 motion-reduce:transition-none',
             isHeaderPinned ? 'opacity-100' : 'opacity-0',
           )}
         />
         {showFavoriteColumn && <div />}
-        {renderHeaderCell('标题', 'title', 'pl-0', !disableSort)}
+        {renderHeaderCell('名称', 'title', 'pl-0', !disableSort)}
         {!effectiveHideArtist && renderHeaderCell('艺人', 'artist', undefined, !disableSort)}
         {!effectiveHideAlbum && renderHeaderCell('专辑', 'album', undefined, !disableSort)}
-        {renderHeaderCell(
-          <MdAccessTime className="text-base" />,
-          'duration',
-          'justify-end pr-2',
-          !disableSort,
-        )}
+        {renderHeaderCell('时长', 'duration', 'justify-end pr-2', !disableSort)}
         <div></div>
       </div>
 

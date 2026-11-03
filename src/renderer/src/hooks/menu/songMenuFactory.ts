@@ -1,20 +1,19 @@
 import {
-  MdPlayArrow,
-  MdShuffle,
-  MdFavorite,
-  MdFavoriteBorder,
-  MdDelete,
-  MdInfo,
-  MdEdit,
-  MdCheckBoxOutlineBlank,
-  MdCheckBox,
-  MdAlbum,
-  MdPerson,
-  MdPlaylistPlay,
-  MdPlaylistRemove,
-  MdPlaylistAdd,
-  MdRemoveCircleOutline,
-} from 'react-icons/md';
+  IoPlay,
+  IoShuffle,
+  IoHeart,
+  IoHeartOutline,
+  IoTrashOutline,
+  IoInformationCircleOutline,
+  IoPencil,
+  IoEllipseOutline,
+  IoCheckmarkCircle,
+  IoDisc,
+  IoPerson,
+  IoListOutline,
+  IoRemoveCircleOutline,
+  IoAddCircleOutline,
+} from 'react-icons/io5';
 import type { IconType } from 'react-icons';
 import { getMusicItemType } from '@/utils/musicItemUtils';
 import type { MusicItem } from '@/utils/musicItemUtils';
@@ -81,16 +80,16 @@ export function buildSongMenuGroups({
   const groups: MenuItemDataLike[][] = [];
 
   const group1: MenuItemDataLike[] = [];
-  group1.push({ id: 'play', label: '播放', icon: MdPlayArrow, onClick: handlePlay });
+  group1.push({ id: 'play', label: '播放', icon: IoPlay, onClick: handlePlay });
   const firstType = firstItem ? getMusicItemType(firstItem) : 'song';
   const allowShuffle = !isSingle || ['playlist', 'album', 'artist', 'folder'].includes(firstType);
   if (allowShuffle) {
-    group1.push({ id: 'shuffle', label: '随机播放', icon: MdShuffle, onClick: handleShufflePlay });
+    group1.push({ id: 'shuffle', label: '随机播放', icon: IoShuffle, onClick: handleShufflePlay });
   }
   group1.push({
     id: 'queue',
     label: '加入播放队列',
-    icon: MdPlaylistPlay,
+    icon: IoListOutline,
     onClick: handleAddToQueue,
   });
 
@@ -98,7 +97,7 @@ export function buildSongMenuGroups({
     group1.push({
       id: 'add-to',
       label: '添加到播放列表...',
-      icon: MdPlaylistAdd,
+      icon: IoAddCircleOutline,
       onClick: handleAddToPlaylist,
     });
   }
@@ -115,7 +114,7 @@ export function buildSongMenuGroups({
     group1.push({
       id: 'favorite',
       label: isFav ? '取消喜爱' : '喜爱',
-      icon: isFav ? MdFavorite : MdFavoriteBorder,
+      icon: isFav ? IoHeart : IoHeartOutline,
       onClick: handleFavorite,
     });
   }
@@ -132,11 +131,16 @@ export function buildSongMenuGroups({
     const allowPropertiesType = ['song', 'file'].includes(type) || !!onShowProperties;
 
     if (showProperties && allowPropertiesType && type !== 'playlist') {
-      group2.push({ id: 'properties', label: '属性', icon: MdInfo, onClick: handleProperties });
+      group2.push({
+        id: 'properties',
+        label: '属性',
+        icon: IoInformationCircleOutline,
+        onClick: handleProperties,
+      });
     }
 
     if (onEdit) {
-      group2.push({ id: 'edit', label: '编辑信息', icon: MdEdit, onClick: onEdit });
+      group2.push({ id: 'edit', label: '编辑信息', icon: IoPencil, onClick: onEdit });
     }
 
     const showAlbum = context !== 'album_detail';
@@ -158,7 +162,7 @@ export function buildSongMenuGroups({
         type === 'album' ||
         type === 'artist'
       ) {
-        group2.push({ id: 'album', label: '前往专辑', icon: MdAlbum, onClick: handleShowAlbum });
+        group2.push({ id: 'album', label: '前往专辑', icon: IoDisc, onClick: handleShowAlbum });
       }
     }
     if (showArtist && (artistValue || isSongFile)) {
@@ -169,13 +173,13 @@ export function buildSongMenuGroups({
         type === 'album' ||
         type === 'artist'
       ) {
-        group2.push({ id: 'artist', label: '前往艺人', icon: MdPerson, onClick: handleShowArtist });
+        group2.push({ id: 'artist', label: '前往艺人', icon: IoPerson, onClick: handleShowArtist });
       }
     }
   }
 
   if (!isSingle && onEdit) {
-    group2.push({ id: 'edit', label: '编辑信息', icon: MdEdit, onClick: onEdit });
+    group2.push({ id: 'edit', label: '编辑信息', icon: IoPencil, onClick: onEdit });
   }
 
   if (group2.length > 0) groups.push(group2);
@@ -186,7 +190,7 @@ export function buildSongMenuGroups({
     group3.push({
       id: 'remove',
       label,
-      icon: MdPlaylistRemove,
+      icon: IoRemoveCircleOutline,
       onClick: handleDeleteOrRemove,
       variant: 'default',
     });
@@ -195,7 +199,7 @@ export function buildSongMenuGroups({
     group3.push({
       id: 'delete',
       label: deleteLabel,
-      icon: MdDelete,
+      icon: IoTrashOutline,
       onClick: handleDeleteFromLibrary,
       variant: 'danger',
     });
@@ -204,7 +208,7 @@ export function buildSongMenuGroups({
     group3.push({
       id: 'remove_queue',
       label,
-      icon: MdRemoveCircleOutline,
+      icon: IoRemoveCircleOutline,
       onClick: handleDeleteOrRemove,
       variant: 'default',
     });
@@ -219,7 +223,7 @@ export function buildSongMenuGroups({
     group3.push({
       id: 'delete',
       label,
-      icon: MdDelete,
+      icon: IoTrashOutline,
       onClick: handleDeleteOrRemove,
       variant: 'danger',
     });
@@ -228,7 +232,7 @@ export function buildSongMenuGroups({
 
   if (!hideSelect && onSelect) {
     const label = isSelected ? '取消选择' : selectText;
-    const icon = isSelected ? MdCheckBox : MdCheckBoxOutlineBlank;
+    const icon = isSelected ? IoCheckmarkCircle : IoEllipseOutline;
     groups.push([{ id: 'select', label, icon, onClick: onSelect }]);
   }
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type React from 'react';
-import { MdChevronLeft, MdChevronRight } from 'react-icons/md';
+import { IoChevronBack, IoChevronForward } from 'react-icons/io5';
 import type { SongMetadata } from '@/types';
 import CoverImage from '@/components/common/CoverImage';
 import CustomTooltip from '@/components/common/CustomTooltip';
@@ -285,7 +285,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
             }
             className="grid h-9 w-9 place-items-center rounded-full text-primary transition-colors hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-30"
           >
-            <MdChevronLeft className="text-[26px]" />
+            <IoChevronBack className="text-[26px]" />
           </button>
         </CustomTooltip>
         <span
@@ -309,7 +309,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
             }
             className="grid h-9 w-9 place-items-center rounded-full text-primary transition-colors hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-30"
           >
-            <MdChevronRight className="text-[26px]" />
+            <IoChevronForward className="text-[26px]" />
           </button>
         </CustomTooltip>
       </div>

@@ -184,7 +184,7 @@ function App() {
     >
       <div
         data-tauri-drag-region
-        className="absolute top-0 left-0 right-36 h-8 z-40 bg-transparent"
+        className="pointer-events-none absolute top-0 left-0 right-36 h-8 z-40 bg-transparent"
       />
 
       <div className="flex-1 min-h-0 relative z-0 overflow-hidden">

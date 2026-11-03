@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from '@headlessui/react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { MdCheck, MdUnfoldMore } from 'react-icons/md';
+import { IoCheckmark, IoChevronDown } from 'react-icons/io5';
 import clsx from 'clsx';
 
 /** macOS 分组表单：标题 + 圆角分组 + 可选脚注。 */
@@ -157,7 +157,7 @@ export function SettingsPopup<T extends string>({
             className="settings-control flex max-w-64 items-center gap-1.5 rounded-md py-1 pl-2.5 pr-1.5 text-[13px] text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           >
             <span className="truncate">{selectedLabel}</span>
-            <MdUnfoldMore className="shrink-0 text-base text-on-surface-variant" />
+            <IoChevronDown className="shrink-0 text-base text-on-surface-variant" />
           </ListboxButton>
           <AnimatePresence>
             {open && (
@@ -179,7 +179,7 @@ export function SettingsPopup<T extends string>({
                     value={option.value}
                     className="group flex cursor-default items-start gap-2 rounded-md px-2 py-1.5 text-[13px] text-on-surface data-selected:bg-secondary-container/50 data-focus:bg-secondary-container data-focus:text-on-secondary-container"
                   >
-                    <MdCheck
+                    <IoCheckmark
                       className={clsx(
                         'mt-0.5 shrink-0 text-sm',
                         option.value === value ? 'opacity-100' : 'opacity-0',

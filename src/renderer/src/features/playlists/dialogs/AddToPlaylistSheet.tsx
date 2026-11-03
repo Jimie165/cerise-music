@@ -1,8 +1,7 @@
 import { DialogBackdrop, DialogPanel } from '@/components/common/DialogSurface';
 import { Fragment, useState, useEffect, useCallback } from 'react';
 import { Dialog, Transition, TransitionChild, DialogTitle } from '@headlessui/react';
-import { MdPlaylistAdd } from 'react-icons/md';
-import { MdAdd } from 'react-icons/md';
+import { IoAddCircleOutline, IoAdd } from 'react-icons/io5';
 
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
@@ -293,7 +292,7 @@ export default function AddToPlaylistSheet() {
                     as="h3"
                     className="text-lg font-medium leading-6 text-neutral-900 dark:text-neutral-100 mb-4 flex items-center gap-2"
                   >
-                    <MdPlaylistAdd className="text-xl" />
+                    <IoAddCircleOutline className="text-xl" />
                     添加到播放列表
                   </DialogTitle>
 
@@ -303,7 +302,7 @@ export default function AddToPlaylistSheet() {
                       className="flex items-center gap-3 w-full p-3 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors text-left group"
                     >
                       <div className="w-12 h-12 rounded-lg bg-neutral-200 dark:bg-neutral-700 flex items-center justify-center text-neutral-500 group-hover:text-primary transition-colors">
-                        <MdAdd className="text-2xl" />
+                        <IoAdd className="text-2xl" />
                       </div>
                       <span className="font-medium text-primary">新建播放列表</span>
                     </button>

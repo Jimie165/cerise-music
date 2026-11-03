@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { MdCheck } from 'react-icons/md';
+import { IoCheckmark } from 'react-icons/io5';
 import clsx from 'clsx';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
@@ -87,7 +87,7 @@ function OnlinePlaylistCard({
             <span
               className={`absolute left-2 top-2 grid size-6 place-items-center rounded-md ${selected ? 'selection-accent bg-primary text-on-primary' : 'border border-white/30 bg-black/20 text-white backdrop-blur-md'}`}
             >
-              {selected && <MdCheck className="text-lg" />}
+              {selected && <IoCheckmark className="text-lg" />}
             </span>
           </>
         ) : (

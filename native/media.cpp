@@ -43,6 +43,87 @@ double number(const Json& value) {
         return 0;
     }
 }
+bool validUtf8(std::string_view text) {
+    return text.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
+                                               static_cast<int>(text.size()), nullptr, 0) > 0;
+}
+std::string fromCodePage(std::string_view text, UINT codePage) {
+    const auto size = static_cast<int>(text.size());
+    std::wstring wide(MultiByteToWideChar(codePage, 0, text.data(), size, nullptr, 0), L'\0');
+    MultiByteToWideChar(codePage, 0, text.data(), size, wide.data(), static_cast<int>(wide.size()));
+    std::string result(WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
+                                           nullptr, 0, nullptr, nullptr),
+                       '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), result.data(),
+                        static_cast<int>(result.size()), nullptr, nullptr);
+    return result;
+}
+std::string unescapeJson(std::string_view text) {
+    std::string result;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != '\\' || i + 1 == text.size()) {
+            result += text[i];
+            continue;
+        }
+        switch (const char escaped = text[++i]) {
+        case 'b':
+            result += '\b';
+            break;
+        case 'f':
+            result += '\f';
+            break;
+        case 'n':
+            result += '\n';
+            break;
+        case 'r':
+            result += '\r';
+            break;
+        case 't':
+            result += '\t';
+            break;
+        case 'u': {
+            const auto point = std::stoul(std::string(text.substr(i + 1, 4)), nullptr, 16);
+            i += 4;
+            if (point < 0x80) {
+                result += static_cast<char>(point);
+            } else if (point < 0x800) {
+                result += static_cast<char>(0xC0 | (point >> 6));
+                result += static_cast<char>(0x80 | (point & 0x3F));
+            } else {
+                result += static_cast<char>(0xE0 | (point >> 12));
+                result += static_cast<char>(0x80 | ((point >> 6) & 0x3F));
+                result += static_cast<char>(0x80 | (point & 0x3F));
+            }
+            break;
+        }
+        default:
+            result += escaped;
+        }
+    }
+    return result;
+}
+// ffprobe 按原样输出标签字节。WAV 的 RIFF INFO 等标签没有编码声明，写入工具通常使用系统 ANSI
+// 代码页，因此非 UTF-8 的字符串按该代码页解码，避免显示成替换字符或覆盖同名的 UTF-8 标签。
+std::string decodeLegacyStrings(const std::string& raw) {
+    std::string result;
+    result.reserve(raw.size());
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+        if (raw[i] != '"') {
+            result += raw[i];
+            continue;
+        }
+        auto end = i + 1;
+        while (end < raw.size() && raw[end] != '"')
+            end += raw[end] == '\\' ? 2 : 1;
+        const std::string_view literal(raw.data() + i + 1, std::min(end, raw.size()) - i - 1);
+        if (validUtf8(literal))
+            result.append(raw, i, end - i + 1);
+        else
+            result += Json(fromCodePage(unescapeJson(literal), CP_ACP)).dump();
+        i = end;
+    }
+    return result;
+}
 std::string key(const fs::path& file) {
     auto input = utf8(file) + std::to_string(fs::file_size(file)) +
                  std::to_string(fs::last_write_time(file).time_since_epoch().count());
@@ -62,10 +143,11 @@ bool Media::audioFile(const fs::path& file) {
 }
 Json Media::metadata(const fs::path& file, bool cover) const {
     localFile(file);
-    const auto raw = capture(tools_ / L"ffprobe.exe",
-                             {"-v", "error", "-protocol_whitelist", "file,pipe", "-show_format",
-                              "-show_streams", "-of", "json", "-i", utf8(file)});
-    const auto probe = Json::parse(raw);
+    const auto raw =
+        capture(tools_ / L"ffprobe.exe",
+                {"-v", "error", "-protocol_whitelist", "file,pipe", "-show_format", "-show_streams",
+                 "-of", "json=string_validation=ignore", "-i", utf8(file)});
+    const auto probe = Json::parse(decodeLegacyStrings(raw));
     const auto streams = probe.value("streams", Json::array());
     const auto stream = std::ranges::find_if(
         streams, [](const Json& item) { return item.value("codec_type", "") == "audio"; });

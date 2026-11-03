@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  MdContentCopy,
-  MdContentCut,
-  MdContentPaste,
-  MdRedo,
-  MdSelectAll,
-  MdUndo,
-} from 'react-icons/md';
+  IoCopyOutline,
+  IoCutOutline,
+  IoClipboardOutline,
+  IoArrowRedo,
+  IoCheckmarkDoneOutline,
+  IoArrowUndo,
+} from 'react-icons/io5';
 
 type EditableElement = HTMLInputElement | HTMLTextAreaElement | HTMLElement;
 
@@ -231,20 +231,20 @@ export default function EditableContextMenu() {
   const items = [
     {
       label: '撤销',
-      icon: MdUndo,
+      icon: IoArrowUndo,
       command: 'undo' as const,
       disabled: readOnly || !commandAvailability.undo,
     },
     {
       label: '重做',
-      icon: MdRedo,
+      icon: IoArrowRedo,
       command: 'redo' as const,
       disabled: readOnly || !commandAvailability.redo,
     },
-    { label: '剪切', icon: MdContentCut, command: 'cut' as const, disabled: readOnly || !selected },
-    { label: '复制', icon: MdContentCopy, command: 'copy' as const, disabled: !selected },
-    { label: '粘贴', icon: MdContentPaste, command: 'paste' as const, disabled: readOnly },
-    { label: '全选', icon: MdSelectAll, command: 'selectAll' as const, disabled: false },
+    { label: '剪切', icon: IoCutOutline, command: 'cut' as const, disabled: readOnly || !selected },
+    { label: '复制', icon: IoCopyOutline, command: 'copy' as const, disabled: !selected },
+    { label: '粘贴', icon: IoClipboardOutline, command: 'paste' as const, disabled: readOnly },
+    { label: '全选', icon: IoCheckmarkDoneOutline, command: 'selectAll' as const, disabled: false },
   ];
 
   return createPortal(

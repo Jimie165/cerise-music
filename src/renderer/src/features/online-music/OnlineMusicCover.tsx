@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MdMusicNote } from 'react-icons/md';
+import { IoMusicalNote } from 'react-icons/io5';
 import clsx from 'clsx';
 import { resolveMediaPath } from '@/utils/mediaPath';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
@@ -90,7 +90,7 @@ export default function OnlineMusicCover({
         className,
       )}
     >
-      <MdMusicNote aria-hidden="true" className="text-5xl opacity-25" />
+      <IoMusicalNote aria-hidden="true" className="text-5xl opacity-25" />
       {current && (
         <img
           src={current.url}

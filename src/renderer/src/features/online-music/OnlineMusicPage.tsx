@@ -6,20 +6,20 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
-  MdArrowBackIosNew,
-  MdCheck,
-  MdClose,
-  MdCloudQueue,
-  MdLogin,
-  MdLogout,
-  MdLibraryMusic,
-  MdPlayArrow,
-  MdQrCodeScanner,
-  MdRefresh,
-  MdSearch,
-  MdShuffle,
-  MdTune,
-} from 'react-icons/md';
+  IoChevronBack,
+  IoCheckmark,
+  IoClose,
+  IoCloudOutline,
+  IoLogInOutline,
+  IoLogOutOutline,
+  IoLibraryOutline,
+  IoPlay,
+  IoQrCodeOutline,
+  IoRefresh,
+  IoSearch,
+  IoShuffle,
+  IoOptionsOutline,
+} from 'react-icons/io5';
 import {
   Dialog,
   DialogPanel,
@@ -111,7 +111,7 @@ function QualitySelector({
             title={qualityNames[quality]}
             className={clsx(circleButtonClass, open && 'bg-on-surface/12')}
           >
-            <MdTune />
+            <IoOptionsOutline />
           </MenuButton>
           <MenuItems
             ref={menuRef}
@@ -137,7 +137,7 @@ function QualitySelector({
                       {option.badge}
                     </span>
                   </span>
-                  {quality === option.value && <MdCheck className="text-sm shrink-0" />}
+                  {quality === option.value && <IoCheckmark className="text-sm shrink-0" />}
                 </button>
               </MenuItem>
             ))}
@@ -711,7 +711,7 @@ function PlatformPanel({
         transition={searchTransition}
         className={clsx('flex min-w-0 flex-1 items-center', pinned ? 'gap-2' : 'gap-3')}
       >
-        <MdSearch
+        <IoSearch
           aria-hidden="true"
           className={clsx('shrink-0 text-on-surface-variant', pinned ? 'text-base' : 'text-xl')}
         />
@@ -733,7 +733,7 @@ function PlatformPanel({
             onClick={() => setQuery('')}
             className="shrink-0 text-on-surface-variant"
           >
-            <MdClose />
+            <IoClose />
           </button>
         )}
         <button
@@ -780,7 +780,7 @@ function PlatformPanel({
             transition={{ duration: reducedMotion ? 0 : 0.15 }}
             className="absolute left-2 grid size-9 place-items-center rounded-full text-xl text-primary transition-colors duration-150 hover:bg-primary/10 sm:left-6 motion-reduce:transition-none"
           >
-            <MdArrowBackIosNew />
+            <IoChevronBack />
           </motion.button>
         )}
       </AnimatePresence>
@@ -817,7 +817,7 @@ function PlatformPanel({
                   }
                 />
               )}
-              <MdLibraryMusic aria-hidden="true" className="relative text-base" />
+              <IoLibraryOutline aria-hidden="true" className="relative text-base" />
               <span className="relative">播放列表</span>
             </button>
             <button
@@ -842,7 +842,7 @@ function PlatformPanel({
                   }
                 />
               )}
-              <MdSearch className="relative" />
+              <IoSearch className="relative" />
             </button>
           </motion.nav>
         )}
@@ -872,7 +872,7 @@ function PlatformPanel({
             }}
             className={clsx(circleButtonClass, playlistSearchOpen && 'bg-on-surface/12')}
           >
-            <MdSearch />
+            <IoSearch />
           </button>
         )}
         {!hasOnlineDetail && listing.kind !== 'search' && (
@@ -884,7 +884,7 @@ function PlatformPanel({
             onClick={() => void load(listing, 1, true)}
             className={circleButtonClass}
           >
-            <MdRefresh className={loading ? 'animate-spin' : undefined} />
+            <IoRefresh className={loading ? 'animate-spin' : undefined} />
           </button>
         )}
         <QualitySelector
@@ -932,7 +932,9 @@ function PlatformPanel({
                               : '未登录')}
                         </span>
                       </span>
-                      {provider === item.id && <MdCheck aria-hidden="true" className="text-lg" />}
+                      {provider === item.id && (
+                        <IoCheckmark aria-hidden="true" className="text-lg" />
+                      )}
                     </button>
                   ))}
                 </div>
@@ -954,7 +956,7 @@ function PlatformPanel({
                     }}
                     className={clsx(dropdownItemClassName, 'justify-start disabled:opacity-40')}
                   >
-                    {account?.connected ? <MdLogout /> : <MdLogin />}
+                    {account?.connected ? <IoLogOutOutline /> : <IoLogInOutline />}
                     {account?.connected
                       ? '退出当前账号'
                       : connecting
@@ -1017,11 +1019,11 @@ function PlatformPanel({
                   className="absolute top-4 right-4 p-2 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-on-surface/5 transition-colors"
                   aria-label="关闭"
                 >
-                  <MdClose className="text-xl" />
+                  <IoClose className="text-xl" />
                 </button>
 
                 <div className="size-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center text-2xl mb-3">
-                  <MdQrCodeScanner />
+                  <IoQrCodeOutline />
                 </div>
                 <DialogTitle as="h3" className="text-lg font-bold text-on-surface">
                   {login.web ? '网页授权登录' : '扫码授权登录'}
@@ -1148,7 +1150,7 @@ function PlatformPanel({
             <div className="space-y-10">
               {!account?.connected && (
                 <div className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-2xl bg-surface-container-high/40 px-6 text-center">
-                  <MdCloudQueue aria-hidden="true" className="text-4xl text-primary/70" />
+                  <IoCloudOutline aria-hidden="true" className="text-4xl text-primary/70" />
                   <h2 className="text-xl font-semibold text-on-surface">你的音乐，在这里继续</h2>
                   <p className="max-w-sm text-sm leading-6 text-on-surface-variant">
                     点击右上角头像连接音乐账号，查看自建和收藏歌单，也可以直接搜索歌曲。
@@ -1204,7 +1206,7 @@ function PlatformPanel({
                       onClick={() => void play(0, tracks.map(onlineTrackMetadata))}
                       className="flex items-center gap-2 px-6 py-2.5 bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary rounded-full hover:bg-primary/90 base-theme:dark:hover:bg-on-primary transition-all font-medium shadow-xs hover:shadow-sm active:scale-95 disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none"
                     >
-                      <MdPlayArrow className="text-2xl" />
+                      <IoPlay className="text-2xl" />
                       {playing ? '正在加载…' : '播放'}
                     </button>
                     <button
@@ -1213,7 +1215,7 @@ function PlatformPanel({
                       onClick={() => void quickPlayPlaylist(listing.playlist, true)}
                       className="flex items-center gap-2 btn-blur text-primary base-theme:bg-secondary-container base-theme:text-on-secondary-container base-theme:hover:bg-secondary-container/80 px-6 py-2.5 rounded-full font-medium transition-all hover:bg-surface-container-highest disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none"
                     >
-                      <MdShuffle className="text-xl" />
+                      <IoShuffle className="text-xl" />
                       随机播放
                     </button>
                   </div>
@@ -1230,7 +1232,7 @@ function PlatformPanel({
                     className="overflow-hidden"
                   >
                     <div className="mb-4 flex items-center gap-3 rounded-xl bg-on-surface/5 px-4 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary/30">
-                      <MdSearch aria-hidden="true" className="text-xl text-on-surface-variant" />
+                      <IoSearch aria-hidden="true" className="text-xl text-on-surface-variant" />
                       <input
                         aria-label="在歌单中搜索"
                         placeholder="在此歌单中搜索歌曲、艺人或专辑"
@@ -1250,7 +1252,7 @@ function PlatformPanel({
                         }}
                         className="text-on-surface-variant"
                       >
-                        <MdClose />
+                        <IoClose />
                       </button>
                     </div>
                   </motion.div>
@@ -1300,7 +1302,7 @@ function PlatformPanel({
             onClick={() => void load(listing, page + 1)}
             className="inline-flex items-center gap-2 px-6 py-2 rounded-full border border-black/10 dark:border-white/10 bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface transition-all disabled:opacity-40 select-none shadow-xs"
           >
-            {loading && <MdRefresh className="animate-spin text-sm" />}
+            {loading && <IoRefresh className="animate-spin text-sm" />}
             <span>{loading ? '正在加载…' : '加载更多'}</span>
           </button>
         </div>

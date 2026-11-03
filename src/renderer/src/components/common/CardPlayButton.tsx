@@ -1,4 +1,4 @@
-import { MdPlayArrow } from 'react-icons/md';
+import { IoPlay } from 'react-icons/io5';
 import CustomTooltip from '@/components/common/CustomTooltip';
 
 interface CardPlayButtonProps {
@@ -31,7 +31,7 @@ export default function CardPlayButton({
             <path d="M6 4.8c0-1.4 1.5-2.2 2.7-1.5l12 7.2a1.75 1.75 0 0 1 0 3l-12 7.2C7.5 21.4 6 20.6 6 19.2Z" />
           </svg>
         ) : (
-          <MdPlayArrow className="translate-x-0.5" />
+          <IoPlay className="translate-x-0.5" />
         )}
       </button>
     </CustomTooltip>

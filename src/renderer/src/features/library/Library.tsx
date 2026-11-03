@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import PageContainer from '@/components/layout/PageContainer';
 import SongListView from '@/features/library/components/SongListView';
 import AlbumGridView from '@/features/library/components/AlbumGridView';
-import ArtistGridView from '@/features/library/components/ArtistGridView';
+import ArtistSplitView from '@/features/library/components/ArtistSplitView';
 import LibraryToolbar from '@/features/library/components/LibraryToolbar';
 import SortMenu from '@/components/common/SortMenu';
 
@@ -158,11 +158,70 @@ export default function Library() {
     });
   };
 
+  const handlePlayAlbum = (album: AlbumData): void => {
+    addToRecent({
+      id: getAlbumMusicItemId(album.name, album.artist),
+      type: 'album',
+      title: album.name,
+      artist: album.artist,
+      description: `${album.songs.length} 首歌曲`,
+      cover: null,
+      cover_path: album.cover_path || null,
+      path: album.songs[0]?.path || '',
+      lastPlayed: Date.now(),
+      isLibraryItem: true,
+    });
+    if (album.songs.length > 0) {
+      void handlePlaySong(
+        album.songs[0],
+        0,
+        album.songs,
+        false,
+        { restartIfCurrent: true, disableShuffle: true },
+        { type: 'album_detail', name: album.name, id: album.name },
+      ).catch(console.error);
+    }
+  };
+
+  const handleShuffleAlbum = (album: AlbumData): void => {
+    if (album.songs.length > 0) {
+      void shufflePlay({
+        songs: album.songs,
+        context: { type: 'album_detail', name: album.name, id: album.name },
+      }).catch(console.error);
+    }
+  };
+
+  const handlePlayArtist = (artist: ArtistData): void => {
+    if (artist.songs.length > 0) {
+      const sorted = [...artist.songs].sort((a, b) => (b.year || 0) - (a.year || 0));
+      void handlePlaySong(
+        sorted[0],
+        0,
+        sorted,
+        true,
+        { restartIfCurrent: true, disableShuffle: true },
+        { type: 'artist_detail', name: artist.name, id: artist.name },
+      ).catch(console.error);
+    }
+  };
+
+  const handleShuffleArtist = (artist: ArtistData): void => {
+    if (artist.songs.length > 0) {
+      void shufflePlay({
+        songs: artist.songs,
+        context: { type: 'artist_detail', name: artist.name, id: artist.name },
+      }).catch(console.error);
+    }
+  };
+
   const pageTitle = activeTab === 'albums' ? '专辑' : activeTab === 'artists' ? '艺人' : '歌曲';
 
   return (
-    <PageContainer title={pageTitle}>
-      <div className="flex flex-col h-full">
+    <PageContainer
+      title={pageTitle}
+      compactHeader
+      actions={
         <LibraryToolbar
           currentTab={activeTab}
           librarySongs={librarySongs}
@@ -211,7 +270,9 @@ export default function Library() {
             }).catch(console.error);
           }}
         />
-
+      }
+    >
+      <div className="flex flex-col h-full">
         <div className="flex-1 min-h-0 relative">
           <AnimatePresence mode="wait" initial={false}>
             {activeTab === 'songs' && (
@@ -225,6 +286,7 @@ export default function Library() {
                   onOpenArtist={handleOpenArtistByName}
                   onOpenAlbum={handleOpenAlbumByName}
                   footerSpacerClassName="h-6"
+                  headerTopClassName="top-[84px]"
                 />
               </motion.div>
             )}
@@ -233,38 +295,8 @@ export default function Library() {
                 <AlbumGridView
                   albums={albums}
                   hideYear={true}
-                  onPlayAlbum={(album) => {
-                    addToRecent({
-                      id: getAlbumMusicItemId(album.name, album.artist),
-                      type: 'album',
-                      title: album.name,
-                      artist: album.artist,
-                      description: `${album.songs.length} 首歌曲`,
-                      cover: null,
-                      cover_path: album.cover_path || null,
-                      path: album.songs[0]?.path || '',
-                      lastPlayed: Date.now(),
-                      isLibraryItem: true,
-                    });
-                    if (album.songs.length > 0) {
-                      void handlePlaySong(
-                        album.songs[0],
-                        0,
-                        album.songs,
-                        false,
-                        { restartIfCurrent: true, disableShuffle: true },
-                        { type: 'album_detail', name: album.name, id: album.name },
-                      ).catch(console.error);
-                    }
-                  }}
-                  onShuffleAlbum={(album) => {
-                    if (album.songs.length > 0) {
-                      void shufflePlay({
-                        songs: album.songs,
-                        context: { type: 'album_detail', name: album.name, id: album.name },
-                      }).catch(console.error);
-                    }
-                  }}
+                  onPlayAlbum={handlePlayAlbum}
+                  onShuffleAlbum={handleShuffleAlbum}
                   onOpenAlbum={handleOpenAlbum}
                   onOpenArtist={handleOpenArtistByName}
                 />
@@ -272,32 +304,14 @@ export default function Library() {
             )}
             {activeTab === 'artists' && (
               <motion.div key="artists" {...pageMotion} className="h-full">
-                <ArtistGridView
+                <ArtistSplitView
                   artists={artists}
-                  onPlayArtist={(artist) => {
-                    if (artist.songs.length > 0) {
-                      const sorted = [...artist.songs].sort(
-                        (a, b) => (b.year || 0) - (a.year || 0),
-                      );
-                      void handlePlaySong(
-                        sorted[0],
-                        0,
-                        sorted,
-                        true,
-                        { restartIfCurrent: true, disableShuffle: true },
-                        { type: 'artist_detail', name: artist.name, id: artist.name },
-                      ).catch(console.error);
-                    }
-                  }}
-                  onShuffleArtist={(artist) => {
-                    if (artist.songs.length > 0) {
-                      void shufflePlay({
-                        songs: artist.songs,
-                        context: { type: 'artist_detail', name: artist.name, id: artist.name },
-                      }).catch(console.error);
-                    }
-                  }}
+                  onPlayArtist={handlePlayArtist}
+                  onShuffleArtist={handleShuffleArtist}
                   onOpenArtist={handleOpenArtist}
+                  onPlayAlbum={handlePlayAlbum}
+                  onShuffleAlbum={handleShuffleAlbum}
+                  onOpenAlbum={handleOpenAlbum}
                 />
               </motion.div>
             )}

@@ -1,7 +1,7 @@
 import { useThemeStore } from '@/store/useThemeStore';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { MdAdd } from 'react-icons/md';
+import { IoAdd } from 'react-icons/io5';
 import clsx from 'clsx';
 
 import { useTheme } from '@/hooks/useTheme';
@@ -111,7 +111,7 @@ export default function AppearanceSection() {
                 {isCustomColor ? (
                   <span className="pointer-events-none h-1.5 w-1.5 rounded-full bg-white" />
                 ) : (
-                  <MdAdd className="pointer-events-none text-sm text-white drop-shadow" />
+                  <IoAdd className="pointer-events-none text-sm text-white drop-shadow" />
                 )}
 
                 {/* Invisible Color Input covering the button */}

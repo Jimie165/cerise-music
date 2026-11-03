@@ -3,7 +3,7 @@ import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import MoreIcon from '@/components/common/MoreIcon';
 import { useState, useEffect } from 'react';
-import { MdCheckBox, MdCheckBoxOutlineBlank } from 'react-icons/md';
+import { IoCheckmarkCircle, IoEllipseOutline } from 'react-icons/io5';
 
 import CardPlayButton from '@/components/common/CardPlayButton';
 import CoverImage from '@/components/common/CoverImage';
@@ -158,9 +158,9 @@ export default function ArtistGridView({
                 className="size-7 rounded-full bg-white/80 dark:bg-black/65 backdrop-blur-md flex items-center justify-center transition-colors shadow-sm"
               >
                 {isSelected ? (
-                  <MdCheckBox className="selection-accent text-primary text-xl" />
+                  <IoCheckmarkCircle className="selection-accent text-primary text-xl" />
                 ) : (
-                  <MdCheckBoxOutlineBlank className="text-on-surface/75 text-xl" />
+                  <IoEllipseOutline className="text-on-surface/75 text-xl" />
                 )}
               </div>
             </div>

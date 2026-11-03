@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MdArrowBack, MdChevronRight, MdClose, MdSearch } from 'react-icons/md';
+import { IoArrowBack, IoChevronForward, IoClose, IoSearch } from 'react-icons/io5';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   lyricsProviders,
@@ -216,7 +216,7 @@ export default function OnlineLyricsSearch({
           onClick={selected ? back : onClose}
           className="grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-primary/10"
         >
-          <MdArrowBack className="h-5 w-5" />
+          <IoArrowBack className="h-5 w-5" />
         </button>
         <h3 className="flex-1 font-semibold">选择在线歌词</h3>
         <button
@@ -225,7 +225,7 @@ export default function OnlineLyricsSearch({
           onClick={onDismiss}
           className="grid h-8 w-8 place-items-center transition-colors hover:text-primary"
         >
-          <MdClose className="h-6 w-6" />
+          <IoClose className="h-6 w-6" />
         </button>
       </div>
       <AnimatePresence mode="wait" initial={false} custom={direction}>
@@ -262,7 +262,7 @@ export default function OnlineLyricsSearch({
                   aria-busy={searching}
                   className={`${button} inline-flex items-center gap-1.5 bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary transition-[background-color,box-shadow,transform] duration-150 enabled:hover:bg-primary/85 base-theme:dark:enabled:hover:bg-on-primary enabled:hover:shadow-md enabled:active:scale-[0.97] enabled:active:bg-primary/75 base-theme:dark:enabled:active:bg-primary-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transform-none`}
                 >
-                  <MdSearch className={searching ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} />
+                  <IoSearch className={searching ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} />
                   {searching ? '搜索中…' : '搜索'}
                 </button>
               </div>
@@ -326,7 +326,7 @@ export default function OnlineLyricsSearch({
                         load={load}
                       />
                     </span>
-                    <MdChevronRight />
+                    <IoChevronForward />
                   </button>
                 ))}
               </div>

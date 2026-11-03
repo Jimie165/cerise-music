@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 import type { ReactNode } from 'react';
-import { MdCheck, MdGraphicEq, MdTune } from 'react-icons/md';
+import { IoCheckmark, IoStatsChart, IoOptionsOutline } from 'react-icons/io5';
 import losslessIcon from '@/assets/lossless-icon.png';
 import type { OnlineQuality } from '@/features/online-music/types';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
@@ -32,13 +32,13 @@ export default function SongQualityFields({ value, changing, onChange }: SongQua
       value: 'default',
       label: '跟随默认音质',
       description: `当前默认：${qualityLabels[defaultQuality]}`,
-      icon: <MdTune className="text-xl" />,
+      icon: <IoOptionsOutline className="text-xl" />,
     },
     {
       value: 'standard',
       label: '标准音质',
       description: '更少流量，轻松聆听',
-      icon: <MdGraphicEq className="text-xl" />,
+      icon: <IoStatsChart className="text-xl" />,
     },
     {
       value: 'high',
@@ -91,7 +91,7 @@ export default function SongQualityFields({ value, changing, onChange }: SongQua
               : (actualQuality ?? (playingTitle ? '暂无音质信息' : '尚未播放歌曲'))}
           </p>
         </div>
-        <MdGraphicEq
+        <IoStatsChart
           aria-hidden="true"
           className={clsx(
             'shrink-0 text-2xl',
@@ -156,7 +156,7 @@ export default function SongQualityFields({ value, changing, onChange }: SongQua
                       : 'border-outline-variant',
                   )}
                 >
-                  {selected && <MdCheck className="text-sm" />}
+                  {selected && <IoCheckmark className="text-sm" />}
                 </span>
               </label>
             );

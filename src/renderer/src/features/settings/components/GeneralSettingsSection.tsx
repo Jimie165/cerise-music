@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MdRefresh } from 'react-icons/md';
+import { IoRefresh } from 'react-icons/io5';
 import clsx from 'clsx';
 import { toast } from 'react-hot-toast';
 import { SettingsGroup, SettingsRow } from '@/features/settings/components/SettingsControls';
@@ -81,7 +81,7 @@ export default function GeneralSettingsSection() {
           disabled={isRefreshingMusic}
           className="settings-control flex items-center gap-1.5 rounded-md px-3 py-1 text-[13px] font-medium text-on-surface transition-transform active:scale-[0.97] disabled:cursor-wait disabled:text-on-surface-variant"
         >
-          <MdRefresh className={clsx('text-base', isRefreshingMusic && 'animate-spin')} />
+          <IoRefresh className={clsx('text-base', isRefreshingMusic && 'animate-spin')} />
           {isRefreshingMusic ? '刷新中…' : '刷新'}
         </button>
       </SettingsRow>

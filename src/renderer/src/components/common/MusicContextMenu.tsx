@@ -1,6 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Menu, MenuButton, MenuItems, Portal } from '@headlessui/react';
-import { MdMoreHoriz } from 'react-icons/md';
+import {
+  IoEllipsisHorizontal,
+  IoPlay,
+  IoShuffle,
+  IoHeart,
+  IoHeartOutline,
+  IoTrashOutline,
+  IoInformationCircleOutline,
+  IoEllipseOutline,
+  IoPerson,
+  IoDisc,
+  IoPencil,
+  IoListOutline,
+  IoAddCircleOutline,
+} from 'react-icons/io5';
 import { MenuSurface, MenuEntries } from '@/components/common/MenuSurface';
 import MoreIcon from '@/components/common/MoreIcon';
 import CustomTooltip from '@/components/common/CustomTooltip';
@@ -8,20 +22,6 @@ import type { MenuItemData } from '@/hooks/menu/useSongOperations';
 import { useMenuDismiss, useMenuScrollLock } from '@/hooks/menu/useMenuDismiss';
 import CursorContextMenu from '@/components/common/CursorContextMenu';
 import '@/components/common/MusicContextMenu.css';
-import {
-  MdPlayArrow,
-  MdShuffle,
-  MdFavorite,
-  MdFavoriteBorder,
-  MdDelete,
-  MdInfo,
-  MdCheckBoxOutlineBlank,
-  MdPerson,
-  MdAlbum,
-  MdEdit,
-  MdPlaylistPlay,
-  MdPlaylistAdd,
-} from 'react-icons/md';
 
 export type MusicMenuType =
   | 'song'
@@ -89,23 +89,28 @@ function getMusicMenuGroups(options: MusicMenuOptions): MenuItemData[][] {
   const groups: MenuItemData[][] = [];
 
   const group1: MenuItemData[] = [];
-  if (onPlay) group1.push({ id: 'play', label: '播放', icon: MdPlayArrow, onClick: onPlay });
+  if (onPlay) group1.push({ id: 'play', label: '播放', icon: IoPlay, onClick: onPlay });
   if (onShuffle)
-    group1.push({ id: 'shuffle', label: '随机播放', icon: MdShuffle, onClick: onShuffle });
+    group1.push({ id: 'shuffle', label: '随机播放', icon: IoShuffle, onClick: onShuffle });
   if (onAddToQueue)
     group1.push({
       id: 'queue',
       label: '加入播放队列',
-      icon: MdPlaylistPlay,
+      icon: IoListOutline,
       onClick: onAddToQueue,
     });
   if (onAddToPlaylist)
-    group1.push({ id: 'add-to', label: '添加到', icon: MdPlaylistAdd, onClick: onAddToPlaylist });
+    group1.push({
+      id: 'add-to',
+      label: '添加到',
+      icon: IoAddCircleOutline,
+      onClick: onAddToPlaylist,
+    });
   if (onFavorite) {
     group1.push({
       id: 'favorite',
       label: isFavorite ? '取消喜爱' : '喜爱',
-      icon: isFavorite ? MdFavorite : MdFavoriteBorder,
+      icon: isFavorite ? IoHeart : IoHeartOutline,
       onClick: onFavorite,
     });
   }
@@ -113,12 +118,17 @@ function getMusicMenuGroups(options: MusicMenuOptions): MenuItemData[][] {
 
   const group2: MenuItemData[] = [];
   if (onShowProperties)
-    group2.push({ id: 'properties', label: '属性', icon: MdInfo, onClick: onShowProperties });
+    group2.push({
+      id: 'properties',
+      label: '属性',
+      icon: IoInformationCircleOutline,
+      onClick: onShowProperties,
+    });
   if (onShowAlbum)
-    group2.push({ id: 'album', label: '显示专辑', icon: MdAlbum, onClick: onShowAlbum });
+    group2.push({ id: 'album', label: '显示专辑', icon: IoDisc, onClick: onShowAlbum });
   if (onShowArtist)
-    group2.push({ id: 'artist', label: '显示艺人', icon: MdPerson, onClick: onShowArtist });
-  if (onEdit) group2.push({ id: 'edit', label: '编辑', icon: MdEdit, onClick: onEdit });
+    group2.push({ id: 'artist', label: '显示艺人', icon: IoPerson, onClick: onShowArtist });
+  if (onEdit) group2.push({ id: 'edit', label: '编辑', icon: IoPencil, onClick: onEdit });
   if (group2.length > 0) groups.push(group2);
 
   if (onDelete) {
@@ -126,7 +136,7 @@ function getMusicMenuGroups(options: MusicMenuOptions): MenuItemData[][] {
       {
         id: 'delete',
         label: deleteText || '删除',
-        icon: deleteIcon || MdDelete,
+        icon: deleteIcon || IoTrashOutline,
         onClick: onDelete,
         variant: deleteVariant || 'danger',
       },
@@ -138,7 +148,7 @@ function getMusicMenuGroups(options: MusicMenuOptions): MenuItemData[][] {
       {
         id: 'select',
         label: selectText || '选择',
-        icon: MdCheckBoxOutlineBlank,
+        icon: IoEllipseOutline,
         onClick: onSelect,
       },
     ]);
@@ -393,7 +403,7 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
             >
               {props.children ||
                 (variant === 'cover' ? (
-                  <MdMoreHoriz className="cover-card-menu-icon" />
+                  <IoEllipsisHorizontal className="cover-card-menu-icon" />
                 ) : (
                   <MoreIcon />
                 ))}

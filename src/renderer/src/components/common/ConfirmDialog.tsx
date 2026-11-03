@@ -2,7 +2,7 @@ import { DialogBackdrop, DialogPanel } from '@/components/common/DialogSurface';
 import { Fragment } from 'react';
 import { Dialog, Transition, TransitionChild, DialogTitle } from '@headlessui/react';
 import clsx from 'clsx';
-import { MdWarningAmber } from 'react-icons/md';
+import { IoWarningOutline } from 'react-icons/io5';
 
 interface ConfirmDialogProps {
   isOpen: boolean;
@@ -48,7 +48,7 @@ export default function ConfirmDialog({
                 <div className="flex items-center gap-3 mb-4">
                   {type === 'danger' && (
                     <div className="w-10 h-10 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center shrink-0">
-                      <MdWarningAmber className="text-2xl text-red-600 dark:text-red-400" />
+                      <IoWarningOutline className="text-2xl text-red-600 dark:text-red-400" />
                     </div>
                   )}
                   <DialogTitle

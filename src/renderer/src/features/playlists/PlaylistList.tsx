@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { MdMusicNote } from 'react-icons/md';
+import { IoMusicalNote } from 'react-icons/io5';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { getMusicItemId } from '@/utils/musicItemUtils';
 
@@ -368,6 +368,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
   return (
     <PageContainer
       title="播放列表"
+      compactHeader
       actions={<PlaylistListActions setIsCreateOpen={setIsCreateOpen} />}
     >
       {/* confirm dialog removed, handled by useSongOperations globally */}
@@ -475,7 +476,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
       {filteredPlaylists.length === 0 && !searchQuery && (
         <div className="flex flex-col items-center justify-center py-20 text-neutral-400">
           <div className="w-16 h-16 rounded-full bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center mb-4">
-            <MdMusicNote className="text-3xl" />
+            <IoMusicalNote className="text-3xl" />
           </div>
           <p className="text-base font-medium">暂无播放列表</p>
         </div>

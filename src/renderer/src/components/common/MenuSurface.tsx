@@ -8,7 +8,7 @@ export const dropdownPanelClassName =
 export const dropdownItemClassName =
   'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm text-on-surface transition-colors hover:bg-menu-hover data-focus:bg-menu-hover aria-pressed:bg-menu-highlight';
 export const dropdownTriggerClassName =
-  'flex h-10 w-10 items-center justify-center rounded-full border border-on-surface/10 backdrop-blur-md transition-[background-color,color,scale,box-shadow] duration-200 active:scale-95 motion-reduce:transition-none';
+  'flex size-8 items-center justify-center rounded-full transition-[background-color,color,scale,box-shadow] duration-200 active:scale-95 motion-reduce:transition-none';
 
 export const MenuSurface = forwardRef<
   HTMLDivElement,

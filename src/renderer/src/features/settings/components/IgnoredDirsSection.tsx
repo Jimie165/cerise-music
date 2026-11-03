@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
-import { MdClose } from 'react-icons/md';
+import { IoClose } from 'react-icons/io5';
 import clsx from 'clsx';
 import { libraryService, type ScopedIgnoredDirNames } from '@/services/libraryService';
 import CustomTooltip from '@/components/common/CustomTooltip';
@@ -136,7 +136,7 @@ export default function IgnoredDirsSection() {
                   aria-label={`移除 ${name}`}
                   className="flex h-4 w-4 items-center justify-center rounded-full text-on-surface-variant hover:bg-on-surface/10 hover:text-on-surface active:scale-90"
                 >
-                  <MdClose className="text-xs" />
+                  <IoClose className="text-xs" />
                 </button>
               </CustomTooltip>
             </div>

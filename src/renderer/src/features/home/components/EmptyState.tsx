@@ -1,4 +1,4 @@
-import { MdMusicNote, MdFolderOpen, MdCloudQueue } from 'react-icons/md';
+import { IoMusicalNote, IoFolderOpenOutline, IoCloudOutline } from 'react-icons/io5';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 
@@ -12,14 +12,12 @@ export default function EmptyState({ onOpenFolder }: EmptyStateProps) {
   const onlineEnabled = useOnlineMusicSettings((state) => state.enabled);
 
   return (
-    <div className="flex flex-col items-center justify-center rounded-[14px] border border-on-surface/[0.06] dark:border-white/[0.06] bg-surface-container/45 py-20 px-6 text-center">
-      <div className="mb-4 flex size-14 items-center justify-center rounded-[14px] bg-gradient-to-b from-[#FF4B63] to-[#FA233B] text-white shadow-md">
-        <MdMusicNote className="text-3xl" />
-      </div>
-      <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-on-surface">
+    <div className="flex flex-col items-center justify-center py-24 px-6 text-center">
+      <IoMusicalNote className="mb-3 text-[56px] text-on-surface-variant/45" aria-hidden="true" />
+      <h3 className="text-[22px] leading-7 font-bold tracking-[-0.015em] text-on-surface">
         开始聆听你的音乐
       </h3>
-      <p className="mt-1.5 max-w-sm text-[13px] leading-relaxed text-on-surface-variant">
+      <p className="mt-1.5 max-w-sm text-[15px] leading-5 text-on-surface-variant">
         添加本地音乐文件夹或探索在线曲库，最近播放的歌曲、专辑与播放列表都会显示在这里。
       </p>
       <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
@@ -27,9 +25,9 @@ export default function EmptyState({ onOpenFolder }: EmptyStateProps) {
           <button
             type="button"
             onClick={onOpenFolder}
-            className="inline-flex h-8 items-center gap-1.5 rounded-[8px] bg-primary px-3.5 text-[13px] font-semibold text-on-primary shadow-xs hover:opacity-90 active:scale-98 transition-all"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-5 text-[14px] font-semibold text-on-primary hover:opacity-90 active:scale-98 transition-all"
           >
-            <MdFolderOpen className="text-[16px]" />
+            <IoFolderOpenOutline className="text-[16px]" />
             <span>打开音乐文件夹</span>
           </button>
         )}
@@ -37,9 +35,9 @@ export default function EmptyState({ onOpenFolder }: EmptyStateProps) {
           <button
             type="button"
             onClick={() => navigate('online-music')}
-            className="inline-flex h-8 items-center gap-1.5 rounded-[8px] bg-on-surface/[0.06] dark:bg-white/[0.08] px-3.5 text-[13px] font-medium text-on-surface hover:bg-on-surface/[0.10] dark:hover:bg-white/[0.12] transition-colors"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-on-surface/[0.06] dark:bg-white/[0.08] px-5 text-[14px] font-semibold text-primary hover:bg-on-surface/[0.10] dark:hover:bg-white/[0.12] transition-colors"
           >
-            <MdCloudQueue className="text-[16px] text-primary" />
+            <IoCloudOutline className="text-[16px]" />
             <span>探索在线音乐</span>
           </button>
         )}

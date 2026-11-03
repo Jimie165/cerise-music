@@ -1,7 +1,7 @@
 import { DialogPanel, DialogBackdrop } from '@/components/common/DialogSurface';
 import { useState, useEffect } from 'react';
 import { Dialog, DialogTitle } from '@headlessui/react';
-import { MdClose } from 'react-icons/md';
+import { IoClose } from 'react-icons/io5';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { fileService } from '@/services/fileService';
 import { formatTime } from '@/utils/time';
@@ -126,7 +126,7 @@ export default function InfoDialog({
               onClick={onClose}
               className="text-on-surface-variant hover:text-on-surface transition-colors p-1 rounded-full hover:bg-on-surface/10"
             >
-              <MdClose className="text-2xl" />
+              <IoClose className="text-2xl" />
             </button>
           </div>
 

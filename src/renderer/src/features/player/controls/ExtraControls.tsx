@@ -1,12 +1,12 @@
 import MoreIcon from '@/components/common/MoreIcon';
 import { useState, useRef, useEffect } from 'react';
 import {
-  MdVolumeUp,
-  MdVolumeDown,
-  MdVolumeMute,
-  MdInfoOutline,
-  MdQueueMusic,
-} from 'react-icons/md';
+  IoVolumeHigh,
+  IoVolumeLow,
+  IoVolumeMute,
+  IoInformationCircleOutline,
+  IoListOutline,
+} from 'react-icons/io5';
 import clsx from 'clsx';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import VolumePopup from '@/components/common/VolumePopup';
@@ -83,8 +83,8 @@ export default function ExtraControls({
   }, []);
 
   const utilityButtonClass =
-    'grid h-8 w-8 place-items-center rounded-full text-neutral-600 transition-colors hover:bg-black/5 hover:text-neutral-900 dark:text-white/64 dark:hover:bg-white/10 dark:hover:text-white/90';
-  const volumeIconClass = clsx('text-xl', showVolumePopup && 'text-primary');
+    'grid h-7 w-6 place-items-center rounded-[4px] text-on-surface-variant transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary';
+  const volumeIconClass = 'text-[18px]';
   const queueButton = (
     <CustomTooltip text="播放队列">
       <button
@@ -96,12 +96,9 @@ export default function ExtraControls({
         aria-label="播放队列"
         aria-expanded={isQueueOpen}
         aria-controls="content-play-queue"
-        className={clsx(
-          utilityButtonClass,
-          isQueueOpen && 'bg-primary/10 text-primary dark:bg-primary/15 dark:text-primary',
-        )}
+        className={clsx(utilityButtonClass, isQueueOpen && 'text-primary hover:text-primary')}
       >
-        <MdQueueMusic className={clsx('text-xl', isQueueOpen && 'text-primary')} />
+        <IoListOutline className="text-[18px]" />
       </button>
     </CustomTooltip>
   );
@@ -117,17 +114,16 @@ export default function ExtraControls({
               setShowVolumePopup((value) => !value);
               if (mode === 'full') setShowCompactMenu(false);
             }}
+            aria-label="音量"
             className={clsx(
               utilityButtonClass,
-              showVolumePopup
-                ? 'bg-primary/10 text-primary dark:bg-primary/15 dark:text-primary'
-                : '',
+              showVolumePopup && 'text-primary hover:text-primary',
             )}
           >
             {(() => {
-              if (localVolume === 0) return <MdVolumeMute className={volumeIconClass} />;
-              if (localVolume <= 50) return <MdVolumeDown className={volumeIconClass} />;
-              return <MdVolumeUp className={volumeIconClass} />;
+              if (localVolume === 0) return <IoVolumeMute className={volumeIconClass} />;
+              if (localVolume <= 50) return <IoVolumeLow className={volumeIconClass} />;
+              return <IoVolumeHigh className={volumeIconClass} />;
             })()}
           </button>
         </CustomTooltip>
@@ -139,17 +135,18 @@ export default function ExtraControls({
             onInfoClick();
             closeCompactMenu();
           }}
-          className={clsx(utilityButtonClass, 'text-neutral-500 dark:text-white/58')}
+          aria-label="属性"
+          className={utilityButtonClass}
         >
-          <MdInfoOutline className="text-xl" />
+          <IoInformationCircleOutline className="text-[18px]" />
         </button>
       </CustomTooltip>
     </>
   );
 
   return (
-    <div className="relative flex min-w-0 items-center justify-end gap-1" ref={compactRef}>
-      <div className={clsx('items-center justify-end gap-1', mode === 'full' ? 'flex' : 'hidden')}>
+    <div className="relative flex min-w-0 items-center justify-end gap-2" ref={compactRef}>
+      <div className={clsx('items-center justify-end gap-2', mode === 'full' ? 'flex' : 'hidden')}>
         {controls}
       </div>
 
@@ -157,7 +154,8 @@ export default function ExtraControls({
         <CustomTooltip text="更多" disabled={showCompactMenu}>
           <button
             onClick={toggleCompactMenu}
-            className={clsx(utilityButtonClass, showCompactMenu && 'bg-black/5 dark:bg-white/10')}
+            aria-label="更多"
+            className={clsx(utilityButtonClass, showCompactMenu && 'text-on-surface')}
           >
             <MoreIcon />
           </button>
@@ -165,7 +163,7 @@ export default function ExtraControls({
       </div>
 
       {showCompactMenu && (
-        <div className="content-player-shell isolate absolute right-0 bottom-11 z-30 flex items-center gap-1 rounded-full px-2 py-1.5">
+        <div className="content-player-shell isolate absolute right-0 bottom-10 z-30 flex items-center gap-2 rounded-full px-3 py-1.5">
           <LiquidGlassSurface
             radius={Infinity}
             refraction={18}

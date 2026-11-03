@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import clsx from 'clsx';
-import { MdFolder, MdCheckBox, MdCheckBoxOutlineBlank, MdFavorite } from 'react-icons/md';
+import { IoFolder, IoCheckmarkCircle, IoEllipseOutline, IoHeart } from 'react-icons/io5';
 import PageContainer from '@/components/layout/PageContainer';
 import OpenFileMenu from '@/features/home/components/OpenFileMenu';
 import EmptyState from '@/features/home/components/EmptyState';
@@ -17,9 +17,7 @@ import PlaylistCoverCollage from '@/components/common/PlaylistCoverCollage';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import { useRecentPlayback } from '@/features/home/hooks/useRecentPlayback';
-import { useMainContentWidth } from '@/hooks/useMainContentWidth';
-import { getSparseGridBreakpoints, getSparseGridStyle } from '@/utils/gridLayout';
-import VirtualizedGrid from '@/components/common/VirtualizedGrid';
+import HorizontalShelf from '@/components/common/HorizontalShelf';
 
 function PlaylistGridCover({ item }: { item: RecentItem }) {
   const [coverPaths, setCoverPaths] = useState<string[]>([]);
@@ -47,9 +45,6 @@ function PlaylistGridCover({ item }: { item: RecentItem }) {
 
 export default function MusicGrid() {
   const { recentHistory } = useLibraryStore();
-  const mainContentWidth = useMainContentWidth(
-    getSparseGridBreakpoints(recentHistory.length, 'cover'),
-  );
   const recentCoverSongs = useMemo(
     () =>
       new Map<string, SongMetadata>(
@@ -103,6 +98,7 @@ export default function MusicGrid() {
   return (
     <PageContainer
       title="主页"
+      headerDivider={false}
       actions={
         <OpenFileMenu
           onOpenFile={() => {
@@ -115,8 +111,8 @@ export default function MusicGrid() {
       }
     >
       <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-[17px] font-bold leading-[1.29] tracking-[-0.015em] text-on-surface">
+        <div className="mb-1 flex items-center justify-between">
+          <h2 className="text-[17px] font-bold leading-[22px] tracking-[-0.015em] text-on-surface">
             最近播放
           </h2>
         </div>
@@ -131,12 +127,8 @@ export default function MusicGrid() {
             }}
           />
         ) : (
-          <VirtualizedGrid
-            data={recentHistory}
-            itemKey={(_index, item) => item.id}
-            listClassName="grid content-grid-cover gap-x-5 gap-y-6"
-            listStyle={getSparseGridStyle(mainContentWidth, recentHistory.length, 20, 'cover')}
-            itemContent={(_index, item) => {
+          <HorizontalShelf label="最近播放" className="home-recent-shelf">
+            {recentHistory.map((item) => {
               const isSelected = selectedIds.has(item.id);
               const description = `${item.description}${item.album ? ` · ${item.album}` : ''}`;
 
@@ -157,11 +149,11 @@ export default function MusicGrid() {
                     )}
                   >
                     {item.type === 'folder' ? (
-                      <MdFolder className="text-5xl text-primary/75" />
+                      <IoFolder className="text-5xl text-primary/75" />
                     ) : item.type === 'playlist' ? (
                       item.id === 'playlist:favorites' ? (
                         <div className="w-full h-full bg-linear-to-br from-[#FF4B63] to-[#D60017] flex items-center justify-center">
-                          <MdFavorite className="text-5xl text-white drop-shadow-sm" />
+                          <IoHeart className="text-5xl text-white drop-shadow-sm" />
                         </div>
                       ) : item.cover_path ? (
                         <CoverImage src={item.cover_path} className="w-full h-full" />
@@ -191,9 +183,9 @@ export default function MusicGrid() {
                           className="size-6 rounded-md bg-white/80 dark:bg-black/65 backdrop-blur-md flex items-center justify-center transition-colors"
                         >
                           {isSelected ? (
-                            <MdCheckBox className="selection-accent text-primary text-xl" />
+                            <IoCheckmarkCircle className="selection-accent text-primary text-xl" />
                           ) : (
-                            <MdCheckBoxOutlineBlank className="text-on-surface/75 text-xl" />
+                            <IoEllipseOutline className="text-on-surface/75 text-xl" />
                           )}
                         </div>
                       </div>
@@ -255,8 +247,8 @@ export default function MusicGrid() {
                   </div>
                 </div>
               );
-            }}
-          />
+            })}
+          </HorizontalShelf>
         )}
 
         {contextMenu && (

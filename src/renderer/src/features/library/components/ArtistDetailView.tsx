@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import { useScrollViewport } from '@/hooks/useScrollViewport';
 import { useViewportOverscan } from '@/hooks/useViewportOverscan';
-import { MdPlayArrow, MdShuffle, MdPerson } from 'react-icons/md';
+import { IoPlay, IoShuffle, IoPerson } from 'react-icons/io5';
 import { AnimatePresence, motion } from 'framer-motion';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import CoverImage from '@/components/common/CoverImage';
@@ -185,7 +185,7 @@ export default function ArtistDetailView({
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-on-surface-variant/40">
-                  <MdPerson className="text-6xl" />
+                  <IoPerson className="text-6xl" />
                 </div>
               )}
               <div className="absolute inset-0 bg-[#333333]/30 opacity-0 group-hover:opacity-100 transition-opacity duration-100 ease-in flex items-center justify-center">
@@ -273,7 +273,7 @@ export default function ArtistDetailView({
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center text-on-surface-variant/40">
-              <MdPerson className="text-6xl" />
+              <IoPerson className="text-6xl" />
             </div>
           )}
         </SharedCover>
@@ -301,16 +301,16 @@ export default function ArtistDetailView({
                   onPlaySong(sortedSongs[0], 0, { restartIfCurrent: true, disableShuffle: true });
                 }
               }}
-              className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 rounded-[6px] bg-primary hover:opacity-90 text-on-primary text-[13px] font-semibold transition-all active:scale-97"
+              className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 rounded-full bg-primary hover:opacity-90 text-on-primary text-[14px] font-semibold transition-all active:scale-97"
             >
-              <MdPlayArrow className="text-[18px]" />
+              <IoPlay className="text-[18px]" />
               <span>播放</span>
             </button>
             <button
               onClick={onShuffle}
-              className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 rounded-[6px] bg-primary hover:opacity-90 text-on-primary text-[13px] font-semibold transition-all active:scale-97"
+              className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 rounded-full bg-primary hover:opacity-90 text-on-primary text-[14px] font-semibold transition-all active:scale-97"
             >
-              <MdShuffle className="text-[16px]" />
+              <IoShuffle className="text-[16px]" />
               <span>随机播放</span>
             </button>
           </div>

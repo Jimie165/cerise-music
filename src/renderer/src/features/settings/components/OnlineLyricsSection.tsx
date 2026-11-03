@@ -16,7 +16,7 @@ import {
 } from '@dnd-kit/sortable';
 import { restrictToParentElement, restrictToVerticalAxis } from '@dnd-kit/modifiers';
 import { CSS } from '@dnd-kit/utilities';
-import { MdMenu } from 'react-icons/md';
+import { IoMenu } from 'react-icons/io5';
 import {
   SettingsGroup,
   SettingsRow,
@@ -50,7 +50,7 @@ function SourceRow({ id, label, index }: { id: string; label: string; index: num
           aria-label={`拖动调整${label}优先级`}
           className="cursor-grab touch-none rounded-md p-2 text-on-surface-variant transition-colors hover:bg-on-surface/10 active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-primary"
         >
-          <MdMenu className="text-xl" />
+          <IoMenu className="text-xl" />
         </button>
       </SettingsRow>
     </div>

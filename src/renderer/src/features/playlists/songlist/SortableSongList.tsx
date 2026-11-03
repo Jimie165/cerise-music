@@ -1,7 +1,7 @@
 import { useState, useEffect, memo, useMemo, useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MdAccessTime } from 'react-icons/md';
+import { IoTimeOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 import { Virtuoso } from 'react-virtuoso';
 import type { SongMetadata } from '@/types';
@@ -359,7 +359,7 @@ export default function SortableSongList({
         {renderHeaderCell('标题')}
         {!shouldHideArtist && renderHeaderCell('艺人')}
         {!shouldHideAlbum && renderHeaderCell('专辑')}
-        {renderHeaderCell(<MdAccessTime className="text-base inline" />, 'pr-2', true)}
+        {renderHeaderCell(<IoTimeOutline className="text-base inline" />, 'pr-2', true)}
         <div></div>
       </div>
 

@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { MdShuffle } from 'react-icons/md';
+import { IoShuffle } from 'react-icons/io5';
 import type { SongMetadata } from '@/types';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import type { ArtistData } from '@/features/library/components/ArtistGridView';
+import CustomTooltip from '@/components/common/CustomTooltip';
 
 interface LibraryToolbarProps {
   currentTab: 'songs' | 'albums' | 'artists';
@@ -22,9 +23,11 @@ export default function LibraryToolbar({
   sortControl,
 }: LibraryToolbarProps) {
   return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <div className="ml-auto flex items-center gap-2">
+    <>
+      <CustomTooltip text="随机播放" placement="bottom">
         <button
+          type="button"
+          aria-label="随机播放"
           onClick={() => {
             let songsToPlay: SongMetadata[] = [];
             if (currentTab === 'songs') {
@@ -39,13 +42,12 @@ export default function LibraryToolbar({
               onShufflePlay(songsToPlay);
             }
           }}
-          className="flex h-8 items-center gap-1.5 px-4 rounded-[6px] bg-primary hover:opacity-90 text-on-primary font-semibold text-[13px] transition-all active:scale-97"
+          className="flex size-8 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-menu-hover hover:text-on-surface active:scale-95"
         >
-          <MdShuffle className="text-[16px]" />
-          随机播放
+          <IoShuffle className="text-[18px]" />
         </button>
-        {sortControl}
-      </div>
-    </div>
+      </CustomTooltip>
+      {sortControl}
+    </>
   );
 }

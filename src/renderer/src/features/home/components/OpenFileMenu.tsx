@@ -1,5 +1,5 @@
 import { Menu, MenuButton, MenuItems, MenuItem } from '@headlessui/react';
-import { MdFileOpen, MdFolderOpen, MdKeyboardArrowDown } from 'react-icons/md';
+import { IoDocumentOutline, IoFolderOpenOutline, IoChevronDown } from 'react-icons/io5';
 import clsx from 'clsx';
 import { useRef } from 'react';
 import MenuDismiss from '@/components/common/MenuDismiss';
@@ -25,7 +25,7 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
           <MenuDismiss open={open} menuRef={menuRef} triggerRef={triggerRef} onClose={close} />
           <div
             className={clsx(
-              'inline-flex h-8 items-stretch overflow-hidden rounded-[8px] border border-on-surface/[0.08] dark:border-white/[0.10] text-on-surface transition-colors duration-150',
+              'inline-flex h-8 items-stretch overflow-hidden rounded-full text-on-surface transition-colors duration-150',
               open
                 ? 'bg-on-surface/[0.10] dark:bg-white/[0.14]'
                 : 'bg-on-surface/[0.05] dark:bg-white/[0.07] hover:bg-on-surface/[0.08] dark:hover:bg-white/[0.10]',
@@ -35,9 +35,9 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
               disabled={disabled}
               type="button"
               onClick={onOpenFile}
-              className="inline-flex items-center gap-1.5 px-3 text-[13px] font-medium transition-colors hover:bg-on-surface/[0.04] focus:outline-none"
+              className="inline-flex items-center gap-1.5 pl-3.5 pr-3 text-[13px] font-semibold transition-colors hover:bg-on-surface/[0.04] focus:outline-none"
             >
-              <MdFileOpen className="text-[16px] text-primary" aria-hidden="true" />
+              <IoDocumentOutline className="text-[16px] text-primary" aria-hidden="true" />
               <span>打开</span>
             </button>
 
@@ -50,9 +50,9 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
               disabled={disabled}
               ref={triggerRef}
               aria-label="选择打开方式"
-              className="group grid w-7 place-items-center text-on-surface-variant transition-colors hover:bg-on-surface/[0.04] hover:text-on-surface focus:outline-none"
+              className="group grid w-8 place-items-center pr-0.5 text-on-surface-variant transition-colors hover:bg-on-surface/[0.04] hover:text-on-surface focus:outline-none"
             >
-              <MdKeyboardArrowDown
+              <IoChevronDown
                 className={clsx(
                   'text-[18px] transition-transform duration-200 ease-out',
                   open && 'rotate-180',
@@ -75,7 +75,7 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
                 onClick={onOpenFile}
                 className="group flex w-full items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-menu-hover data-focus:bg-menu-hover"
               >
-                <MdFileOpen className="text-[16px] text-primary" aria-hidden="true" />
+                <IoDocumentOutline className="text-[16px] text-primary" aria-hidden="true" />
                 <span className="font-medium">打开音乐文件</span>
               </button>
             </MenuItem>
@@ -86,7 +86,7 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
                 onClick={onOpenFolder}
                 className="group flex w-full items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-menu-hover data-focus:bg-menu-hover"
               >
-                <MdFolderOpen className="text-[16px] text-primary" aria-hidden="true" />
+                <IoFolderOpenOutline className="text-[16px] text-primary" aria-hidden="true" />
                 <span className="font-medium">打开音乐文件夹</span>
               </button>
             </MenuItem>
