@@ -3,6 +3,7 @@ import { listenDesktopEvent } from '@/services/eventService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
+import toast from 'react-hot-toast';
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -22,12 +23,19 @@ export function useGlobalEvents() {
 
     const setupListeners = async () => {
       try {
-        unlistenLibrary = await listenDesktopEvent('library_scan_complete', () => {
-          if (disposed) return;
-          void refreshFavorites().catch(console.error);
-          void refreshRecentHistory().catch(console.error);
-          triggerLibraryUpdate();
-        });
+        unlistenLibrary = await listenDesktopEvent<{ failed: number }>(
+          'library_scan_complete',
+          ({ payload }) => {
+            if (disposed) return;
+            if (payload.failed > 0)
+              toast.error(`扫描完成，${payload.failed} 个文件或目录读取失败`, {
+                id: 'library-scan-errors',
+              });
+            void refreshFavorites().catch(console.error);
+            void refreshRecentHistory().catch(console.error);
+            triggerLibraryUpdate();
+          },
+        );
         if (disposed) {
           unlistenLibrary();
         }

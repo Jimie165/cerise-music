@@ -41,15 +41,15 @@ export function refreshFailedOnlineCovers(): void {
 }
 
 export function getAppDataDir(): Promise<string> {
-  return Promise.resolve('');
+  return window.cerise.local.directories().then((directories) => directories.data);
 }
 
 export function getAppCacheDir(): Promise<string> {
-  return Promise.resolve('');
+  return window.cerise.local.directories().then((directories) => directories.cache);
 }
 
 export function resolveLocalPath(relativePath: string): Promise<string | null> {
-  return Promise.resolve(relativePath || null);
+  return relativePath ? window.cerise.local.resourceUrl(relativePath) : Promise.resolve(null);
 }
 
 export function resolveMediaPath(path: string | null | undefined): Promise<string | null> {
@@ -60,15 +60,11 @@ export function resolveMediaPath(path: string | null | undefined): Promise<strin
     path.startsWith('blob:') ||
     path.startsWith('http:') ||
     path.startsWith('https:') ||
-    path.startsWith('file:') ||
-    path.startsWith('asset:')
+    path.startsWith('cerise-resource:')
   ) {
     return Promise.resolve(path);
   }
-  const normalized = path.replace(/\\/g, '/');
-  return Promise.resolve(
-    normalized.startsWith('/') ? `file://${normalized}` : `file:///${normalized}`,
-  );
+  return window.cerise.local.resourceUrl(path);
 }
 
 export function resolveCover(song: SongMetadata): Promise<string | null> {

@@ -1,6 +1,8 @@
+# MSVC STL filesystem uses valid combined bit flags which trigger EnumCastOutOfRange.
 Checks: >-
   -*,
   clang-analyzer-*,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
   bugprone-assert-side-effect,
   bugprone-dangling-handle,
   bugprone-exception-escape,

@@ -1,5 +1,7 @@
+import { invokeLocal } from '@/services/localService';
 import type { LibraryFolder, Playlist, SongMetadata } from '@/types';
 import type { SortKey, SortOrder } from '@/utils/songSort';
+import { sortSongs } from '@/utils/songSort';
 
 export interface UpdateSongDetailsRequest {
   id: number;
@@ -64,113 +66,81 @@ export interface ScopedIgnoredDirNames {
 }
 
 export const libraryService = {
-  getFolders: (): Promise<LibraryFolder[]> => Promise.resolve([]),
-
-  addFolder: (_folder: string): Promise<AddLibraryFolderResult> =>
-    Promise.resolve({ songs: [], existing_folder: false, excluded_songs: [] }),
-
-  removeFolder: (_folder: string): Promise<LibraryFolder[]> => Promise.resolve([]),
-
-  scanLibrary: (_forceRestore = false): Promise<SongMetadata[]> => Promise.resolve([]),
-
-  refreshLibrary: (): Promise<SongMetadata[]> => Promise.resolve([]),
-
-  getIgnoredDirNames: (): Promise<string[]> => Promise.resolve([]),
-
-  setIgnoredDirNames: (names: string[]): Promise<string[]> => Promise.resolve(names),
-
+  importLegacy: (path: string): Promise<{ songs: number; playlists: number; folders: number }> =>
+    invokeLocal('library.importLegacy', { path }),
+  getFolders: (): Promise<LibraryFolder[]> => invokeLocal('library.getFolders', {}),
+  addFolder: (folder: string): Promise<AddLibraryFolderResult> =>
+    invokeLocal('library.addFolder', { folder }),
+  removeFolder: (folder: string): Promise<LibraryFolder[]> =>
+    invokeLocal('library.removeFolder', { folder }),
+  scanLibrary: (forceRestore = false): Promise<SongMetadata[]> =>
+    invokeLocal('library.scanLibrary', { forceRestore }),
+  refreshLibrary: (): Promise<SongMetadata[]> => invokeLocal('library.refreshLibrary', {}),
+  getIgnoredDirNames: (): Promise<string[]> => invokeLocal('library.getIgnoredDirNames', {}),
+  setIgnoredDirNames: (names: string[]): Promise<string[]> =>
+    invokeLocal('library.setIgnoredDirNames', { names }),
   getScopedIgnoredDirNames: (): Promise<ScopedIgnoredDirNames> =>
-    Promise.resolve({ common: [], music: [] }),
-
+    invokeLocal('library.getScopedIgnoredDirNames', {}),
   setScopedIgnoredDirNames: (names: ScopedIgnoredDirNames): Promise<ScopedIgnoredDirNames> =>
-    Promise.resolve(names),
-
-  getLibrarySongs: (): Promise<SongMetadata[]> => Promise.resolve([]),
-
-  getArchivedSongs: (): Promise<SongMetadata[]> => Promise.resolve([]),
-
-  search: (_query: string): Promise<SongMetadata[]> => Promise.resolve([]),
-
-  deleteSong: (_id: number): Promise<void> => Promise.resolve(),
-
-  restoreSong: (_id: number): Promise<void> => Promise.resolve(),
-
-  restoreExcludedSongs: (_ids: number[]): Promise<RestoreExcludedSongsResult> =>
-    Promise.resolve({ songs: [], restored_count: 0, missing_count: 0 }),
-
+    invokeLocal('library.setScopedIgnoredDirNames', { names }),
+  getLibrarySongs: (): Promise<SongMetadata[]> => invokeLocal('library.getLibrarySongs', {}),
+  getArchivedSongs: (): Promise<SongMetadata[]> => invokeLocal('library.getArchivedSongs', {}),
+  search: (query: string): Promise<SongMetadata[]> => invokeLocal('library.search', { query }),
+  deleteSong: (id: number): Promise<void> => invokeLocal('library.deleteSong', { id }),
+  restoreSong: (id: number): Promise<void> => invokeLocal('library.restoreSong', { id }),
+  restoreExcludedSongs: (ids: number[]): Promise<RestoreExcludedSongsResult> =>
+    invokeLocal('library.restoreExcludedSongs', { ids }),
   updateSongDetails: (request: UpdateSongDetailsRequest): Promise<SongMetadata> =>
-    Promise.resolve({
-      id: request.id,
-      title: request.title,
-      artist: request.artist,
-      album: request.album,
-      duration: 0,
-      lyrics_offset_ms: request.lyrics_offset_ms,
-    }),
-
-  updateAlbumDetails: (_request: UpdateAlbumDetailsRequest): Promise<SongMetadata[]> =>
-    Promise.resolve([]),
-
-  batchDeleteSongs: (_ids: number[]): Promise<void> => Promise.resolve(),
-
-  toggleFavorite: (_songId: number): Promise<boolean> => Promise.resolve(false),
-
-  batchToggleFavorite: (_ids: number[], _isFavorite: boolean): Promise<void> => Promise.resolve(),
-
-  getFavorites: (_sortOrder?: 'asc' | 'desc'): Promise<SongMetadata[]> => Promise.resolve([]),
-
-  incrementPlayCount: (_songId: number): Promise<void> => Promise.resolve(),
-
-  getPlaylists: (): Promise<Playlist[]> => Promise.resolve([]),
-
+    invokeLocal('library.updateSongDetails', { request }),
+  updateAlbumDetails: (request: UpdateAlbumDetailsRequest): Promise<SongMetadata[]> =>
+    invokeLocal('library.updateAlbumDetails', { request }),
+  batchDeleteSongs: (ids: number[]): Promise<void> =>
+    invokeLocal('library.batchDeleteSongs', { ids }),
+  toggleFavorite: (id: number): Promise<boolean> => invokeLocal('library.toggleFavorite', { id }),
+  batchToggleFavorite: (ids: number[], isFavorite: boolean): Promise<void> =>
+    invokeLocal('library.batchToggleFavorite', { ids, isFavorite }),
+  getFavorites: (sortOrder: 'asc' | 'desc' = 'asc'): Promise<SongMetadata[]> =>
+    invokeLocal('library.getFavorites', { sortOrder }),
+  incrementPlayCount: (id: number): Promise<void> =>
+    invokeLocal('library.incrementPlayCount', { id }),
+  getPlaylists: (): Promise<Playlist[]> => invokeLocal('library.getPlaylists', {}),
   createPlaylist: (name: string): Promise<Playlist> =>
-    Promise.resolve({
-      id: Date.now(),
-      name,
-      cover_path: null,
-      description: null,
-      song_count: 0,
-      last_played_at: null,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }),
-
-  deletePlaylist: (_id: number): Promise<void> => Promise.resolve(),
-
-  renamePlaylist: (_id: number, _name: string): Promise<void> => Promise.resolve(),
-
-  addToPlaylist: (_playlistId: number, _songId: number): Promise<void> => Promise.resolve(),
-
-  batchAddToPlaylist: (_playlistId: number, _songIds: number[]): Promise<void> => Promise.resolve(),
-
-  removeFromPlaylist: (_playlistId: number, _songId: number): Promise<void> => Promise.resolve(),
-
-  batchRemoveFromPlaylist: (_playlistId: number, _songIds: number[]): Promise<void> =>
-    Promise.resolve(),
-
-  batchRemovePlaylistItems: (_playlistId: number, _uniqueIds: number[]): Promise<void> =>
-    Promise.resolve(),
-
-  reorderPlaylistSongs: (_playlistId: number, _songIds: number[]): Promise<void> =>
-    Promise.resolve(),
-
-  updatePlaylistInfo: (_id: number, _name: string, _description?: string): Promise<void> =>
-    Promise.resolve(),
-
-  updatePlaylistCover: (_id: number, _coverPath: string): Promise<void> => Promise.resolve(),
-
-  getPlaylistSongs: (_playlistId: number): Promise<SongMetadata[]> => Promise.resolve([]),
-
-  getPlaylistCoverPaths: (
-    _playlistId: number,
-    _settings: { sortKey: SortKey; sortOrder: SortOrder },
-  ): Promise<string[]> => Promise.resolve([]),
-
-  markPlaylistAsPlayed: (_playlistId: number): Promise<void> => Promise.resolve(),
-
-  savePlayQueue: (_songIds: number[]): Promise<void> => Promise.resolve(),
-
-  getPlayQueue: (): Promise<SongMetadata[]> => Promise.resolve([]),
-
-  clearPlayQueue: (): Promise<void> => Promise.resolve(),
+    invokeLocal('library.createPlaylist', { name }),
+  deletePlaylist: (id: number): Promise<void> => invokeLocal('library.deletePlaylist', { id }),
+  renamePlaylist: (id: number, name: string): Promise<void> =>
+    invokeLocal('library.renamePlaylist', { id, name }),
+  addToPlaylist: (playlistId: number, songId: number): Promise<void> =>
+    invokeLocal('library.addToPlaylist', { playlistId, songId }),
+  batchAddToPlaylist: (playlistId: number, songIds: number[]): Promise<void> =>
+    invokeLocal('library.batchAddToPlaylist', { playlistId, songIds }),
+  removeFromPlaylist: (playlistId: number, songId: number): Promise<void> =>
+    invokeLocal('library.removeFromPlaylist', { playlistId, songId }),
+  batchRemoveFromPlaylist: (playlistId: number, songIds: number[]): Promise<void> =>
+    invokeLocal('library.batchRemoveFromPlaylist', { playlistId, songIds }),
+  batchRemovePlaylistItems: (playlistId: number, uniqueIds: number[]): Promise<void> =>
+    invokeLocal('library.batchRemovePlaylistItems', { playlistId, uniqueIds }),
+  reorderPlaylistSongs: (playlistId: number, songIds: number[]): Promise<void> =>
+    invokeLocal('library.reorderPlaylistSongs', { playlistId, songIds }),
+  updatePlaylistInfo: (id: number, name: string, description?: string): Promise<void> =>
+    invokeLocal('library.updatePlaylistInfo', { id, name, description }),
+  updatePlaylistCover: (id: number, coverPath: string): Promise<void> =>
+    invokeLocal('library.updatePlaylistCover', { id, coverPath }),
+  getPlaylistSongs: (id: number): Promise<SongMetadata[]> =>
+    invokeLocal('library.getPlaylistSongs', { id }),
+  getPlaylistCoverPaths: async (
+    id: number,
+    settings: { sortKey: SortKey; sortOrder: SortOrder },
+  ): Promise<string[]> => {
+    const songs = await invokeLocal<SongMetadata[]>('library.getPlaylistSongs', { id });
+    const covers = sortSongs(songs, settings.sortKey, settings.sortOrder)
+      .map((song) => song.cover_path)
+      .filter((path): path is string => Boolean(path));
+    return [...new Set(covers)].slice(0, 4);
+  },
+  markPlaylistAsPlayed: (id: number): Promise<void> =>
+    invokeLocal('library.markPlaylistAsPlayed', { id }),
+  savePlayQueue: (songIds: number[]): Promise<void> =>
+    invokeLocal('library.savePlayQueue', { songIds }),
+  getPlayQueue: (): Promise<SongMetadata[]> => invokeLocal('library.getPlayQueue', {}),
+  clearPlayQueue: (): Promise<void> => invokeLocal('library.clearPlayQueue', {}),
 };

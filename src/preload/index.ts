@@ -1,7 +1,23 @@
+import type { FileDialogOptions, LocalEvent, LocalMethod } from '@shared/local-api.js';
 import { contextBridge, ipcRenderer } from 'electron';
 import type { DesktopApi } from '@shared/desktop-api.js';
 
 const api = {
+  local: {
+    invoke: (method: LocalMethod, args: Record<string, unknown>) =>
+      ipcRenderer.invoke('local:invoke', method, args),
+    openDialog: (options: FileDialogOptions) => ipcRenderer.invoke('local:dialog', options),
+    directories: () => ipcRenderer.invoke('local:directories'),
+    resourceUrl: (path: string) => ipcRenderer.invoke('local:resource', path),
+    onEvent: (callback: (event: LocalEvent) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, event: LocalEvent): void =>
+        callback(event);
+      ipcRenderer.on('local:event', listener);
+      return () => {
+        ipcRenderer.removeListener('local:event', listener);
+      };
+    },
+  },
   windowControls: {
     minimize: () => ipcRenderer.invoke('window:minimize'),
     toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),

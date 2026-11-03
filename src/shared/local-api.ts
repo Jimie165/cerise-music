@@ -1,0 +1,72 @@
+export const LOCAL_METHODS = [
+  'file.metadata',
+  'file.originalMetadata',
+  'file.readFolder',
+  'file.readText',
+  'audio.beginLoad',
+  'audio.load',
+  'audio.play',
+  'audio.pause',
+  'audio.resume',
+  'audio.stop',
+  'audio.seek',
+  'audio.snapshot',
+  'audio.setVolume',
+  'audio.outputs',
+  'audio.output',
+  'audio.setOutput',
+  'audio.setReactive',
+  'audio.lyrics',
+  'library.importLegacy',
+  'library.getFolders',
+  'library.addFolder',
+  'library.removeFolder',
+  'library.scanLibrary',
+  'library.refreshLibrary',
+  'library.getIgnoredDirNames',
+  'library.setIgnoredDirNames',
+  'library.getScopedIgnoredDirNames',
+  'library.setScopedIgnoredDirNames',
+  'library.getLibrarySongs',
+  'library.getArchivedSongs',
+  'library.search',
+  'library.deleteSong',
+  'library.restoreSong',
+  'library.restoreExcludedSongs',
+  'library.updateSongDetails',
+  'library.updateAlbumDetails',
+  'library.batchDeleteSongs',
+  'library.toggleFavorite',
+  'library.batchToggleFavorite',
+  'library.getFavorites',
+  'library.incrementPlayCount',
+  'library.getPlaylists',
+  'library.createPlaylist',
+  'library.deletePlaylist',
+  'library.renamePlaylist',
+  'library.addToPlaylist',
+  'library.batchAddToPlaylist',
+  'library.removeFromPlaylist',
+  'library.batchRemoveFromPlaylist',
+  'library.batchRemovePlaylistItems',
+  'library.reorderPlaylistSongs',
+  'library.updatePlaylistInfo',
+  'library.updatePlaylistCover',
+  'library.getPlaylistSongs',
+  'library.getPlaylistCoverPaths',
+  'library.markPlaylistAsPlayed',
+  'library.savePlayQueue',
+  'library.getPlayQueue',
+  'library.clearPlayQueue',
+] as const;
+export type LocalMethod = (typeof LOCAL_METHODS)[number];
+export interface FileDialogOptions {
+  directory?: boolean;
+  multiple?: boolean;
+  filters?: { name: string; extensions: string[] }[];
+  title?: string;
+}
+export interface LocalEvent {
+  name: string;
+  payload: unknown;
+}

@@ -10,6 +10,11 @@ extraResources:
   - from: build/native/release
     to: native
     filter: ['cerise-core.exe']
+  - from: build/runtime
+    to: media-tools
+    filter: ['ffmpeg.exe', 'ffprobe.exe', 'LICENSE.txt', 'BUILD.txt']
+  - from: native/DEPENDENCIES.md
+    to: media-tools/DEPENDENCIES.md
 win:
   target:
     - target: nsis

@@ -17,8 +17,12 @@ export function listenDesktopEvent<T = unknown>(
     handler({ payload: customEvent.detail });
   };
 
+  const unlistenNative = window.cerise.local.onEvent((message) => {
+    if (message.name === event) handler({ payload: message.payload as T });
+  });
   window.addEventListener(event, listener);
   return Promise.resolve(() => {
     window.removeEventListener(event, listener);
+    unlistenNative();
   });
 }

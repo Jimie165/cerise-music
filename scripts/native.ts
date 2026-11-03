@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { copyFileSync, existsSync, readdirSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -69,6 +69,15 @@ function configureWindows(): void {
     join(studio, 'Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja'),
     searchPath,
   ].join(delimiter);
+  // Ninja must parse /showIncludes consistently even with a localized MSVC installation.
+  environment['VSLANG'] = '1033';
+  const compilerTools = environment['VCToolsInstallDir'];
+  if (
+    compilerTools &&
+    !existsSync(join(compilerTools, 'bin/Hostx64/x64/1033')) &&
+    existsSync(join(compilerTools, 'bin/Hostx64/x64/2052'))
+  )
+    environment['CERISE_MSVC_INCLUDE_PREFIX'] = '注意: 包含文件:';
 }
 
 function cppFiles(directory: string): string[] {
@@ -99,6 +108,11 @@ if (command === 'format' || command === 'format-check') {
     run(executable, [command === 'format' ? '-i' : '--dry-run', '--Werror', ...files]);
   else console.log('clang-format configuration valid; no C++ source files yet.');
 } else if (command === 'lint') {
+  if (!existsSync(join(root, 'build/deps/nlohmann/json.hpp')))
+    execFileSync(process.execPath, [join(root, 'scripts/native-deps.ts')], {
+      cwd: root,
+      stdio: 'inherit',
+    });
   const executable =
     process.env['CLANG_TIDY'] ??
     (process.platform === 'win32'
@@ -117,12 +131,25 @@ if (command === 'format' || command === 'format-check') {
     console.log('clang-tidy configuration valid; no C++ translation units yet.');
   }
 } else if (command === 'configure' || command === 'build') {
+  if (!existsSync(join(root, 'build/deps/nlohmann/json.hpp')))
+    execFileSync(process.execPath, [join(root, 'scripts/native-deps.ts')], {
+      cwd: root,
+      stdio: 'inherit',
+    });
   if (preset !== 'debug' && preset !== 'release' && preset !== 'asan')
     throw new Error('Preset must be debug, release or asan.');
   if (process.platform === 'win32') configureWindows();
   const executable = process.env['CMAKE_EXECUTABLE'] ?? 'cmake';
   run(executable, ['--preset', preset], nativeRoot);
   if (command === 'build') run(executable, ['--build', '--preset', preset], nativeRoot);
+  if (command === 'build' && preset === 'asan' && process.platform === 'win32') {
+    const tools = environment['VCToolsInstallDir'];
+    if (!tools) throw new Error('MSVC tools directory is unavailable');
+    copyFileSync(
+      join(tools, 'bin/Hostx64/x64/clang_rt.asan_dynamic-x86_64.dll'),
+      join(root, 'build/native/asan/clang_rt.asan_dynamic-x86_64.dll'),
+    );
+  }
 } else {
   throw new Error(
     'Usage: node scripts/native.ts configure|build [debug|release|asan] | lint | format|format-check [files...]',

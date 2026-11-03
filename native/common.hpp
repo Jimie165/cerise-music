@@ -1,0 +1,29 @@
+#pragma once
+#include <filesystem>
+#include <functional>
+#include <nlohmann/json.hpp>
+#include <optional>
+#include <stdexcept>
+#include <string>
+
+namespace cerise {
+using Json = nlohmann::json;
+namespace fs = std::filesystem;
+using Emit = std::function<void(std::string_view, const Json&)>;
+struct Error : std::runtime_error {
+    std::string code;
+    Error(std::string codeValue, const std::string& message)
+        : std::runtime_error(message), code(std::move(codeValue)) {}
+};
+inline fs::path path(const std::string& value) {
+    return fs::path(std::u8string(value.begin(), value.end()));
+}
+inline std::string utf8(const fs::path& value) {
+    const auto text = value.u8string();
+    return {text.begin(), text.end()};
+}
+inline void localFile(const fs::path& value) {
+    if (!value.is_absolute() || !fs::is_regular_file(value))
+        throw Error("NOT_FOUND", "Local audio file does not exist: " + utf8(value));
+}
+} // namespace cerise

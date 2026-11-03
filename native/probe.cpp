@@ -1,9 +1,22 @@
+#include "common.hpp"
+#include "server.hpp"
 #include <cstdio>
 #include <exception>
 #include <print>
 #include <string_view>
+#include <vector>
 
-auto main(int argc, char* argv[]) -> int try {
+auto wmain(int argc, wchar_t* wide[]) -> int try {
+    std::vector<std::string> arguments;
+    arguments.reserve(static_cast<std::size_t>(argc));
+    for (int i = 0; i < argc; ++i)
+        arguments.push_back(cerise::utf8(cerise::fs::path(wide[i])));
+    std::vector<char*> pointers;
+    for (auto& argument : arguments)
+        pointers.push_back(argument.data());
+    auto* argv = pointers.data();
+    if (argc > 1 && std::string_view{argv[1]} == "--serve")
+        return cerise::serve(argc, argv);
     if (argc != 2 || std::string_view{argv[1]} != "--probe") {
         std::println(stderr, "Usage: cerise-core --probe");
         return 2;

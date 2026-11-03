@@ -1,25 +1,9 @@
 import type { SongMetadata } from '@/types';
-
+import { invokeLocal } from '@/services/localService';
 export const fileService = {
-  getMetadata: (path: string): Promise<SongMetadata> =>
-    Promise.resolve({
-      path,
-      title: path.split(/[\\/]/).pop() ?? '未知标题',
-      artist: '未知艺人',
-      album: '未知专辑',
-      duration: 0,
-      cover: null,
-    }),
-
+  getMetadata: (path: string): Promise<SongMetadata> => invokeLocal('file.metadata', { path }),
   getOriginalMetadata: (path: string): Promise<SongMetadata> =>
-    Promise.resolve({
-      path,
-      title: path.split(/[\\/]/).pop() ?? '未知标题',
-      artist: '未知艺人',
-      album: '未知专辑',
-      duration: 0,
-      cover: null,
-    }),
-
-  readFolder: (_folder: string): Promise<SongMetadata[]> => Promise.resolve([]),
+    invokeLocal('file.originalMetadata', { path }),
+  readFolder: (folder: string): Promise<SongMetadata[]> =>
+    invokeLocal('file.readFolder', { folder }),
 };

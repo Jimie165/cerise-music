@@ -257,7 +257,7 @@ export default function PlaylistDetail({
     setSongs(storedOrder);
     if (id !== 'favorites') {
       try {
-        const songIds = storedOrder.map((s) => s.id!);
+        const songIds = storedOrder.map((s) => s.unique_id!);
         await libraryService.reorderPlaylistSongs(id, songIds);
         triggerLibraryUpdate();
         triggerPlaylistUpdate();

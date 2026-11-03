@@ -1,0 +1,411 @@
+#include "player.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <format>
+namespace cerise {
+namespace {
+constexpr ma_uint32 rate = 48000, channels = 2, capacity = rate * 2;
+void maChecked(ma_result result) {
+    if (result != MA_SUCCESS)
+        throw Error("OUTPUT_UNAVAILABLE", ma_result_description(result));
+}
+} // namespace
+Player::Player(fs::path tools, Emit emit, bool nullOutput)
+    : tools_(std::move(tools)), emit_(std::move(emit)), nullOutput_(nullOutput) {
+    const ma_backend backend = ma_backend_null;
+    maChecked(ma_context_init(nullOutput_ ? &backend : nullptr, nullOutput_ ? 1U : 0U, nullptr,
+                              &context_));
+    contextReady_ = true;
+    const auto result = ma_pcm_rb_init(ma_format_f32, channels, capacity, nullptr, nullptr, &ring_);
+    if (result != MA_SUCCESS) {
+        ma_context_uninit(&context_);
+        contextReady_ = false;
+        maChecked(result);
+    }
+    ringReady_ = true;
+    if (!nullOutput_) {
+        try {
+            systemMedia_ = std::make_unique<SystemMedia>(emit_);
+        } catch (const std::exception& error) {
+            emit_("smtc:error", {{"message", error.what()}});
+        }
+    }
+}
+Player::~Player() {
+    stopDecoder();
+    if (deviceReady_)
+        ma_device_uninit(&device_);
+    if (ringReady_)
+        ma_pcm_rb_uninit(&ring_);
+    if (contextReady_)
+        ma_context_uninit(&context_);
+}
+void Player::callback(ma_device* device, void* output, const void*, ma_uint32 frameCount) noexcept {
+    auto& player = *static_cast<Player*>(device->pUserData);
+    auto* samples = static_cast<float*>(output);
+    std::fill_n(samples, static_cast<std::size_t>(frameCount) * channels, 0.0F);
+    if (!player.playing_.load(std::memory_order_relaxed))
+        return;
+    ma_uint32 copied = 0;
+    double energy = 0;
+    while (copied < frameCount) {
+        ma_uint32 available = frameCount - copied;
+        void* source = nullptr;
+        if (ma_pcm_rb_acquire_read(&player.ring_, &available, &source) != MA_SUCCESS ||
+            available == 0)
+            break;
+        const auto* input = static_cast<const float*>(source);
+        const auto volume = player.volume_.load(std::memory_order_relaxed);
+        for (ma_uint32 i = 0; i < available; ++i) {
+            const auto mono = (input[i * channels] + input[i * channels + 1]) * 0.5;
+            player.lowPass_ += 0.026 * (mono - player.lowPass_);
+            energy += player.lowPass_ * player.lowPass_;
+            samples[(copied + i) * channels] = input[i * channels] * volume;
+            samples[(copied + i) * channels + 1] = input[i * channels + 1] * volume;
+        }
+        if (ma_pcm_rb_commit_read(&player.ring_, available) != MA_SUCCESS)
+            break;
+        copied += available;
+    }
+    player.frames_.fetch_add(copied, std::memory_order_relaxed);
+    const auto bass =
+        frameCount ? std::clamp(static_cast<float>(std::sqrt(energy / frameCount) * 4), 0.0F, 1.0F)
+                   : 0.0F;
+    player.bass_.store(bass, std::memory_order_relaxed);
+}
+Json Player::outputs() {
+    ma_device_info* infos = nullptr;
+    ma_uint32 count = 0;
+    maChecked(ma_context_get_devices(&context_, &infos, &count, nullptr, nullptr));
+    devices_ = Json::array();
+    deviceIds_.clear();
+    for (ma_uint32 i = 0; i < count; ++i) {
+        deviceIds_.push_back(infos[i].id);
+        const std::string name = infos[i].name;
+        const auto key = std::format("{}:{}", static_cast<unsigned>(context_.backend), name);
+        devices_.push_back(
+            {{"id", key},
+             {"name", name},
+             {"is_system_default", infos[i].isDefault != 0},
+             {"is_active", activeDevice_ ? *activeDevice_ == key : infos[i].isDefault != 0}});
+    }
+    return devices_;
+}
+void Player::createDevice() {
+    if (deviceReady_)
+        return;
+    outputs();
+    auto config = ma_device_config_init(ma_device_type_playback);
+    config.playback.format = ma_format_f32;
+    config.playback.channels = channels;
+    config.sampleRate = rate;
+    config.dataCallback = callback;
+    config.pUserData = this;
+    config.notificationCallback = [](const ma_device_notification* notification) noexcept {
+        if (notification->type == ma_device_notification_type_interruption_began)
+            static_cast<Player*>(notification->pDevice->pUserData)->unavailable_.store(true);
+    };
+    activeDevice_.reset();
+    if (preference_) {
+        for (std::size_t i = 0; i < devices_.size(); ++i)
+            if (devices_[i]["id"] == *preference_) {
+                config.playback.pDeviceID = &deviceIds_[i];
+                activeDevice_ = *preference_;
+                break;
+            }
+        if (!activeDevice_)
+            throw Error("OUTPUT_UNAVAILABLE", "Selected audio output is unavailable");
+    } else
+        for (const auto& item : devices_)
+            if (item["is_system_default"].get<bool>()) {
+                activeDevice_ = item["id"].get<std::string>();
+                break;
+            }
+    maChecked(ma_device_init(&context_, &config, &device_));
+    deviceReady_ = true;
+    const auto result = ma_device_start(&device_);
+    if (result != MA_SUCCESS) {
+        ma_device_uninit(&device_);
+        deviceReady_ = false;
+        maChecked(result);
+    }
+    unavailable_.store(false);
+    outputErrorReported_ = false;
+}
+void Player::stopDecoder() {
+    playing_.store(false);
+    // Stop the device callback before resetting the SPSC buffer or its consumer state.
+    if (deviceReady_)
+        ma_device_stop(&device_);
+    if (reader_.joinable()) {
+        reader_.request_stop();
+        if (decoder_)
+            decoder_->cancel();
+        reader_.join();
+    }
+    decoder_.reset();
+    if (ringReady_)
+        ma_pcm_rb_reset(&ring_);
+    eof_.store(false);
+    failed_.store(false);
+    failure_.clear();
+    bass_.store(0);
+    lowPass_ = 0;
+}
+void Player::startDecoder(double position) {
+    stopDecoder();
+    start_ = position;
+    frames_.store(0);
+    createDevice();
+    maChecked(ma_device_start(&device_));
+    decoder_ = std::make_unique<Child>(tools_ / L"ffmpeg.exe",
+                                       std::vector<std::string>{"-v",
+                                                                "error",
+                                                                "-nostdin",
+                                                                "-protocol_whitelist",
+                                                                "file,pipe",
+                                                                "-ss",
+                                                                std::to_string(position),
+                                                                "-i",
+                                                                path_,
+                                                                "-map",
+                                                                "0:a:0",
+                                                                "-vn",
+                                                                "-sn",
+                                                                "-dn",
+                                                                "-ac",
+                                                                "2",
+                                                                "-ar",
+                                                                "48000",
+                                                                "-f",
+                                                                "f32le",
+                                                                "pipe:1"});
+    reader_ = std::jthread([this](std::stop_token stop) {
+        try {
+            std::array<float, 8192> buffer{};
+            std::size_t carried = 0;
+            while (!stop.stop_requested()) {
+                auto* bytes = static_cast<std::byte*>(static_cast<void*>(buffer.data()));
+                const auto count = decoder_->read(bytes + carried, sizeof(buffer) - carried);
+                if (count == 0)
+                    break;
+                const auto total = count + carried;
+                const auto complete = total / (sizeof(float) * channels);
+                std::size_t offset = 0;
+                while (offset < complete && !stop.stop_requested()) {
+                    ma_uint32 available = static_cast<ma_uint32>(complete - offset);
+                    void* destination = nullptr;
+                    maChecked(ma_pcm_rb_acquire_write(&ring_, &available, &destination));
+                    if (available == 0) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                        continue;
+                    }
+                    std::memcpy(destination, buffer.data() + offset * channels,
+                                static_cast<std::size_t>(available) * channels * sizeof(float));
+                    maChecked(ma_pcm_rb_commit_write(&ring_, available));
+                    offset += available;
+                }
+                carried = total % (sizeof(float) * channels);
+                std::memmove(bytes, bytes + complete * sizeof(float) * channels, carried);
+            }
+            if (!stop.stop_requested()) {
+                if (decoder_->finish() != 0)
+                    throw Error("DECODE", decoder_->errors());
+                eof_.store(true, std::memory_order_release);
+            }
+        } catch (const std::exception& error) {
+            if (!stop.stop_requested()) {
+                failure_ = error.what();
+                failed_.store(true, std::memory_order_release);
+            }
+        }
+    });
+}
+void Player::waitForInitialBuffer() {
+    // Read a bounded initial buffer before acknowledging a load or seek.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (ma_pcm_rb_available_read(&ring_) < 2048 && !eof_.load() && !failed_.load() &&
+           std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    if (failed_.load(std::memory_order_acquire))
+        throw Error("DECODE", failure_);
+}
+Json Player::snapshot() {
+    return Json{
+        {"session_id", session_},
+        {"status", state_},
+        {"path", path_.empty() ? Json{} : Json(path_)},
+        {"position", start_ + static_cast<double>(frames_.load()) / rate},
+        {"duration", duration_ > 0 ? Json(duration_) : Json{}},
+        {"volume", volume_.load()},
+        {"buffering", playing_.load() && !eof_.load() && ma_pcm_rb_available_read(&ring_) == 0},
+        {"output_unavailable", unavailable_.load()}};
+}
+void Player::tick() {
+    if (systemMedia_) {
+        try {
+            systemMedia_->update(snapshot());
+        } catch (const std::exception& error) {
+            emit_("smtc:error", {{"message", error.what()}});
+            systemMedia_.reset();
+        }
+    }
+    if (failed_.load(std::memory_order_acquire)) {
+        playing_.store(false);
+        state_ = "paused";
+        emit_("audio:playback-error", {{"session_id", session_}, {"message", failure_}});
+        stopDecoder();
+    }
+    if (unavailable_.load() && !outputErrorReported_) {
+        outputErrorReported_ = true;
+        playing_.store(false);
+        state_ = "paused";
+        emit_("audio:output-error", {{"session_id", session_},
+                                     {"message", "Audio output was interrupted"},
+                                     {"unavailable", true}});
+        emit_("audio:state-changed", snapshot());
+    }
+    if (playing_.load() && eof_.load(std::memory_order_acquire) &&
+        ma_pcm_rb_available_read(&ring_) == 0) {
+        playing_.store(false);
+        state_ = "ended";
+        emit_("audio:state-changed", snapshot());
+        emit_("audio:ended", session_);
+    }
+    if (reactive_.load()) {
+        const auto bass = bass_.load();
+        const bool onset = bass - lastBass_ > 0.08F;
+        if (onset)
+            ++onset_;
+        lastBass_ = bass;
+        const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::system_clock::now().time_since_epoch())
+                             .count();
+        emit_("audio:low-frequency",
+              {{"generation", session_},
+               {"bass", bass},
+               {"onsets",
+                onset ? Json::array({Json{{"sequence", onset_}, {"strength", bass}, {"age_ms", 0}}})
+                      : Json::array()},
+               {"sent_at_ms", now}});
+    }
+}
+Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t loadSession) {
+    if (method == "audio.snapshot")
+        return snapshot();
+    if (method == "audio.outputs")
+        return outputs();
+    if (method == "audio.output")
+        return Json{{"preference", preference_ ? Json(*preference_) : Json{}},
+                    {"active_device", activeDevice_ ? Json(*activeDevice_) : Json{}}};
+    if (method == "audio.setOutput") {
+        const auto requested = args.at("device").is_null()
+                                   ? std::nullopt
+                                   : std::optional(args.at("device").get<std::string>());
+        outputs();
+        if (requested && std::ranges::none_of(devices_, [&](const Json& item) {
+                return item.at("id") == *requested;
+            }))
+            throw Error("OUTPUT_UNAVAILABLE", "Selected audio output is unavailable");
+        const auto previous = preference_;
+        const auto current = snapshot();
+        const bool resume = playing_.load();
+        stopDecoder();
+        if (deviceReady_) {
+            ma_device_uninit(&device_);
+            deviceReady_ = false;
+        }
+        preference_ = requested;
+        try {
+            createDevice();
+        } catch (...) {
+            preference_ = previous;
+            state_ = "paused";
+            unavailable_.store(true);
+            throw;
+        }
+        if (!path_.empty()) {
+            startDecoder(current.at("position"));
+            playing_.store(resume);
+        }
+        emit_("audio:output-changed", activeDevice_ ? Json(*activeDevice_) : Json{});
+        return nullptr;
+    }
+    if (method == "audio.setReactive") {
+        reactive_.store(args.at("enabled"));
+        return nullptr;
+    }
+    if (method == "audio.setVolume") {
+        const auto volume = args.at("volume").get<float>();
+        if (!std::isfinite(volume) || volume < 0 || volume > 1)
+            throw Error("INVALID_INPUT", "Volume must be between zero and one");
+        volume_.store(volume);
+        emit_("audio:state-changed", snapshot());
+        return nullptr;
+    }
+    if (method == "audio.stop") {
+        stopDecoder();
+        path_.clear();
+        duration_ = 0;
+        start_ = 0;
+        frames_.store(0);
+        state_ = "idle";
+        emit_("audio:state-changed", snapshot());
+        return snapshot();
+    }
+    if (method == "audio.load" || method == "audio.play") {
+        const auto file = fs::weakly_canonical(path(args.at("path")));
+        localFile(file);
+        stopDecoder();
+        session_ = loadSession;
+        path_ = utf8(file);
+        duration_ = args.value("duration", 0.0);
+        state_ = "paused";
+        if (systemMedia_ && args.contains("metadata")) {
+            try {
+                systemMedia_->metadata(args.at("metadata"));
+            } catch (const std::exception& error) {
+                emit_("smtc:error", {{"message", error.what()}});
+            }
+        }
+        startDecoder(0);
+        waitForInitialBuffer();
+        if (ma_pcm_rb_available_read(&ring_) == 0) {
+            stopDecoder();
+            throw Error("DECODE", "Audio decoder produced no samples");
+        }
+        playing_.store(method == "audio.play");
+        state_ = method == "audio.play" ? "playing" : "paused";
+        emit_("audio:state-changed", snapshot());
+        return snapshot();
+    }
+    if (path_.empty())
+        throw Error("NOT_FOUND", "No local audio is loaded");
+    if (method == "audio.pause") {
+        playing_.store(false);
+        state_ = "paused";
+    } else if (method == "audio.resume") {
+        if (state_ == "ended")
+            startDecoder(0);
+        playing_.store(true);
+        state_ = "playing";
+    } else if (method == "audio.seek") {
+        const auto position = args.at("position").get<double>();
+        if (!std::isfinite(position) || position < 0)
+            throw Error("INVALID_INPUT", "Seek position must be nonnegative");
+        const bool resume = playing_.load();
+        startDecoder(duration_ > 0 ? std::min(position, duration_) : position);
+        // Resume only with decoded audio ready, so the reported clock does not stall after seeking.
+        waitForInitialBuffer();
+        playing_.store(resume);
+        state_ = resume ? "playing" : "paused";
+        emit_("audio:state-changed", snapshot());
+        return snapshot().at("position");
+    } else
+        throw Error("UNSUPPORTED", "Unknown local audio operation");
+    emit_("audio:state-changed", snapshot());
+    return snapshot();
+}
+} // namespace cerise

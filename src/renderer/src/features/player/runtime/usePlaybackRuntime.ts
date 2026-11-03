@@ -142,6 +142,16 @@ function usePlaybackRuntime() {
       toast.error(error.message);
     });
     void register<AudioOutputError>('audio:output-error', handleAudioOutputError);
+    void register<{ message: string }>('local:unavailable', (error) => {
+      const state = usePlayerStore.getState();
+      usePlayerStore.setState({
+        isPlaying: false,
+        isAudioLoaded: false,
+        audioBuffering: false,
+        audioRetryPosition: state.currentTime,
+      });
+      toast.error(`本地音乐服务不可用：${error.message}`);
+    });
     void register<PlaybackSnapshot>('audio:state-changed', (snapshot) => {
       const state = usePlayerStore.getState();
       if (

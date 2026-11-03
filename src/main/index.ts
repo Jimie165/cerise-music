@@ -1,3 +1,5 @@
+import { setupLocalBackend } from '@main/local-backend.js';
+import type { LocalBackend } from '@main/local-backend.js';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import type { IpcMainInvokeEvent } from 'electron';
 import { probeCore } from '@main/core.js';
@@ -12,6 +14,18 @@ function senderWindow(event: IpcMainInvokeEvent): BrowserWindow {
   if (!window) throw new Error('No window for IPC sender');
   return window;
 }
+
+let localCore: LocalBackend | null = null;
+let quitting = false;
+app.on('before-quit', (event) => {
+  if (quitting || !localCore) return;
+  event.preventDefault();
+  quitting = true;
+  void localCore
+    .close()
+    .catch(console.error)
+    .finally(() => app.quit());
+});
 
 async function createWindow(): Promise<void> {
   const window = new BrowserWindow({
@@ -64,6 +78,7 @@ app
       if (event.senderFrame !== event.sender.mainFrame) throw new Error('Untrusted frame');
       return probeCore();
     });
+    localCore = await setupLocalBackend();
     await createWindow();
   })
   .catch((error: unknown) => {
