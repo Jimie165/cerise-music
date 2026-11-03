@@ -23,6 +23,7 @@ Cerise Music 是一款注重播放体验、界面设计与性能表现的现代�
 pnpm install
 
 # 启动开发服务器与桌面窗口
+pnpm native:build release
 pnpm dev
 ```
 
@@ -40,6 +41,7 @@ pnpm dev
 |                      | `pnpm native:build`         | 构建 C++ Debug 目标（首次会自动配置）        |
 |                      | `pnpm native:build release` | 构建 C++ Release 目标                        |
 |                      | `pnpm native:lint`          | 执行 clang-tidy 静态代码分析                 |
+|                      | `pnpm native:test`          | 验证已构建原生探针的协议与错误退出           |
 |                      | `pnpm native:asan`          | 构建启用 AddressSanitizer 的内存安全检测版本 |
 | **应用打包**         | `pnpm build`                | 编译 TypeScript 与打包 Electron 各入口       |
 |                      | `pnpm package:dir`          | 生成免安装的可执行程序目录                   |
@@ -66,5 +68,6 @@ scripts/            # 工程与自动化构建脚本
 
 ## 开发规范与协议
 
+- 当前界面使用示例数据，真实音频播放尚未迁移。
 - 详细开发规范与架构说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - 本项目采用 [GPL-3.0-only](LICENSE) 许可证。

@@ -7,7 +7,10 @@
       "hidden": true,
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/../build/native/${presetName}",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "Embedded"
+      }
     },
     { "name": "debug", "inherits": "base", "displayName": "Debug" },
     {

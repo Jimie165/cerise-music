@@ -1,8 +1,17 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, ipcMain } from 'electron';
+import type { IpcMainInvokeEvent } from 'electron';
+import { probeCore } from '@main/core.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const directory = fileURLToPath(new URL('.', import.meta.url));
+
+function senderWindow(event: IpcMainInvokeEvent): BrowserWindow {
+  if (event.senderFrame !== event.sender.mainFrame) throw new Error('Untrusted frame');
+  const window = BrowserWindow.fromWebContents(event.sender);
+  if (!window) throw new Error('No window for IPC sender');
+  return window;
+}
 
 async function createWindow(): Promise<void> {
   const window = new BrowserWindow({
@@ -11,7 +20,8 @@ async function createWindow(): Promise<void> {
     minWidth: 480,
     minHeight: 480,
     title: 'Cerise Music',
-    backgroundColor: '#171417',
+    frame: false,
+    backgroundColor: '#fafafa',
     show: false,
     webPreferences: {
       preload: join(directory, '../preload/index.cjs'),
@@ -20,6 +30,13 @@ async function createWindow(): Promise<void> {
       sandbox: true,
     },
   });
+
+  window.setMenu(null);
+  const notifyMaximized = (): void => {
+    window.webContents.send('window:maximized-changed', window.isMaximized());
+  };
+  window.on('maximize', notifyMaximized);
+  window.on('unmaximize', notifyMaximized);
 
   window.once('ready-to-show', () => window.show());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -34,7 +51,21 @@ async function createWindow(): Promise<void> {
 
 app
   .whenReady()
-  .then(createWindow)
+  .then(async () => {
+    ipcMain.handle('window:minimize', (event) => senderWindow(event).minimize());
+    ipcMain.handle('window:toggle-maximize', (event) => {
+      const window = senderWindow(event);
+      if (window.isMaximized()) window.unmaximize();
+      else window.maximize();
+    });
+    ipcMain.handle('window:close', (event) => senderWindow(event).close());
+    ipcMain.handle('window:is-maximized', (event) => senderWindow(event).isMaximized());
+    ipcMain.handle('core:probe', (event) => {
+      if (event.senderFrame !== event.sender.mainFrame) throw new Error('Untrusted frame');
+      return probeCore();
+    });
+    await createWindow();
+  })
   .catch((error: unknown) => {
     console.error('Unable to start Cerise Music:', error);
     app.exit(1);

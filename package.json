@@ -22,10 +22,11 @@
     "native:asan": "node scripts/native.ts build asan",
     "native:format": "node scripts/native.ts format",
     "native:format:check": "node scripts/native.ts format-check",
-    "package:dir": "pnpm build && electron-builder --dir --publish never",
-    "package:win": "pnpm build && electron-builder --win --publish never",
+    "package:dir": "pnpm native:build release && pnpm build && electron-builder --dir --publish never",
+    "package:win": "pnpm native:build release && pnpm build && electron-builder --win --publish never",
     "postinstall": "install-electron",
-    "prepare": "simple-git-hooks"
+    "prepare": "simple-git-hooks",
+    "native:test": "node --test scripts/core.test.ts"
   },
   "dependencies": {
     "react": "19.3.1",
