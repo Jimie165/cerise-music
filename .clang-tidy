@@ -1,0 +1,42 @@
+Checks: >-
+  -*,
+  clang-analyzer-*,
+  bugprone-assert-side-effect,
+  bugprone-dangling-handle,
+  bugprone-exception-escape,
+  bugprone-infinite-loop,
+  bugprone-misplaced-widening-cast,
+  bugprone-sizeof-expression,
+  bugprone-suspicious-memory-comparison,
+  bugprone-suspicious-memset-usage,
+  bugprone-unused-return-value,
+  bugprone-unused-raii,
+  bugprone-use-after-move,
+  cppcoreguidelines-avoid-non-const-global-variables,
+  cppcoreguidelines-init-variables,
+  cppcoreguidelines-narrowing-conversions,
+  cppcoreguidelines-no-malloc,
+  cppcoreguidelines-no-suspend-with-lock,
+  cppcoreguidelines-owning-memory,
+  cppcoreguidelines-pro-type-const-cast,
+  cppcoreguidelines-pro-type-cstyle-cast,
+  cppcoreguidelines-pro-type-member-init,
+  cppcoreguidelines-pro-type-reinterpret-cast,
+  cppcoreguidelines-pro-type-static-cast-downcast,
+  cppcoreguidelines-pro-type-vararg,
+  cppcoreguidelines-slicing,
+  google-readability-casting,
+  misc-const-correctness,
+  misc-throw-by-value-catch-by-reference,
+  modernize-make-shared,
+  modernize-make-unique,
+  modernize-use-nullptr,
+  modernize-use-override,
+  performance-move-const-arg,
+  performance-noexcept-move-constructor
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(^|.*[/\\])native[/\\].*'
+SystemHeaders: false
+CheckOptions:
+  bugprone-unused-return-value.CheckedReturnTypes: '^::std::expected$;^::std::optional$;^::std::error_code$;^::std::error_condition$;^::std::errc$'
+  bugprone-unused-return-value.AllowCastToVoid: false

@@ -1,0 +1,16 @@
+{
+  "editor.formatOnSave": true,
+  "editor.defaultFormatter": "oxc.oxc-vscode",
+  "editor.codeActionsOnSave": { "source.fixAll.oxc": "explicit" },
+  "[cpp]": { "editor.defaultFormatter": "ms-vscode.cpptools" },
+  "[c]": { "editor.defaultFormatter": "ms-vscode.cpptools" },
+  "C_Cpp.clang_format_style": "file",
+  "C_Cpp.codeAnalysis.clangTidy.enabled": true,
+  "C_Cpp.codeAnalysis.runAutomatically": true,
+  "cmake.sourceDirectory": "${workspaceFolder}/native",
+  "cmake.useCMakePresets": "always",
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+  "search.exclude": { "**/out": true, "**/dist": true, "**/build": true, "**/pnpm-lock.yaml": true }
+}

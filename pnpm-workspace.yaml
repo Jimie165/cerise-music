@@ -1,0 +1,9 @@
+saveExact: true
+engineStrict: true
+strictPeerDependencies: true
+allowBuilds:
+  electron: true
+  simple-git-hooks: true
+  electron-winstaller: false
+minimumReleaseAgeExclude:
+  - '@vitejs/plugin-react@6.2.1'
