@@ -1,0 +1,357 @@
+import { useMemo, useCallback } from 'react';
+import type { ElementType, ReactNode } from 'react';
+import { useLibraryStore } from '@/store/useLibraryStore';
+import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
+import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
+import { useDialogStore } from '@/store/useDialogStore';
+import { usePlayerStore } from '@/store/usePlayerStore';
+import { useNavigationStore } from '@/store/useNavigationStore';
+import { useSelectionStore } from '@/store/useSelectionStore';
+import { resolveSongsFromItems, getMusicItemType } from '@/utils/musicItemUtils';
+import type { MusicItem } from '@/utils/musicItemUtils';
+import type { SongMetadata } from '@/types';
+import {
+  handleDeleteFromLibraryAction,
+  handleDeleteOrRemoveAction,
+} from '@/hooks/menu/menuActions';
+import { filterMenuGroupsByContext } from '@/hooks/menu/useMultiSelectMenuItems';
+import { buildSongMenuGroups } from '@/hooks/menu/songMenuFactory';
+import {
+  handlePropertiesAction,
+  handleShowAlbumAction,
+  handleShowArtistAction,
+} from '@/hooks/menu/songInfoActions';
+
+export type MusicMenuContext =
+  | 'library'
+  | 'playlist'
+  | 'folder'
+  | 'recent'
+  | 'album_detail'
+  | 'artist_detail'
+  | 'playlist_list'
+  | 'queue'
+  | 'other';
+
+export interface MenuItemData {
+  id: string;
+  label: string;
+  icon: ElementType;
+  onClick: () => void;
+  variant?: 'default' | 'danger';
+  suffix?: ReactNode;
+}
+
+function hasLibraryIdentity(item: MusicItem) {
+  const record = item as unknown as Record<string, unknown>;
+  return typeof record.id === 'number' || record.isLibraryItem === true;
+}
+
+interface UseSongOperationsOptions {
+  items: MusicItem[];
+  context: MusicMenuContext;
+  playlistId?: number;
+  onPlay?: () => void;
+  onShuffle?: () => void;
+  onAddToQueue?: () => void;
+  onDelete?: () => void;
+  onDeleted?: () => void;
+  onEdit?: () => void;
+  onSelect?: () => void;
+  onShowProperties?: () => void;
+  onNavigate?: () => void;
+  hideSelect?: boolean;
+  selectText?: string;
+  isSelected?: boolean;
+}
+
+export function useSongOperations(options: UseSongOperationsOptions) {
+  const {
+    items,
+    context,
+    playlistId,
+    onSelect,
+    hideSelect = false,
+    selectText = '选择',
+    isSelected = false,
+    onPlay,
+    onShuffle,
+    onAddToQueue,
+    onDelete,
+    onDeleted,
+    onEdit,
+    onShowProperties,
+    onNavigate,
+  } = options;
+
+  const isFavorite = useLibraryStore((state) => state.isFavorite);
+  const triggerLibraryUpdate = useLibraryStore((state) => state.triggerLibraryUpdate);
+  const triggerPlaylistUpdate = useLibraryStore((state) => state.triggerPlaylistUpdate);
+  const removeFromRecent = useLibraryStore((state) => state.removeFromRecent);
+  const toggleFavorite = useLibraryStore((state) => state.toggleFavorite);
+  const { playList, shufflePlay } = usePlaybackActions();
+  const setShuffleState = usePlayerStore((s) => s.setShuffleState);
+  const isShuffling = usePlayerStore((s) => s.isShuffling);
+  const { open: openAddToPlaylist } = useAddToPlaylistStore();
+  const { openDeleteConfirm, openProperties, openEditSong } = useDialogStore();
+  const { push } = useNavigationStore();
+  const { clearSelection } = useSelectionStore();
+
+  const count = items.length;
+  const isSingle = count === 1;
+  const firstItem = items[0];
+
+  const isAllFavorited = useLibraryStore(
+    (state) => items.length > 0 && items.every((item) => state.isFavorite(item as SongMetadata)),
+  );
+
+  const handlePlay = useCallback(async () => {
+    if (onPlay) {
+      onPlay();
+      return;
+    }
+
+    const songs = await resolveSongsFromItems(items);
+    if (songs.length === 0) return;
+
+    if (isShuffling) setShuffleState(false);
+
+    await playList({
+      songs,
+      startIndex: 0,
+      options: { restartIfCurrent: true },
+    });
+  }, [items, onPlay, playList, isShuffling, setShuffleState]);
+
+  const handleShufflePlay = useCallback(async () => {
+    if (onShuffle) {
+      onShuffle();
+      return;
+    }
+    const songs = await resolveSongsFromItems(items);
+    if (songs.length === 0) return;
+
+    await shufflePlay({
+      songs,
+      options: { restartIfCurrent: true },
+    });
+  }, [items, onShuffle, shufflePlay]);
+
+  const handleAddToQueue = useCallback(async () => {
+    if (onAddToQueue) {
+      onAddToQueue();
+      return;
+    }
+    const songs = await resolveSongsFromItems(items);
+    if (songs.length === 0) return;
+
+    useLibraryStore.getState().addMultipleToNext(songs, true);
+    clearSelection();
+  }, [items, onAddToQueue, clearSelection]);
+
+  const handleAddToPlaylist = useCallback(async () => {
+    const songs = await resolveSongsFromItems(items);
+    if (songs.length > 0) {
+      openAddToPlaylist(songs);
+    }
+  }, [items, openAddToPlaylist]);
+
+  const handleFavorite = useCallback(async () => {
+    const songs = await resolveSongsFromItems(items);
+    if (songs.length === 0) return;
+
+    const allAreFav = songs.every((s) => isFavorite(s));
+    const targetIsFavorite = !allAreFav;
+
+    for (const s of songs) {
+      const currentFav = isFavorite(s);
+      if (currentFav !== targetIsFavorite) {
+        await toggleFavorite(s);
+      }
+    }
+  }, [items, isFavorite, toggleFavorite]);
+
+  const handleDeleteFromLibrary = useCallback(() => {
+    handleDeleteFromLibraryAction({
+      items,
+      count,
+      clearSelection,
+      openDeleteConfirm,
+      removeFromRecent,
+      triggerLibraryUpdate,
+      triggerPlaylistUpdate,
+      onDeleted,
+    });
+  }, [
+    items,
+    count,
+    clearSelection,
+    openDeleteConfirm,
+    removeFromRecent,
+    triggerLibraryUpdate,
+    triggerPlaylistUpdate,
+    onDeleted,
+  ]);
+
+  const handleDeleteOrRemove = useCallback(() => {
+    handleDeleteOrRemoveAction({
+      items,
+      count,
+      context,
+      playlistId,
+      onDelete,
+      clearSelection,
+      openDeleteConfirm,
+      triggerLibraryUpdate,
+      triggerPlaylistUpdate,
+      removeFromRecent,
+      handleDeleteFromLibrary,
+    });
+  }, [
+    items,
+    count,
+    context,
+    playlistId,
+    onDelete,
+    clearSelection,
+    openDeleteConfirm,
+    triggerLibraryUpdate,
+    triggerPlaylistUpdate,
+    removeFromRecent,
+    handleDeleteFromLibrary,
+  ]);
+
+  const handleShowAlbum = useCallback(async () => {
+    await handleShowAlbumAction({
+      isSingle,
+      firstItem,
+      clearSelection,
+      push,
+      onNavigate,
+    });
+  }, [isSingle, firstItem, push, clearSelection, onNavigate]);
+
+  const handleShowArtist = useCallback(() => {
+    void handleShowArtistAction({
+      isSingle,
+      firstItem,
+      clearSelection,
+      push,
+      onNavigate,
+    }).catch(console.error);
+  }, [isSingle, firstItem, push, clearSelection, onNavigate]);
+
+  const handleProperties = useCallback(async () => {
+    await handlePropertiesAction({
+      onShowProperties,
+      isSingle,
+      firstItem,
+      openProperties,
+    });
+  }, [isSingle, firstItem, openProperties, onShowProperties]);
+
+  const handleEdit = useCallback(async () => {
+    if (onEdit) {
+      onEdit();
+      return;
+    }
+    if (!isSingle || !firstItem) return;
+
+    const type = getMusicItemType(firstItem);
+    if (type !== 'song' && type !== 'file') return;
+
+    const songs = await resolveSongsFromItems([firstItem]);
+    const song = songs.find((s) => typeof s.id === 'number' || s.online);
+    if (song) openEditSong(song);
+  }, [firstItem, isSingle, onEdit, openEditSong]);
+
+  const menuItems = useMemo(() => {
+    const editType = firstItem ? getMusicItemType(firstItem) : '';
+    const canDefaultEdit =
+      isSingle &&
+      !!firstItem &&
+      (editType === 'song' || editType === 'file') &&
+      (hasLibraryIdentity(firstItem) || ('online' in firstItem && Boolean(firstItem.online)));
+    const canAddToPlaylist = items.every((i) => {
+      const t = getMusicItemType(i);
+      return hasLibraryIdentity(i) || t === 'album' || t === 'artist' || t === 'playlist';
+    });
+
+    const groups = buildSongMenuGroups({
+      items,
+      context,
+      count,
+      isSingle,
+      firstItem,
+      hideSelect,
+      selectText,
+      isSelected,
+      onSelect,
+      onEdit: onEdit ?? (canDefaultEdit ? handleEdit : undefined),
+      onShowProperties,
+      canAddToPlaylist,
+      isAllFavorited,
+      handlePlay: () => {
+        void handlePlay().catch(console.error);
+      },
+      handleShufflePlay: () => {
+        void handleShufflePlay().catch(console.error);
+      },
+      handleAddToQueue: () => {
+        void handleAddToQueue().catch(console.error);
+      },
+      handleAddToPlaylist: () => {
+        void handleAddToPlaylist().catch(console.error);
+      },
+      handleFavorite: () => {
+        void handleFavorite().catch(console.error);
+      },
+      handleProperties: () => {
+        void handleProperties().catch(console.error);
+      },
+      handleShowAlbum: () => {
+        void handleShowAlbum().catch(console.error);
+      },
+      handleShowArtist,
+      handleDeleteOrRemove,
+      handleDeleteFromLibrary,
+    });
+
+    return filterMenuGroupsByContext(groups, context, items);
+  }, [
+    handlePlay,
+    handleShufflePlay,
+    handleAddToQueue,
+    handleAddToPlaylist,
+    handleFavorite,
+    handleProperties,
+    handleShowAlbum,
+    handleShowArtist,
+    handleDeleteOrRemove,
+    handleEdit,
+    onSelect,
+    onEdit,
+    isSingle,
+    isAllFavorited,
+    firstItem,
+    context,
+    hideSelect,
+    selectText,
+    isSelected,
+    items,
+    onShowProperties,
+    count,
+    handleDeleteFromLibrary,
+  ]);
+
+  return {
+    menuItems,
+    handlePlay,
+    handleShufflePlay,
+    handleAddToQueue,
+    handleAddToPlaylist,
+    handleFavorite,
+    handleDeleteOrRemove,
+    handleProperties,
+  };
+}

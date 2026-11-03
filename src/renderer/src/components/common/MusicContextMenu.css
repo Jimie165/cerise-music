@@ -1,0 +1,4 @@
+/* Keep a hovered cover's controls visible while its portalled menu owns focus. */
+:where(.opacity-0):has([data-music-menu-open='true']) {
+  opacity: 1;
+}

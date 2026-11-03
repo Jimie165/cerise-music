@@ -1,0 +1,97 @@
+import { useNavigationStore } from '@/store/useNavigationStore';
+import {
+  isOnlineDetailTarget,
+  openOnlineDetail,
+  openOnlinePlaylist,
+} from '@/features/online-music/onlineNavigation';
+
+interface QueueContext {
+  type?: string;
+  id?: string;
+  name?: string;
+}
+
+function onlineTarget(context: QueueContext) {
+  const [provider, id, extra] = (context.id ?? '').split('/');
+  const target = { provider, id, name: context.name ?? '' };
+  return !extra && Boolean(id) && isOnlineDetailTarget(target) ? target : null;
+}
+
+export function canNavigateFromQueueContext(context?: QueueContext | null): boolean {
+  if (!context) return false;
+  const { type, id, name } = context;
+  if (type === 'online_album' || type === 'online_artist' || type === 'online_playlist')
+    return onlineTarget(context) !== null;
+  if (id === 'favorites' || id === 'playlist:favorites') return true;
+  if (type === 'playlist' || type === 'playlist_detail')
+    return /^[1-9]\d*$/.test(id ?? '') && Number.isSafeInteger(Number(id));
+  if (type === 'artist' || type === 'artist_detail' || type === 'album' || type === 'album_detail')
+    return Boolean(name?.trim());
+  return type === 'library';
+}
+
+export function navigateFromQueueContext(
+  queueContext?: QueueContext | null,
+  onNavigate?: () => void,
+) {
+  if (!queueContext || !onNavigate || !canNavigateFromQueueContext(queueContext)) return;
+
+  const navigationStore = useNavigationStore.getState();
+  const { type, id, name } = queueContext;
+
+  if (type === 'online_playlist') {
+    const target = onlineTarget(queueContext);
+    if (target) {
+      openOnlinePlaylist(target);
+      onNavigate();
+    }
+    return;
+  }
+
+  if (type === 'online_album' || type === 'online_artist') {
+    const target = onlineTarget(queueContext);
+    if (target) {
+      openOnlineDetail(type === 'online_album' ? 'album' : 'artist', target);
+      onNavigate();
+    }
+    return;
+  }
+
+  if (id === 'favorites' || id === 'playlist:favorites') {
+    navigationStore.openPlaylistDetail({ id: 'favorites', name: '喜爱歌曲' });
+    onNavigate();
+    return;
+  }
+
+  if (type === 'playlist' || type === 'playlist_detail') {
+    const pid = parseInt(id || '0');
+    if (pid) {
+      navigationStore.openPlaylistDetail({ id: pid, name: name || '播放列表' });
+      onNavigate();
+    }
+    return;
+  }
+
+  if (type === 'artist' || type === 'artist_detail') {
+    navigationStore.push({
+      type: 'artist_detail',
+      data: { name, count: 0, albumCount: 0, songs: [], cover: null },
+    });
+    onNavigate();
+    return;
+  }
+
+  if (type === 'album' || type === 'album_detail') {
+    navigationStore.push({
+      type: 'album_detail',
+      data: { name, artist: undefined, songs: [], cover: null, count: 0 },
+    });
+    onNavigate();
+    return;
+  }
+
+  if (type === 'library') {
+    navigationStore.navigate('library');
+    onNavigate();
+  }
+}

@@ -1,0 +1,368 @@
+import { pageMotion } from '@/utils/viewTransition';
+import { Activity, useState, useEffect, useRef } from 'react';
+import { listenDesktopEvent } from '@/services/eventService';
+import { useThemeStore } from '@/store/useThemeStore';
+import { useAudioOutputStore } from '@/store/useAudioOutputStore';
+import { audioService } from '@/services/audioService';
+import { useLibraryStore } from '@/store/useLibraryStore';
+import { useNavigationStore } from '@/store/useNavigationStore';
+import { useSelectionStore } from '@/store/useSelectionStore';
+import { AnimatePresence, motion } from 'framer-motion';
+
+import Sidebar from '@/components/layout/Sidebar';
+import TitleBar from '@/components/layout/TitleBar';
+import GlobalDetailStack from '@/components/layout/GlobalDetailStack';
+import RetainedMediaPage from '@/components/layout/RetainedMediaPage';
+import { ContentSurface } from '@/components/layout/ContentSurface';
+import { ContentTheme } from '@/components/layout/ContentTheme';
+import ScrollArea from '@/components/common/ScrollArea';
+import DetailScrollHeader from '@/components/common/DetailScrollHeader';
+import { CoverTransitionOverlay } from '@/components/common/SharedCover';
+
+import MusicGrid from '@/features/home/MusicGrid';
+import Library from '@/features/library/Library';
+import Settings from '@/features/settings/Settings';
+import OnlineMusicPage from '@/features/online-music/OnlineMusicPage';
+import PlayerControl from '@/features/player/PlayerControl';
+import NowPlayingView from '@/features/player/NowPlayingView';
+import NowPlayingQueue from '@/features/player/NowPlayingQueue';
+
+import { usePlayerStore } from '@/store/usePlayerStore';
+import type { PageId } from '@/types/index';
+import SearchPage from '@/features/search/SearchPage';
+import PlaylistsRoot, { PlaylistDetailOverlay } from '@/features/playlists/PlaylistsRoot';
+import { useQueuePersistence } from '@/hooks/playback/useQueuePersistence';
+import { useGlobalEvents } from '@/hooks/useGlobalEvents';
+import { useImmersivePlayerTransition } from '@/features/player/hooks/useImmersivePlayerTransition';
+import SelectionMenuBar from '@/components/common/SelectionMenuBar';
+import AddToPlaylistSheet from '@/features/playlists/dialogs/AddToPlaylistSheet';
+import GlobalDialogLayer from '@/components/common/GlobalDialogLayer';
+import { Toaster } from 'react-hot-toast';
+import EditableContextMenu from '@/components/common/EditableContextMenu';
+import { PlaybackRuntime } from '@/features/player/runtime/usePlaybackRuntime';
+import { useAutoUpdateCheck } from '@/hooks/useAutoUpdateCheck';
+
+const FULL_PLAYER_MIN_WIDTH = 820;
+const CONTENT_QUEUE_WIDTH = 300;
+
+function App() {
+  const { init: initTheme } = useThemeStore();
+  const playlist = useLibraryStore((state) => state.playlist);
+  const currentSongIndex = useLibraryStore((state) => state.currentSongIndex);
+  const setMetadata = usePlayerStore((state) => state.setMetadata);
+
+  useEffect(() => initTheme(), [initTheme]);
+
+  useEffect(() => {
+    void useLibraryStore.getState().refreshFavorites().catch(console.error);
+    void useLibraryStore.getState().refreshRecentHistory().catch(console.error);
+  }, []);
+
+  useEffect(() => {
+    void useAudioOutputStore.getState().syncToBackend().catch(console.error);
+    const unlisten = listenDesktopEvent<string | null>('audio:output-changed', (e) => {
+      audioService
+        .getAudioOutput()
+        .then((state) => {
+          useAudioOutputStore.setState({
+            preferredDevice: state.preference,
+            activeDevice: state.active_device,
+          });
+        })
+        .catch(() => {
+          useAudioOutputStore.getState().setActiveDevice(e.payload ?? null);
+        });
+    });
+    return () => {
+      unlisten.then((fn) => fn()).catch(() => {});
+    };
+  }, []);
+
+  useEffect(() => {
+    const unlisten = listenDesktopEvent('cover-thumbnails-ready', () => {
+      useLibraryStore.getState().triggerLibraryUpdate();
+    });
+    return () => {
+      unlisten.then((fn) => fn()).catch(() => {});
+    };
+  }, []);
+
+  const isRestored = useRef(false);
+  useEffect(() => {
+    if (
+      !isRestored.current &&
+      !usePlayerStore.getState().metadata &&
+      playlist.length > 0 &&
+      currentSongIndex >= 0 &&
+      currentSongIndex < playlist.length
+    ) {
+      const song = playlist[currentSongIndex];
+      setMetadata(song);
+      usePlayerStore.setState({ isPlaying: false });
+      isRestored.current = true;
+    }
+  }, [playlist, currentSongIndex, setMetadata]);
+
+  const {
+    currentPage,
+    scrollKey,
+    mainHistory,
+    hasOverlay,
+    activeOverlay,
+    activePlaylistDetail,
+    navigate: storeNavigate,
+    goBack: storeGoBack,
+  } = useNavigationStore();
+  const [displayedPage, setDisplayedPage] = useState(currentPage);
+  const completePageExit = (page: PageId): void => {
+    if (displayedPage === page) setDisplayedPage(currentPage);
+  };
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.innerWidth < 768);
+  const [isCompactSidebar, setIsCompactSidebar] = useState(() => window.innerWidth < 768);
+  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
+  const [isQueueOpen, setIsQueueOpen] = useState(false);
+  const {
+    isOpen: isFullScreen,
+    isBaseLayerFrozen,
+    close: closeFullScreenPlayer,
+    toggle: toggleFullScreenPlayer,
+    handleOpened: handleFullScreenPlayerOpened,
+  } = useImmersivePlayerTransition();
+
+  useQueuePersistence();
+  useGlobalEvents();
+  useAutoUpdateCheck();
+
+  const isSidebarOverlay = isCompactSidebar;
+
+  useEffect(() => {
+    const handleResize = (): void => {
+      setWindowWidth(window.innerWidth);
+      const compact = window.innerWidth < 768;
+      setIsCompactSidebar(compact);
+      const nextSidebarOffset = compact || sidebarCollapsed ? 64 : 260;
+      if (window.innerWidth - nextSidebarOffset < FULL_PLAYER_MIN_WIDTH) setIsQueueOpen(false);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [sidebarCollapsed]);
+
+  const sidebarOffset = isSidebarOverlay || sidebarCollapsed ? 64 : 260;
+  const mainContentWidth = windowWidth - sidebarOffset;
+  const canShowQueue = mainContentWidth >= FULL_PLAYER_MIN_WIDTH;
+  const queueOffset = isQueueOpen && canShowQueue ? CONTENT_QUEUE_WIDTH : 0;
+  const playerWidth = mainContentWidth - queueOffset;
+  const playerMode =
+    playerWidth < 560 ? 'mini' : playerWidth < FULL_PLAYER_MIN_WIDTH ? 'compact' : 'full';
+
+  const handleNavigate = (page: string, tab?: string, query?: string): void => {
+    const target = page as PageId;
+    storeNavigate(target, tab, query);
+    useSelectionStore.getState().clearSelection();
+    if (isFullScreen) void closeFullScreenPlayer();
+  };
+
+  const handleBack = (): void => {
+    storeGoBack(() => {
+      if (useSelectionStore.getState().isSelectionMode) {
+        useSelectionStore.getState().clearSelection();
+        return false;
+      }
+      if (isFullScreen) {
+        void closeFullScreenPlayer();
+        return true;
+      }
+      return false;
+    });
+  };
+
+  const mainContent = (
+    <div
+      data-main-content-query
+      className="main-content-query flex flex-1 flex-col min-w-0 overflow-hidden relative z-0"
+    >
+      <div
+        data-tauri-drag-region
+        className="absolute top-0 left-0 right-36 h-8 z-40 bg-transparent"
+      />
+
+      <div className="flex-1 min-h-0 relative z-0 overflow-hidden">
+        <RetainedMediaPage
+          active={currentPage === 'home' && displayedPage === 'home'}
+          onExitComplete={() => completePageExit('home')}
+          scrollKey={currentPage === 'home' ? scrollKey : undefined}
+        >
+          <MusicGrid />
+        </RetainedMediaPage>
+        <RetainedMediaPage
+          active={currentPage === 'library' && displayedPage === 'library'}
+          onExitComplete={() => completePageExit('library')}
+          scrollKey={currentPage === 'library' ? scrollKey : undefined}
+        >
+          <Library />
+        </RetainedMediaPage>
+        <RetainedMediaPage
+          active={currentPage === 'playlists' && displayedPage === 'playlists'}
+          onExitComplete={() => completePageExit('playlists')}
+          scrollKey={currentPage === 'playlists' ? scrollKey : undefined}
+        >
+          <PlaylistsRoot isPageVisible={currentPage === 'playlists' && !isBaseLayerFrozen} />
+        </RetainedMediaPage>
+        <AnimatePresence mode="wait" onExitComplete={() => completePageExit(displayedPage)}>
+          {currentPage === displayedPage &&
+            (currentPage === 'settings' ||
+              currentPage === 'search' ||
+              currentPage === 'online-music') && (
+              <motion.div
+                key={currentPage}
+                {...pageMotion}
+                style={{ zIndex: 1 }}
+                className="absolute inset-0 min-w-0 overflow-hidden bg-background"
+              >
+                <ScrollArea className="h-full" topOffset={32} navigationScrollKey={scrollKey}>
+                  <div className="relative">
+                    {currentPage !== 'online-music' && <DetailScrollHeader className="-mb-8" />}
+                    <div className="pt-6 min-h-full pb-24 transition-colors duration-300">
+                      {currentPage === 'settings' ? (
+                        <Settings />
+                      ) : currentPage === 'online-music' ? (
+                        <OnlineMusicPage />
+                      ) : (
+                        <SearchPage />
+                      )}
+                    </div>
+                  </div>
+                </ScrollArea>
+              </motion.div>
+            )}
+        </AnimatePresence>
+      </div>
+
+      <PlaylistDetailOverlay isVisible={!isBaseLayerFrozen && !hasOverlay} />
+      <GlobalDetailStack />
+      <div id="online-music-header" className="pointer-events-none absolute inset-x-0 top-0 z-95" />
+    </div>
+  );
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-on-surface font-sans">
+      <PlaybackRuntime />
+
+      <div
+        className={`flex min-h-0 flex-1 flex-col ${isFullScreen ? 'base-layer-paused' : ''} ${isBaseLayerFrozen ? 'base-layer-frozen' : ''}`}
+        inert={isFullScreen}
+        aria-hidden={isFullScreen}
+      >
+        <ContentTheme>
+          <SelectionMenuBar leftOffset={sidebarOffset} />
+          {isSidebarOverlay && !sidebarCollapsed && (
+            <div
+              role="presentation"
+              className="absolute inset-y-0 left-16 right-0 z-96 bg-black/25 backdrop-blur-[2px] animate-in fade-in duration-200"
+              onClick={() => setSidebarCollapsed(true)}
+            />
+          )}
+          <div className="app-shell-background absolute inset-0 flex">
+            <Sidebar
+              activeId={currentPage}
+              onNavigate={handleNavigate}
+              collapsed={sidebarCollapsed}
+              onToggle={() => {
+                setSidebarCollapsed((prev) => !prev);
+                if (windowWidth - 260 < FULL_PLAYER_MIN_WIDTH) setIsQueueOpen(false);
+              }}
+              canGoBack={
+                mainHistory.length > 0 ||
+                (hasOverlay && !activeOverlay?.type.startsWith('online_')) ||
+                activePlaylistDetail !== null ||
+                isFullScreen
+              }
+              onBack={handleBack}
+              isOverlay={isSidebarOverlay}
+              onRequestClose={() => setSidebarCollapsed(true)}
+            />
+
+            <ContentSurface hidePageBackground={hasOverlay}>
+              {mainContent}
+
+              <AnimatePresence initial={false}>
+                {isQueueOpen && canShowQueue && (
+                  <motion.aside
+                    id="content-play-queue"
+                    aria-label="播放队列"
+                    initial={{ width: 0 }}
+                    animate={{ width: CONTENT_QUEUE_WIDTH }}
+                    exit={{ width: 0 }}
+                    transition={{ duration: 0.3, ease: [0.2, 0, 0, 1] }}
+                    className="content-queue-shell relative z-30 shrink-0 min-h-0"
+                  >
+                    <div className="relative h-full w-full overflow-hidden">
+                      <div className="absolute inset-y-0 left-0 flex flex-col w-75 pt-8">
+                        <div
+                          data-tauri-drag-region
+                          className="absolute left-0 right-36 top-0 h-8"
+                        />
+                        <Activity mode={isBaseLayerFrozen ? 'hidden' : 'visible'}>
+                          <NowPlayingQueue
+                            variant="content"
+                            isOpen={isQueueOpen}
+                            onClose={() => setIsQueueOpen(false)}
+                            onNavigate={() => setIsQueueOpen(false)}
+                          />
+                        </Activity>
+                      </div>
+                    </div>
+                  </motion.aside>
+                )}
+              </AnimatePresence>
+            </ContentSurface>
+          </div>
+
+          <div className="relative z-70">
+            <PlayerControl
+              isFullScreen={isFullScreen}
+              isSuspended={isFullScreen}
+              onToggleFullScreen={toggleFullScreenPlayer}
+              sidebarOffset={sidebarOffset}
+              rightOffset={queueOffset}
+              mode={playerMode}
+              isQueueOpen={isQueueOpen}
+              canShowQueue={canShowQueue}
+              onToggleQueue={() => setIsQueueOpen((open) => !open)}
+            />
+          </div>
+        </ContentTheme>
+      </div>
+      <AddToPlaylistSheet />
+      <GlobalDialogLayer />
+      <EditableContextMenu />
+      <CoverTransitionOverlay />
+
+      <NowPlayingView
+        isOpen={isFullScreen}
+        onClose={() => void closeFullScreenPlayer()}
+        onOpened={handleFullScreenPlayerOpened}
+        mainContentWidth={mainContentWidth}
+      />
+      {!isFullScreen && <TitleBar />}
+      <Toaster
+        position="top-center"
+        toastOptions={{
+          style: {
+            background: 'var(--md-sys-color-surface-container-high)',
+            color: 'var(--md-sys-color-on-surface)',
+            borderRadius: '10px',
+            padding: '10px 18px',
+            boxShadow: '0 8px 24px -4px rgb(0 0 0 / 0.18)',
+            fontSize: '13px',
+            fontWeight: 500,
+          },
+          className: 'border border-outline-variant/30',
+        }}
+      />
+    </div>
+  );
+}
+
+export default App;

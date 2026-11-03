@@ -1,0 +1,164 @@
+import { useEffect, useMemo } from 'react';
+import { MdCheck } from 'react-icons/md';
+import clsx from 'clsx';
+import CardPlayButton from '@/components/common/CardPlayButton';
+import MusicContextMenu from '@/components/common/MusicContextMenu';
+import VirtualizedGrid from '@/components/common/VirtualizedGrid';
+import OnlineMusicCover from '@/features/online-music/OnlineMusicCover';
+import type { MusicProvider, OnlinePlaylist } from '@/features/online-music/types';
+import { useSongOperations } from '@/hooks/menu/useSongOperations';
+import { useSelectionStore } from '@/store/useSelectionStore';
+import { onlinePlaylistItem } from '@/features/online-music/onlineMusicService';
+import { useMainContentWidth } from '@/hooks/useMainContentWidth';
+import { getSparseGridBreakpoints, getSparseGridStyle } from '@/utils/gridLayout';
+
+interface OnlinePlaylistGridProps {
+  playlists: OnlinePlaylist[];
+  provider: MusicProvider;
+  busy: boolean;
+  onOpen: (playlist: OnlinePlaylist, search?: boolean) => void;
+  onPlay: (playlist: OnlinePlaylist, shuffle?: boolean) => void;
+  onAddToQueue: (playlist: OnlinePlaylist) => void;
+}
+
+function OnlinePlaylistCard({
+  playlist,
+  provider,
+  busy,
+  onOpen,
+  onPlay,
+  onAddToQueue,
+}: Omit<OnlinePlaylistGridProps, 'playlists'> & { playlist: OnlinePlaylist }) {
+  const { isSelectionMode, selectedIds, toggleSelection, toggleSelectionMode } =
+    useSelectionStore();
+  const item = useMemo(() => onlinePlaylistItem(provider, playlist), [provider, playlist]);
+  const selected = selectedIds.has(item.id);
+  const select = () => {
+    if (isSelectionMode) toggleSelection(item.id, 'playlist', item);
+    else toggleSelectionMode({ id: item.id, type: 'playlist', data: item });
+  };
+  const { menuItems } = useSongOperations({
+    items: [item],
+    context: 'playlist_list',
+    isSelected: selected,
+    onSelect: select,
+    onPlay: () => {
+      if (!busy) onPlay(playlist);
+    },
+    onShuffle: () => {
+      if (!busy) onPlay(playlist, true);
+    },
+    onAddToQueue: () => {
+      if (!busy) onAddToQueue(playlist);
+    },
+  });
+  const open = () => {
+    if (isSelectionMode) select();
+    else onOpen(playlist);
+  };
+  return (
+    <div
+      data-music-context-target
+      role="presentation"
+      onClick={open}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' '))
+          return;
+        event.preventDefault();
+        open();
+      }}
+      className="group flex cursor-pointer flex-col rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+    >
+      <div
+        className={clsx(
+          'relative aspect-square overflow-hidden rounded-lg bg-neutral-100 shadow-[0_2px_10px_rgba(0,0,0,0.08)] ring-1 ring-black/5 dark:bg-neutral-800 dark:ring-white/10',
+          selected && 'ring-2 ring-primary',
+        )}
+      >
+        <OnlineMusicCover
+          path={playlist.cover}
+          provider={provider}
+          playlistId={playlist.id}
+          className="h-full w-full"
+        />
+        {isSelectionMode ? (
+          <>
+            <div className="pointer-events-none absolute inset-0 bg-primary/10" />
+            <span
+              className={`absolute left-2 top-2 grid size-6 place-items-center rounded-md ${selected ? 'selection-accent bg-primary text-on-primary' : 'border border-white/30 bg-black/20 text-white backdrop-blur-md'}`}
+            >
+              {selected && <MdCheck className="text-lg" />}
+            </span>
+          </>
+        ) : (
+          <div className="absolute inset-0 bg-linear-to-t from-black/40 via-transparent to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none">
+            {!busy && <CardPlayButton variant="cover" onClick={() => onPlay(playlist)} />}
+            {!busy && (
+              <MusicContextMenu
+                className="absolute bottom-3 right-3"
+                variant="cover"
+                tooltipText="更多"
+                groups={menuItems}
+              />
+            )}
+          </div>
+        )}
+      </div>
+      <h3 className="mt-2 truncate text-[13px] leading-snug text-on-surface">{playlist.name}</h3>
+      <p className="truncate text-xs leading-snug text-on-surface-variant">
+        {playlist.owned ? '自建歌单' : '收藏歌单'} · {playlist.count} 首
+      </p>
+    </div>
+  );
+}
+
+export default function OnlinePlaylistGrid({
+  playlists,
+  provider,
+  busy,
+  onOpen,
+  onPlay,
+  onAddToQueue,
+}: OnlinePlaylistGridProps) {
+  const width = useMainContentWidth(getSparseGridBreakpoints(playlists.length, 'cover'));
+  const items = useMemo(
+    () => playlists.map((playlist) => onlinePlaylistItem(provider, playlist)),
+    [playlists, provider],
+  );
+  const {
+    isSelectionMode,
+    selectAllRequested,
+    setSelectAllRequested,
+    selectAll,
+    setSelectableIds,
+  } = useSelectionStore();
+  useEffect(() => {
+    if (isSelectionMode) setSelectableIds(items.map((item) => item.id));
+  }, [isSelectionMode, items, setSelectableIds]);
+  useEffect(() => {
+    if (!isSelectionMode || !selectAllRequested) return;
+    selectAll(
+      items.map((item) => ({ id: item.id, data: item })),
+      'playlist',
+    );
+    setSelectAllRequested(false);
+  }, [isSelectionMode, selectAllRequested, items, selectAll, setSelectAllRequested]);
+  return (
+    <VirtualizedGrid
+      data={playlists}
+      itemKey={(_index, playlist) => `${provider}/${playlist.id}`}
+      listClassName="grid content-grid-cover gap-x-5 gap-y-6 pb-8"
+      listStyle={getSparseGridStyle(width, playlists.length, 20, 'cover')}
+      itemContent={(_index, playlist) => (
+        <OnlinePlaylistCard
+          playlist={playlist}
+          provider={provider}
+          busy={busy}
+          onOpen={onOpen}
+          onPlay={onPlay}
+          onAddToQueue={onAddToQueue}
+        />
+      )}
+    />
+  );
+}

@@ -15,6 +15,7 @@
     "moduleDetection": "force",
     "forceConsistentCasingInFileNames": true,
     "paths": {
+      "@/*": ["./src/renderer/src/*"],
       "@main/*": ["./src/main/*"],
       "@preload/*": ["./src/preload/*"],
       "@shared/*": ["./src/shared/*"]

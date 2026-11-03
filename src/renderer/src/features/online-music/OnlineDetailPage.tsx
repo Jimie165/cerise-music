@@ -1,0 +1,536 @@
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { MdPlayArrow, MdShuffle, MdInfoOutline } from 'react-icons/md';
+import { toast } from 'react-hot-toast';
+import InfoDialog from '@/components/common/InfoDialog';
+import '@/features/online-music/OnlineDetailPage.css';
+import CoverImage from '@/components/common/CoverImage';
+import HorizontalShelf from '@/components/common/HorizontalShelf';
+import SongListView from '@/features/library/components/SongListView';
+import AlbumDetailHeader from '@/features/library/components/AlbumDetailHeader';
+import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
+import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
+import type {
+  OnlineAlbum,
+  OnlineAlbumDetail,
+  OnlineArtistDetail,
+  OnlineDetailTarget,
+} from '@/features/online-music/types';
+import {
+  onlineMusicService,
+  onlineTrackMetadata,
+} from '@/features/online-music/onlineMusicService';
+import {
+  openOnlineDetail,
+  openOnlineArtistCollection,
+} from '@/features/online-music/onlineNavigation';
+import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
+
+import SectionChevron from '@/components/common/SectionChevron';
+import OnlineAlbumCard, { OnlineAlbumCover } from '@/features/online-music/OnlineAlbumCard';
+import OnlineSongShelf from '@/features/online-music/OnlineSongShelf';
+import OnlineSongCollection, {
+  OnlineCollectionHeader,
+} from '@/features/online-music/OnlineSongCollection';
+
+const actionClass = 'online-detail-play';
+const message = (error: unknown) =>
+  typeof error === 'string' ? error : error instanceof Error ? error.message : '加载失败，请重试';
+function onlineReleaseDate(value: string) {
+  if (!/^\d{11,}$/.test(value)) return value;
+  const date = new Date(Number(value));
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-CN');
+}
+
+export default function OnlineDetailPage({
+  kind,
+  target,
+  active,
+  section,
+}: {
+  kind: 'album' | 'artist';
+  target: OnlineDetailTarget;
+  active: boolean;
+  section?: 'songs' | 'albums';
+}) {
+  const [album, setAlbum] = useState<OnlineAlbumDetail | null>(null);
+  const [artist, setArtist] = useState<OnlineArtistDetail | null>(null);
+  const [albums, setAlbums] = useState<OnlineAlbum[]>([]);
+  const [page, setPage] = useState(1);
+  const [more, setMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [albumsError, setAlbumsError] = useState('');
+  const [loadingAlbums, setLoadingAlbums] = useState(kind === 'artist' && section !== 'songs');
+  const albumEndRef = useRef<HTMLDivElement>(null);
+  const [songPage, setSongPage] = useState(1);
+  const [songsMore, setSongsMore] = useState(false);
+  const [loadingSongs, setLoadingSongs] = useState(false);
+  const [songsError, setSongsError] = useState('');
+  const [songRetry, setSongRetry] = useState(0);
+  const songRequestPending = useRef(false);
+  const [retry, setRetry] = useState(0);
+  const [latestTrackCount, setLatestTrackCount] = useState<{ id: string; count: number } | null>(
+    null,
+  );
+  const [bioOpen, setBioOpen] = useState(false);
+  const { playSong, shufflePlay } = usePlaybackActions();
+  const metadata = useMemo(
+    () => (album?.tracks ?? artist?.songs ?? []).map(onlineTrackMetadata),
+    [album, artist],
+  );
+  const cover = album?.album.cover ?? artist?.cover;
+  useContentArtworkTheme(cover, active);
+
+  useEffect(() => {
+    let disposed = false;
+    const load = async () => {
+      try {
+        if (kind === 'album') {
+          const result = await onlineMusicService.album(target.provider, target.id);
+          if (!disposed) setAlbum(result);
+        } else {
+          const result = await onlineMusicService.artist(target.provider, target.id);
+          if (!disposed) {
+            setArtist(result);
+            setSongsMore(result.songs_has_more);
+          }
+        }
+      } catch (error) {
+        if (!disposed) setError(message(error));
+      } finally {
+        if (!disposed) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      disposed = true;
+    };
+  }, [kind, target.provider, target.id, retry]);
+
+  useEffect(() => {
+    if (kind !== 'artist' || section === 'songs') return;
+    let disposed = false;
+    void onlineMusicService
+      .artistAlbums(target.provider, target.id, page)
+      .then((result) => {
+        if (disposed) return;
+        setAlbums((previous) =>
+          page === 1
+            ? result.items
+            : [
+                ...previous,
+                ...result.items.filter((item) => !previous.some((a) => a.id === item.id)),
+              ],
+        );
+        setMore(result.has_more && result.items.length > 0);
+      })
+      .catch((error) => {
+        if (!disposed) setAlbumsError(message(error));
+      })
+      .finally(() => {
+        if (!disposed) setLoadingAlbums(false);
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [kind, target.provider, target.id, page, retry, section]);
+
+  useEffect(() => {
+    if (kind !== 'artist' || section !== 'songs' || songPage === 1) return;
+    let disposed = false;
+    void onlineMusicService
+      .artistSongs(target.provider, target.id, songPage)
+      .then((result) => {
+        if (disposed) return;
+        setArtist((previous) =>
+          previous
+            ? {
+                ...previous,
+                songs: [
+                  ...previous.songs,
+                  ...result.items.filter(
+                    (song) => !previous.songs.some((existing) => existing.id === song.id),
+                  ),
+                ],
+              }
+            : previous,
+        );
+        setSongsMore(result.has_more);
+      })
+      .catch((error) => {
+        if (!disposed) setSongsError(message(error));
+      })
+      .finally(() => {
+        if (!disposed) {
+          songRequestPending.current = false;
+          setLoadingSongs(false);
+        }
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [kind, section, target.provider, target.id, songPage, songRetry]);
+
+  useEffect(() => {
+    const sentinel = albumEndRef.current;
+    if (
+      !active ||
+      loading ||
+      section !== 'albums' ||
+      !more ||
+      loadingAlbums ||
+      albumsError ||
+      !sentinel
+    )
+      return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        setLoadingAlbums(true);
+        setPage((value) => value + 1);
+      },
+      { root: sentinel.closest('[data-scroll-viewport]'), rootMargin: '0px 0px 240px 0px' },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [active, loading, section, more, loadingAlbums, albumsError]);
+
+  const loadMoreSongs = () => {
+    if (
+      !active ||
+      loading ||
+      !songsMore ||
+      loadingSongs ||
+      songsError ||
+      songRequestPending.current
+    )
+      return;
+    songRequestPending.current = true;
+    setLoadingSongs(true);
+    setSongPage((value) => value + 1);
+  };
+
+  const context = {
+    type: `online_${kind}`,
+    name: album?.album.name ?? artist?.name ?? target.name,
+    id: `${target.provider}/${target.id}`,
+  };
+  const play = (index = 0, shuffle = false) => {
+    if (!metadata[index]) return;
+    const task = shuffle
+      ? shufflePlay({ songs: metadata, context })
+      : playSong({ song: metadata[index], index, playlist: metadata, context });
+    void task.catch((error) => toast.error(message(error)));
+  };
+  const openAlbum = (item: OnlineAlbum) =>
+    openOnlineDetail('album', { provider: target.provider, id: item.id, name: item.name });
+  const albumCard = (item: OnlineAlbum) => (
+    <OnlineAlbumCard key={item.id} album={item} provider={target.provider} />
+  );
+  const year = (value: string) => onlineReleaseDate(value).slice(0, 4);
+  const topSongs = metadata.slice(0, 24);
+  const latest = albums[0];
+  const overviewAlbums = albums.slice(0, 10);
+  const hasMoreAlbums = albums.length > 10 || more;
+  const latestCount =
+    latest?.count > 0
+      ? latest.count
+      : latestTrackCount?.id === latest?.id
+        ? latestTrackCount?.count
+        : undefined;
+
+  useEffect(() => {
+    if (kind !== 'artist' || section || !latest || latest.count > 0) return;
+    let disposed = false;
+    void onlineMusicService
+      .album(target.provider, latest.id)
+      .then((detail) => {
+        if (!disposed) setLatestTrackCount({ id: latest.id, count: detail.tracks.length });
+      })
+      .catch((error) => console.warn('Failed to read latest album track count', error));
+    return () => {
+      disposed = true;
+    };
+  }, [kind, section, target.provider, latest]);
+
+  return (
+    <div className="online-detail">
+      <main className={`online-detail-content online-detail-${kind}`}>
+        {loading && (
+          <div aria-live="polite" className="online-detail-status">
+            正在加载…
+          </div>
+        )}
+        {error && (
+          <div role="alert" className="online-detail-status">
+            <p>{error}</p>
+            <button
+              type="button"
+              className={actionClass}
+              onClick={() => {
+                setError('');
+                setLoading(true);
+                setRetry((value) => value + 1);
+              }}
+            >
+              重试
+            </button>
+          </div>
+        )}
+        {!loading && !error && (
+          <>
+            {album && (
+              <>
+                <AlbumDetailHeader
+                  name={album.album.name}
+                  artist={
+                    <OnlineArtistLinks artists={album.album.artists} provider={target.provider} />
+                  }
+                  cover={cover}
+                  song={metadata[0]}
+                  metadata={
+                    <>
+                      <span>
+                        {album.album.genre ||
+                          album.album.language ||
+                          (album.album.kind && !/^\d+$/.test(album.album.kind)
+                            ? album.album.kind
+                            : '专辑')}
+                      </span>
+                      {[year(album.album.release_date)].filter(Boolean).map((value) => (
+                        <Fragment key={value}>
+                          <span>·</span>
+                          <span>{value}年</span>
+                        </Fragment>
+                      ))}
+                    </>
+                  }
+                  actions={
+                    <>
+                      <button
+                        type="button"
+                        className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 rounded-[6px] bg-primary text-on-primary text-[13px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
+                        disabled={!metadata.length}
+                        onClick={() => play()}
+                      >
+                        <MdPlayArrow className="text-[18px]" />
+                        播放
+                      </button>
+                      <button
+                        type="button"
+                        className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 rounded-[6px] bg-primary text-on-primary text-[13px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
+                        disabled={!metadata.length}
+                        onClick={() => play(0, true)}
+                      >
+                        <MdShuffle className="text-[16px]" />
+                        随机播放
+                      </button>
+                    </>
+                  }
+                />
+                <section aria-label="专辑曲目">
+                  <SongListView
+                    songs={metadata}
+                    onPlay={(song, index, options, songs) => {
+                      void playSong({ song, index, playlist: songs, options, context }).catch(
+                        (error) => toast.error(message(error)),
+                      );
+                    }}
+                    context="album_detail"
+                    enableDelete={false}
+                    hideCover
+                    hideArtist
+                    hideAlbum
+                    disableSort
+                    footerSpacerClassName="h-4"
+                  />
+                </section>
+                <footer className="online-album-footer">
+                  <p>{onlineReleaseDate(album.album.release_date)}</p>
+                  <p>
+                    {metadata.length} 首歌曲，
+                    {Math.round(metadata.reduce((sum, song) => sum + song.duration, 0) / 60)} 分钟
+                  </p>
+                  {album.album.company && <p>{album.album.company}</p>}
+                </footer>
+                {album.album.description && (
+                  <details className="online-detail-description">
+                    <summary>专辑介绍</summary>
+                    <p>{album.album.description}</p>
+                  </details>
+                )}
+              </>
+            )}
+            {artist && section && (
+              <>
+                {section === 'songs' ? (
+                  <>
+                    <OnlineSongCollection
+                      name={artist.name}
+                      title="歌曲排行"
+                      songs={metadata}
+                      onPlay={(song, index, options, songs) => {
+                        void playSong({ song, index, playlist: songs, options, context }).catch(
+                          (error) => toast.error(message(error)),
+                        );
+                      }}
+                      context="artist_detail"
+                      hideArtist
+                      onEndReached={loadMoreSongs}
+                      loading={loadingSongs}
+                      error={songsError}
+                      onRetry={() => {
+                        songRequestPending.current = true;
+                        setSongsError('');
+                        setLoadingSongs(true);
+                        setSongRetry((value) => value + 1);
+                      }}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <OnlineCollectionHeader name={artist.name} title="专辑" />
+                    <div className="online-album-grid">{albums.map(albumCard)}</div>
+                    {albumsError && (
+                      <p role="alert" className="online-albums-error">
+                        {albumsError}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAlbumsError('');
+                            setLoadingAlbums(true);
+                            setRetry((value) => value + 1);
+                          }}
+                        >
+                          重试
+                        </button>
+                      </p>
+                    )}
+                    <div ref={albumEndRef} aria-hidden="true" className="h-px" />
+                    {loadingAlbums && (
+                      <p aria-live="polite" className="online-detail-secondary">
+                        正在加载…
+                      </p>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+            {artist && !section && (
+              <>
+                <header className="online-artist-hero">
+                  <div className="online-detail-artwork online-artist-portrait">
+                    <CoverImage src={cover} thumbnail={false} />
+                  </div>
+                  <h1>{artist.name}</h1>
+                  <div className="online-artist-actions">
+                    {artist.description && (
+                      <button
+                        type="button"
+                        aria-label="艺人信息"
+                        className="online-detail-icon online-artist-info"
+                        onClick={() => setBioOpen(true)}
+                      >
+                        <MdInfoOutline />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`播放 ${artist.name}`}
+                      className="online-artist-play"
+                      disabled={!metadata.length}
+                      onClick={() => play()}
+                    >
+                      <MdPlayArrow />
+                    </button>
+                  </div>
+                </header>
+                <div
+                  className={`online-artist-overview${latest ? '' : ' online-artist-overview-no-release'}`}
+                >
+                  {latest && (
+                    <section className="online-latest-release">
+                      <h2>最新发行</h2>
+                      <div data-music-context-target className="online-latest-card">
+                        <OnlineAlbumCover album={latest} provider={target.provider} />
+                        <div className="online-latest-text">
+                          <span className="online-detail-secondary">
+                            {onlineReleaseDate(latest.release_date)}
+                          </span>
+                          <button
+                            type="button"
+                            className="online-latest-title"
+                            onClick={() => openAlbum(latest)}
+                          >
+                            {latest.name}
+                          </button>
+                          {latestCount !== undefined && (
+                            <span className="online-detail-secondary">{latestCount} 首歌曲</span>
+                          )}
+                        </div>
+                      </div>
+                    </section>
+                  )}
+                  {!!metadata.length && (
+                    <section className="online-artist-top">
+                      <h2>
+                        <button
+                          type="button"
+                          onClick={() => openOnlineArtistCollection(target, 'songs')}
+                        >
+                          <span>歌曲排行</span>
+                          <SectionChevron />
+                        </button>
+                      </h2>
+                      <OnlineSongShelf songs={topSongs} onPlay={play} />
+                    </section>
+                  )}
+                </div>
+                <section className="online-artist-albums">
+                  <h2>
+                    {hasMoreAlbums ? (
+                      <button
+                        type="button"
+                        onClick={() => openOnlineArtistCollection(target, 'albums')}
+                      >
+                        <span>专辑</span>
+                        <SectionChevron />
+                      </button>
+                    ) : (
+                      '专辑'
+                    )}
+                  </h2>
+                  <HorizontalShelf label="专辑" className="online-album-shelf" alignToCover>
+                    {overviewAlbums.map(albumCard)}
+                  </HorizontalShelf>
+                  {albumsError && (
+                    <p role="alert" className="online-albums-error">
+                      {albumsError}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAlbumsError('');
+                          setLoadingAlbums(true);
+                          setRetry((value) => value + 1);
+                        }}
+                      >
+                        重试
+                      </button>
+                    </p>
+                  )}
+                </section>
+                <InfoDialog
+                  isOpen={bioOpen}
+                  onClose={() => setBioOpen(false)}
+                  title={artist.name}
+                  description={artist.description}
+                />
+              </>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,342 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { toast } from 'react-hot-toast';
+import CoverImage from '@/components/common/CoverImage';
+import SharedCover from '@/components/common/SharedCover';
+import HorizontalShelf from '@/components/common/HorizontalShelf';
+import SectionChevron from '@/components/common/SectionChevron';
+import SongCoverOverlay from '@/components/common/SongCoverOverlay';
+import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
+import MusicContextMenu from '@/components/common/MusicContextMenu';
+import OnlineSongCollection, {
+  OnlineCollectionHeader,
+} from '@/features/online-music/OnlineSongCollection';
+import OnlineAlbumCard, { OnlineAlbumCover } from '@/features/online-music/OnlineAlbumCard';
+import OnlineSongShelf from '@/features/online-music/OnlineSongShelf';
+import {
+  onlineMusicService,
+  onlineTrackMetadata,
+} from '@/features/online-music/onlineMusicService';
+import {
+  openOnlineDetail,
+  openOnlineSearchCollection,
+} from '@/features/online-music/onlineNavigation';
+import useOnlineSearchPage from '@/features/online-music/useOnlineSearchPage';
+import { rankSearchResults } from '@/features/online-music/searchResults';
+import type { TopSearchResult } from '@/features/online-music/searchResults';
+import type {
+  MusicProvider,
+  OnlineArtist,
+  OnlineSearchSection,
+} from '@/features/online-music/types';
+import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
+import { useNavigationStore } from '@/store/useNavigationStore';
+import '@/features/online-music/OnlineDetailPage.css';
+import '@/features/online-music/OnlineSearchResults.css';
+
+const names = { all: '全部', top: '最佳结果', artists: '艺人', albums: '专辑', songs: '歌曲' };
+
+function CategoryStatus({
+  loading,
+  error,
+  retry,
+  empty,
+}: {
+  loading: boolean;
+  error: string;
+  retry: () => void;
+  empty: boolean;
+}) {
+  return (
+    <>
+      {loading && (
+        <p aria-live="polite" className="online-search-status">
+          正在加载…
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="online-search-status">
+          {error}
+          <button type="button" onClick={retry}>
+            重试
+          </button>
+        </p>
+      )}
+      {!loading && !error && empty && <p className="online-search-status">没有找到匹配的结果</p>}
+    </>
+  );
+}
+
+function ArtistArtwork({ artist, provider }: { artist: OnlineArtist; provider: MusicProvider }) {
+  const open = () => openOnlineDetail('artist', { provider, id: artist.id, name: artist.name });
+  return (
+    <SharedCover data-shelf-cover className="online-search-portrait">
+      <CoverImage src={artist.cover} className="absolute inset-0 size-full" />
+      <button
+        type="button"
+        aria-label={`前往艺人 ${artist.name}`}
+        onClick={open}
+        className="absolute inset-0 rounded-full"
+      />
+    </SharedCover>
+  );
+}
+
+export default function OnlineSearchResults({
+  provider,
+  query,
+  section = 'all',
+  active: activeDetail,
+}: {
+  provider: MusicProvider;
+  query: string;
+  section?: OnlineSearchSection;
+  active?: boolean;
+}) {
+  const artists = useOnlineSearchPage(
+    provider,
+    query,
+    onlineMusicService.searchArtists,
+    ['all', 'top', 'artists'].includes(section),
+  );
+  const albums = useOnlineSearchPage(
+    provider,
+    query,
+    onlineMusicService.searchAlbums,
+    ['all', 'top', 'albums'].includes(section),
+  );
+  const tracks = useOnlineSearchPage(
+    provider,
+    query,
+    onlineMusicService.search,
+    ['all', 'top', 'songs'].includes(section),
+  );
+  const songs = useMemo(() => tracks.items.map(onlineTrackMetadata), [tracks.items]);
+  const top = useMemo(
+    () => rankSearchResults(query, artists.items, albums.items, tracks.items),
+    [query, artists.items, albums.items, tracks.items],
+  );
+  const { playSong } = usePlaybackActions();
+  const mainActive = useNavigationStore(
+    (state) => state.currentPage === 'online-music' && state.overlayStack.length === 0,
+  );
+  const active = activeDetail ?? mainActive;
+  const root = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const context = { type: 'online-music', name: '在线搜索', id: provider };
+  const play = (index: number) => {
+    if (!songs[index]) return;
+    void playSong({ song: songs[index], index, playlist: songs, context }).catch((error) =>
+      toast.error(String(error)),
+    );
+  };
+  const openSection = (next: Exclude<OnlineSearchSection, 'all'>) =>
+    openOnlineSearchCollection(provider, query, next);
+  const category = section === 'artists' ? artists : section === 'albums' ? albums : tracks;
+  const loadMore = category.loadMore;
+  const { loading, hasMore, error } = category;
+  useEffect(() => {
+    const sentinel = end.current;
+    if (
+      !active ||
+      !['artists', 'albums'].includes(section) ||
+      loading ||
+      !hasMore ||
+      error ||
+      !sentinel
+    )
+      return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        loadMore();
+      },
+      { root: sentinel.closest('[data-scroll-viewport]'), rootMargin: '0px 0px 240px 0px' },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [active, section, loading, hasMore, error, loadMore]);
+
+  const heading = (key: Exclude<OnlineSearchSection, 'all'>, more: boolean) => (
+    <h2>
+      {more ? (
+        <button type="button" onClick={() => openSection(key)}>
+          <span>{names[key]}</span>
+          <SectionChevron />
+        </button>
+      ) : (
+        names[key]
+      )}
+    </h2>
+  );
+  const artistCard = (artist: OnlineArtist) => (
+    <article key={artist.id} className="online-search-artist">
+      <ArtistArtwork artist={artist} provider={provider} />
+      <button
+        type="button"
+        className="online-search-artist-name"
+        onClick={() => openOnlineDetail('artist', { provider, id: artist.id, name: artist.name })}
+      >
+        {artist.name}
+      </button>
+    </article>
+  );
+  const topCard = (result: TopSearchResult) => {
+    const title = result.kind === 'song' ? result.item.title : result.item.name;
+    const open = () => {
+      if (result.kind === 'song')
+        play(tracks.items.findIndex((track) => track.id === result.item.id));
+      else openOnlineDetail(result.kind, { provider, id: result.item.id, name: result.item.name });
+    };
+    return (
+      <article
+        key={`${result.kind}:${result.item.id}`}
+        data-music-context-target
+        className="online-search-top-card"
+      >
+        <div className="online-search-top-artwork">
+          {result.kind === 'artist' ? (
+            <ArtistArtwork artist={result.item} provider={provider} />
+          ) : result.kind === 'album' ? (
+            <OnlineAlbumCover album={result.item} provider={provider} compact />
+          ) : (
+            <SongCoverOverlay
+              song={onlineTrackMetadata(result.item)}
+              className="size-full rounded-md"
+              onPlay={open}
+            />
+          )}
+        </div>
+        <div className="min-w-0">
+          <button type="button" className="online-search-top-title" onClick={open}>
+            {title}
+          </button>
+          <p className="online-search-top-subtitle">
+            {result.kind === 'artist'
+              ? '艺人'
+              : result.kind === 'album'
+                ? `专辑 · ${result.item.artists.map((artist) => artist.name).join(' / ')}`
+                : `歌曲 · ${result.item.artist}`}
+          </p>
+        </div>
+        {result.kind === 'song' ? (
+          <SmartMusicContextMenu
+            className="online-search-top-menu"
+            items={onlineTrackMetadata(result.item)}
+            context="other"
+            hideSelect
+            variant="clean"
+            buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
+            onPlay={open}
+            tooltipText="更多操作"
+          />
+        ) : (
+          <MusicContextMenu
+            className="online-search-top-menu"
+            type={result.kind}
+            hideSelect
+            variant="clean"
+            buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
+            onShowArtist={result.kind === 'artist' ? open : undefined}
+            onShowAlbum={result.kind === 'album' ? open : undefined}
+            tooltipText="更多操作"
+          />
+        )}
+      </article>
+    );
+  };
+  return (
+    <div
+      ref={root}
+      className={`online-detail ${section === 'all' ? 'online-search-results' : 'online-search-collection'}`}
+    >
+      <div className={section === 'all' ? 'online-search-sections' : 'online-detail-content'}>
+        {section !== 'all' && section !== 'songs' && (
+          <OnlineCollectionHeader name={query} title={names[section]} />
+        )}
+        {(section === 'all' || section === 'top') && (
+          <section>
+            {section === 'all' && heading('top', top.length > 6)}
+            <div className="online-search-top-grid">
+              {top.slice(0, section === 'all' ? 6 : 24).map(topCard)}
+            </div>
+            {!top.length && (artists.loading || albums.loading || tracks.loading) && (
+              <p aria-live="polite" className="online-search-status">
+                正在搜索…
+              </p>
+            )}
+          </section>
+        )}
+        {(section === 'all' || section === 'artists') && (
+          <section>
+            {section === 'all' && heading('artists', artists.items.length > 10 || artists.hasMore)}
+            {section === 'all' ? (
+              <HorizontalShelf label="艺人" className="online-search-artist-shelf" alignToCover>
+                {artists.items.slice(0, 25).map(artistCard)}
+              </HorizontalShelf>
+            ) : (
+              <div className="online-search-artist-grid">{artists.items.map(artistCard)}</div>
+            )}
+            <CategoryStatus {...artists} empty={!artists.items.length} />
+          </section>
+        )}
+        {(section === 'all' || section === 'albums') && (
+          <section>
+            {section === 'all' && heading('albums', albums.items.length > 10 || albums.hasMore)}
+            {section === 'all' ? (
+              <HorizontalShelf label="专辑" className="online-album-shelf" alignToCover>
+                {albums.items.slice(0, 20).map((album) => (
+                  <OnlineAlbumCard key={album.id} album={album} provider={provider} showArtists />
+                ))}
+              </HorizontalShelf>
+            ) : (
+              <div className="online-album-grid">
+                {albums.items.map((album) => (
+                  <OnlineAlbumCard key={album.id} album={album} provider={provider} showArtists />
+                ))}
+              </div>
+            )}
+            <CategoryStatus {...albums} empty={!albums.items.length} />
+          </section>
+        )}
+        {(section === 'all' || section === 'songs') && (
+          <section>
+            {section === 'all' && heading('songs', songs.length > 24 || tracks.hasMore)}
+            {section === 'all' ? (
+              <>
+                <OnlineSongShelf
+                  songs={songs.slice(0, 24)}
+                  onPlay={play}
+                  subtitle="artist"
+                  label="歌曲"
+                />
+                <CategoryStatus {...tracks} empty={!songs.length} />
+              </>
+            ) : (
+              <OnlineSongCollection
+                name={query}
+                title="歌曲"
+                songs={songs}
+                context="other"
+                loading={tracks.loading}
+                error={tracks.error}
+                onRetry={tracks.retry}
+                onEndReached={() => {
+                  if (active) tracks.loadMore();
+                }}
+                onPlay={(song, index, options, orderedSongs) => {
+                  void playSong({ song, index, options, playlist: orderedSongs, context }).catch(
+                    (error) => toast.error(String(error)),
+                  );
+                }}
+              />
+            )}
+          </section>
+        )}
+        {['artists', 'albums'].includes(section) && (
+          <div ref={end} aria-hidden="true" className="h-px" />
+        )}
+      </div>
+    </div>
+  );
+}

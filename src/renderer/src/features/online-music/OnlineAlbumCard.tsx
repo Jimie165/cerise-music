@@ -1,0 +1,139 @@
+import { useState } from 'react';
+import { toast } from 'react-hot-toast';
+import CoverImage from '@/components/common/CoverImage';
+import SharedCover from '@/components/common/SharedCover';
+import CardPlayButton from '@/components/common/CardPlayButton';
+import MusicContextMenu from '@/components/common/MusicContextMenu';
+import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
+import { useLibraryStore } from '@/store/useLibraryStore';
+import { useNavigationStore } from '@/store/useNavigationStore';
+import {
+  onlineMusicService,
+  onlineTrackMetadata,
+} from '@/features/online-music/onlineMusicService';
+import { openOnlineDetail } from '@/features/online-music/onlineNavigation';
+import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
+import type { MusicProvider, OnlineAlbum } from '@/features/online-music/types';
+
+export function OnlineAlbumCover({
+  album,
+  provider,
+  compact = false,
+}: {
+  album: OnlineAlbum;
+  provider: MusicProvider;
+  compact?: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const { playSong, shufflePlay } = usePlaybackActions();
+  const open = () => openOnlineDetail('album', { provider, id: album.id, name: album.name });
+  const play = async (action: 'play' | 'shuffle' | 'queue' = 'play') => {
+    if (busy) return;
+    setBusy(true);
+    const origin = useNavigationStore.getState().activeOverlay;
+    try {
+      const detail = await onlineMusicService.album(provider, album.id);
+      if (useNavigationStore.getState().activeOverlay !== origin) return;
+      const songs = detail.tracks.map(onlineTrackMetadata);
+      if (!songs.length) throw new Error('专辑暂无可用曲目');
+      const context = { type: 'online_album', name: album.name, id: `${provider}/${album.id}` };
+      if (action === 'queue') {
+        useLibraryStore.getState().addMultipleToNext(songs, true);
+        toast.success('已加入播放队列');
+      } else if (action === 'shuffle') {
+        await shufflePlay({ songs, context });
+      } else {
+        await playSong({ song: songs[0], index: 0, playlist: songs, context });
+      }
+    } catch (error) {
+      toast.error(
+        typeof error === 'string'
+          ? error
+          : error instanceof Error
+            ? error.message
+            : '加载失败，请重试',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <SharedCover
+      data-shelf-cover
+      className="group/cover aspect-square w-full rounded-2xl shadow-sm bg-neutral-200 dark:bg-neutral-800 overflow-hidden relative border border-black/5 dark:border-white/5"
+    >
+      <CoverImage
+        src={album.cover}
+        className="absolute inset-0 w-full h-full"
+        iconClassName="text-6xl opacity-50"
+      />
+      <button
+        type="button"
+        aria-label={`前往专辑 ${album.name}`}
+        className="absolute inset-0 focus-visible:outline-primary focus-visible:outline-offset-[-3px]"
+        onClick={open}
+      />
+      <div className="absolute inset-0 pointer-events-none bg-black/20 opacity-0 group-hover/cover:opacity-100 group-focus-within/cover:opacity-100 transition-opacity" />
+      <div
+        className="opacity-0 group-hover/cover:opacity-100 group-focus-within/cover:opacity-100 transition-opacity"
+        aria-busy={busy}
+      >
+        <CardPlayButton
+          variant="cover"
+          className={compact ? 'bottom-1/2! left-1/2! -translate-x-1/2 translate-y-1/2' : undefined}
+          onClick={() => {
+            void play();
+          }}
+        />
+        {!compact && (
+          <MusicContextMenu
+            className="absolute bottom-3 right-3"
+            variant="cover"
+            tooltipText="更多"
+            type="album"
+            hideSelect
+            onPlay={() => {
+              void play();
+            }}
+            onShuffle={() => {
+              void play('shuffle');
+            }}
+            onAddToQueue={() => {
+              void play('queue');
+            }}
+            onShowAlbum={open}
+          />
+        )}
+      </div>
+    </SharedCover>
+  );
+}
+
+export default function OnlineAlbumCard({
+  album,
+  provider,
+  showArtists = false,
+}: {
+  album: OnlineAlbum;
+  provider: MusicProvider;
+  showArtists?: boolean;
+}) {
+  const date = /^\d{11,}$/.test(album.release_date)
+    ? new Date(Number(album.release_date)).getFullYear().toString()
+    : album.release_date.slice(0, 4);
+  return (
+    <article data-music-context-target className="online-album-card">
+      <OnlineAlbumCover album={album} provider={provider} />
+      <button
+        type="button"
+        onClick={() => openOnlineDetail('album', { provider, id: album.id, name: album.name })}
+        className="online-album-card-name"
+      >
+        {album.name}
+      </button>
+      <span className="online-detail-secondary">
+        {showArtists ? <OnlineArtistLinks artists={album.artists} provider={provider} /> : date}
+      </span>
+    </article>
+  );
+}

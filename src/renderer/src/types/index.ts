@@ -1,0 +1,149 @@
+import type { OnlineTrack } from '@/features/online-music/types';
+
+export interface SongMetadata {
+  online?: OnlineTrack;
+  id?: number;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  cover?: string | null;
+  cover_path?: string | null;
+  embedded_cover_path?: string | null;
+  artwork_path?: string | null;
+  path?: string;
+  size?: number;
+  sample_rate?: number;
+  bit_depth?: number | null;
+  bitrate?: number;
+  album_artist?: string;
+  year?: number;
+  genre?: string;
+  track_number?: number;
+  track_total?: number;
+  disc_number?: number;
+  disc_total?: number;
+  play_count?: number;
+  last_played_at?: string;
+  is_favorite?: boolean;
+  rating?: number;
+  lyrics_text?: string | null;
+  lyrics_source_path?: string | null;
+  lyrics_offset_ms?: number;
+  is_queue_item?: boolean;
+  unique_id?: number;
+  channels?: number;
+}
+
+export type LyricsOrigin = 'native-ttml' | 'lrc' | 'sylt' | 'plain';
+
+export type LyricsTimingMode = 'none' | 'line' | 'word';
+
+export type LyricsLineRole = 'main' | 'background' | 'timing-marker';
+
+export interface LyricsWord {
+  start_time_ms: number;
+  end_time_ms?: number;
+  text: string;
+}
+
+export interface LyricsLine {
+  id: string;
+  parent_id?: string | null;
+  role: LyricsLineRole;
+  start_time_ms: number | null;
+  end_time_ms: number | null;
+  text: string;
+  words: LyricsWord[];
+  translation?: string | null;
+  romanization?: string | null;
+  agent_id?: string | null;
+  is_duet?: boolean;
+  section?: string | null;
+  backgroundLine?: LyricsLine | null;
+}
+
+export interface LyricsAgent {
+  id: string;
+  type?: string | null;
+  name?: string | null;
+}
+
+export interface LyricsMetadata {
+  language?: string | null;
+  songwriters?: string[] | null;
+  agents?: LyricsAgent[] | null;
+  duration_ms?: number | null;
+}
+
+export interface LyricsDocument {
+  model: 'ttml';
+  origin: LyricsOrigin;
+  timing_mode: LyricsTimingMode;
+  lines: LyricsLine[];
+  metadata: LyricsMetadata;
+  offset_ms: number;
+}
+
+export interface BackendTimedLyricsLine {
+  time_ms: number | null;
+  text: string;
+  translation?: string | null;
+}
+
+export interface BackendLyricsData {
+  lines: BackendTimedLyricsLine[];
+  has_timestamps: boolean;
+  offset_ms: number;
+}
+
+export interface LibraryFolder {
+  id: number;
+  path: string;
+  folder_type: string;
+  created_at: string;
+}
+
+export interface Playlist {
+  id: number;
+  name: string;
+  cover_path?: string | null;
+  description?: string | null;
+  song_count?: number;
+  last_played_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RecentItem {
+  id: string;
+  type: 'file' | 'folder' | 'album' | 'artist' | 'playlist';
+  title: string;
+  description: string;
+  cover?: string | null;
+  cover_path?: string | null;
+  path: string;
+  lastPlayed: number;
+  artist?: string;
+  album?: string;
+  isLibraryItem?: boolean;
+}
+
+export type RepeatMode = 'off' | 'all' | 'one';
+
+export type MediaKind = 'audio' | null;
+export type PlaybackStatus = 'idle' | 'playing' | 'paused' | 'ended';
+
+export interface PlaybackSnapshot {
+  buffering?: boolean;
+  output_unavailable?: boolean;
+  session_id: number;
+  status: PlaybackStatus;
+  path: string | null;
+  position: number;
+  duration: number | null;
+  volume: number;
+  quality?: string | null;
+}
+
+export type PageId = 'home' | 'library' | 'online-music' | 'playlists' | 'settings' | 'search';

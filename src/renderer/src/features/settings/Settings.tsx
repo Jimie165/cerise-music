@@ -1,0 +1,111 @@
+import { viewMotion } from '@/utils/viewTransition';
+import { useNavigationStore } from '@/store/useNavigationStore';
+import { AnimatePresence, motion } from 'framer-motion';
+import type { IconType } from 'react-icons';
+import { MdFolder, MdInfoOutline, MdMemory, MdPalette, MdTune } from 'react-icons/md';
+import clsx from 'clsx';
+
+import PageContainer from '@/components/layout/PageContainer';
+import AboutSection from '@/features/settings/components/AboutSection';
+import AppearanceSection from '@/features/settings/components/AppearanceSection';
+import AudioOutputSection from '@/features/settings/components/AudioOutputSection';
+import GeneralSettingsSection from '@/features/settings/components/GeneralSettingsSection';
+import OnlineLyricsSection from '@/features/settings/components/OnlineLyricsSection';
+import OnlineMusicSection from '@/features/settings/components/OnlineMusicSection';
+import IgnoredDirsSection from '@/features/settings/components/IgnoredDirsSection';
+import MusicFoldersSection from '@/features/settings/components/MusicFoldersSection';
+import NativeCoreSection from '@/features/settings/components/NativeCoreSection';
+
+type SettingsTab = 'general' | 'appearance' | 'files' | 'advanced' | 'about';
+
+const TABS: { id: SettingsTab; label: string; icon: IconType }[] = [
+  { id: 'general', label: '通用', icon: MdTune },
+  { id: 'appearance', label: '外观', icon: MdPalette },
+  { id: 'files', label: '资料库', icon: MdFolder },
+  { id: 'advanced', label: '核心', icon: MdMemory },
+  { id: 'about', label: '关于', icon: MdInfoOutline },
+];
+
+export default function Settings() {
+  const currentTab = useNavigationStore((state) =>
+    state.currentPage === 'settings' ? state.currentTab : state.lastSettingsTab,
+  );
+  const setActiveTab = useNavigationStore((state) => state.setTab);
+  const activeTab = TABS.find((tab) => tab.id === currentTab)?.id ?? 'general';
+
+  return (
+    <PageContainer title="设置">
+      <div className="w-full pb-20">
+        <div className="mb-7 flex justify-center">
+          <div
+            role="tablist"
+            aria-label="设置分类"
+            className="inline-flex items-center gap-1 rounded-full p-1 bg-black/[0.05] dark:bg-white/[0.08]"
+          >
+            {TABS.map((tab) => {
+              const Icon = tab.icon;
+              const selected = tab.id === activeTab;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={clsx(
+                    'relative flex items-center gap-1.5 rounded-full px-4 h-8 text-[13px] transition-colors select-none',
+                    selected
+                      ? 'text-on-surface font-semibold'
+                      : 'text-on-surface-variant font-medium hover:text-on-surface',
+                  )}
+                >
+                  {selected && (
+                    <motion.span
+                      layoutId="settings-tab-indicator"
+                      className="absolute inset-0 rounded-full bg-background dark:bg-surface-container-highest shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3)] border border-black/[0.04] dark:border-white/[0.08]"
+                      transition={{ type: 'spring', duration: 0.3, bounce: 0.15 }}
+                    />
+                  )}
+                  <Icon
+                    className={clsx(
+                      'relative z-10 text-[17px]',
+                      selected ? 'text-primary' : 'text-on-surface-variant',
+                    )}
+                  />
+                  <span className="relative z-10">{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeTab}
+            role="tabpanel"
+            {...viewMotion}
+            className="mx-auto w-full max-w-170 space-y-6"
+          >
+            {activeTab === 'general' && (
+              <>
+                <GeneralSettingsSection />
+                <AudioOutputSection />
+                <OnlineLyricsSection />
+                <OnlineMusicSection />
+              </>
+            )}
+            {activeTab === 'appearance' && <AppearanceSection />}
+            {activeTab === 'files' && (
+              <>
+                <MusicFoldersSection />
+                <IgnoredDirsSection />
+              </>
+            )}
+            {activeTab === 'advanced' && <NativeCoreSection />}
+            {activeTab === 'about' && <AboutSection />}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+    </PageContainer>
+  );
+}
