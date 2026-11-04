@@ -355,7 +355,7 @@ export default function SortableSongList({
         <ScrollHeaderBackdrop />
         {/* Removed Index Header */}
         <div></div>
-        {/* Heart */}
+        {/* Favorite */}
         {renderHeaderCell('标题')}
         {!shouldHideArtist && renderHeaderCell('艺人')}
         {!shouldHideAlbum && renderHeaderCell('专辑')}

@@ -596,3 +596,41 @@ await test('online lyrics overrides persist and validate identities', async (t) 
     await assert.rejects(invoke('onlineLyrics.get', { path: bad }));
   await assert.rejects(invoke('onlineLyrics.save', { path, lyrics: '', offset_ms: 9000 }));
 });
+await test('online favorites and playlist membership survive scans and registration is idempotent', async (t) => {
+  core = new LocalCore(executable, join(root, '在线收藏数据库'), tools, () => undefined, true);
+  t.after(async () => {
+    await core.close();
+  });
+  const online = {
+    provider: 'qq',
+    id: 'songMid',
+    media_id: 'mediaMid',
+    album_id: 'album',
+    title: 'Online Song',
+    artist: 'Artist',
+    album: 'Album',
+    duration: 10,
+    cover: '',
+  };
+  const song = { ...online, path: 'online://qq/songMid', online };
+  const saved = await invoke<Song>('library.registerOnline', { song });
+  const again = await invoke<Song>('library.registerOnline', { song });
+  assert.equal(saved.id, again.id);
+  assert.equal(saved.path, song.path);
+  assert.equal((await invoke<Song[]>('library.getLibrarySongs')).length, 0);
+  assert.equal((await invoke<Song[]>('library.search', { query: 'Online Song' })).length, 0);
+  await invoke('library.toggleFavorite', { id: saved.id });
+  const playlist = await invoke<{ id: number }>('library.createPlaylist', { name: 'Mixed' });
+  await invoke('library.addToPlaylist', { playlistId: playlist.id, songId: saved.id });
+  await invoke('library.scanLibrary');
+  await invoke('library.removeFolder', { folder: music });
+  await core.close();
+  core = new LocalCore(executable, join(root, '在线收藏数据库'), tools, () => undefined, true);
+  assert.equal((await invoke<Song[]>('library.getFavorites'))[0]?.path, song.path);
+  assert.equal(
+    (await invoke<Song[]>('library.getPlaylistSongs', { id: playlist.id }))[0]?.path,
+    song.path,
+  );
+  await invoke('library.toggleFavorite', { id: saved.id });
+  assert.equal((await invoke<Song[]>('library.getFavorites')).length, 0);
+});

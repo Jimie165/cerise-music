@@ -4,8 +4,8 @@ import {
   IoEllipsisHorizontal,
   IoPlay,
   IoShuffle,
-  IoHeart,
-  IoHeartOutline,
+  IoStar,
+  IoStarOutline,
   IoTrashOutline,
   IoInformationCircleOutline,
   IoEllipseOutline,
@@ -110,7 +110,7 @@ function getMusicMenuGroups(options: MusicMenuOptions): MenuItemData[][] {
     group1.push({
       id: 'favorite',
       label: isFavorite ? '取消喜爱' : '喜爱',
-      icon: isFavorite ? IoHeart : IoHeartOutline,
+      icon: isFavorite ? IoStar : IoStarOutline,
       onClick: onFavorite,
     });
   }

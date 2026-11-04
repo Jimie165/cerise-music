@@ -1,13 +1,50 @@
+import { useState } from 'react';
+import { toast } from 'react-hot-toast';
 import {
   SettingsGroup,
+  SettingsPopup,
   SettingsRow,
   SettingsSwitch,
 } from '@/features/settings/components/SettingsControls';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import { switchCurrentOnlineQuality } from '@/features/online-music/switchCurrentOnlineQuality';
+import type { OnlineQuality } from '@/features/online-music/types';
+import { usePlayerStore } from '@/store/usePlayerStore';
+
+const qualityOptions: { value: OnlineQuality; label: string }[] = [
+  { value: 'hires', label: '高解析度无损' },
+  { value: 'lossless', label: '无损优先' },
+  { value: 'high', label: '高品质优先' },
+  { value: 'standard', label: '标准音质' },
+];
 
 export default function OnlineMusicSection() {
   const enabled = useOnlineMusicSettings((state) => state.enabled);
   const setEnabled = useOnlineMusicSettings((state) => state.setEnabled);
+  const quality = useOnlineMusicSettings((state) => state.quality);
+  const setQuality = useOnlineMusicSettings((state) => state.setQuality);
+  const [changing, setChanging] = useState(false);
+
+  const changeQuality = async (value: OnlineQuality) => {
+    if (changing || value === quality) return;
+    setChanging(true);
+    try {
+      // The playing song follows the new default unless it has its own quality override.
+      const track = usePlayerStore.getState().metadata?.online;
+      if (
+        track &&
+        !useOnlineMusicSettings.getState().trackQualities[`online://${track.provider}/${track.id}`]
+      ) {
+        await switchCurrentOnlineQuality(track, value);
+      }
+      setQuality(value);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setChanging(false);
+    }
+  };
+
   return (
     <SettingsGroup title="在线音乐">
       <SettingsRow
@@ -16,6 +53,16 @@ export default function OnlineMusicSection() {
       >
         <SettingsSwitch checked={enabled} onChange={setEnabled} label="显示在线音乐" />
       </SettingsRow>
+      {enabled && (
+        <SettingsRow label="默认音质" description="单曲可在歌曲信息中单独设置音质">
+          <SettingsPopup
+            label="默认音质"
+            value={quality}
+            onChange={(value) => void changeQuality(value)}
+            options={qualityOptions}
+          />
+        </SettingsRow>
+      )}
     </SettingsGroup>
   );
 }

@@ -41,7 +41,6 @@ pnpm dev
 |                      | `pnpm native:build`         | 构建 C++ Debug 目标（首次会自动配置）        |
 |                      | `pnpm native:build release` | 构建 C++ Release 目标                        |
 |                      | `pnpm native:lint`          | 执行 clang-tidy 静态代码分析                 |
-|                      | `pnpm native:test`          | 验证已构建原生探针的协议与错误退出           |
 |                      | `pnpm native:asan`          | 构建启用 AddressSanitizer 的内存安全检测版本 |
 | **应用打包**         | `pnpm build`                | 编译 TypeScript 与打包 Electron 各入口       |
 |                      | `pnpm package:dir`          | 生成免安装的可执行程序目录                   |

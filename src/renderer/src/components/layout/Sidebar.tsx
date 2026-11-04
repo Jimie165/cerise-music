@@ -8,7 +8,6 @@ import {
   IoAlbumsOutline,
   IoAppsOutline,
   IoCloudOutline,
-  IoHeartOutline,
   IoHomeOutline,
   IoListOutline,
   IoMenu,
@@ -24,6 +23,21 @@ import { libraryService } from '@/services/libraryService';
 import type { Playlist } from '@/types';
 
 const SIDEBAR_TRANSITION_MS = 250;
+
+function FavoritesIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="3.5" y="3.5" width="17" height="17" rx="4" stroke="currentColor" strokeWidth="1.8" />
+      <path
+        d="M12 7.4L13.41 10.66L16.95 10.99L14.28 13.34L15.06 16.81L12 15L8.94 16.81L9.72 13.34L7.05 10.99L10.59 10.66Z"
+        fill="currentColor"
+        stroke="currentColor"
+        strokeWidth="1"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 interface SidebarProps {
   activeId: string;
@@ -290,7 +304,7 @@ export default function Sidebar({
               onClick={() => handleNavigate('playlists')}
             />
             <SidebarEntry
-              icon={<IoHeartOutline />}
+              icon={<FavoritesIcon />}
               label="喜爱歌曲"
               isActive={activeId === 'playlists' && activePlaylistDetail?.id === 'favorites'}
               collapsed={collapsed}

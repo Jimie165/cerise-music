@@ -1,7 +1,7 @@
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
 import clsx from 'clsx';
-import { IoHeart } from 'react-icons/io5';
+import { IoStar } from 'react-icons/io5';
 import { FiMaximize2 } from 'react-icons/fi';
 
 import type { SongMetadata } from '@/types';
@@ -64,7 +64,7 @@ export default function SongInfo({
             >
               <span className="whitespace-nowrap">{metadata?.title || '未播放音乐'}</span>
             </OverflowMarquee>
-            {metadata?.is_favorite && <IoHeart className="text-primary text-xs shrink-0" />}
+            {metadata?.is_favorite && <IoStar className="text-primary text-xs shrink-0" />}
           </div>
           <OverflowMarquee
             className="w-full text-[12px] leading-[15px] font-medium text-on-surface-variant"

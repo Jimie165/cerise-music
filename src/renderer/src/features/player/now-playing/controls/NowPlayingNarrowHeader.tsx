@@ -1,3 +1,4 @@
+import { useLibraryStore } from '@/store/useLibraryStore';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import NowPlayingStarIcon from '@/features/player/now-playing/controls/NowPlayingStarIcon';
 import clsx from 'clsx';
@@ -16,6 +17,9 @@ export function NowPlayingNarrowHeader({
   NowPlayingControlsSectionProps,
   'metadata' | 'marqueeResetToken' | 'onClose' | 'push' | 'toggleFavorite'
 >) {
+  const favorite = useLibraryStore((state) =>
+    metadata && state.favoritesLoaded ? state.isFavorite(metadata) : Boolean(metadata?.is_favorite),
+  );
   const { canNavigate, handleOpenArtist, handleOpenAlbum } = useNowPlayingNavigation({
     metadata,
     onClose,
@@ -88,21 +92,21 @@ export function NowPlayingNarrowHeader({
       <div className="flex items-center gap-2 shrink-0 mix-blend-plus-lighter">
         <button
           onClick={() => {
-            if (metadata && typeof metadata.id === 'number') {
+            if (metadata && (typeof metadata.id === 'number' || Boolean(metadata.online))) {
               void toggleFavorite(metadata).catch(console.error);
             }
           }}
-          aria-label={metadata?.is_favorite ? '取消收藏' : '收藏'}
-          aria-pressed={Boolean(metadata?.is_favorite)}
-          disabled={!metadata || typeof metadata.id !== 'number'}
+          aria-label={favorite ? '取消收藏' : '收藏'}
+          aria-pressed={favorite}
+          disabled={!metadata || (typeof metadata.id !== 'number' && !metadata.online)}
           className={clsx(
             'w-[clamp(1.5rem,3.8vmin,2.25rem)] h-[clamp(1.5rem,3.8vmin,2.25rem)] shrink-0 rounded-full flex items-center justify-center text-white',
-            metadata && typeof metadata.id === 'number'
+            metadata && (typeof metadata.id === 'number' || Boolean(metadata.online))
               ? 'group/favorite cursor-pointer'
               : 'opacity-30 cursor-default',
           )}
         >
-          <NowPlayingStarIcon selected={Boolean(metadata?.is_favorite)} />
+          <NowPlayingStarIcon selected={favorite} />
         </button>
         <PlayerMenuWrapper metadata={metadata} onClose={onClose} />
       </div>

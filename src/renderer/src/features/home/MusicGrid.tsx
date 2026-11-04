@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import clsx from 'clsx';
-import { IoFolder, IoCheckmarkCircle, IoEllipseOutline, IoHeart } from 'react-icons/io5';
+import { IoFolder, IoCheckmarkCircle, IoEllipseOutline } from 'react-icons/io5';
+import favoritesCover from '@/assets/favorites-cover.svg';
 import PageContainer from '@/components/layout/PageContainer';
 import OpenFileMenu from '@/features/home/components/OpenFileMenu';
 import EmptyState from '@/features/home/components/EmptyState';
@@ -153,9 +154,13 @@ export default function MusicGrid() {
                       <IoFolder className="text-5xl text-primary/75" />
                     ) : item.type === 'playlist' ? (
                       item.id === 'playlist:favorites' ? (
-                        <div className="w-full h-full bg-linear-to-br from-[#FF4B63] to-[#D60017] flex items-center justify-center">
-                          <IoHeart className="text-5xl text-white drop-shadow-sm" />
-                        </div>
+                        <img
+                          src={favoritesCover}
+                          alt=""
+                          loading="eager"
+                          decoding="sync"
+                          className="w-full h-full object-cover"
+                        />
                       ) : item.cover_path ? (
                         <CoverImage src={item.cover_path} className="w-full h-full" />
                       ) : (

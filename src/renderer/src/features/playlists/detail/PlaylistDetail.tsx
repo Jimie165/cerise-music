@@ -436,7 +436,7 @@ export default function PlaylistDetail({
               source={transitionSource}
               className={clsx(
                 'w-[270px] h-[270px] rounded-[10px] shadow-[0_10px_20px_rgba(0,0,0,0.2)] ring-1 ring-black/[0.08] dark:ring-white/[0.08] flex items-center justify-center overflow-hidden',
-                isFavorites ? 'bg-linear-to-br from-red-500 to-pink-600' : 'bg-surface-container',
+                'bg-surface-container',
               )}
             >
               {isFavorites ? (

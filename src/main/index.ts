@@ -4,7 +4,6 @@ import type { OnlineAccounts } from '@main/online/accounts.js';
 import type { LocalBackend } from '@main/local-backend.js';
 import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme } from 'electron';
 import type { IpcMainInvokeEvent, Rectangle } from 'electron';
-import { probeCore } from '@main/core.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import lightIconPath from '@resources/icon.png?asset';
@@ -103,10 +102,6 @@ app
         }
       }
       return count === 0 ? null : sum / count / 255;
-    });
-    ipcMain.handle('core:probe', (event) => {
-      if (event.senderFrame !== event.sender.mainFrame) throw new Error('Untrusted frame');
-      return probeCore();
     });
     onlineAccounts = await setupOnlineBackend();
     localCore = await setupLocalBackend(onlineAccounts);

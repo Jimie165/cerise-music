@@ -1,5 +1,6 @@
+import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
 import { memo } from 'react';
-import { IoHeart, IoHeartOutline } from 'react-icons/io5';
+import { IoStar, IoStarOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 
 import CustomTooltip from '@/components/common/CustomTooltip';
@@ -185,9 +186,9 @@ export const SongListItem = memo(
               )}
             >
               {isFav ? (
-                <IoHeart className="text-[14px]" />
+                <IoStar className="text-[11px]" />
               ) : (
-                <IoHeartOutline className="text-[14px]" />
+                <IoStarOutline className="text-[11px]" />
               )}
             </button>
           </CustomTooltip>
@@ -224,7 +225,8 @@ export const SongListItem = memo(
                 if (e.detail !== 1) return;
                 if (isSelectionMode) return;
                 e.stopPropagation();
-                push({ type: 'artist_detail', data: { name: song.artist } });
+                if (song.online) void openOnlineTrackDetail(song.online, 'artist');
+                else push({ type: 'artist_detail', data: { name: song.artist } });
               }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
@@ -253,7 +255,9 @@ export const SongListItem = memo(
                 if (e.detail !== 1) return;
                 if (isSelectionMode) return;
                 e.stopPropagation();
-                push({ type: 'album_detail', data: { name: song.album, artist: song.artist } });
+                if (song.online) void openOnlineTrackDetail(song.online, 'album');
+                else
+                  push({ type: 'album_detail', data: { name: song.album, artist: song.artist } });
               }}
               onDoubleClick={(e) => {
                 e.stopPropagation();

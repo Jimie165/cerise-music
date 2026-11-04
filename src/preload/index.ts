@@ -49,7 +49,6 @@ const api = {
     },
   },
   sampleLuminance: (rects: Rectangle[]) => ipcRenderer.invoke('window:sample-luminance', rects),
-  probeCore: () => ipcRenderer.invoke('core:probe'),
   versions: {
     electron: process.versions.electron,
     chrome: process.versions.chrome,

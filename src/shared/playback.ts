@@ -16,24 +16,3 @@ export interface PlaybackSnapshot {
   buffering: boolean;
   outputUnavailable: boolean;
 }
-
-export interface CoreProbe {
-  protocolVersion: 1;
-  engine: 'cerise-core';
-  cppStandard: number;
-  capabilities: string[];
-  snapshot: PlaybackSnapshot;
-}
-
-export type CoreErrorCode =
-  | 'UNAVAILABLE'
-  | 'PROTOCOL'
-  | 'CANCELLED'
-  | 'NOT_FOUND'
-  | 'DECODE'
-  | 'NETWORK'
-  | 'OUTPUT_UNAVAILABLE';
-
-export type CoreResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; error: { code: CoreErrorCode; message: string } };

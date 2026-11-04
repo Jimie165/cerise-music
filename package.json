@@ -26,7 +26,6 @@
     "package:win": "pnpm native:build release && pnpm build && electron-builder --win --publish never",
     "postinstall": "install-electron",
     "prepare": "simple-git-hooks",
-    "native:test": "node --test scripts/core.test.ts",
     "native:deps": "node scripts/native-deps.ts",
     "local:test": "node --test --test-concurrency=1 scripts/local-core.test.ts",
     "online:test": "node --test scripts/online.test.ts"

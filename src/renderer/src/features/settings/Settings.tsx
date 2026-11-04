@@ -5,7 +5,7 @@ import type { IconType } from 'react-icons';
 import {
   IoFolder,
   IoInformationCircleOutline,
-  IoHardwareChipOutline,
+  IoCloudOutline,
   IoColorPaletteOutline,
   IoOptionsOutline,
 } from 'react-icons/io5';
@@ -21,15 +21,14 @@ import OnlineLyricsSection from '@/features/settings/components/OnlineLyricsSect
 import OnlineMusicSection from '@/features/settings/components/OnlineMusicSection';
 import IgnoredDirsSection from '@/features/settings/components/IgnoredDirsSection';
 import MusicFoldersSection from '@/features/settings/components/MusicFoldersSection';
-import NativeCoreSection from '@/features/settings/components/NativeCoreSection';
 
-type SettingsTab = 'general' | 'appearance' | 'files' | 'advanced' | 'about';
+type SettingsTab = 'general' | 'appearance' | 'files' | 'online' | 'about';
 
 const TABS: { id: SettingsTab; label: string; icon: IconType }[] = [
   { id: 'general', label: '通用', icon: IoOptionsOutline },
   { id: 'appearance', label: '外观', icon: IoColorPaletteOutline },
   { id: 'files', label: '资料库', icon: IoFolder },
-  { id: 'advanced', label: '核心', icon: IoHardwareChipOutline },
+  { id: 'online', label: '在线', icon: IoCloudOutline },
   { id: 'about', label: '关于', icon: IoInformationCircleOutline },
 ];
 
@@ -101,8 +100,6 @@ export default function Settings() {
               <>
                 <GeneralSettingsSection />
                 <AudioOutputSection />
-                <OnlineLyricsSection />
-                <OnlineMusicSection />
               </>
             )}
             {activeTab === 'appearance' && <AppearanceSection />}
@@ -112,7 +109,12 @@ export default function Settings() {
                 <IgnoredDirsSection />
               </>
             )}
-            {activeTab === 'advanced' && <NativeCoreSection />}
+            {activeTab === 'online' && (
+              <>
+                <OnlineMusicSection />
+                <OnlineLyricsSection />
+              </>
+            )}
             {activeTab === 'about' && <AboutSection />}
           </motion.div>
         </AnimatePresence>

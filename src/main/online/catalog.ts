@@ -26,6 +26,7 @@ export function track(provider: MusicProvider, input: Json): OnlineTrack {
       timelen: f(input, 'audio_info', 'duration'),
       album_id: f(input, 'base', 'album_id'),
       album_name: f(input, 'album_info', 'album_name'),
+      authors: f(input, 'authors'),
       singername: list(f(input, 'authors'))
         .map((x) => str(f(x, 'author_name')))
         .join(' / '),
@@ -38,7 +39,10 @@ export function track(provider: MusicProvider, input: Json): OnlineTrack {
   const ne = provider === 'netease',
     qq = provider === 'qq';
   const album = ne ? (f(v, 'al') ?? f(v, 'album')) : f(v, 'album');
-  const artists = links(ne ? (f(v, 'ar') ?? f(v, 'artists')) : f(v, 'singer'), qq ? 'mid' : 'id');
+  const artists =
+    provider === 'kugou'
+      ? links(f(v, 'authors'), 'author_id', 'author_name')
+      : links(ne ? (f(v, 'ar') ?? f(v, 'artists')) : f(v, 'singer'), qq ? 'mid' : 'id');
   const albumId = ne
     ? str(f(album, 'id'))
     : qq
@@ -123,7 +127,10 @@ function album(provider: MusicProvider, v: Json): OnlineAlbum {
             '{size}',
             '800',
           ),
-    artists: links(f(v, 'artists') ?? f(v, 'singers') ?? f(v, 'singer_list')),
+    artists:
+      provider === 'kugou' && f(v, 'authors') !== null
+        ? links(f(v, 'authors'), 'author_id', 'author_name')
+        : links(f(v, 'artists') ?? f(v, 'singers') ?? f(v, 'singer_list')),
     release_date: first(v, 'publish_date', 'publicTime', 'publishDate', 'pub_time', 'publish_time'),
     company: first(v, 'company', 'publish_company'),
     description: first(v, 'description', 'intro'),

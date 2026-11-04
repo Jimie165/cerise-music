@@ -1,3 +1,4 @@
+import { useLibraryStore } from '@/store/useLibraryStore';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { MusicProvider, OnlineQuality } from '@/features/online-music/types';
@@ -21,7 +22,13 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
       provider: 'netease',
       quality: 'high',
       trackQualities: {},
-      setEnabled: (enabled) => set({ enabled }),
+      setEnabled: (enabled) => {
+        set({ enabled });
+        const library = useLibraryStore.getState();
+        library.triggerLibraryUpdate();
+        library.triggerPlaylistUpdate();
+        void library.refreshFavorites().catch(console.error);
+      },
       setProvider: (provider) => set({ provider }),
       setQuality: (quality) => set({ quality }),
       setTrackQuality: (path, quality) =>

@@ -1,3 +1,4 @@
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { invokeLocal } from '@/services/localService';
 import type { LibraryFolder, Playlist, SongMetadata } from '@/types';
 import type { SortKey, SortOrder } from '@/utils/songSort';
@@ -65,7 +66,11 @@ export interface ScopedIgnoredDirNames {
   music: string[];
 }
 
+const visibleSongs = (songs: SongMetadata[]) =>
+  useOnlineMusicSettings.getState().enabled ? songs : songs.filter((s) => !s.online);
 export const libraryService = {
+  ensureSong: (song: SongMetadata): Promise<SongMetadata> =>
+    song.online ? invokeLocal('library.registerOnline', { song }) : Promise.resolve(song),
   importLegacy: (path: string): Promise<{ songs: number; playlists: number; folders: number }> =>
     invokeLocal('library.importLegacy', { path }),
   getFolders: (): Promise<LibraryFolder[]> => invokeLocal('library.getFolders', {}),
@@ -83,7 +88,8 @@ export const libraryService = {
     invokeLocal('library.getScopedIgnoredDirNames', {}),
   setScopedIgnoredDirNames: (names: ScopedIgnoredDirNames): Promise<ScopedIgnoredDirNames> =>
     invokeLocal('library.setScopedIgnoredDirNames', { names }),
-  getLibrarySongs: (): Promise<SongMetadata[]> => invokeLocal('library.getLibrarySongs', {}),
+  getLibrarySongs: (): Promise<SongMetadata[]> =>
+    invokeLocal<SongMetadata[]>('library.getLibrarySongs', {}).then(visibleSongs),
   getArchivedSongs: (): Promise<SongMetadata[]> => invokeLocal('library.getArchivedSongs', {}),
   search: (query: string): Promise<SongMetadata[]> => invokeLocal('library.search', { query }),
   deleteSong: (id: number): Promise<void> => invokeLocal('library.deleteSong', { id }),
@@ -100,10 +106,19 @@ export const libraryService = {
   batchToggleFavorite: (ids: number[], isFavorite: boolean): Promise<void> =>
     invokeLocal('library.batchToggleFavorite', { ids, isFavorite }),
   getFavorites: (sortOrder: 'asc' | 'desc' = 'asc'): Promise<SongMetadata[]> =>
-    invokeLocal('library.getFavorites', { sortOrder }),
+    invokeLocal<SongMetadata[]>('library.getFavorites', { sortOrder }).then(visibleSongs),
   incrementPlayCount: (id: number): Promise<void> =>
     invokeLocal('library.incrementPlayCount', { id }),
-  getPlaylists: (): Promise<Playlist[]> => invokeLocal('library.getPlaylists', {}),
+  getPlaylists: async (): Promise<Playlist[]> => {
+    const playlists = await invokeLocal<Playlist[]>('library.getPlaylists', {});
+    if (useOnlineMusicSettings.getState().enabled) return playlists;
+    return Promise.all(
+      playlists.map(async (playlist) => ({
+        ...playlist,
+        song_count: (await libraryService.getPlaylistSongs(playlist.id)).length,
+      })),
+    );
+  },
   createPlaylist: (name: string): Promise<Playlist> =>
     invokeLocal('library.createPlaylist', { name }),
   deletePlaylist: (id: number): Promise<void> => invokeLocal('library.deletePlaylist', { id }),
@@ -126,12 +141,12 @@ export const libraryService = {
   updatePlaylistCover: (id: number, coverPath: string): Promise<void> =>
     invokeLocal('library.updatePlaylistCover', { id, coverPath }),
   getPlaylistSongs: (id: number): Promise<SongMetadata[]> =>
-    invokeLocal('library.getPlaylistSongs', { id }),
+    invokeLocal<SongMetadata[]>('library.getPlaylistSongs', { id }).then(visibleSongs),
   getPlaylistCoverPaths: async (
     id: number,
     settings: { sortKey: SortKey; sortOrder: SortOrder },
   ): Promise<string[]> => {
-    const songs = await invokeLocal<SongMetadata[]>('library.getPlaylistSongs', { id });
+    const songs = await libraryService.getPlaylistSongs(id);
     const covers = sortSongs(songs, settings.sortKey, settings.sortOrder)
       .map((song) => song.cover_path)
       .filter((path): path is string => Boolean(path));

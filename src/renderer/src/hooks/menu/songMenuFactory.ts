@@ -1,8 +1,8 @@
 import {
   IoPlay,
   IoShuffle,
-  IoHeart,
-  IoHeartOutline,
+  IoStar,
+  IoStarOutline,
   IoTrashOutline,
   IoInformationCircleOutline,
   IoPencil,
@@ -114,7 +114,7 @@ export function buildSongMenuGroups({
     group1.push({
       id: 'favorite',
       label: isFav ? '取消喜爱' : '喜爱',
-      icon: isFav ? IoHeart : IoHeartOutline,
+      icon: isFav ? IoStar : IoStarOutline,
       onClick: handleFavorite,
     });
   }

@@ -1,3 +1,4 @@
+import { toast } from 'react-hot-toast';
 import { useMemo, useCallback } from 'react';
 import type { ElementType, ReactNode } from 'react';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -150,9 +151,15 @@ export function useSongOperations(options: UseSongOperationsOptions) {
   }, [items, onAddToQueue, clearSelection]);
 
   const handleAddToPlaylist = useCallback(async () => {
-    const songs = await resolveSongsFromItems(items);
-    if (songs.length > 0) {
-      openAddToPlaylist(songs);
+    const loading = toast.loading('正在读取歌曲…');
+    try {
+      const songs = await resolveSongsFromItems(items);
+      if (songs.length) openAddToPlaylist(songs);
+      else toast.error('没有可添加的歌曲');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '歌单读取失败');
+    } finally {
+      toast.dismiss(loading);
     }
   }, [items, openAddToPlaylist]);
 
@@ -274,7 +281,13 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       (hasLibraryIdentity(firstItem) || ('online' in firstItem && Boolean(firstItem.online)));
     const canAddToPlaylist = items.every((i) => {
       const t = getMusicItemType(i);
-      return hasLibraryIdentity(i) || t === 'album' || t === 'artist' || t === 'playlist';
+      return (
+        ('online' in i && Boolean(i.online)) ||
+        hasLibraryIdentity(i) ||
+        t === 'album' ||
+        t === 'artist' ||
+        t === 'playlist'
+      );
     });
 
     const groups = buildSongMenuGroups({

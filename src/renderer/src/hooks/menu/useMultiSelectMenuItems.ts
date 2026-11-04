@@ -11,7 +11,7 @@ export function filterMenuGroupsByContext(
   items: MusicItem[],
 ): MenuItemData[][] {
   if (items.some((item) => String(getRecord(item).id).startsWith('online-playlist://'))) {
-    const allowedIds = ['play', 'shuffle', 'queue', 'select'];
+    const allowedIds = ['play', 'shuffle', 'queue', 'add-to', 'select'];
     return groups
       .map((group) => group.filter((item) => allowedIds.includes(item.id)))
       .filter((group) => group.length > 0);
@@ -25,6 +25,9 @@ export function filterMenuGroupsByContext(
       'edit',
       'album',
       'artist',
+      'favorite',
+      'add-to',
+      'remove',
       'remove_queue',
       'select',
     ];

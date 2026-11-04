@@ -67,6 +67,8 @@ interface SongListViewProps {
   sortControl?: { value: SongListSorting; onChange: (value: SongListSorting) => void };
   onEndReached?: () => void;
   headerTopClassName?: string;
+  /** Online-only lists hide the favorite column unless asked for. */
+  showFavorites?: boolean;
 }
 
 export default function SongListView({
@@ -87,9 +89,10 @@ export default function SongListView({
   sortControl,
   onEndReached,
   headerTopClassName = 'top-10',
+  showFavorites,
 }: SongListViewProps) {
   const gridGapClass = 'gap-2';
-  const showFavoriteColumn = songs.some((song) => !song.online);
+  const showFavoriteColumn = showFavorites ?? songs.some((song) => !song.online);
   const headerPaddingClass = showFavoriteColumn ? 'pr-2' : 'px-2';
   const rowPaddingClass = headerPaddingClass;
   const headerTopClass = headerTopClassName;
@@ -334,9 +337,8 @@ export default function SongListView({
   const itemContent = (index: number, song: SongMetadata) => {
     const id = getMusicItemId(song);
     const selected = isSelected(id);
-    const isFav = song.online
-      ? false
-      : song.id !== undefined && typeof song.id === 'number'
+    const isFav =
+      song.id !== undefined && typeof song.id === 'number'
         ? favoritesLoaded
           ? favoriteSet.has(song.id)
           : (song.is_favorite ?? false)

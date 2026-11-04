@@ -94,7 +94,7 @@ export default function PlaylistCardsGrid({
                 data-transition-cover="playlist-cover-favorites"
                 layoutId="playlist-cover-favorites"
                 className={clsx(
-                  'relative aspect-square rounded-[8px] overflow-hidden bg-linear-to-br from-[#FF4B63] to-[#D60017] apple-lockup-shadow',
+                  'relative aspect-square rounded-[8px] overflow-hidden bg-surface-container apple-lockup-shadow',
                   isSelected && 'ring-2 ring-primary',
                 )}
               >

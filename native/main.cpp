@@ -17,13 +17,9 @@ auto wmain(int argc, wchar_t* wide[]) -> int try {
     auto* argv = pointers.data();
     if (argc > 1 && std::string_view{argv[1]} == "--serve")
         return cerise::serve(argc, argv);
-    if (argc != 2 || std::string_view{argv[1]} != "--probe") {
-        std::println(stderr, "Usage: cerise-core --probe");
-        return 2;
-    }
-    constexpr auto handshake =
-        R"({"protocolVersion":1,"engine":"cerise-core","cppStandard":23,"capabilities":["probe"],"snapshot":{"sessionId":0,"revision":0,"status":"idle","source":null,"positionSeconds":0,"durationSeconds":null,"volume":1,"buffering":false,"outputUnavailable":false}})";
-    std::println("{}", handshake);
+    std::println(stderr,
+                 "Usage: cerise-core --serve data-directory tools-directory [--null-audio]");
+    return 2;
 } catch (const std::exception& error) {
     // The fallback cannot throw while reporting a failed protocol write.
     std::fputs(error.what(), stderr);

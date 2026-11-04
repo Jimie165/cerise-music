@@ -8,16 +8,11 @@ import {
   IoLogOutOutline,
   IoQrCodeOutline,
   IoRefresh,
-  IoOptionsOutline,
 } from 'react-icons/io5';
 import {
   Dialog,
   DialogPanel,
   DialogTitle,
-  Menu,
-  MenuButton,
-  MenuItem,
-  MenuItems,
   Popover,
   PopoverButton,
   PopoverPanel,
@@ -25,7 +20,6 @@ import {
 import clsx from 'clsx';
 import { toast } from 'react-hot-toast';
 import PageContainer from '@/components/layout/PageContainer';
-import MenuDismiss from '@/components/common/MenuDismiss';
 import {
   dropdownItemClassName,
   dropdownPanelClassName,
@@ -33,7 +27,6 @@ import {
 } from '@/components/common/MenuSurface';
 import { getCoverTransitionSource, pageMotion } from '@/utils/viewTransition';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
-import { usePlayerStore } from '@/store/usePlayerStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import OnlinePlaylistGrid from '@/features/online-music/OnlinePlaylistGrid';
 import { useSelectionStore } from '@/store/useSelectionStore';
@@ -54,91 +47,15 @@ import type {
   OnlineAccount,
   OnlineLogin,
   OnlinePlaylist,
-  OnlineQuality,
 } from '@/features/online-music/types';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
-import { switchCurrentOnlineQuality } from '@/features/online-music/switchCurrentOnlineQuality';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import MusicPlatformIcon from '@/features/online-music/MusicPlatformIcon';
 
-const qualityNames: Record<OnlineQuality, string> = {
-  standard: '标准音质',
-  high: '高品质优先',
-  lossless: '无损优先',
-  hires: '高解析度无损',
-};
 const errorMessage = (error: unknown) =>
   typeof error === 'string' ? error : error instanceof Error ? error.message : '请求失败，请重试';
 const circleButtonClass =
   'grid size-8 place-items-center rounded-full bg-on-surface/6 text-lg text-primary transition-[background-color,scale] duration-150 hover:bg-on-surface/10 active:scale-95 disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none';
-
-function QualitySelector({
-  quality,
-  changingQuality,
-  onChange,
-}: {
-  quality: OnlineQuality;
-  changingQuality: boolean;
-  onChange: (q: OnlineQuality) => void;
-}) {
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const options: { value: OnlineQuality; label: string; badge: string }[] = [
-    { value: 'hires', label: '高解析度无损', badge: 'Hi-Res' },
-    { value: 'lossless', label: '无损优先', badge: 'Lossless' },
-    { value: 'high', label: '高品质优先', badge: 'HQ' },
-    { value: 'standard', label: '标准音质', badge: 'Standard' },
-  ];
-
-  return (
-    <Menu as="div" className="relative">
-      {({ open, close }) => (
-        <>
-          <MenuDismiss open={open} menuRef={menuRef} triggerRef={triggerRef} onClose={close} />
-          <MenuButton
-            ref={triggerRef}
-            disabled={changingQuality}
-            aria-label={`偏好音质：${qualityNames[quality]}`}
-            title={qualityNames[quality]}
-            className={clsx(circleButtonClass, open && 'bg-on-surface/12')}
-          >
-            <IoOptionsOutline />
-          </MenuButton>
-          <MenuItems
-            ref={menuRef}
-            modal={false}
-            transition
-            anchor="bottom end"
-            className={clsx('w-64', dropdownPanelClassName)}
-          >
-            <MenuGlass />
-            <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-on-surface-variant/60">
-              播放音质偏好
-            </div>
-            {options.map((option) => (
-              <MenuItem key={option.value}>
-                <button
-                  type="button"
-                  aria-pressed={quality === option.value}
-                  onClick={() => onChange(option.value)}
-                  className={dropdownItemClassName}
-                >
-                  <span className="flex items-center gap-2">
-                    <span>{option.label}</span>
-                    <span className="text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded border border-outline-variant/40 text-on-surface-variant/70">
-                      {option.badge}
-                    </span>
-                  </span>
-                  {quality === option.value && <IoCheckmark className="text-sm shrink-0" />}
-                </button>
-              </MenuItem>
-            ))}
-          </MenuItems>
-        </>
-      )}
-    </Menu>
-  );
-}
 
 function PlatformPanel({
   provider,
@@ -166,38 +83,15 @@ function PlatformPanel({
   const [loginRetry, setLoginRetry] = useState(0);
   const [connecting, setConnecting] = useState(false);
   const [playing, setPlaying] = useState<string | null>(null);
-  const [changingQuality, setChangingQuality] = useState(false);
   const request = useRef(0);
   const alive = useRef(true);
   const loginRequest = useRef(0);
   const loginKey = useRef<string | null>(null);
 
   const { playSong, shufflePlay } = usePlaybackActions();
-  const quality = useOnlineMusicSettings((state) => state.quality);
-  const setQuality = useOnlineMusicSettings((state) => state.setQuality);
 
   const providerMeta = musicProviders.find((item) => item.id === provider);
   const connected = Boolean(account?.connected);
-
-  const changeDefaultQuality = async (value: OnlineQuality) => {
-    if (changingQuality || value === quality) return;
-    setChangingQuality(true);
-    setError('');
-    try {
-      const track = usePlayerStore.getState().metadata?.online;
-      if (
-        track &&
-        !useOnlineMusicSettings.getState().trackQualities[`online://${track.provider}/${track.id}`]
-      ) {
-        await switchCurrentOnlineQuality(track, value);
-      }
-      setQuality(value);
-    } catch (err) {
-      if (alive.current) setError(errorMessage(err));
-    } finally {
-      if (alive.current) setChangingQuality(false);
-    }
-  };
 
   const load = useCallback(
     async (nextPage = 1, refresh = false) => {
@@ -417,11 +311,6 @@ function PlatformPanel({
       >
         <IoRefresh className={loading ? 'animate-spin' : undefined} />
       </button>
-      <QualitySelector
-        quality={quality}
-        changingQuality={changingQuality}
-        onChange={(value) => void changeDefaultQuality(value)}
-      />
       <Popover className="relative">
         <PopoverButton
           aria-label="账号与音乐平台"

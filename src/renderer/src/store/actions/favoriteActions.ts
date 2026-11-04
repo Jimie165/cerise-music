@@ -42,6 +42,11 @@ export async function refreshFavoritesFn(pathMap: Map<string, number>) {
     });
   }
 
+  nextPathMap = new Map(nextPathMap);
+  for (const song of favorites) {
+    if (song.path && song.id)
+      nextPathMap.set(song.path.replace(/[\\/]/g, '/').toLowerCase(), song.id);
+  }
   return { favoriteSet: ids, pathMap: nextPathMap };
 }
 
@@ -64,6 +69,11 @@ export async function toggleFavoriteFn(
         }) => PlayerStoreUpdate),
   ) => void,
 ): Promise<void> {
+  if (song.online) {
+    song = await libraryService.ensureSong(song);
+    const normalized = song.path!.replace(/[\\\\/]/g, '/').toLowerCase();
+    set((state) => ({ pathMap: new Map(state.pathMap).set(normalized, song.id!) }));
+  }
   let songId: number | undefined;
   const songPath = song.path;
 

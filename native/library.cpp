@@ -140,7 +140,9 @@ Json Library::songs(std::string_view sql, std::initializer_list<Json> bindings) 
     for (const auto& row : query(sql, bindings)) {
         auto value = Json::parse(row.at("data").get<std::string>());
         value["id"] = row.at("id");
-        value["path"] = utf8(fs::weakly_canonical(path(row.at("path"))));
+        value["path"] = row.at("path").get<std::string>().starts_with("online://")
+                            ? row.at("path")
+                            : Json(utf8(fs::weakly_canonical(path(row.at("path")))));
         value["status"] = row.at("status");
         if (row.contains("unique_id"))
             value["unique_id"] = row["unique_id"];
@@ -288,9 +290,9 @@ Json Library::scan(bool refresh, bool restore, const std::atomic_bool& stopping)
             }
     }
     query("UPDATE songs SET status='archived' WHERE status='active' AND NOT EXISTS(SELECT 1 FROM "
-          "song_folders f WHERE f.song_id=songs.id)");
+          "song_folders f WHERE f.song_id=songs.id) AND path NOT LIKE 'online://%'");
     emit_("library_scan_complete", {{"scanned", scanned}, {"failed", failed}});
-    return songs();
+    return songs("SELECT id,path,data,status FROM songs WHERE path NOT LIKE 'online://%'");
 }
 void Library::validPlaylist(std::int64_t id) {
     if (query("SELECT id FROM playlists WHERE id=?", {id}).empty())
@@ -526,6 +528,31 @@ Json Library::dispatch(std::string_view method, const Json& a, const std::atomic
                     {"timed_lines", timed},
                     {"offset_ms", existing.empty() ? 0 : existing[0].value("lyrics_offset_ms", 0)}};
     }
+    if (method == "library.registerOnline") {
+        auto item = a.at("song");
+        const auto online = item.at("online");
+        const auto provider = online.at("provider").get<std::string>();
+        const auto onlineId = online.at("id").get<std::string>();
+        if ((provider != "qq" && provider != "netease" && provider != "kugou") ||
+            onlineId.empty() || onlineId.size() > 160 ||
+            onlineId.find_first_not_of(
+                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-:") !=
+                std::string::npos)
+            throw Error("INVALID_INPUT", "Invalid online song");
+        const auto identity = "online://" + provider + "/" + onlineId;
+        return transaction([&] {
+            auto old = songs("SELECT id,path,data,status FROM songs WHERE path=?", {identity});
+            if (!old.empty())
+                return old[0];
+            item.erase("id");
+            item["path"] = identity;
+            item["is_favorite"] = false;
+            item["play_count"] = 0;
+            query("INSERT INTO songs(path,data,status) VALUES(?,?,'active')",
+                  {identity, item.dump()});
+            return songs("SELECT id,path,data,status FROM songs WHERE path=?", {identity})[0];
+        });
+    }
     if (method == "library.getFolders") {
         auto rows = query("SELECT id,path,created_at FROM folders ORDER BY id");
         for (auto& row : rows) {
@@ -535,10 +562,10 @@ Json Library::dispatch(std::string_view method, const Json& a, const std::atomic
         return rows;
     }
     if (method == "library.getLibrarySongs")
-        return songs();
+        return songs("SELECT id,path,data,status FROM songs WHERE path NOT LIKE 'online://%'");
     if (method == "library.getArchivedSongs")
         return songs("SELECT id,path,data,status FROM songs WHERE status IN "
-                     "('excluded','missing','archived')");
+                     "('excluded','missing','archived') AND path NOT LIKE 'online://%'");
     if (method == "library.addFolder") {
         const auto folder = fs::weakly_canonical(path(a.at("folder")));
         if (!folder.is_absolute() || !fs::is_directory(folder))
@@ -546,7 +573,8 @@ Json Library::dispatch(std::string_view method, const Json& a, const std::atomic
         const auto old = query("SELECT id FROM folders WHERE path=?", {utf8(folder)});
         if (old.empty())
             query("INSERT INTO folders(path,created_at) VALUES(?,?)", {utf8(folder), now()});
-        auto all = old.empty() ? scan(false, false, stopping) : songs();
+        auto all = old.empty() ? scan(false, false, stopping)
+                               : dispatch("library.getLibrarySongs", {}, stopping);
         auto excluded = Json::array();
         for (const auto& item :
              songs("SELECT id,path,data,status FROM songs WHERE status='excluded'")) {
@@ -564,7 +592,7 @@ Json Library::dispatch(std::string_view method, const Json& a, const std::atomic
                 if (normal(path(folder.at("path"))) == target)
                     query("DELETE FROM folders WHERE id=?", {folder.at("id")});
             query("DELETE FROM songs WHERE NOT EXISTS(SELECT 1 FROM song_folders f WHERE "
-                  "f.song_id=songs.id)");
+                  "f.song_id=songs.id) AND path NOT LIKE 'online://%'");
             return dispatch("library.getFolders", {}, stopping);
         });
     if (method == "library.scanLibrary" || method == "library.refreshLibrary")
@@ -601,7 +629,8 @@ Json Library::dispatch(std::string_view method, const Json& a, const std::atomic
         }
         pattern += '%';
         return songs(
-            "SELECT id,path,data,status FROM songs WHERE status='active' AND "
+            "SELECT id,path,data,status FROM songs WHERE status='active' AND path NOT LIKE "
+            "'online://%' AND "
             "(json_extract(data,'$.title') LIKE ? ESCAPE '\\' OR json_extract(data,'$.artist') "
             "LIKE ? ESCAPE '\\' OR json_extract(data,'$.album') LIKE ? ESCAPE '\\') ORDER BY id",
             {pattern, pattern, pattern});

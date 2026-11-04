@@ -1,5 +1,6 @@
+import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { useEffect, useMemo, useState } from 'react';
-import { IoPlay, IoRefresh, IoShuffle } from 'react-icons/io5';
+import { IoPlay, IoRefresh, IoShuffle, IoAdd } from 'react-icons/io5';
 import { toast } from 'react-hot-toast';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import CustomTooltip from '@/components/common/CustomTooltip';
@@ -45,6 +46,23 @@ export default function OnlinePlaylistDetail({
   const [searchOpen, setSearchOpen] = useState(false);
   const [suppressTooltip, setSuppressTooltip] = useState(false);
   const [query, setQuery] = useState('');
+  const [adding, setAdding] = useState(false);
+  const addToLocal = async () => {
+    if (!playlist || adding) return;
+    setAdding(true);
+    try {
+      const all = await loadOnlinePlaylistTracks(provider, playlist).all;
+      if (!all.length) {
+        toast.error('歌单中暂无歌曲');
+        return;
+      }
+      useAddToPlaylistStore.getState().open(all.map(onlineTrackMetadata));
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setAdding(false);
+    }
+  };
   const { playSong, shufflePlay } = usePlaybackActions();
   useContentArtworkTheme(playlist?.cover, active);
 
@@ -218,6 +236,18 @@ export default function OnlinePlaylistDetail({
                 <IoShuffle className="text-xl" />
                 随机播放
               </button>
+              <CustomTooltip text={adding ? '正在读取歌单…' : '添加到播放列表'}>
+                <button
+                  type="button"
+                  aria-label="添加到播放列表"
+                  aria-busy={adding}
+                  disabled={!playlist || adding || loading}
+                  onClick={() => void addToLocal()}
+                  className="flex size-11 items-center justify-center btn-blur text-primary rounded-full disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  <IoAdd className="text-xl" aria-hidden="true" />
+                </button>
+              </CustomTooltip>
             </div>
           </div>
         </div>
@@ -258,6 +288,7 @@ export default function OnlinePlaylistDetail({
             context="other"
             enableDelete={false}
             disableSort
+            showFavorites
             sortControl={{ value: { key: 'manual', order: 'asc' }, onChange: () => {} }}
             onPlay={(song, index, options, orderedSongs) => {
               if (song.path) void play(index, orderedSongs, options);

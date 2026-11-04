@@ -1,5 +1,4 @@
 import type { FileDialogOptions, LocalEvent, LocalMethod } from '@shared/local-api.js';
-import type { CoreProbe, CoreResult } from '@shared/playback.js';
 import type { OnlineApi } from '@shared/online-api.js';
 
 export interface Rectangle {
@@ -27,7 +26,6 @@ export interface DesktopApi {
   };
   /** Average luminance (0–1) of window regions in CSS pixels; null when nothing was captured. */
   sampleLuminance: (rects: Rectangle[]) => Promise<number | null>;
-  probeCore: () => Promise<CoreResult<CoreProbe>>;
   readonly versions: {
     readonly electron: string;
     readonly chrome: string;

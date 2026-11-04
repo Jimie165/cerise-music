@@ -1,7 +1,7 @@
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
 import React from 'react';
-import { IoHeart, IoHeartOutline } from 'react-icons/io5';
+import { IoStar, IoStarOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 
 import type { SongMetadata } from '@/types';
@@ -121,33 +121,32 @@ function SongListRowImpl({
       )}
     >
       {showFavoriteColumn && (
+        // Same position as the star in local playlists (SongListItem).
         <div className="flex items-center justify-center">
-          {!song.online && (
-            <CustomTooltip text={isFav ? '取消喜爱' : '喜爱'} placement="top">
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleFavorite(song);
-                }}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  e.preventDefault();
-                }}
-                className={clsx(
-                  'flex items-center justify-center size-5 rounded-full transition-all active:scale-95',
-                  isFav
-                    ? 'text-primary hover:bg-primary/10 opacity-100'
-                    : 'text-on-surface-variant hover:text-primary hover:bg-on-surface/8 opacity-0 group-hover:opacity-100',
-                )}
-              >
-                {isFav ? (
-                  <IoHeart className="text-[14px]" />
-                ) : (
-                  <IoHeartOutline className="text-[14px]" />
-                )}
-              </button>
-            </CustomTooltip>
-          )}
+          <CustomTooltip text={isFav ? '取消喜爱' : '喜爱'} placement="top">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleFavorite(song);
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+              }}
+              className={clsx(
+                'flex items-center justify-center size-5 rounded-full transition-all active:scale-95',
+                isFav
+                  ? 'text-primary hover:bg-primary/10 opacity-100'
+                  : 'text-on-surface-variant hover:text-primary hover:bg-on-surface/8 opacity-0 group-hover:opacity-100',
+              )}
+            >
+              {isFav ? (
+                <IoStar className="text-[11px]" />
+              ) : (
+                <IoStarOutline className="text-[11px]" />
+              )}
+            </button>
+          </CustomTooltip>
         </div>
       )}
 
@@ -177,13 +176,14 @@ function SongListRowImpl({
             <div className="truncate text-[12px] leading-4 text-on-surface-variant">
               {song.online?.artists?.length && !isSelectionMode ? (
                 <OnlineArtistLinks artists={song.online.artists} provider={song.online.provider} />
-              ) : onOpenArtist && !isSelectionMode ? (
+              ) : (song.online || onOpenArtist) && !isSelectionMode ? (
                 <button
                   type="button"
                   className="cursor-pointer text-left transition-colors hover:text-primary"
                   onClick={(event) => {
                     event.stopPropagation();
-                    onOpenArtist(song.artist);
+                    if (song.online) void openOnlineTrackDetail(song.online, 'artist');
+                    else onOpenArtist?.(song.artist);
                   }}
                   onDoubleClick={(event) => event.stopPropagation()}
                 >
@@ -239,14 +239,14 @@ function SongListRowImpl({
           className={clsx(
             'truncate text-on-surface transition-colors',
             !isSelectionMode &&
-              (onOpenAlbum || song.online?.album_id) &&
+              (onOpenAlbum || song.online) &&
               song.album &&
               'hover:text-primary cursor-pointer',
           )}
           onClick={(e) => {
             if (e.detail !== 1) return;
             if (isSelectionMode) return;
-            if (song.online?.album_id) {
+            if (song.online) {
               e.stopPropagation();
               void openOnlineTrackDetail(song.online, 'album');
             } else if (onOpenAlbum && song.album) {

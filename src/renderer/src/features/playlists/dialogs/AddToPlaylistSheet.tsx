@@ -53,6 +53,10 @@ export default function AddToPlaylistSheet() {
         libraryService.getLibrarySongs(),
       ]);
 
+      const registered = await Promise.all(
+        songsToAdd.filter((s) => s.online).map((s) => libraryService.ensureSong(s)),
+      );
+      libSongs.push(...registered);
       const map = new Map<number, SongMetadata>();
       libSongs.forEach((s) => {
         if (s.id !== undefined) map.set(s.id, s);
@@ -76,7 +80,7 @@ export default function AddToPlaylistSheet() {
     } finally {
       setLoading(false);
     }
-  }, [lastAddedToPlaylists]);
+  }, [lastAddedToPlaylists, songsToAdd]);
 
   useEffect(() => {
     if (isOpen) {
@@ -143,7 +147,10 @@ export default function AddToPlaylistSheet() {
 
     try {
       const librarySongs = await libraryService.getLibrarySongs();
-      const resolvedSongs = resolveSongsWithLibraryIds(songsToAdd, librarySongs);
+      const inputSongs = await Promise.all(
+        songsToAdd.map((song) => libraryService.ensureSong(song)),
+      );
+      const resolvedSongs = resolveSongsWithLibraryIds(inputSongs, librarySongs);
 
       // Check for duplicates
       // We need to know what's already in the playlist.

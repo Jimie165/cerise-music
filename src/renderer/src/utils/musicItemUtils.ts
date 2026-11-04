@@ -178,6 +178,7 @@ export async function resolveSongsFromItems(items: unknown[]): Promise<SongMetad
         }
       }
     } catch (error) {
+      if (asString(item.id).startsWith('online-playlist://')) throw error;
       console.error(
         `Failed to resolve songs for item ${asString(item.title) || asString(item.id)}`,
         error,
