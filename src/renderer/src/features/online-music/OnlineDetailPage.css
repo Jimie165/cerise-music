@@ -235,10 +235,37 @@
 .online-song-shelf {
   --shelf-item-width: calc((100% - 48px) / 3);
 }
+/* Same column steps as the Apple Music shelves: the card size follows the window width. */
 .online-album-shelf {
-  --shelf-item-width: calc((100% - 80px) / 5);
+  --shelf-item-width: calc((100% - 20px) / 2);
   --shelf-gap: 20px;
 }
+@container online-detail (min-width: 520px) {
+  .online-album-shelf {
+    --shelf-item-width: calc((100% - 40px) / 3);
+  }
+}
+@container online-detail (min-width: 710px) {
+  .online-album-shelf {
+    --shelf-item-width: calc((100% - 60px) / 4);
+  }
+}
+@container online-detail (min-width: 1010px) {
+  .online-album-shelf {
+    --shelf-item-width: calc((100% - 80px) / 5);
+  }
+}
+@container online-detail (min-width: 1340px) {
+  .online-album-shelf {
+    --shelf-item-width: calc((100% - 100px) / 6);
+  }
+}
+@container online-detail (min-width: 2000px) {
+  .online-album-shelf {
+    --shelf-item-width: calc((100% - 120px) / 7);
+  }
+}
+
 .online-top-column {
   min-width: 0;
 }
@@ -340,11 +367,6 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
-@container online-detail (max-width: 999px) {
-  .online-album-shelf {
-    --shelf-item-width: calc((100% - 60px) / 4);
-  }
-}
 @container online-detail (max-width: 859px) {
   .online-artist-overview {
     grid-template-columns: minmax(0, 1fr);
@@ -362,17 +384,9 @@
     margin-top: 36px;
   }
 }
-@container online-detail (max-width: 759px) {
-  .online-album-shelf {
-    --shelf-item-width: calc((100% - 40px) / 3);
-  }
-}
 @container online-detail (max-width: 519px) {
   .online-song-shelf {
     --shelf-item-width: 100%;
-  }
-  .online-album-shelf {
-    --shelf-item-width: calc((100% - 20px) / 2);
   }
   .online-album-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

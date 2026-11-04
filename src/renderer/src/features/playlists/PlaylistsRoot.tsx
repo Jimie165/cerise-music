@@ -11,10 +11,12 @@ export default function PlaylistsRoot({ isPageVisible }: { isPageVisible: boolea
   const activePlaylistDetail = useNavigationStore((state) => state.activePlaylistDetail);
   const entered = useNavigationStore((state) => state.playlistDetailEntered);
 
-  // Suppress the covered list's paint while retaining measurable return targets.
+  // Suppress the covered list's paint while retaining measurable return targets. A detail opened
+  // from the sidebar fades in like any other page, so the list must not show through it.
+  const covered = activePlaylistDetail && (entered || !activePlaylistDetail.transitionSource);
   return (
     <div
-      className={activePlaylistDetail && entered ? 'min-h-full opacity-0' : 'min-h-full'}
+      className={covered ? 'min-h-full opacity-0' : 'min-h-full'}
       inert={!!activePlaylistDetail}
       aria-hidden={!!activePlaylistDetail}
     >
@@ -29,6 +31,10 @@ export function PlaylistDetailOverlay({ isVisible }: { isVisible: boolean }) {
   const detail = useNavigationStore((state) => state.activePlaylistDetail);
   const coverTransition = useNavigationStore((state) => state.coverTransition);
   const moreTransitionsEnabled = useThemeStore((state) => state.moreTransitionsEnabled);
+  // Without a source cover the detail was opened from the sidebar: use the shared page motion.
+  const motion = detail?.transitionSource
+    ? getDetailMotion(detail.transitionSource, undefined, moreTransitionsEnabled)
+    : pageMotion;
 
   return (
     <AnimatePresence initial={false} custom={{ page: currentPage, coverTransition }}>
@@ -36,9 +42,9 @@ export function PlaylistDetailOverlay({ isVisible }: { isVisible: boolean }) {
         <ArtworkThemeLayer
           key={`${detail.id}-${detail.scrollKey}`}
           data-transition-layer={detail.transitionSource?.coverId}
-          {...getDetailMotion(detail.transitionSource, undefined, moreTransitionsEnabled)}
+          {...motion}
           animate={{
-            ...getDetailMotion(detail.transitionSource, undefined, moreTransitionsEnabled).animate,
+            ...motion.animate,
             // The content surface owns the resting corner clip. Keeping a second
             // clip-path here leaves WebView compositing the transparent source page.
             transitionEnd: { clipPath: 'none' },
@@ -52,11 +58,13 @@ export function PlaylistDetailOverlay({ isVisible }: { isVisible: boolean }) {
                     clipPath: 'inset(0% 0% 0% 0% round 0px)',
                     transition: pageMotion.transition,
                   }
-                : getDetailMotion(
-                    detail.transitionSource,
-                    context.coverTransition,
-                    moreTransitionsEnabled,
-                  ).exit,
+                : detail.transitionSource
+                  ? getDetailMotion(
+                      detail.transitionSource,
+                      context.coverTransition,
+                      moreTransitionsEnabled,
+                    ).exit
+                  : pageMotion.exit,
           }}
           exit="exit"
           onAnimationComplete={(definition) => {

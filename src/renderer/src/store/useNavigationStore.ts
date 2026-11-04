@@ -17,6 +17,8 @@ export interface PlaylistDetailState {
   id: number | 'favorites';
   name: string;
   transitionSource?: CoverTransitionSource;
+  /** Opened from the sidebar: a top-level destination with no history to return to. */
+  root?: boolean;
 }
 
 export interface ViewState {
@@ -68,10 +70,11 @@ interface NavigationState {
   lastSettingsTab: string;
   lastArtistDetailTab: string;
 
-  navigate: (page: PageId, tab?: string, query?: string) => void;
+  /** `resetHistory` makes the destination a top-level one, as when picked in the sidebar. */
+  navigate: (page: PageId, tab?: string, query?: string, resetHistory?: boolean) => void;
   setTab: (tab: string) => void;
   setArtistDetailTab: (tab: string) => void;
-  openPlaylistDetail: (detail: PlaylistDetailState) => void;
+  openPlaylistDetail: (detail: PlaylistDetailState, resetHistory?: boolean) => void;
   completePlaylistDetailEnter: (detail: PlaylistDetailState) => void;
   closePlaylistDetail: () => void;
   push: (view: ViewState) => void;
@@ -236,7 +239,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
   lastSettingsTab: 'general',
   lastArtistDetailTab: 'songs',
 
-  navigate: (page, tab, query) =>
+  navigate: (page, tab, query, resetHistory = false) =>
     set((state) => {
       if (
         state.currentPage === page &&
@@ -258,7 +261,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         };
       }
 
-      const newHistory = appendMainHistory(state);
+      const newHistory = resetHistory ? [] : appendMainHistory(state);
 
       let targetTab = tab || 'songs';
       if (page === 'library') {
@@ -332,11 +335,13 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
       };
     }),
 
-  openPlaylistDetail: (detail) =>
+  openPlaylistDetail: (detail, resetHistory = false) =>
     set((state) => {
+      const root = resetHistory ? { root: true } : undefined;
       if (state.currentPage === 'playlists') {
         return {
-          activePlaylistDetail: { ...detail, scrollKey: state.nextScrollKey },
+          ...(resetHistory ? { mainHistory: [] } : {}),
+          activePlaylistDetail: { ...detail, ...root, scrollKey: state.nextScrollKey },
           scrollPositions: captureScrollPositions(state),
           nextScrollKey: state.nextScrollKey + 1,
           playlistDetailEntered: false,
@@ -353,8 +358,8 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         scrollKey: state.nextScrollKey,
         nextScrollKey: state.nextScrollKey + 2,
         currentTab: 'songs',
-        mainHistory: appendMainHistory(state),
-        activePlaylistDetail: { ...detail, scrollKey: state.nextScrollKey + 1 },
+        mainHistory: resetHistory ? [] : appendMainHistory(state),
+        activePlaylistDetail: { ...detail, ...root, scrollKey: state.nextScrollKey + 1 },
         playlistDetailEntered: false,
         coverTransition: null,
         overlayStack: [],
@@ -445,7 +450,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
       return;
     }
 
-    if (currentPage === 'playlists' && activePlaylistDetail) {
+    if (currentPage === 'playlists' && activePlaylistDetail && !activePlaylistDetail.root) {
       get().closePlaylistDetail();
       return;
     }

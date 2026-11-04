@@ -127,7 +127,7 @@ export default function MusicGrid() {
             }}
           />
         ) : (
-          <HorizontalShelf label="最近播放" className="home-recent-shelf">
+          <HorizontalShelf label="最近播放" className="home-recent-shelf" alignToCover>
             {recentHistory.map((item) => {
               const isSelected = selectedIds.has(item.id);
               const description = `${item.description}${item.album ? ` · ${item.album}` : ''}`;
@@ -143,6 +143,7 @@ export default function MusicGrid() {
                   onContextMenu={(e) => handleContextMenu(e, item)}
                 >
                   <div
+                    data-shelf-cover
                     className={clsx(
                       'aspect-square w-full rounded-[8px] apple-lockup-shadow bg-surface-container overflow-hidden relative flex items-center justify-center',
                       isSelected && 'ring-2 ring-primary',

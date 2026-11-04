@@ -1,7 +1,9 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { SIDEBAR_EDGE } from '@/utils/sidebarLayout';
 import '@/components/common/HorizontalShelf.css';
+
+// The arrows never go closer than this to the sidebar or to the window/queue edge.
+const ARROW_EDGE = 6;
 
 interface HorizontalShelfProps {
   label: string;
@@ -23,8 +25,21 @@ export default function HorizontalShelf({
     if (!element) return;
     const previous = element.scrollLeft > 2;
     const next = element.scrollLeft + element.clientWidth < element.scrollWidth - 2;
-    // Items pass under the sidebar but never beyond its left edge.
-    element.style.clipPath = `inset(0 0 0 ${Math.max(0, SIDEBAR_EDGE - element.getBoundingClientRect().left)}px)`;
+    const shelf = element.parentElement;
+    if (shelf) {
+      const shelfRect = shelf.getBoundingClientRect();
+      const style = getComputedStyle(shelf);
+      const sidebarInset = parseFloat(style.getPropertyValue('--navigation-inset')) || 0;
+      const queueInset = parseFloat(style.getPropertyValue('--queue-inset')) || 0;
+      shelf.style.setProperty(
+        '--shelf-arrow-start',
+        `${sidebarInset + ARROW_EDGE - shelfRect.left}px`,
+      );
+      shelf.style.setProperty(
+        '--shelf-arrow-end',
+        `${shelfRect.right - (window.innerWidth - queueInset - ARROW_EDGE)}px`,
+      );
+    }
     if (alignToCover) {
       const cover = element.querySelector<HTMLElement>('[data-shelf-cover]');
       if (cover)
@@ -44,6 +59,8 @@ export default function HorizontalShelf({
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
+    // The page narrows when the queue opens while the shelf itself keeps its width.
+    if (element.parentElement?.parentElement) observer.observe(element.parentElement.parentElement);
     for (const child of element.children) observer.observe(child);
     return () => observer.disconnect();
   }, [children, update]);

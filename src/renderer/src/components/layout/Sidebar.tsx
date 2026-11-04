@@ -117,7 +117,9 @@ export default function Sidebar({
   };
 
   const handleOpenPlaylist = (id: number | 'favorites', name: string): void => {
-    openPlaylistDetail({ id, name });
+    // Already showing this playlist: reopening would replay the page transition.
+    if (!(activeId === 'playlists' && activePlaylistDetail?.id === id))
+      openPlaylistDetail({ id, name }, true);
     if (isOverlay) {
       onRequestClose?.();
     }
@@ -134,6 +136,11 @@ export default function Sidebar({
         layoutWidth,
       )}
     >
+      {/* Content scrolling past the sidebar's left edge stays frosted like the sidebar itself. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-1.5 -bottom-1.5 -left-1.5 w-[30px] backdrop-blur-[10px]"
+      />
       <aside
         data-glass-tone={appearance}
         aria-label="主导航侧栏"

@@ -2,16 +2,21 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import type { SongMetadata } from '@/types';
 import { libraryService } from '@/services/libraryService';
 import PageContainer from '@/components/layout/PageContainer';
-import SongListView from '@/features/library/components/SongListView';
-import ArtistGridView, { type ArtistData } from '@/features/library/components/ArtistGridView';
-import AlbumGridView, { type AlbumData } from '@/features/library/components/AlbumGridView';
+import { type ArtistData } from '@/features/library/components/ArtistGridView';
+import { type AlbumData } from '@/features/library/components/AlbumGridView';
 import CoverImage from '@/components/common/CoverImage';
 import CardPlayButton from '@/components/common/CardPlayButton';
+import HorizontalShelf from '@/components/common/HorizontalShelf';
+import SongCoverOverlay from '@/components/common/SongCoverOverlay';
+import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
+import OnlineSongShelf from '@/features/online-music/OnlineSongShelf';
 import { IoSearch, IoClose } from 'react-icons/io5';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { buildAlbums } from '@/features/library/utils/grouping';
+import '@/features/online-music/OnlineDetailPage.css';
+import '@/features/online-music/OnlineSearchResults.css';
 
 type TopSearchItem =
   | { kind: 'artist'; artist: ArtistData }
@@ -160,10 +165,10 @@ export default function SearchPage() {
     if (matchingAlbums[0]) {
       items.push({ kind: 'album', album: matchingAlbums[0] });
     }
-    for (let i = 0; i < matchingSongs.length && items.length < 3; i += 1) {
+    for (let i = 0; i < matchingSongs.length && items.length < 6; i += 1) {
       items.push({ kind: 'song', song: matchingSongs[i], index: i });
     }
-    return items.slice(0, 3);
+    return items;
   }, [matchingArtists, matchingAlbums, matchingSongs]);
 
   return (
@@ -213,210 +218,219 @@ export default function SearchPage() {
           <p className="text-[15px] font-medium">{error}</p>
         </div>
       ) : hasAnyResults ? (
-        <div className="pt-4 pb-12 flex flex-col gap-9">
-          {topResults.length > 0 && (
-            <section>
-              <h2 className="text-[17px] font-bold leading-[22px] tracking-[-0.015em] mb-3.5 text-on-surface">
-                最佳结果
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {topResults.map((item) => {
-                  if (item.kind === 'artist') {
-                    const { artist } = item;
+        <div className="online-detail online-search-results pt-4 pb-12">
+          <div className="online-search-sections">
+            {topResults.length > 0 && (
+              <section>
+                <h2>最佳结果</h2>
+                <div className="online-search-top-grid">
+                  {topResults.map((item) => {
+                    const play = (): void => {
+                      if (item.kind === 'song') {
+                        void handlePlay(item.song, item.index, { restartIfCurrent: true }).catch(
+                          console.error,
+                        );
+                        return;
+                      }
+                      const songs = item.kind === 'artist' ? item.artist.songs : item.album.songs;
+                      if (songs.length > 0)
+                        void playSong({ song: songs[0], index: 0, playlist: songs }).catch(
+                          console.error,
+                        );
+                    };
+                    const open = (): void => {
+                      if (item.kind === 'artist')
+                        push({ type: 'artist_detail', data: item.artist });
+                      else if (item.kind === 'album')
+                        push({ type: 'album_detail', data: item.album });
+                      else play();
+                    };
+                    const title =
+                      item.kind === 'artist'
+                        ? item.artist.name
+                        : item.kind === 'album'
+                          ? item.album.name
+                          : item.song.title;
+                    const subtitle =
+                      item.kind === 'artist'
+                        ? `艺人 · ${item.artist.count} 首歌曲`
+                        : item.kind === 'album'
+                          ? `专辑 · ${item.album.artist}`
+                          : `歌曲 · ${item.song.artist}`;
                     return (
-                      <div
-                        key={`top-artist-${artist.name}`}
-                        role="presentation"
-                        onClick={() => push({ type: 'artist_detail', data: artist })}
-                        className="group relative grid grid-cols-[80px_minmax(0,1fr)] items-center gap-3.5 p-3 rounded-[10px] bg-black/[0.035] dark:bg-white/[0.06] hover:bg-black/[0.06] dark:hover:bg-white/[0.09] cursor-pointer transition-colors select-none"
+                      <article
+                        key={`top-${item.kind}-${title}-${item.kind === 'song' ? item.index : ''}`}
+                        data-music-context-target
+                        className="online-search-top-card"
                       >
-                        <div className="relative size-20 rounded-full overflow-hidden bg-surface-container apple-lockup-shadow">
+                        <div className="online-search-top-artwork">
+                          {item.kind === 'song' ? (
+                            <SongCoverOverlay
+                              song={item.song}
+                              className="size-full rounded-md"
+                              onPlay={play}
+                            />
+                          ) : (
+                            <div
+                              className={`group/cover relative size-full overflow-hidden bg-surface-container-high ${item.kind === 'artist' ? 'online-search-portrait' : 'rounded-md'}`}
+                            >
+                              <CoverImage
+                                song={
+                                  item.kind === 'artist'
+                                    ? item.artist.songs[0]
+                                    : item.album.songs[0]
+                                }
+                                src={item.kind === 'artist' ? item.artist.cover : item.album.cover}
+                                className="absolute inset-0 size-full"
+                                iconClassName="text-3xl opacity-40"
+                              />
+                              <button
+                                type="button"
+                                aria-label={`前往${item.kind === 'artist' ? '艺人' : '专辑'} ${title}`}
+                                onClick={open}
+                                className="absolute inset-0 rounded-[inherit]"
+                              />
+                              {item.kind === 'album' && (
+                                <>
+                                  <div className="pointer-events-none absolute inset-0 bg-black/20 opacity-0 transition-opacity group-hover/cover:opacity-100 group-focus-within/cover:opacity-100" />
+                                  <div className="opacity-0 transition-opacity group-hover/cover:opacity-100 group-focus-within/cover:opacity-100">
+                                    <CardPlayButton
+                                      variant="cover"
+                                      className="bottom-1/2! left-1/2! -translate-x-1/2 translate-y-1/2"
+                                      onClick={play}
+                                    />
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <button type="button" className="online-search-top-title" onClick={open}>
+                            {title}
+                          </button>
+                          <p className="online-search-top-subtitle">{subtitle}</p>
+                        </div>
+                        {item.kind === 'song' && (
+                          <SmartMusicContextMenu
+                            className="online-search-top-menu"
+                            items={item.song}
+                            context="other"
+                            hideSelect
+                            variant="clean"
+                            buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
+                            onPlay={play}
+                            tooltipText="更多操作"
+                          />
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {matchingArtists.length > 0 && (
+              <section>
+                <h2>艺人</h2>
+                <HorizontalShelf label="艺人" className="online-search-artist-shelf" alignToCover>
+                  {matchingArtists.map((artist) => {
+                    const open = (): void => push({ type: 'artist_detail', data: artist });
+                    return (
+                      <article key={artist.name} className="online-search-artist">
+                        <div data-shelf-cover className="online-search-portrait">
                           <CoverImage
                             song={artist.songs[0]}
                             src={artist.cover}
-                            className="w-full h-full object-cover"
+                            className="absolute inset-0 size-full"
                             iconClassName="text-3xl opacity-40"
                           />
-                          <div className="absolute inset-0 bg-[#333333]/30 opacity-0 group-hover:opacity-100 transition-opacity duration-100 ease-in">
-                            <CardPlayButton
-                              variant="cover"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (artist.songs.length > 0) {
-                                  void playSong({
-                                    song: artist.songs[0],
-                                    index: 0,
-                                    playlist: artist.songs,
-                                  }).catch(console.error);
-                                }
-                              }}
-                              className="bottom-1.5 left-1.5"
-                            />
-                          </div>
+                          <button
+                            type="button"
+                            aria-label={`前往艺人 ${artist.name}`}
+                            onClick={open}
+                            className="absolute inset-0 rounded-full"
+                          />
                         </div>
-                        <div className="min-w-0">
-                          <div className="truncate text-[15px] font-semibold text-on-surface">
-                            {artist.name}
-                          </div>
-                          <div className="mt-0.5 truncate text-[13px] text-on-surface-variant">
-                            艺人 · {artist.count} 首歌曲
-                          </div>
-                        </div>
-                      </div>
+                        <button type="button" className="online-search-artist-name" onClick={open}>
+                          {artist.name}
+                        </button>
+                      </article>
                     );
-                  }
-                  if (item.kind === 'album') {
-                    const { album } = item;
+                  })}
+                </HorizontalShelf>
+              </section>
+            )}
+
+            {matchingAlbums.length > 0 && (
+              <section>
+                <h2>专辑</h2>
+                <HorizontalShelf label="专辑" className="online-album-shelf" alignToCover>
+                  {matchingAlbums.map((album) => {
+                    const open = (): void => push({ type: 'album_detail', data: album });
                     return (
-                      <div
-                        key={`top-album-${album.name}-${album.artist}`}
-                        role="presentation"
-                        onClick={() => push({ type: 'album_detail', data: album })}
-                        className="group relative grid grid-cols-[80px_minmax(0,1fr)] items-center gap-3.5 p-3 rounded-[10px] bg-black/[0.035] dark:bg-white/[0.06] hover:bg-black/[0.06] dark:hover:bg-white/[0.09] cursor-pointer transition-colors select-none"
+                      <article
+                        key={`${album.name}-${album.artist}`}
+                        data-music-context-target
+                        className="online-album-card"
                       >
-                        <div className="relative size-20 rounded-[6px] overflow-hidden bg-surface-container apple-lockup-shadow">
+                        <div
+                          data-shelf-cover
+                          className="group/cover relative aspect-square w-full overflow-hidden rounded-2xl border border-black/5 bg-neutral-200 shadow-sm dark:border-white/5 dark:bg-neutral-800"
+                        >
                           <CoverImage
                             song={album.songs[0]}
                             src={album.cover}
-                            className="w-full h-full object-cover"
-                            iconClassName="text-3xl opacity-40"
+                            className="absolute inset-0 size-full"
+                            iconClassName="text-6xl opacity-50"
                           />
-                          <div className="absolute inset-0 bg-[#333333]/30 opacity-0 group-hover:opacity-100 transition-opacity duration-100 ease-in">
+                          <button
+                            type="button"
+                            aria-label={`前往专辑 ${album.name}`}
+                            onClick={open}
+                            className="absolute inset-0 focus-visible:outline-primary focus-visible:outline-offset-[-3px]"
+                          />
+                          <div className="pointer-events-none absolute inset-0 bg-black/20 opacity-0 transition-opacity group-hover/cover:opacity-100 group-focus-within/cover:opacity-100" />
+                          <div className="opacity-0 transition-opacity group-hover/cover:opacity-100 group-focus-within/cover:opacity-100">
                             <CardPlayButton
                               variant="cover"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (album.songs.length > 0) {
-                                  void playSong({
-                                    song: album.songs[0],
-                                    index: 0,
-                                    playlist: album.songs,
-                                  }).catch(console.error);
-                                }
+                              onClick={() => {
+                                void playSong({
+                                  song: album.songs[0],
+                                  index: 0,
+                                  playlist: album.songs,
+                                }).catch(console.error);
                               }}
-                              className="bottom-1.5 left-1.5"
                             />
                           </div>
                         </div>
-                        <div className="min-w-0">
-                          <div className="truncate text-[15px] font-semibold text-on-surface">
-                            {album.name}
-                          </div>
-                          <div className="mt-0.5 truncate text-[13px] text-on-surface-variant">
-                            专辑 · {album.artist}
-                          </div>
-                        </div>
-                      </div>
+                        <button type="button" onClick={open} className="online-album-card-name">
+                          {album.name}
+                        </button>
+                        <span className="online-detail-secondary">{album.artist}</span>
+                      </article>
                     );
-                  }
-                  const { song, index } = item;
-                  return (
-                    <div
-                      key={`top-song-${song.path || song.id || index}`}
-                      role="presentation"
-                      onClick={() => {
-                        void handlePlay(song, index, { restartIfCurrent: true }).catch(
-                          console.error,
-                        );
-                      }}
-                      className="group relative grid grid-cols-[80px_minmax(0,1fr)] items-center gap-3.5 p-3 rounded-[10px] bg-black/[0.035] dark:bg-white/[0.06] hover:bg-black/[0.06] dark:hover:bg-white/[0.09] cursor-pointer transition-colors select-none"
-                    >
-                      <div className="relative size-20 rounded-[6px] overflow-hidden bg-surface-container apple-lockup-shadow">
-                        <CoverImage
-                          song={song}
-                          className="w-full h-full object-cover"
-                          iconClassName="text-3xl opacity-40"
-                        />
-                        <div className="absolute inset-0 bg-[#333333]/30 opacity-0 group-hover:opacity-100 transition-opacity duration-100 ease-in">
-                          <CardPlayButton
-                            variant="cover"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handlePlay(song, index, { restartIfCurrent: true }).catch(
-                                console.error,
-                              );
-                            }}
-                            className="bottom-1.5 left-1.5"
-                          />
-                        </div>
-                      </div>
-                      <div className="min-w-0">
-                        <div className="truncate text-[15px] font-semibold text-on-surface">
-                          {song.title}
-                        </div>
-                        <div className="mt-0.5 truncate text-[13px] text-on-surface-variant">
-                          歌曲 · {song.artist}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+                  })}
+                </HorizontalShelf>
+              </section>
+            )}
 
-          {matchingArtists.length > 0 && (
-            <section>
-              <h2 className="text-[17px] font-bold leading-[22px] tracking-[-0.015em] mb-3.5 text-on-surface">
-                艺人
-              </h2>
-              <ArtistGridView
-                coverScope="search-artists"
-                artists={matchingArtists}
-                onPlayArtist={(artist) => {
-                  if (artist.songs.length > 0) {
-                    void playSong({
-                      song: artist.songs[0],
-                      index: 0,
-                      playlist: artist.songs,
-                    }).catch(console.error);
-                  }
-                }}
-                onOpenArtist={(artist) => push({ type: 'artist_detail', data: artist })}
-              />
-            </section>
-          )}
-
-          {matchingAlbums.length > 0 && (
-            <section>
-              <h2 className="text-[17px] font-bold leading-[22px] tracking-[-0.015em] mb-3.5 text-on-surface">
-                专辑
-              </h2>
-              <AlbumGridView
-                coverScope="search-albums"
-                albums={matchingAlbums}
-                hideYear={true}
-                onPlayAlbum={(album) => {
-                  if (album.songs.length > 0) {
-                    void playSong({ song: album.songs[0], index: 0, playlist: album.songs }).catch(
+            {matchingSongs.length > 0 && (
+              <section>
+                <h2>歌曲</h2>
+                <OnlineSongShelf
+                  songs={matchingSongs}
+                  subtitle="artist"
+                  label="歌曲"
+                  onPlay={(index) => {
+                    void handlePlay(matchingSongs[index], index, { restartIfCurrent: true }).catch(
                       console.error,
                     );
-                  }
-                }}
-                onOpenAlbum={(album) => push({ type: 'album_detail', data: album })}
-                onOpenArtist={(artistName) =>
-                  push({
-                    type: 'artist_detail',
-                    data: { name: artistName, songs: [], count: 0, albumCount: 0, cover: null },
-                  })
-                }
-              />
-            </section>
-          )}
-
-          {matchingSongs.length > 0 && (
-            <section>
-              <h2 className="text-[17px] font-bold leading-[22px] tracking-[-0.015em] mb-2 text-on-surface">
-                歌曲
-              </h2>
-              <SongListView
-                songs={matchingSongs}
-                onPlay={(song, index, options) => {
-                  void handlePlay(song, index, options).catch(console.error);
-                }}
-              />
-            </section>
-          )}
+                  }}
+                />
+              </section>
+            )}
+          </div>
         </div>
       ) : (
         <div className="flex flex-col h-64 items-center justify-center text-on-surface-variant">

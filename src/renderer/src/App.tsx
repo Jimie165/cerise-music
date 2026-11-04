@@ -173,7 +173,7 @@ function App() {
 
   const handleNavigate = (page: string, tab?: string, query?: string): void => {
     const target = page as PageId;
-    storeNavigate(target, tab, query);
+    storeNavigate(target, tab, query, true);
     useSelectionStore.getState().clearSelection();
     if (isFullScreen) void closeFullScreenPlayer();
   };
@@ -195,7 +195,7 @@ function App() {
   const canGoBack =
     mainHistory.length > 0 ||
     (hasOverlay && !activeOverlay?.type.startsWith('online_')) ||
-    activePlaylistDetail !== null ||
+    (activePlaylistDetail !== null && !activePlaylistDetail.root) ||
     isFullScreen;
 
   const mainContent = (
@@ -324,7 +324,7 @@ function App() {
                     transition={{ duration: 0.3, ease: [0.2, 0, 0, 1] }}
                     className="content-queue-shell absolute right-0 inset-y-0 z-80 isolate w-75 min-h-0 overflow-hidden border-l border-on-surface/10"
                   >
-                    <LiquidGlassSurface lens={false} blur={24} appearance={pageAppearance} />
+                    <LiquidGlassSurface lens={false} blur={10} appearance={pageAppearance} />
                     <div className="relative h-full w-full overflow-hidden">
                       <div className="absolute inset-y-0 left-0 flex flex-col w-75 pt-10">
                         <div
