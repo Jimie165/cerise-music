@@ -33,6 +33,7 @@ import { useSelectionStore } from '@/store/useSelectionStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import {
   onlineMusicService,
+  onlinePlaylistItem,
   onlineTrackMetadata,
   playlistQueueFromSelection,
 } from '@/features/online-music/onlineMusicService';
@@ -88,7 +89,7 @@ function PlatformPanel({
   const loginRequest = useRef(0);
   const loginKey = useRef<string | null>(null);
 
-  const { playSong, shufflePlay } = usePlaybackActions();
+  const { playList, shufflePlay } = usePlaybackActions();
 
   const providerMeta = musicProviders.find((item) => item.id === provider);
   const connected = Boolean(account?.connected);
@@ -262,14 +263,18 @@ function PlatformPanel({
         name: targetPlaylist.name,
         id: `${provider}/${targetPlaylist.id}`,
       };
+      const recentItem = onlinePlaylistItem(provider, targetPlaylist);
       if (shuffle) {
-        await shufflePlay({ songs: selection.songs, options: { restartIfCurrent: true }, context });
+        await shufflePlay({
+          songs: selection.songs,
+          options: { restartIfCurrent: true, recentItem },
+          context,
+        });
       } else {
-        await playSong({
-          song: selection.songs[selection.startIndex],
-          playlist: selection.songs,
-          index: selection.startIndex,
-          options: { restartIfCurrent: true },
+        await playList({
+          songs: selection.songs,
+          startIndex: selection.startIndex,
+          options: { restartIfCurrent: true, recentItem },
           context,
         });
       }

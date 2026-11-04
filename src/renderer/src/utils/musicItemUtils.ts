@@ -150,7 +150,10 @@ export async function resolveSongsFromItems(items: unknown[]): Promise<SongMetad
         }
       } else if (type === 'file' || type === 'song' || !type) {
         if (typeof item.path === 'string') {
-          if (item.online || (typeof item.id === 'number' && item.title && item.artist)) {
+          const recentOnline = item.type === 'file' ? (item as RecentItem).online : undefined;
+          if (recentOnline) {
+            songs.push(onlineTrackMetadata(recentOnline));
+          } else if (item.online || (typeof item.id === 'number' && item.title && item.artist)) {
             songs.push(item as SongMetadata);
           } else {
             let meta: SongMetadata | null = null;

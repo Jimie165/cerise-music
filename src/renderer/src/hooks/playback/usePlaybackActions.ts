@@ -6,6 +6,7 @@ import { audioService } from '@/services/audioService';
 import type { RecentItem, SongMetadata } from '@/types';
 import toast from 'react-hot-toast';
 import { handleMissingSong } from '@/hooks/playback/handleMissingSong';
+import { onlineTrackItem } from '@/features/online-music/onlineMusicService';
 
 export interface PlayOptions {
   restartIfCurrent?: boolean;
@@ -378,8 +379,17 @@ export function usePlaybackActions() {
         // Usually we do update playlist if context changes.
 
         if (options?.addToRecent !== false) {
-          const recentItem = options?.recentItem ?? options?.buildRecentItem?.(song);
-          if (recentItem) addToRecent(recentItem);
+          const recentItem =
+            options?.recentItem ??
+            options?.buildRecentItem?.(song) ??
+            (song.online ? onlineTrackItem(song.online) : undefined);
+          // A song entry for an online track must carry the track itself to be replayable.
+          if (recentItem)
+            addToRecent(
+              song.online && recentItem.type === 'file'
+                ? { ...onlineTrackItem(song.online), lastPlayed: recentItem.lastPlayed }
+                : recentItem,
+            );
         }
       } catch (error) {
         if (

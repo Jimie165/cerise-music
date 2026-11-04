@@ -91,7 +91,23 @@ export function onlinePlaylistItem(provider: MusicProvider, playlist: OnlinePlay
     title: playlist.name,
     description: `${playlist.count} 首歌曲`,
     cover_path: playlist.cover,
-    lastPlayed: 0,
+    lastPlayed: Date.now(),
+  };
+}
+
+export function onlineTrackItem(track: OnlineTrack): RecentItem {
+  const path = `online://${track.provider}/${track.id}`;
+  return {
+    id: path,
+    path,
+    type: 'file',
+    title: track.title,
+    description: track.artist,
+    artist: track.artist,
+    album: track.album,
+    cover_path: track.cover || null,
+    lastPlayed: Date.now(),
+    online: track,
   };
 }
 

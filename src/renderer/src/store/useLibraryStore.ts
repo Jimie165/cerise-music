@@ -215,6 +215,9 @@ export const useLibraryStore = create<LibraryState>()(
               return item;
             })
             .filter((item) => {
+              // Entries saved before online songs kept their track cannot be replayed.
+              if (item.type === 'file' && item.path.startsWith('online://') && !item.online)
+                return false;
               if (item.type === 'playlist') {
                 if (item.id === 'playlist:favorites' || item.id.startsWith('online-playlist://')) {
                   return true;

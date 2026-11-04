@@ -10,6 +10,8 @@ import { useSelectionStore } from '@/store/useSelectionStore';
 import { sortSongs } from '@/utils/songSort';
 import { getSelectedPath } from '@/utils/dialogSelection';
 import { songMatchesAlbum } from '@/features/library/utils/grouping';
+import { onlineTrackMetadata } from '@/features/online-music/onlineMusicService';
+import { resolveSongsFromItems } from '@/utils/musicItemUtils';
 
 export function useRecentPlayback() {
   const { playSong, playList } = usePlaybackActions();
@@ -177,6 +179,13 @@ export function useRecentPlayback() {
       } catch (err) {
         console.error('Failed to play recent album', err);
       }
+    } else if (item.type === 'playlist' && item.id.startsWith('online-playlist://')) {
+      try {
+        await playListHelper(await resolveSongsFromItems([item]));
+      } catch (err) {
+        console.error('Failed to play recent online playlist', err);
+        toast.error(err instanceof Error ? err.message : '歌单读取失败');
+      }
     } else if (item.type === 'playlist') {
       try {
         const plIdStr = item.id.replace('playlist:', '');
@@ -197,6 +206,15 @@ export function useRecentPlayback() {
       } catch (err) {
         console.error('Failed to play recent playlist', err);
       }
+    } else if (item.online) {
+      const song = onlineTrackMetadata(item.online);
+      await playSong({
+        song,
+        index: 0,
+        playlist: [song],
+        options: { restartIfCurrent: true, recentItem: { ...item, lastPlayed: Date.now() } },
+        context: { type: 'home', name: '主页', id: 'home' },
+      });
     } else {
       void playSingleFile(item.path, item.isLibraryItem, item).catch(console.error);
     }

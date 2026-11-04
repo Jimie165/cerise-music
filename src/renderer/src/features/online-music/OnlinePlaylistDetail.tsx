@@ -11,6 +11,7 @@ import PlaylistSearchControl from '@/features/playlists/detail/PlaylistSearchCon
 import OnlineMusicCover from '@/features/online-music/OnlineMusicCover';
 import {
   findOnlinePlaylist,
+  onlinePlaylistItem,
   onlineTrackMetadata,
   playlistQueueFromSelection,
 } from '@/features/online-music/onlineMusicService';
@@ -63,7 +64,7 @@ export default function OnlinePlaylistDetail({
       setAdding(false);
     }
   };
-  const { playSong, shufflePlay } = usePlaybackActions();
+  const { playSong, playList, shufflePlay } = usePlaybackActions();
   useContentArtworkTheme(playlist?.cover, active);
 
   useEffect(() => {
@@ -121,7 +122,8 @@ export default function OnlinePlaylistDetail({
     index: number,
     queue: SongMetadata[],
     options?: { restartIfCurrent?: boolean },
-    shuffle = false,
+    /** The header buttons play the whole playlist, which is what recent playback records. */
+    whole?: 'play' | 'shuffle',
   ) => {
     if (!playlist || playing) return;
     setPlaying(true);
@@ -133,15 +135,26 @@ export default function OnlinePlaylistDetail({
         name: playlist.name,
         id: `${provider}/${playlist.id}`,
       };
-      if (shuffle) {
+      const recentItem = whole ? onlinePlaylistItem(provider, playlist) : undefined;
+      if (whole === 'shuffle') {
         await shufflePlay({
           songs: complete.map(onlineTrackMetadata),
-          options: { restartIfCurrent: true },
+          options: { restartIfCurrent: true, recentItem },
           context,
         });
         return;
       }
       const selection = playlistQueueFromSelection(queue, index, complete);
+      // Like local playlists: the play button turns shuffle off, a track click keeps it.
+      if (whole === 'play') {
+        await playList({
+          songs: selection.songs,
+          startIndex: selection.startIndex,
+          options: { restartIfCurrent: true, recentItem },
+          context,
+        });
+        return;
+      }
       await playSong({
         song: selection.songs[selection.startIndex],
         playlist: selection.songs,
@@ -221,7 +234,7 @@ export default function OnlinePlaylistDetail({
               <button
                 type="button"
                 disabled={!tracks.length || playing || loading}
-                onClick={() => void play(0, tracks.map(onlineTrackMetadata))}
+                onClick={() => void play(0, tracks.map(onlineTrackMetadata), undefined, 'play')}
                 className="flex items-center gap-2 px-6 py-2.5 bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary rounded-full hover:bg-primary/90 base-theme:dark:hover:bg-on-primary transition-all font-medium shadow-xs hover:shadow-sm active:scale-95 disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none"
               >
                 <IoPlay className="text-2xl" />
@@ -230,7 +243,7 @@ export default function OnlinePlaylistDetail({
               <button
                 type="button"
                 disabled={!tracks.length || playing || loading}
-                onClick={() => void play(0, [], undefined, true)}
+                onClick={() => void play(0, [], undefined, 'shuffle')}
                 className="flex items-center gap-2 btn-blur text-primary base-theme:bg-secondary-container base-theme:text-on-secondary-container base-theme:hover:bg-secondary-container/80 px-6 py-2.5 rounded-full font-medium transition-all hover:bg-surface-container-highest disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none"
               >
                 <IoShuffle className="text-xl" />

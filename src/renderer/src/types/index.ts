@@ -127,6 +127,8 @@ export interface RecentItem {
   artist?: string;
   album?: string;
   isLibraryItem?: boolean;
+  /** Online songs keep their track so they can be replayed; `online://` paths have no file. */
+  online?: OnlineTrack;
 }
 
 export type RepeatMode = 'off' | 'all' | 'one';

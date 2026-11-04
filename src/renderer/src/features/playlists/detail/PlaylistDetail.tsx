@@ -51,6 +51,26 @@ function formatUpdatedAt(value: string): string | null {
   return null;
 }
 
+// Playing the whole playlist records the playlist itself, as the playlist grid does.
+function playlistRecentItem(
+  id: number | 'favorites',
+  name: string,
+  coverPath: string | null | undefined,
+  songs: SongMetadata[],
+): RecentItem {
+  return {
+    id: `playlist:${id}`,
+    type: 'playlist',
+    title: name,
+    description: `${songs.length} 首歌曲`,
+    cover: null,
+    cover_path: coverPath || null,
+    path: songs[0]?.path || '',
+    lastPlayed: Date.now(),
+    isLibraryItem: true,
+  };
+}
+
 export default function PlaylistDetail({
   id,
   name: initialName,
@@ -222,7 +242,7 @@ export default function PlaylistDetail({
         startIndex: 0,
         options: {
           restartIfCurrent: true,
-          buildRecentItem: buildRecentForSong,
+          recentItem: playlistRecentItem(id, displayName, coverPath, songs),
         },
         context: {
           type: 'playlist_detail',
@@ -245,7 +265,7 @@ export default function PlaylistDetail({
       await shufflePlay({
         songs,
         options: {
-          buildRecentItem: buildRecentForSong,
+          recentItem: playlistRecentItem(id, displayName, coverPath, songs),
         },
         context: {
           type: 'playlist_detail',
