@@ -1,3 +1,4 @@
+import { AddToQueueIcon, AddToPlaylistIcon } from '@/components/common/PlaylistActionIcons';
 import {
   IoPlay,
   IoShuffle,
@@ -10,9 +11,7 @@ import {
   IoCheckmarkCircle,
   IoDisc,
   IoPerson,
-  IoListOutline,
   IoRemoveCircleOutline,
-  IoAddCircleOutline,
 } from 'react-icons/io5';
 import type { IconType } from 'react-icons';
 import { getMusicItemType } from '@/utils/musicItemUtils';
@@ -89,7 +88,7 @@ export function buildSongMenuGroups({
   group1.push({
     id: 'queue',
     label: '加入播放队列',
-    icon: IoListOutline,
+    icon: AddToQueueIcon,
     onClick: handleAddToQueue,
   });
 
@@ -97,7 +96,7 @@ export function buildSongMenuGroups({
     group1.push({
       id: 'add-to',
       label: '添加到播放列表...',
-      icon: IoAddCircleOutline,
+      icon: AddToPlaylistIcon,
       onClick: handleAddToPlaylist,
     });
   }

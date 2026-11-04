@@ -1,3 +1,4 @@
+import { AddToQueueIcon, AddToPlaylistIcon } from '@/components/common/PlaylistActionIcons';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Menu, MenuButton, MenuItems, Portal } from '@headlessui/react';
 import {
@@ -12,8 +13,6 @@ import {
   IoPerson,
   IoDisc,
   IoPencil,
-  IoListOutline,
-  IoAddCircleOutline,
 } from 'react-icons/io5';
 import { MenuSurface, MenuEntries } from '@/components/common/MenuSurface';
 import MoreIcon from '@/components/common/MoreIcon';
@@ -96,14 +95,14 @@ function getMusicMenuGroups(options: MusicMenuOptions): MenuItemData[][] {
     group1.push({
       id: 'queue',
       label: '加入播放队列',
-      icon: IoListOutline,
+      icon: AddToQueueIcon,
       onClick: onAddToQueue,
     });
   if (onAddToPlaylist)
     group1.push({
       id: 'add-to',
       label: '添加到',
-      icon: IoAddCircleOutline,
+      icon: AddToPlaylistIcon,
       onClick: onAddToPlaylist,
     });
   if (onFavorite) {

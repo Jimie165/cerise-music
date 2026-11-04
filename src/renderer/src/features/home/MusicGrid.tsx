@@ -123,9 +123,6 @@ export default function MusicGrid() {
             onOpenFile={() => {
               void handleOpenFile().catch(console.error);
             }}
-            onOpenFolder={() => {
-              void handleOpenFolder().catch(console.error);
-            }}
           />
         ) : (
           <HorizontalShelf label="最近播放" className="home-recent-shelf" alignToCover>

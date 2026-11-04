@@ -1,13 +1,12 @@
-import { IoMusicalNote, IoFolderOpenOutline, IoCloudOutline } from 'react-icons/io5';
+import { IoMusicalNote, IoDocumentOutline, IoCloudOutline } from 'react-icons/io5';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 
 interface EmptyStateProps {
-  onOpenFile?: () => void;
-  onOpenFolder?: () => void;
+  onOpenFile: () => void;
 }
 
-export default function EmptyState({ onOpenFolder }: EmptyStateProps) {
+export default function EmptyState({ onOpenFile }: EmptyStateProps) {
   const navigate = useNavigationStore((state) => state.navigate);
   const onlineEnabled = useOnlineMusicSettings((state) => state.enabled);
 
@@ -18,19 +17,17 @@ export default function EmptyState({ onOpenFolder }: EmptyStateProps) {
         开始聆听你的音乐
       </h3>
       <p className="mt-1.5 max-w-sm text-[15px] leading-5 text-on-surface-variant">
-        添加本地音乐文件夹或探索在线曲库，最近播放的歌曲、专辑与播放列表都会显示在这里。
+        打开本地音乐文件或探索在线曲库，最近播放的歌曲、专辑与播放列表都会显示在这里。
       </p>
       <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-        {onOpenFolder && (
-          <button
-            type="button"
-            onClick={onOpenFolder}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-5 text-[14px] font-semibold text-on-primary hover:opacity-90 active:scale-98 transition-all"
-          >
-            <IoFolderOpenOutline className="text-[16px]" />
-            <span>打开音乐文件夹</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={onOpenFile}
+          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-5 text-[14px] font-semibold text-on-primary hover:opacity-90 active:scale-98 transition-all"
+        >
+          <IoDocumentOutline className="text-[16px]" />
+          <span>打开音乐文件</span>
+        </button>
         {onlineEnabled && (
           <button
             type="button"
