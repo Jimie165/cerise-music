@@ -11,7 +11,7 @@ import OnlineSongCollection, {
   OnlineCollectionHeader,
 } from '@/features/online-music/OnlineSongCollection';
 import OnlineAlbumCard, { OnlineAlbumCover } from '@/features/online-music/OnlineAlbumCard';
-import OnlineSongShelf from '@/features/online-music/OnlineSongShelf';
+import SongShelf from '@/components/common/SongShelf';
 import {
   onlineMusicService,
   onlineTrackMetadata,
@@ -31,7 +31,7 @@ import type {
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import '@/features/online-music/OnlineDetailPage.css';
-import '@/features/online-music/OnlineSearchResults.css';
+import '@/features/search/SearchResults.css';
 
 const names = { all: '全部', top: '最佳结果', artists: '艺人', albums: '专辑', songs: '歌曲' };
 
@@ -49,19 +49,19 @@ function CategoryStatus({
   return (
     <>
       {loading && (
-        <p aria-live="polite" className="online-search-status">
+        <p aria-live="polite" className="search-status">
           正在加载…
         </p>
       )}
       {error && (
-        <p role="alert" className="online-search-status">
+        <p role="alert" className="search-status">
           {error}
           <button type="button" onClick={retry}>
             重试
           </button>
         </p>
       )}
-      {!loading && !error && empty && <p className="online-search-status">没有找到匹配的结果</p>}
+      {!loading && !error && empty && <p className="search-status">没有找到匹配的结果</p>}
     </>
   );
 }
@@ -69,7 +69,7 @@ function CategoryStatus({
 function ArtistArtwork({ artist, provider }: { artist: OnlineArtist; provider: MusicProvider }) {
   const open = () => openOnlineDetail('artist', { provider, id: artist.id, name: artist.name });
   return (
-    <SharedCover data-shelf-cover className="online-search-portrait">
+    <SharedCover data-shelf-cover className="search-portrait">
       <CoverImage src={artist.cover} className="absolute inset-0 size-full" />
       <button
         type="button"
@@ -170,11 +170,11 @@ export default function OnlineSearchResults({
     </h2>
   );
   const artistCard = (artist: OnlineArtist) => (
-    <article key={artist.id} className="online-search-artist">
+    <article key={artist.id} className="search-artist">
       <ArtistArtwork artist={artist} provider={provider} />
       <button
         type="button"
-        className="online-search-artist-name"
+        className="search-artist-name"
         onClick={() => openOnlineDetail('artist', { provider, id: artist.id, name: artist.name })}
       >
         {artist.name}
@@ -192,9 +192,9 @@ export default function OnlineSearchResults({
       <article
         key={`${result.kind}:${result.item.id}`}
         data-music-context-target
-        className="online-search-top-card"
+        className="search-top-card"
       >
-        <div className="online-search-top-artwork">
+        <div className="search-top-artwork">
           {result.kind === 'artist' ? (
             <ArtistArtwork artist={result.item} provider={provider} />
           ) : result.kind === 'album' ? (
@@ -208,10 +208,10 @@ export default function OnlineSearchResults({
           )}
         </div>
         <div className="min-w-0">
-          <button type="button" className="online-search-top-title" onClick={open}>
+          <button type="button" className="search-top-title" onClick={open}>
             {title}
           </button>
-          <p className="online-search-top-subtitle">
+          <p className="search-top-subtitle">
             {result.kind === 'artist'
               ? '艺人'
               : result.kind === 'album'
@@ -221,7 +221,7 @@ export default function OnlineSearchResults({
         </div>
         {result.kind === 'song' ? (
           <SmartMusicContextMenu
-            className="online-search-top-menu"
+            className="search-top-menu"
             items={onlineTrackMetadata(result.item)}
             context="other"
             hideSelect
@@ -232,7 +232,7 @@ export default function OnlineSearchResults({
           />
         ) : (
           <MusicContextMenu
-            className="online-search-top-menu"
+            className="search-top-menu"
             type={result.kind}
             hideSelect
             variant="clean"
@@ -248,20 +248,20 @@ export default function OnlineSearchResults({
   return (
     <div
       ref={root}
-      className={`online-detail ${section === 'all' ? 'online-search-results' : 'online-search-collection'}`}
+      className={`online-detail ${section === 'all' ? 'search-results' : 'search-collection'}`}
     >
-      <div className={section === 'all' ? 'online-search-sections' : 'online-detail-content'}>
+      <div className={section === 'all' ? 'search-sections' : 'online-detail-content'}>
         {section !== 'all' && section !== 'songs' && (
           <OnlineCollectionHeader name={query} title={names[section]} />
         )}
         {(section === 'all' || section === 'top') && (
           <section>
             {section === 'all' && heading('top', top.length > 6)}
-            <div className="online-search-top-grid">
+            <div className="search-top-grid">
               {top.slice(0, section === 'all' ? 6 : 24).map(topCard)}
             </div>
             {!top.length && (artists.loading || albums.loading || tracks.loading) && (
-              <p aria-live="polite" className="online-search-status">
+              <p aria-live="polite" className="search-status">
                 正在搜索…
               </p>
             )}
@@ -271,11 +271,11 @@ export default function OnlineSearchResults({
           <section>
             {section === 'all' && heading('artists', artists.items.length > 10 || artists.hasMore)}
             {section === 'all' ? (
-              <HorizontalShelf label="艺人" className="online-search-artist-shelf" alignToCover>
+              <HorizontalShelf label="艺人" className="search-artist-shelf" alignToCover>
                 {artists.items.slice(0, 25).map(artistCard)}
               </HorizontalShelf>
             ) : (
-              <div className="online-search-artist-grid">{artists.items.map(artistCard)}</div>
+              <div className="search-artist-grid">{artists.items.map(artistCard)}</div>
             )}
             <CategoryStatus {...artists} empty={!artists.items.length} />
           </section>
@@ -284,13 +284,13 @@ export default function OnlineSearchResults({
           <section>
             {section === 'all' && heading('albums', albums.items.length > 10 || albums.hasMore)}
             {section === 'all' ? (
-              <HorizontalShelf label="专辑" className="online-album-shelf" alignToCover>
+              <HorizontalShelf label="专辑" className="album-shelf" alignToCover>
                 {albums.items.slice(0, 20).map((album) => (
                   <OnlineAlbumCard key={album.id} album={album} provider={provider} showArtists />
                 ))}
               </HorizontalShelf>
             ) : (
-              <div className="online-album-grid">
+              <div className="album-grid">
                 {albums.items.map((album) => (
                   <OnlineAlbumCard key={album.id} album={album} provider={provider} showArtists />
                 ))}
@@ -304,7 +304,7 @@ export default function OnlineSearchResults({
             {section === 'all' && heading('songs', songs.length > 24 || tracks.hasMore)}
             {section === 'all' ? (
               <>
-                <OnlineSongShelf
+                <SongShelf
                   songs={songs.slice(0, 24)}
                   onPlay={play}
                   subtitle="artist"

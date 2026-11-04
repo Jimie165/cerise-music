@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import '@/components/common/HorizontalShelf.css';
+import '@/components/common/ShelfItems.css';
 
 // The arrows never go closer than this to the sidebar or to the window/queue edge.
 const ARROW_EDGE = 6;

@@ -27,7 +27,7 @@ import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 
 import SectionChevron from '@/components/common/SectionChevron';
 import OnlineAlbumCard, { OnlineAlbumCover } from '@/features/online-music/OnlineAlbumCard';
-import OnlineSongShelf from '@/features/online-music/OnlineSongShelf';
+import SongShelf from '@/components/common/SongShelf';
 import OnlineSongCollection, {
   OnlineCollectionHeader,
 } from '@/features/online-music/OnlineSongCollection';
@@ -391,7 +391,7 @@ export default function OnlineDetailPage({
                 ) : (
                   <>
                     <OnlineCollectionHeader name={artist.name} title="专辑" />
-                    <div className="online-album-grid">{albums.map(albumCard)}</div>
+                    <div className="album-grid">{albums.map(albumCard)}</div>
                     {albumsError && (
                       <p role="alert" className="online-albums-error">
                         {albumsError}
@@ -409,7 +409,7 @@ export default function OnlineDetailPage({
                     )}
                     <div ref={albumEndRef} aria-hidden="true" className="h-px" />
                     {loadingAlbums && (
-                      <p aria-live="polite" className="online-detail-secondary">
+                      <p aria-live="polite" className="detail-secondary">
                         正在加载…
                       </p>
                     )}
@@ -455,7 +455,7 @@ export default function OnlineDetailPage({
                       <div data-music-context-target className="online-latest-card">
                         <OnlineAlbumCover album={latest} provider={target.provider} />
                         <div className="online-latest-text">
-                          <span className="online-detail-secondary">
+                          <span className="detail-secondary">
                             {onlineReleaseDate(latest.release_date)}
                           </span>
                           <button
@@ -466,7 +466,7 @@ export default function OnlineDetailPage({
                             {latest.name}
                           </button>
                           {latestCount !== undefined && (
-                            <span className="online-detail-secondary">{latestCount} 首歌曲</span>
+                            <span className="detail-secondary">{latestCount} 首歌曲</span>
                           )}
                         </div>
                       </div>
@@ -483,7 +483,7 @@ export default function OnlineDetailPage({
                           <SectionChevron />
                         </button>
                       </h2>
-                      <OnlineSongShelf songs={topSongs} onPlay={play} />
+                      <SongShelf songs={topSongs} onPlay={play} />
                     </section>
                   )}
                 </div>
@@ -501,7 +501,7 @@ export default function OnlineDetailPage({
                       '专辑'
                     )}
                   </h2>
-                  <HorizontalShelf label="专辑" className="online-album-shelf" alignToCover>
+                  <HorizontalShelf label="专辑" className="album-shelf" alignToCover>
                     {overviewAlbums.map(albumCard)}
                   </HorizontalShelf>
                   {albumsError && (

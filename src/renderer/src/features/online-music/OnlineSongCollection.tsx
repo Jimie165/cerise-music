@@ -35,7 +35,7 @@ export default function OnlineSongCollection({
         footerSpacerClassName="h-4"
       />
       {loading && (
-        <p aria-live="polite" className="online-detail-secondary">
+        <p aria-live="polite" className="detail-secondary">
           正在加载…
         </p>
       )}
@@ -48,7 +48,7 @@ export default function OnlineSongCollection({
         </p>
       )}
       {!loading && !error && !listProps.songs.length && (
-        <p className="online-detail-secondary">没有找到匹配的歌曲</p>
+        <p className="detail-secondary">没有找到匹配的歌曲</p>
       )}
     </>
   );

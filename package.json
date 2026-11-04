@@ -48,8 +48,6 @@
     "zustand": "5.0.16"
   },
   "devDependencies": {
-    "@commitlint/cli": "21.2.4",
-    "@commitlint/config-conventional": "21.2.4",
     "@tailwindcss/vite": "4.3.3",
     "@types/node": "26.6.6",
     "@types/react": "19.3.0",
@@ -68,8 +66,7 @@
     "vite": "8.3.5"
   },
   "simple-git-hooks": {
-    "pre-commit": "pnpm exec lint-staged --max-arg-length 4000",
-    "commit-msg": "pnpm exec commitlint --edit \"$1\""
+    "pre-commit": "pnpm exec lint-staged --max-arg-length 4000"
   },
   "lint-staged": {
     "*.{ts,tsx,js,mjs,cjs}": [

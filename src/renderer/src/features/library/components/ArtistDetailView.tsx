@@ -11,7 +11,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import CoverImage from '@/components/common/CoverImage';
 import clsx from 'clsx';
-import type { ArtistData } from '@/features/library/components/ArtistGridView';
+import type { ArtistData } from '@/features/library/utils/grouping';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import SongListView from '@/features/library/components/SongListView';
 import AlbumGridView from '@/features/library/components/AlbumGridView';

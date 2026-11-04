@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import '@/components/common/ShelfItems.css';
 import { toast } from 'react-hot-toast';
 import CoverImage from '@/components/common/CoverImage';
 import SharedCover from '@/components/common/SharedCover';
@@ -122,16 +123,16 @@ export default function OnlineAlbumCard({
     ? new Date(Number(album.release_date)).getFullYear().toString()
     : album.release_date.slice(0, 4);
   return (
-    <article data-music-context-target className="online-album-card">
+    <article data-music-context-target className="album-card">
       <OnlineAlbumCover album={album} provider={provider} />
       <button
         type="button"
         onClick={() => openOnlineDetail('album', { provider, id: album.id, name: album.name })}
-        className="online-album-card-name"
+        className="album-card-name"
       >
         {album.name}
       </button>
-      <span className="online-detail-secondary">
+      <span className="detail-secondary">
         {showArtists ? <OnlineArtistLinks artists={album.artists} provider={provider} /> : date}
       </span>
     </article>

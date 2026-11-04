@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { IoShuffle } from 'react-icons/io5';
 import type { SongMetadata } from '@/types';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
-import type { ArtistData } from '@/features/library/components/ArtistGridView';
+import type { ArtistData } from '@/features/library/utils/grouping';
 import CustomTooltip from '@/components/common/CustomTooltip';
 
 interface LibraryToolbarProps {

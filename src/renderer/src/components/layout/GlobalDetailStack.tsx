@@ -10,7 +10,7 @@ import OnlineDetailPage from '@/features/online-music/OnlineDetailPage';
 import OnlineSearchResults from '@/features/online-music/OnlineSearchResults';
 import { isOnlineDetailTarget } from '@/features/online-music/onlineNavigation';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
-import type { ArtistData } from '@/features/library/components/ArtistGridView';
+import type { ArtistData } from '@/features/library/utils/grouping';
 import type { SongMetadata } from '@/types';
 import type { RecentItem } from '@/types';
 import { useSelectionStore } from '@/store/useSelectionStore';

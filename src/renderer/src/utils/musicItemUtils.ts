@@ -1,7 +1,7 @@
 import type { SongMetadata, RecentItem, Playlist } from '@/types';
 import { libraryService } from '@/services/libraryService';
 import { fileService } from '@/services/fileService';
-import type { ArtistData } from '@/features/library/components/ArtistGridView';
+import type { ArtistData } from '@/features/library/utils/grouping';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import { songMatchesAlbum } from '@/features/library/utils/grouping';
 import {

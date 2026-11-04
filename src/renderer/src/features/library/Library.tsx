@@ -11,7 +11,7 @@ import LibraryToolbar from '@/features/library/components/LibraryToolbar';
 import SortMenu from '@/components/common/SortMenu';
 
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
-import type { ArtistData } from '@/features/library/components/ArtistGridView';
+import type { ArtistData } from '@/features/library/utils/grouping';
 
 import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';

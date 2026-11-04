@@ -2,21 +2,20 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import type { SongMetadata } from '@/types';
 import { libraryService } from '@/services/libraryService';
 import PageContainer from '@/components/layout/PageContainer';
-import { type ArtistData } from '@/features/library/components/ArtistGridView';
+import { type ArtistData } from '@/features/library/utils/grouping';
 import { type AlbumData } from '@/features/library/components/AlbumGridView';
 import CoverImage from '@/components/common/CoverImage';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
-import OnlineSongShelf from '@/features/online-music/OnlineSongShelf';
+import SongShelf from '@/components/common/SongShelf';
 import { IoSearch, IoClose } from 'react-icons/io5';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { buildAlbums } from '@/features/library/utils/grouping';
-import '@/features/online-music/OnlineDetailPage.css';
-import '@/features/online-music/OnlineSearchResults.css';
+import '@/features/search/SearchResults.css';
 
 type TopSearchItem =
   | { kind: 'artist'; artist: ArtistData }
@@ -218,12 +217,12 @@ export default function SearchPage() {
           <p className="text-[15px] font-medium">{error}</p>
         </div>
       ) : hasAnyResults ? (
-        <div className="online-detail online-search-results pt-4 pb-12">
-          <div className="online-search-sections">
+        <div className="search-results pt-4 pb-12">
+          <div className="search-sections">
             {topResults.length > 0 && (
               <section>
                 <h2>最佳结果</h2>
-                <div className="online-search-top-grid">
+                <div className="search-top-grid">
                   {topResults.map((item) => {
                     const play = (): void => {
                       if (item.kind === 'song') {
@@ -261,9 +260,9 @@ export default function SearchPage() {
                       <article
                         key={`top-${item.kind}-${title}-${item.kind === 'song' ? item.index : ''}`}
                         data-music-context-target
-                        className="online-search-top-card"
+                        className="search-top-card"
                       >
-                        <div className="online-search-top-artwork">
+                        <div className="search-top-artwork">
                           {item.kind === 'song' ? (
                             <SongCoverOverlay
                               song={item.song}
@@ -272,7 +271,7 @@ export default function SearchPage() {
                             />
                           ) : (
                             <div
-                              className={`group/cover relative size-full overflow-hidden bg-surface-container-high ${item.kind === 'artist' ? 'online-search-portrait' : 'rounded-md'}`}
+                              className={`group/cover relative size-full overflow-hidden bg-surface-container-high ${item.kind === 'artist' ? 'search-portrait' : 'rounded-md'}`}
                             >
                               <CoverImage
                                 song={
@@ -306,14 +305,14 @@ export default function SearchPage() {
                           )}
                         </div>
                         <div className="min-w-0">
-                          <button type="button" className="online-search-top-title" onClick={open}>
+                          <button type="button" className="search-top-title" onClick={open}>
                             {title}
                           </button>
-                          <p className="online-search-top-subtitle">{subtitle}</p>
+                          <p className="search-top-subtitle">{subtitle}</p>
                         </div>
                         {item.kind === 'song' && (
                           <SmartMusicContextMenu
-                            className="online-search-top-menu"
+                            className="search-top-menu"
                             items={item.song}
                             context="other"
                             hideSelect
@@ -333,12 +332,12 @@ export default function SearchPage() {
             {matchingArtists.length > 0 && (
               <section>
                 <h2>艺人</h2>
-                <HorizontalShelf label="艺人" className="online-search-artist-shelf" alignToCover>
+                <HorizontalShelf label="艺人" className="search-artist-shelf" alignToCover>
                   {matchingArtists.map((artist) => {
                     const open = (): void => push({ type: 'artist_detail', data: artist });
                     return (
-                      <article key={artist.name} className="online-search-artist">
-                        <div data-shelf-cover className="online-search-portrait">
+                      <article key={artist.name} className="search-artist">
+                        <div data-shelf-cover className="search-portrait">
                           <CoverImage
                             song={artist.songs[0]}
                             src={artist.cover}
@@ -352,7 +351,7 @@ export default function SearchPage() {
                             className="absolute inset-0 rounded-full"
                           />
                         </div>
-                        <button type="button" className="online-search-artist-name" onClick={open}>
+                        <button type="button" className="search-artist-name" onClick={open}>
                           {artist.name}
                         </button>
                       </article>
@@ -365,14 +364,14 @@ export default function SearchPage() {
             {matchingAlbums.length > 0 && (
               <section>
                 <h2>专辑</h2>
-                <HorizontalShelf label="专辑" className="online-album-shelf" alignToCover>
+                <HorizontalShelf label="专辑" className="album-shelf" alignToCover>
                   {matchingAlbums.map((album) => {
                     const open = (): void => push({ type: 'album_detail', data: album });
                     return (
                       <article
                         key={`${album.name}-${album.artist}`}
                         data-music-context-target
-                        className="online-album-card"
+                        className="album-card"
                       >
                         <div
                           data-shelf-cover
@@ -404,10 +403,10 @@ export default function SearchPage() {
                             />
                           </div>
                         </div>
-                        <button type="button" onClick={open} className="online-album-card-name">
+                        <button type="button" onClick={open} className="album-card-name">
                           {album.name}
                         </button>
-                        <span className="online-detail-secondary">{album.artist}</span>
+                        <span className="detail-secondary">{album.artist}</span>
                       </article>
                     );
                   })}
@@ -418,7 +417,7 @@ export default function SearchPage() {
             {matchingSongs.length > 0 && (
               <section>
                 <h2>歌曲</h2>
-                <OnlineSongShelf
+                <SongShelf
                   songs={matchingSongs}
                   subtitle="artist"
                   label="歌曲"

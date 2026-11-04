@@ -4,7 +4,7 @@ import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import type { SongMetadata } from '@/types';
 
-export default function OnlineSongShelf({
+export default function SongShelf({
   songs,
   onPlay,
   subtitle = 'album',
@@ -19,29 +19,29 @@ export default function OnlineSongShelf({
     songs.slice(index * 3, index * 3 + 3),
   );
   return (
-    <HorizontalShelf label={label} className="online-song-shelf">
+    <HorizontalShelf label={label} className="song-shelf">
       {columns.map((column, columnIndex) => (
-        <div className="online-top-column" key={columnIndex}>
+        <div className="shelf-song-column" key={columnIndex}>
           {column.map((song, rowIndex) => {
             const index = columnIndex * 3 + rowIndex;
             return (
               <div
                 role="presentation"
                 data-music-context-target
-                className="online-top-song group"
+                className="shelf-song group"
                 key={`${song.path}:${index}`}
                 onClick={() => onPlay(index)}
               >
                 <SongCoverOverlay
                   song={song}
-                  className="online-top-cover rounded-md"
+                  className="shelf-song-cover rounded-md"
                   onPlay={() => onPlay(index)}
                 />
-                <div className="online-top-song-text">
-                  <button type="button" className="online-track-title">
+                <div className="shelf-song-text">
+                  <button type="button" className="shelf-song-title">
                     {song.title}
                   </button>
-                  <span className="online-top-album">
+                  <span className="shelf-song-subtitle">
                     {subtitle === 'artist' ? (
                       song.online?.artists?.length ? (
                         <OnlineArtistLinks

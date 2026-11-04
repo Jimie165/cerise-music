@@ -4,7 +4,7 @@ import { getMusicItemType, resolveSongsFromItems } from '@/utils/musicItemUtils'
 import type { SongMetadata } from '@/types';
 import type { MusicItem } from '@/utils/musicItemUtils';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
-import type { ArtistData } from '@/features/library/components/ArtistGridView';
+import type { ArtistData } from '@/features/library/utils/grouping';
 
 type NavigationView =
   | { type: 'album_detail'; data: Partial<AlbumData> }

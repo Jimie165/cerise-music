@@ -5,7 +5,7 @@ import CoverImage from '@/components/common/CoverImage';
 import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
 import AlbumGridView from '@/features/library/components/AlbumGridView';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
-import type { ArtistData } from '@/features/library/components/ArtistGridView';
+import type { ArtistData } from '@/features/library/utils/grouping';
 import { buildAlbums } from '@/features/library/utils/grouping';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 

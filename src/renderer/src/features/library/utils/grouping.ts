@@ -1,6 +1,14 @@
 import type { SongMetadata } from '@/types';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
-import type { ArtistData } from '@/features/library/components/ArtistGridView';
+
+export interface ArtistData {
+  name: string;
+  cover: string | null;
+  count: number;
+  albumCount: number;
+  songs: SongMetadata[];
+  includeAlbumArtistSongs?: boolean;
+}
 
 const compareAlphaNum = (a: string, b: string) => {
   const isAsciiA = /^[a-zA-Z]/.test(a);
