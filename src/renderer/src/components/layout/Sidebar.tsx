@@ -23,6 +23,8 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import { libraryService } from '@/services/libraryService';
 import type { Playlist } from '@/types';
 
+const SIDEBAR_TRANSITION_MS = 250;
+
 interface SidebarProps {
   activeId: string;
   onNavigate: (id: string, tab?: string) => void;
@@ -67,11 +69,24 @@ function SidebarEntry({ icon, label, isActive, collapsed, onClick }: SidebarEntr
 export default function Sidebar({
   activeId,
   onNavigate,
-  collapsed,
+  collapsed: collapsedTarget,
   onToggle,
   isOverlay = false,
   onRequestClose,
 }: SidebarProps) {
+  // The collapsed layout follows the width animation: it applies only once folding has finished.
+  const [folded, setFolded] = useState(collapsedTarget);
+  const [previousTarget, setPreviousTarget] = useState(collapsedTarget);
+  if (previousTarget !== collapsedTarget) {
+    setPreviousTarget(collapsedTarget);
+    if (!collapsedTarget) setFolded(false);
+  }
+  useEffect(() => {
+    if (!collapsedTarget) return;
+    const timer = window.setTimeout(() => setFolded(true), SIDEBAR_TRANSITION_MS);
+    return () => window.clearTimeout(timer);
+  }, [collapsedTarget]);
+  const collapsed = collapsedTarget && folded;
   const appearance = usePageAppearance();
   const onlineEnabled = useOnlineMusicSettings((state) => state.enabled);
   const currentTab = useNavigationStore((state) => state.currentTab);
@@ -108,12 +123,12 @@ export default function Sidebar({
     }
   };
 
-  const layoutWidth = isOverlay ? 'w-[64px]' : collapsed ? 'w-[64px]' : 'w-[220px]';
+  const layoutWidth = isOverlay || collapsedTarget ? 'w-[64px]' : 'w-[200px]';
 
   return (
     <div
       className={clsx(
-        'absolute left-3 top-3 bottom-3 select-none',
+        'absolute left-1.5 top-1.5 bottom-1.5 select-none',
         isOverlay && !collapsed ? 'z-97' : 'z-80',
         'transition-[width] duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
         layoutWidth,
@@ -123,11 +138,11 @@ export default function Sidebar({
         data-glass-tone={appearance}
         aria-label="主导航侧栏"
         className={clsx(
-          'relative isolate flex flex-col h-full overflow-hidden rounded-[24px]',
-          isOverlay && !collapsed ? 'w-[220px]' : 'w-full',
+          'relative isolate flex flex-col h-full overflow-hidden rounded-[24px] transition-[width] duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
+          isOverlay && !collapsedTarget ? 'w-[200px]' : 'w-full',
         )}
       >
-        <LiquidGlassSurface lens={false} blur={24} appearance={appearance} />
+        <LiquidGlassSurface lens={false} blur={10} appearance={appearance} />
         {/* 应用标识与窗口导航 */}
         <div
           data-tauri-drag-region

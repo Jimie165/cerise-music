@@ -12,12 +12,18 @@ export default function DetailScrollHeader({ className }: { className?: string }
       <div
         data-detail-scroll-header
         className={clsx(
-          'sticky top-0 left-0 right-0 h-10 z-60 transition-all duration-300',
-          isScrolled ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none',
+          'sticky top-0 left-0 right-0 h-10 z-60',
+          isScrolled ? 'pointer-events-auto' : 'pointer-events-none',
           className,
         )}
       >
-        <ScrollHeaderBackdrop className="bg-surface/60 dark:bg-surface/35 border-b border-outline-variant/10" />
+        {/* Opacity sits on the backdrop itself: a faded parent would isolate it from the blur. */}
+        <ScrollHeaderBackdrop
+          className={clsx(
+            'bg-surface/60 dark:bg-surface/35 border-b border-outline-variant/10 transition-opacity duration-300',
+            isScrolled ? 'opacity-100' : 'opacity-0',
+          )}
+        />
       </div>
     </>
   );

@@ -1,3 +1,4 @@
+import { sortAlbumSongs } from '@/utils/songSort';
 import { memo, useMemo, useEffect, useRef, useState } from 'react';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useThemeStore } from '@/store/useThemeStore';
@@ -344,6 +345,7 @@ function AlbumOverlay({
     };
   }, [initialData]);
   const [albumData, setAlbumData] = useState<AlbumData>(albumInitialData);
+  const orderedSongs = useMemo(() => sortAlbumSongs(albumData.songs), [albumData.songs]);
   // Exiting motion layers retain their props, so consult live navigation ownership.
   const isActive = useNavigationStore(
     (state) =>
@@ -390,19 +392,19 @@ function AlbumOverlay({
   return (
     <AlbumDetailView
       transitionSource={transitionSource}
-      album={{ ...albumData, songs: albumData.songs || [] }} // Ensure songs is never undefined
+      album={{ ...albumData, songs: orderedSongs }} // Ensure songs is never undefined
       onPlay={(song, idx, options) =>
         onPlaySong(
           song,
           idx,
-          albumData.songs || [],
+          orderedSongs,
           true,
           { ...options, disableShuffle: true },
           { type: 'album_detail', name: albumData.name, id: albumData.name },
         )
       }
       onPlayAll={() => {
-        const songs = albumData.songs || [];
+        const songs = orderedSongs;
         addToRecent({
           id: getAlbumMusicItemId(albumData.name, albumData.artist),
           type: 'album',
@@ -426,7 +428,7 @@ function AlbumOverlay({
           );
       }}
       onShuffle={() => {
-        const songs = albumData.songs || [];
+        const songs = orderedSongs;
         if (songs.length > 0) {
           onShuffle({
             songs,

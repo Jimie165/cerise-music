@@ -9,6 +9,7 @@ const SAMPLE_GAP = 4;
 const SAMPLE_HEIGHT = 8;
 // Quantized so imperceptible changes do not restart the tone transition.
 const LUMINANCE_STEPS = 50;
+const MODAL_SELECTOR = '[role="dialog"][aria-modal="true"]';
 
 export interface GlassBackdrop {
   luminance: number;
@@ -66,6 +67,11 @@ export function useBackdropLuminance(
         const element = ref.current;
         if (cancelled || revision !== version || !element || document.visibilityState !== 'visible')
           return null;
+        // A modal scrim would be read as page content and tint the bar; retry once it has closed.
+        if (document.querySelector(MODAL_SELECTOR)) {
+          schedule();
+          return null;
+        }
         const box = element.getBoundingClientRect();
         if (!box.width || !box.height) return null;
         // Small representative patches avoid transferring full-height/full-width strips.
@@ -113,14 +119,16 @@ export function useBackdropLuminance(
     };
     const observer = new MutationObserver((records) => {
       // Ending a page transition must not overwrite the pixel correction already applied.
+      // Dialog scroll lock writes the root style; it is not a theme change and must not reset the tone.
       const force = records.some(
         ({ target, attributeName }) =>
-          attributeName === 'class' ||
-          attributeName === 'style' ||
-          attributeName === 'data-artwork-theme' ||
-          (target instanceof Element &&
-            attributeName !== null &&
-            target.hasAttribute(attributeName)),
+          (target !== document.documentElement || attributeName !== 'style') &&
+          (attributeName === 'class' ||
+            attributeName === 'style' ||
+            attributeName === 'data-artwork-theme' ||
+            (target instanceof Element &&
+              attributeName !== null &&
+              target.hasAttribute(attributeName))),
       );
       updateTheme(force);
       schedule();

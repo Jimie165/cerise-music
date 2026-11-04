@@ -1,8 +1,10 @@
 .horizontal-shelf {
   position: relative;
   min-width: 0;
-  margin-inline: -34px;
-  padding-inline: 34px;
+  /* The viewport reaches under the floating sidebar so items scroll beneath it. */
+  --shelf-bleed: calc(34px + var(--navigation-inset, 0px));
+  margin-inline: calc(-1 * var(--shelf-bleed)) -34px;
+  padding-inline: 0 34px;
 }
 .horizontal-shelf-viewport {
   display: grid;
@@ -13,7 +15,8 @@
   overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
-  padding: 4px 0 12px;
+  padding: 4px 0 12px var(--shelf-bleed);
+  scroll-padding-left: var(--shelf-bleed);
 }
 .horizontal-shelf-viewport::-webkit-scrollbar {
   display: none;
@@ -48,7 +51,7 @@
   stroke-linejoin: round;
 }
 .horizontal-shelf-previous {
-  left: 0;
+  left: var(--navigation-inset, 0px);
 }
 .horizontal-shelf-next {
   right: 0;

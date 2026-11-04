@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { SIDEBAR_EDGE } from '@/utils/sidebarLayout';
 import '@/components/common/HorizontalShelf.css';
 
 interface HorizontalShelfProps {
@@ -22,6 +23,8 @@ export default function HorizontalShelf({
     if (!element) return;
     const previous = element.scrollLeft > 2;
     const next = element.scrollLeft + element.clientWidth < element.scrollWidth - 2;
+    // Items pass under the sidebar but never beyond its left edge.
+    element.style.clipPath = `inset(0 0 0 ${Math.max(0, SIDEBAR_EDGE - element.getBoundingClientRect().left)}px)`;
     if (alignToCover) {
       const cover = element.querySelector<HTMLElement>('[data-shelf-cover]');
       if (cover)

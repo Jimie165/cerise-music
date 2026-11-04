@@ -14,7 +14,7 @@ import ScrollHeaderBackdrop from '@/components/common/ScrollHeaderBackdrop';
 import { useViewportOverscan } from '@/hooks/useViewportOverscan';
 
 import { getMusicItemId } from '@/utils/musicItemUtils';
-import { sortSongs } from '@/utils/songSort';
+import { sortSongs, sortAlbumSongs } from '@/utils/songSort';
 import type { SortKey } from '@/utils/songSort';
 import {
   changeSongListSorting,
@@ -157,8 +157,10 @@ export default function SongListView({
   }, [songs, optimisticallyDeletedSongIds]);
 
   const sortedSongs = useMemo(() => {
-    return sortSongs(visibleSongs, sortKey ?? 'manual', sortOrder);
-  }, [visibleSongs, sortKey, sortOrder]);
+    return context === 'album_detail'
+      ? sortAlbumSongs(visibleSongs)
+      : sortSongs(visibleSongs, sortKey ?? 'manual', sortOrder);
+  }, [visibleSongs, sortKey, sortOrder, context]);
 
   const showArtistUnderTitle = useMemo(
     () =>
@@ -324,6 +326,10 @@ export default function SongListView({
     };
   }, [scrollParent, headerTopClass]);
 
+  const hasMultipleDiscs =
+    context === 'album_detail' &&
+    new Set(sortedSongs.map((song) => song.disc_number || 1)).size > 1;
+
   // Render Row Function
   const itemContent = (index: number, song: SongMetadata) => {
     const id = getMusicItemId(song);
@@ -336,40 +342,55 @@ export default function SongListView({
           : (song.is_favorite ?? false)
         : isFavorite(song);
 
+    const disc = song.disc_number || 1;
+    const startsDisc =
+      hasMultipleDiscs && (index === 0 || (sortedSongs[index - 1].disc_number || 1) !== disc);
     return (
-      <SongListRow
-        index={index}
-        isLast={index === sortedSongs.length - 1}
-        song={song}
-        gridStyle={gridStyle}
-        gridGapClass={gridGapClass}
-        rowPaddingClass={rowPaddingClass}
-        isSelectionMode={isSelectionMode}
-        selected={selected}
-        previousSelected={index > 0 && isSelected(getMusicItemId(sortedSongs[index - 1]))}
-        nextSelected={
-          index + 1 < sortedSongs.length && isSelected(getMusicItemId(sortedSongs[index + 1]))
-        }
-        isFav={isFav}
-        showFavoriteColumn={showFavoriteColumn}
-        hideCover={hideCover}
-        hideArtist={effectiveHideArtist}
-        showArtistUnderTitle={showArtistUnderTitle}
-        effectiveHideAlbum={effectiveHideAlbum}
-        context={context}
-        enableDelete={enableDelete}
-        onDelete={onDelete}
-        onPlay={handlePlay}
-        formatDuration={formatDuration}
-        toggleFavorite={(song) => {
-          void toggleFavorite(song).catch(console.error);
-        }}
-        onOpenArtist={onOpenArtist}
-        onOpenAlbum={onOpenAlbum}
-        onContextMenu={handleContextMenu}
-        onRowClick={handleItemClick}
-        onSelect={handleSelectSong}
-      />
+      <div key={id || index}>
+        {startsDisc && (
+          <h2
+            className={clsx(
+              'ml-8 mr-2 border-b border-on-surface/10 pb-3 text-[13px] font-semibold text-on-surface-variant',
+              index > 0 ? 'pt-8' : 'pt-3',
+            )}
+          >
+            第 {disc} 张光盘
+          </h2>
+        )}
+        <SongListRow
+          index={index}
+          isLast={index === sortedSongs.length - 1}
+          song={song}
+          gridStyle={gridStyle}
+          gridGapClass={gridGapClass}
+          rowPaddingClass={rowPaddingClass}
+          isSelectionMode={isSelectionMode}
+          selected={selected}
+          previousSelected={index > 0 && isSelected(getMusicItemId(sortedSongs[index - 1]))}
+          nextSelected={
+            index + 1 < sortedSongs.length && isSelected(getMusicItemId(sortedSongs[index + 1]))
+          }
+          isFav={isFav}
+          showFavoriteColumn={showFavoriteColumn}
+          hideCover={hideCover}
+          hideArtist={effectiveHideArtist}
+          showArtistUnderTitle={showArtistUnderTitle}
+          effectiveHideAlbum={effectiveHideAlbum}
+          context={context}
+          enableDelete={enableDelete}
+          onDelete={onDelete}
+          onPlay={handlePlay}
+          formatDuration={formatDuration}
+          toggleFavorite={(song) => {
+            void toggleFavorite(song).catch(console.error);
+          }}
+          onOpenArtist={onOpenArtist}
+          onOpenAlbum={onOpenAlbum}
+          onContextMenu={handleContextMenu}
+          onRowClick={handleItemClick}
+          onSelect={handleSelectSong}
+        />
+      </div>
     );
   };
 
@@ -397,6 +418,7 @@ export default function SongListView({
           gridGapClass,
           headerPaddingClass,
           'text-[13px] text-on-surface-variant font-medium',
+          hasMultipleDiscs && 'hidden',
         )}
       >
         <ScrollHeaderBackdrop

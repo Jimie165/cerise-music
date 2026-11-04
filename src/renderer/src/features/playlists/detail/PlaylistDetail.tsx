@@ -36,6 +36,21 @@ interface PlaylistDetailProps {
   transitionSource?: CoverTransitionSource;
 }
 
+function formatUpdatedAt(value: string): string | null {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const updatedDay = new Date(date);
+  updatedDay.setHours(0, 0, 0, 0);
+  const days = Math.round((today.getTime() - updatedDay.getTime()) / 86_400_000);
+  if (days === 0) return '今日更新';
+  if (days === 1) return '昨天更新';
+  if (days > 1 && days < 7)
+    return `${'周日 周一 周二 周三 周四 周五 周六'.split(' ')[date.getDay()]}更新`;
+  return null;
+}
+
 export default function PlaylistDetail({
   id,
   name: initialName,
@@ -461,9 +476,19 @@ export default function PlaylistDetail({
                 {displayName}
               </h1>
 
-              <div className="text-[22px] leading-[26px] md:text-[26px] md:leading-[30px] font-normal text-primary">
-                {isFavorites ? '个人收藏' : '播放列表'}
-              </div>
+              {isFavorites ? (
+                <div className="mt-1.5 text-[13px] leading-[18px] font-semibold text-on-surface-variant">
+                  个人收藏
+                </div>
+              ) : playlistInfo?.updated_at && formatUpdatedAt(playlistInfo.updated_at) ? (
+                <time
+                  dateTime={playlistInfo.updated_at}
+                  title={new Date(playlistInfo.updated_at).toLocaleString('zh-CN')}
+                  className="mt-1.5 text-[13px] leading-[18px] font-semibold text-on-surface-variant"
+                >
+                  {formatUpdatedAt(playlistInfo.updated_at)}
+                </time>
+              ) : null}
 
               {displayDesc && (
                 <p className="mt-2.5 text-[13px] leading-[1.45] text-on-surface-variant max-w-xl line-clamp-2">

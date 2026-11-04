@@ -2,6 +2,7 @@ import ContentBackButton from '@/components/layout/ContentBackButton';
 import { pageMotion } from '@/utils/viewTransition';
 import { Activity, useState, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
+import clsx from 'clsx';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 import { usePageAppearance } from '@/hooks/usePageAppearance';
 import { listenDesktopEvent } from '@/services/eventService';
@@ -14,6 +15,7 @@ import { useSelectionStore } from '@/store/useSelectionStore';
 import { AnimatePresence, motion } from 'framer-motion';
 
 import Sidebar from '@/components/layout/Sidebar';
+import { SIDEBAR_COLLAPSED_OFFSET, SIDEBAR_EXPANDED_OFFSET } from '@/utils/sidebarLayout';
 import TitleBar from '@/components/layout/TitleBar';
 import GlobalDetailStack from '@/components/layout/GlobalDetailStack';
 import RetainedMediaPage from '@/components/layout/RetainedMediaPage';
@@ -142,20 +144,26 @@ function App() {
   useAutoUpdateCheck();
 
   const isSidebarOverlay = isCompactSidebar;
+  const wasCompact = useRef(isCompactSidebar);
 
   useEffect(() => {
     const handleResize = (): void => {
       setWindowWidth(window.innerWidth);
       const compact = window.innerWidth < 768;
       setIsCompactSidebar(compact);
-      const nextSidebarOffset = compact || sidebarCollapsed ? 88 : 244;
+      // Entering the narrow layout starts with the overlay sidebar folded.
+      if (compact && !wasCompact.current) setSidebarCollapsed(true);
+      wasCompact.current = compact;
+      const nextSidebarOffset =
+        compact || sidebarCollapsed ? SIDEBAR_COLLAPSED_OFFSET : SIDEBAR_EXPANDED_OFFSET;
       if (window.innerWidth - nextSidebarOffset < FULL_PLAYER_MIN_WIDTH) setIsQueueOpen(false);
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, [sidebarCollapsed]);
 
-  const sidebarOffset = isSidebarOverlay || sidebarCollapsed ? 88 : 244;
+  const sidebarOffset =
+    isSidebarOverlay || sidebarCollapsed ? SIDEBAR_COLLAPSED_OFFSET : SIDEBAR_EXPANDED_OFFSET;
   const mainContentWidth = windowWidth - sidebarOffset;
   const canShowQueue = mainContentWidth >= FULL_PLAYER_MIN_WIDTH;
   const queueOffset = isQueueOpen && canShowQueue ? CONTENT_QUEUE_WIDTH : 0;
@@ -278,10 +286,13 @@ function App() {
           <SelectionMenuBar leftOffset={sidebarOffset} />
           <div className="app-shell-background absolute inset-0 flex">
             <ContentSurface hidePageBackground={hasOverlay}>
-              {isSidebarOverlay && !sidebarCollapsed && (
+              {isSidebarOverlay && (
                 <div
                   role="presentation"
-                  className="absolute inset-0 z-96 bg-black/25 animate-in fade-in duration-200"
+                  className={clsx(
+                    'absolute inset-0 z-96 bg-black/25 transition-opacity duration-250',
+                    sidebarCollapsed ? 'pointer-events-none opacity-0' : 'opacity-100',
+                  )}
                   onClick={() => setSidebarCollapsed(true)}
                 />
               )}
@@ -292,7 +303,8 @@ function App() {
                 collapsed={sidebarCollapsed}
                 onToggle={() => {
                   setSidebarCollapsed((prev) => !prev);
-                  if (windowWidth - 244 < FULL_PLAYER_MIN_WIDTH) setIsQueueOpen(false);
+                  if (windowWidth - SIDEBAR_EXPANDED_OFFSET < FULL_PLAYER_MIN_WIDTH)
+                    setIsQueueOpen(false);
                 }}
                 isOverlay={isSidebarOverlay}
                 onRequestClose={() => setSidebarCollapsed(true)}

@@ -3,6 +3,14 @@ import type { SongMetadata } from '@/types';
 export type SortKey = 'manual' | 'title' | 'artist' | 'album' | 'duration';
 export type SortOrder = 'asc' | 'desc';
 
+export function sortAlbumSongs(songs: SongMetadata[]): SongMetadata[] {
+  return [...songs].sort(
+    (a, b) =>
+      (a.disc_number || 1) - (b.disc_number || 1) ||
+      (a.track_number || Number.MAX_SAFE_INTEGER) - (b.track_number || Number.MAX_SAFE_INTEGER),
+  );
+}
+
 export function sortSongs(
   songs: SongMetadata[],
   sortKey: SortKey,
