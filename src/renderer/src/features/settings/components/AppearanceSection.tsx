@@ -1,11 +1,7 @@
 import { useThemeStore } from '@/store/useThemeStore';
-import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { IoAdd } from 'react-icons/io5';
-import clsx from 'clsx';
 
 import { useTheme } from '@/hooks/useTheme';
-import CustomTooltip from '@/components/common/CustomTooltip';
 import {
   SettingsGroup,
   SettingsPopup,
@@ -18,10 +14,6 @@ export default function AppearanceSection() {
   const {
     theme,
     setTheme,
-    sourceColor,
-    setSourceColor,
-    presetColors,
-    isCustomColor,
     playerEffectMode,
     setPlayerEffectMode,
     lyricFillMode,
@@ -40,15 +32,6 @@ export default function AppearanceSection() {
 
   const lyricsScrollbarEnabled = useThemeStore((state) => state.lyricsScrollbarEnabled);
   const setLyricsScrollbarEnabled = useThemeStore((state) => state.setLyricsScrollbarEnabled);
-  const [draftColor, setDraftColor] = useState<string | null>(null);
-  useEffect(() => {
-    if (draftColor === null) return;
-    const timer = window.setTimeout(() => {
-      setSourceColor(draftColor, true);
-      setDraftColor(null);
-    }, 120);
-    return () => window.clearTimeout(timer);
-  }, [draftColor, setSourceColor]);
 
   return (
     <>
@@ -64,72 +47,6 @@ export default function AppearanceSection() {
               { value: 'system', label: '自动' },
             ]}
           />
-        </SettingsRow>
-
-        <SettingsRow label="主题颜色" description="影响按钮、开关、选中态等强调色">
-          <div className="flex items-center gap-2.5">
-            {/* Presets */}
-            {presetColors.map((color) => {
-              const isSelected = !isCustomColor && sourceColor === color.value;
-              return (
-                <CustomTooltip key={color.id} text={color.name}>
-                  <button
-                    onClick={() => {
-                      setDraftColor(null);
-                      setSourceColor(color.value, false);
-                    }}
-                    aria-label={color.name}
-                    aria-pressed={isSelected}
-                    className={clsx(
-                      'grid h-5 w-5 place-items-center rounded-full shadow-[inset_0_0_0_0.5px_rgba(0,0,0,0.18)] transition-transform hover:scale-110 focus:outline-none',
-                      isSelected &&
-                        'ring-2 ring-on-surface/25 ring-offset-1 ring-offset-transparent',
-                    )}
-                    style={{ backgroundColor: color.value }}
-                  >
-                    {isSelected && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-                  </button>
-                </CustomTooltip>
-              );
-            })}
-
-            {/* Custom Picker */}
-            <CustomTooltip text="自定义颜色" className="relative">
-              <div
-                className={clsx(
-                  'relative grid h-5 w-5 cursor-pointer place-items-center rounded-full transition-transform hover:scale-110',
-                  isCustomColor &&
-                    'ring-2 ring-on-surface/25 ring-offset-1 ring-offset-transparent',
-                )}
-                style={{
-                  background:
-                    draftColor !== null || isCustomColor
-                      ? (draftColor ?? sourceColor)
-                      : 'conic-gradient(from 90deg, #ff3b30, #ff9500, #ffcc00, #34c759, #00c7be, #007aff, #af52de, #ff2d55, #ff3b30)',
-                }}
-              >
-                {isCustomColor ? (
-                  <span className="pointer-events-none h-1.5 w-1.5 rounded-full bg-white" />
-                ) : (
-                  <IoAdd className="pointer-events-none text-sm text-white drop-shadow" />
-                )}
-
-                {/* Invisible Color Input covering the button */}
-                <input
-                  type="color"
-                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                  value={draftColor ?? sourceColor}
-                  onChange={(e) => setDraftColor(e.target.value)}
-                  onBlur={() => {
-                    if (draftColor === null) return;
-                    setSourceColor(draftColor, true);
-                    setDraftColor(null);
-                  }}
-                  aria-label="自定义颜色"
-                />
-              </div>
-            </CustomTooltip>
-          </div>
         </SettingsRow>
 
         <SettingsRow

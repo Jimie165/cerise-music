@@ -120,8 +120,8 @@ body:has([role='dialog'][aria-modal='true']) [data-tauri-drag-region] {
   --md-sys-color-error: #d60017;
   --md-sys-color-on-error: #ffffff;
 
-  --md-sys-color-surface: #f5f5f7;
-  --md-sys-color-background: #fdffff;
+  --md-sys-color-surface: #ffffff;
+  --md-sys-color-background: #f2f2f7;
   --md-sys-color-on-surface: rgba(0, 0, 0, 0.88);
   --md-sys-color-surface-variant: #e8e8ed;
   --md-sys-color-on-surface-variant: rgba(0, 0, 0, 0.56);
@@ -131,14 +131,14 @@ body:has([role='dialog'][aria-modal='true']) [data-tauri-drag-region] {
 
   --md-sys-color-surface-container-lowest: #ffffff;
   --md-sys-color-surface-container-low: #f9f9fb;
-  --md-sys-color-surface-container: #f5f5f7;
-  --md-sys-color-surface-container-high: #ececef;
-  --md-sys-color-surface-container-highest: #e2e2e7;
+  --md-sys-color-surface-container: #ffffff;
+  --md-sys-color-surface-container-high: #efeff4;
+  --md-sys-color-surface-container-highest: #e5e5ea;
 
-  --glass-surface: rgba(245, 245, 247, 0.55);
+  --glass-surface: rgba(255, 255, 255, 0.55);
   --glass-border: rgba(0, 0, 0, 0.05);
 
-  --content-glass-background: rgba(245, 245, 247, 0.72);
+  --content-glass-background: rgba(255, 255, 255, 0.72);
   --content-glass-edge: rgba(0, 0, 0, 0.05);
   --content-glass-divider: rgba(0, 0, 0, 0.1);
   --content-glass-shadow: rgba(0, 0, 0, 0.1);
@@ -147,7 +147,7 @@ body:has([role='dialog'][aria-modal='true']) [data-tauri-drag-region] {
   --menu-highlight: rgba(0, 0, 0, 0.08);
   --menu-hover: rgba(0, 0, 0, 0.05);
 
-  --settings-card: rgba(0, 0, 0, 0.03);
+  --settings-card: #ffffff;
   --settings-option: #ffffff;
   --settings-option-hover: color-mix(
     in srgb,
@@ -179,8 +179,8 @@ body:has([role='dialog'][aria-modal='true']) [data-tauri-drag-region] {
   --md-sys-color-error: #ff453a;
   --md-sys-color-on-error: #ffffff;
 
-  --md-sys-color-surface: #262628;
-  --md-sys-color-background: #44484b;
+  --md-sys-color-surface: #1c1c1e;
+  --md-sys-color-background: #000000;
   --md-sys-color-on-surface: rgba(255, 255, 255, 0.92);
   --md-sys-color-surface-variant: #2c2c2e;
   --md-sys-color-on-surface-variant: rgba(255, 255, 255, 0.64);
@@ -188,16 +188,16 @@ body:has([role='dialog'][aria-modal='true']) [data-tauri-drag-region] {
   --md-sys-color-outline: rgba(255, 255, 255, 0.22);
   --md-sys-color-outline-variant: rgba(255, 255, 255, 0.1);
 
-  --md-sys-color-surface-container-lowest: #181818;
-  --md-sys-color-surface-container-low: #1f1f1f;
-  --md-sys-color-surface-container: #262628;
+  --md-sys-color-surface-container-lowest: #141416;
+  --md-sys-color-surface-container-low: #1a1a1c;
+  --md-sys-color-surface-container: #1c1c1e;
   --md-sys-color-surface-container-high: #2c2c2e;
-  --md-sys-color-surface-container-highest: #363638;
+  --md-sys-color-surface-container-highest: #3a3a3c;
 
-  --glass-surface: rgba(38, 38, 40, 0.6);
+  --glass-surface: rgba(28, 28, 30, 0.6);
   --glass-border: rgba(255, 255, 255, 0.08);
 
-  --content-glass-background: rgba(38, 38, 40, 0.72);
+  --content-glass-background: rgba(28, 28, 30, 0.72);
   --content-glass-edge: rgba(255, 255, 255, 0.14);
   --content-glass-divider: rgba(255, 255, 255, 0.1);
   --content-glass-shadow: rgba(0, 0, 0, 0.28);
@@ -206,7 +206,7 @@ body:has([role='dialog'][aria-modal='true']) [data-tauri-drag-region] {
   --menu-highlight: rgba(255, 255, 255, 0.1);
   --menu-hover: rgba(255, 255, 255, 0.06);
 
-  --settings-card: rgba(255, 255, 255, 0.05);
+  --settings-card: #1c1c1e;
   --settings-option: #2c2c2e;
   --settings-option-hover: color-mix(
     in srgb,
@@ -307,6 +307,11 @@ body {
 
   .liquid-glass-chrome {
     box-shadow: var(--player-liquid-shadow);
+  }
+
+  /* A pressed switch thumb is a small clear lens: an inner shadow instead of the bar's drop shadow. */
+  .liquid-switch-thumb .liquid-glass-chrome {
+    box-shadow: inset 0 0 4px rgb(0 0 0 / 0.15);
   }
 
   /* Without the SVG lens, a hairline lit on two opposite edges stands in for its specular rim. */
@@ -415,7 +420,7 @@ body {
 
 @layer utilities {
   .app-shell-background {
-    --app-shell-base: var(--md-sys-color-surface-container);
+    --app-shell-base: var(--md-sys-color-background);
     --app-shell-corner: var(--app-shell-base);
     transition: background-color 200ms ease;
     background-color: var(--app-shell-base);

@@ -45,26 +45,26 @@ export function generateThemeVariables(sourceHex: string, isDark: boolean): Them
         ? 'rgba(255, 55, 95, 0.18)'
         : 'rgba(214, 0, 23, 0.10)',
       '--md-sys-color-on-tertiary-container': isDark ? '#FF859D' : '#9E0010',
-      '--md-sys-color-background': isDark ? '#44484B' : '#FDFFFF',
-      '--md-sys-color-surface': isDark ? '#262628' : '#F5F5F7',
+      '--md-sys-color-background': isDark ? '#000000' : '#F2F2F7',
+      '--md-sys-color-surface': isDark ? '#1C1C1E' : '#FFFFFF',
       '--md-sys-color-on-surface': isDark ? 'rgba(255, 255, 255, 0.92)' : 'rgba(0, 0, 0, 0.88)',
       '--md-sys-color-surface-variant': isDark ? '#2C2C2E' : '#E8E8ED',
       '--md-sys-color-on-surface-variant': isDark
         ? 'rgba(255, 255, 255, 0.64)'
         : 'rgba(0, 0, 0, 0.56)',
-      '--md-sys-color-surface-container-lowest': isDark ? '#181818' : '#FFFFFF',
-      '--md-sys-color-surface-container-low': isDark ? '#1F1F1F' : '#F9F9FB',
-      '--md-sys-color-surface-container': isDark ? '#262628' : '#F5F5F7',
-      '--md-sys-color-surface-container-high': isDark ? '#2C2C2E' : '#ECECEF',
-      '--md-sys-color-surface-container-highest': isDark ? '#363638' : '#E2E2E7',
+      '--md-sys-color-surface-container-lowest': isDark ? '#141416' : '#FFFFFF',
+      '--md-sys-color-surface-container-low': isDark ? '#1A1A1C' : '#F9F9FB',
+      '--md-sys-color-surface-container': isDark ? '#1C1C1E' : '#FFFFFF',
+      '--md-sys-color-surface-container-high': isDark ? '#2C2C2E' : '#EFEFF4',
+      '--md-sys-color-surface-container-highest': isDark ? '#3A3A3C' : '#E5E5EA',
       '--md-sys-color-outline': isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(0, 0, 0, 0.22)',
       '--md-sys-color-outline-variant': isDark
         ? 'rgba(255, 255, 255, 0.10)'
         : 'rgba(0, 0, 0, 0.10)',
-      '--glass-surface': isDark ? 'rgba(38, 38, 40, 0.60)' : 'rgba(245, 245, 247, 0.55)',
+      '--glass-surface': isDark ? 'rgba(28, 28, 30, 0.60)' : 'rgba(255, 255, 255, 0.55)',
       '--glass-border': isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)',
-      '--content-glass-background': isDark ? 'rgba(38, 38, 40, 0.72)' : 'rgba(245, 245, 247, 0.72)',
-      '--settings-card': isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.03)',
+      '--content-glass-background': isDark ? 'rgba(28, 28, 30, 0.72)' : 'rgba(255, 255, 255, 0.72)',
+      '--settings-card': isDark ? '#1C1C1E' : '#FFFFFF',
       '--settings-option': isDark ? '#2C2C2E' : '#FFFFFF',
     };
   }
@@ -88,7 +88,7 @@ export function generateThemeVariables(sourceHex: string, isDark: boolean): Them
     '--md-sys-color-on-tertiary': hexFromArgb(scheme.onTertiary),
     '--md-sys-color-tertiary-container': hexFromArgb(scheme.tertiaryContainer),
     '--md-sys-color-on-tertiary-container': hexFromArgb(scheme.onTertiaryContainer),
-    '--md-sys-color-background': isDark ? '#44484B' : '#FDFFFF',
+    '--md-sys-color-background': isDark ? '#000000' : '#F2F2F7',
     '--md-sys-color-surface': hexFromArgb(scheme.surface),
     '--md-sys-color-on-surface': hexFromArgb(scheme.onSurface),
     '--md-sys-color-surface-variant': hexFromArgb(scheme.surfaceVariant),

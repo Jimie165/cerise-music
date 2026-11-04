@@ -12,6 +12,7 @@ import {
 import clsx from 'clsx';
 
 import PageContainer from '@/components/layout/PageContainer';
+import { ContentBackground } from '@/components/layout/ContentSurface';
 import AboutSection from '@/features/settings/components/AboutSection';
 import AppearanceSection from '@/features/settings/components/AppearanceSection';
 import AudioOutputSection from '@/features/settings/components/AudioOutputSection';
@@ -41,6 +42,10 @@ export default function Settings() {
 
   return (
     <PageContainer title="设置">
+      {/* Light mode: a grey page so the white option cards (and the glass on them) stand out. */}
+      <ContentBackground>
+        <div className="absolute inset-0 bg-surface-container dark:bg-transparent" />
+      </ContentBackground>
       <div className="w-full pb-20">
         <div className="mb-7 flex justify-center">
           <div

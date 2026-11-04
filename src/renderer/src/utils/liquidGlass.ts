@@ -673,6 +673,11 @@ export function createGlass(
     if (isToned(p)) {
       primitives.push(createSvgNode('feColorMatrix', { type: 'matrix', values: toneMatrix(p) }));
     }
+    // A filter without primitives would blank the backdrop; clear glass simply shows it.
+    if (!primitives.length) {
+      target.style.backdropFilter = 'none';
+      return;
+    }
     frost.replaceChildren(...primitives);
     target.style.backdropFilter = `url(#${frost.id})`;
   }
