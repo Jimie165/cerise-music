@@ -3,6 +3,8 @@ import { IoPlay, IoRefresh, IoShuffle } from 'react-icons/io5';
 import { toast } from 'react-hot-toast';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import CustomTooltip from '@/components/common/CustomTooltip';
+import SharedCover from '@/components/common/SharedCover';
+import type { CoverTransitionSource } from '@/utils/viewTransition';
 import SongListView from '@/features/library/components/SongListView';
 import PlaylistSearchControl from '@/features/playlists/detail/PlaylistSearchControl';
 import OnlineMusicCover from '@/features/online-music/OnlineMusicCover';
@@ -26,9 +28,11 @@ const errorMessage = (error: unknown) =>
 export default function OnlinePlaylistDetail({
   target,
   active,
+  transitionSource,
 }: {
   target: OnlinePlaylistTarget;
   active: boolean;
+  transitionSource?: CoverTransitionSource;
 }) {
   const { provider } = target;
   const [playlist, setPlaylist] = useState<OnlinePlaylist | null>(target.playlist ?? null);
@@ -173,12 +177,17 @@ export default function OnlinePlaylistDetail({
 
       <section className="page-content-inset pt-16 pb-24">
         <div className="mb-8 flex flex-col gap-6 sm:flex-row sm:items-stretch sm:gap-7">
-          <OnlineMusicCover
-            path={playlist?.cover ?? ''}
-            provider={provider}
-            playlistId={target.id}
-            className="aspect-square w-52 self-center rounded-lg shadow-[0_10px_30px_rgba(0,0,0,0.18)] ring-1 ring-black/5 sm:w-60 sm:self-auto lg:w-65 dark:ring-white/10"
-          />
+          <SharedCover
+            source={transitionSource}
+            className="aspect-square w-52 self-center overflow-hidden rounded-lg shadow-[0_10px_30px_rgba(0,0,0,0.18)] ring-1 ring-black/5 sm:w-60 sm:self-auto lg:w-65 dark:ring-white/10"
+          >
+            <OnlineMusicCover
+              path={playlist?.cover ?? ''}
+              provider={provider}
+              playlistId={target.id}
+              className="size-full"
+            />
+          </SharedCover>
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="flex flex-1 flex-col justify-center pb-6 text-center sm:text-left">
               <h1 className="wrap-break-word text-[22px] font-bold leading-tight text-on-surface">

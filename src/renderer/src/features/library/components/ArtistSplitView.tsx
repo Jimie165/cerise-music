@@ -8,6 +8,11 @@ import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import type { ArtistData } from '@/features/library/utils/grouping';
 import { buildAlbums } from '@/features/library/utils/grouping';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
+import { useMainContentWidth } from '@/hooks/useMainContentWidth';
+
+// Below this width the artist list takes the whole page and an artist opens on its own page.
+const SPLIT_MIN_WIDTH = 700;
+const SPLIT_BREAKPOINTS = [SPLIT_MIN_WIDTH];
 
 interface ArtistSplitViewProps {
   artists: ArtistData[];
@@ -35,6 +40,8 @@ export default function ArtistSplitView({
   onShuffleAlbum,
   onOpenAlbum,
 }: ArtistSplitViewProps) {
+  const contentWidth = useMainContentWidth(SPLIT_BREAKPOINTS);
+  const isNarrow = contentWidth > 0 && contentWidth < SPLIT_MIN_WIDTH;
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -55,29 +62,39 @@ export default function ArtistSplitView({
     <div className="flex items-start">
       <nav
         aria-label="艺人"
-        className="sticky top-[84px] h-[calc(100vh-84px)] w-[clamp(200px,26%,264px)] shrink-0 overflow-y-auto overscroll-contain border-r border-black/[0.08] pr-2 pb-28 scrollbar-hidden dark:border-white/[0.08]"
+        className={clsx(
+          isNarrow
+            ? 'w-full pb-28'
+            : 'sticky top-[84px] h-[calc(100vh-84px)] w-[clamp(200px,26%,264px)] shrink-0 overflow-y-auto overscroll-contain border-r border-black/[0.08] pr-2 pb-28 scrollbar-hidden dark:border-white/[0.08]',
+        )}
       >
         {artists.map((artist) => {
-          const isActive = artist.name === selected.name;
+          const isActive = !isNarrow && artist.name === selected.name;
           return (
             <button
               key={artist.name}
               type="button"
               aria-current={isActive ? 'true' : undefined}
-              onClick={() => setSelectedName(artist.name)}
+              onClick={() => (isNarrow ? onOpenArtist(artist) : setSelectedName(artist.name))}
               onDoubleClick={() => onOpenArtist(artist)}
               onContextMenu={(e) => {
                 e.preventDefault();
                 setContextMenu({ x: e.clientX, y: e.clientY, artist });
               }}
               className={clsx(
-                'flex h-[52px] w-full items-center gap-3 rounded-[6px] pl-2 text-left transition-colors',
+                'flex w-full items-center gap-3 rounded-[6px] pl-2 text-left transition-colors',
+                isNarrow ? 'h-16' : 'h-[52px]',
                 isActive
                   ? 'bg-black/[0.07] dark:bg-white/[0.09]'
                   : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.05]',
               )}
             >
-              <span className="size-10 shrink-0 overflow-hidden rounded-full bg-surface-container ring-1 ring-black/[0.06] dark:ring-white/[0.08]">
+              <span
+                className={clsx(
+                  'shrink-0 overflow-hidden rounded-full bg-surface-container ring-1 ring-black/[0.06] dark:ring-white/[0.08]',
+                  isNarrow ? 'size-12' : 'size-10',
+                )}
+              >
                 <CoverImage
                   song={artist.songs[0]}
                   src={artist.cover}
@@ -87,7 +104,8 @@ export default function ArtistSplitView({
               </span>
               <span
                 className={clsx(
-                  'flex h-full min-w-0 flex-1 items-center pr-2 text-[13px] text-on-surface',
+                  'flex h-full min-w-0 flex-1 items-center pr-2 text-on-surface',
+                  isNarrow ? 'text-[15px]' : 'text-[13px]',
                   !isActive && 'border-b border-black/[0.06] dark:border-white/[0.06]',
                 )}
               >
@@ -98,44 +116,46 @@ export default function ArtistSplitView({
         })}
       </nav>
 
-      <section aria-label={selected.name} className="main-content-query min-w-0 flex-1 pl-6">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-3 pb-4">
-          <button
-            type="button"
-            onClick={() => onOpenArtist(selected)}
-            className="min-w-0 truncate text-left text-[26px] leading-[30px] font-bold tracking-[-0.02em] text-on-surface hover:underline"
-          >
-            {selected.name}
-          </button>
-          <div className="flex items-center gap-2">
+      {!isNarrow && (
+        <section aria-label={selected.name} className="main-content-query min-w-0 flex-1 pl-6">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-3 pb-4">
             <button
               type="button"
-              onClick={() => onPlayArtist(selected)}
-              className={actionButtonClassName}
+              onClick={() => onOpenArtist(selected)}
+              className="min-w-0 truncate text-left text-[26px] leading-[30px] font-bold tracking-[-0.02em] text-on-surface hover:underline"
             >
-              <IoPlay className="text-[18px]" />
-              播放
+              {selected.name}
             </button>
-            <button
-              type="button"
-              onClick={() => onShuffleArtist(selected)}
-              className={actionButtonClassName}
-            >
-              <IoShuffle className="text-[16px]" />
-              随机播放
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onPlayArtist(selected)}
+                className={actionButtonClassName}
+              >
+                <IoPlay className="text-[18px]" />
+                播放
+              </button>
+              <button
+                type="button"
+                onClick={() => onShuffleArtist(selected)}
+                className={actionButtonClassName}
+              >
+                <IoShuffle className="text-[16px]" />
+                随机播放
+              </button>
+            </div>
           </div>
-        </div>
-        <AlbumGridView
-          key={selected.name}
-          coverScope="library-artist-albums"
-          albums={albums}
-          hideArtist
-          onPlayAlbum={onPlayAlbum}
-          onShuffleAlbum={onShuffleAlbum}
-          onOpenAlbum={onOpenAlbum}
-        />
-      </section>
+          <AlbumGridView
+            key={selected.name}
+            coverScope="library-artist-albums"
+            albums={albums}
+            hideArtist
+            onPlayAlbum={onPlayAlbum}
+            onShuffleAlbum={onShuffleAlbum}
+            onOpenAlbum={onOpenAlbum}
+          />
+        </section>
+      )}
 
       {contextMenu && (
         <SmartCursorContextMenu

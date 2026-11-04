@@ -72,6 +72,7 @@ export default function PlayerControl({
                 metadata={metadata}
                 isFullScreen={isFullScreen}
                 onToggleFullScreen={onToggleFullScreen}
+                isMini={isMini}
               />
             </div>
 

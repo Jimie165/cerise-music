@@ -171,7 +171,7 @@ export default function ArtistDetailView({
         className={index === sortedAlbums.length - 1 ? '' : 'pb-12'}
       >
         <div className="flex flex-col md:flex-row gap-6 md:gap-8">
-          <div className="w-[220px] shrink-0 flex flex-col gap-2.5">
+          <div className="w-[220px] shrink-0 flex flex-col gap-2.5 mx-auto md:mx-0">
             <div
               role="presentation"
               className="aspect-square w-full rounded-[10px] apple-lockup-shadow bg-surface-container overflow-hidden cursor-pointer group relative"
@@ -195,7 +195,7 @@ export default function ArtistDetailView({
                     e.stopPropagation();
                     onPlayAlbum(album);
                   }}
-                  className="bottom-2.5 left-2.5"
+                  className="bottom-1/2! left-1/2! -translate-x-1/2 translate-y-1/2 [&_.cover-card-button]:size-12! [&_.cover-card-button>svg]:size-6!"
                 />
               </div>
             </div>
@@ -259,7 +259,7 @@ export default function ArtistDetailView({
       <DetailScrollHeader />
 
       {/* Header Section */}
-      <div className="flex flex-col md:flex-row items-center md:items-stretch gap-7 mb-7 pt-6 relative z-10">
+      <div className="flex flex-col md:flex-row items-center md:items-stretch gap-5 md:gap-7 mb-7 pt-6 relative z-10">
         {/* Artist Cover */}
         <SharedCover
           source={transitionSource}
@@ -279,7 +279,7 @@ export default function ArtistDetailView({
         </SharedCover>
 
         {/* Info & Actions */}
-        <div className="flex flex-col justify-between min-h-[220px] text-center md:text-left min-w-0 flex-1">
+        <div className="flex flex-col gap-4 md:gap-0 md:justify-between md:min-h-[220px] text-center md:text-left min-w-0 flex-1">
           <div className="flex flex-1 flex-col justify-center">
             <h2 className="text-[28px] md:text-[34px] font-bold tracking-[-0.022em] text-on-surface wrap-break-words leading-[1.15]">
               {artist.name}
@@ -294,7 +294,7 @@ export default function ArtistDetailView({
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-center md:justify-start gap-2.5 pt-4">
+          <div className="flex items-center justify-center md:justify-start gap-2.5 md:pt-4">
             <button
               onClick={() => {
                 if (sortedSongs.length > 0) {
@@ -318,7 +318,7 @@ export default function ArtistDetailView({
       </div>
 
       {/* Tabs Navigation */}
-      <div className="mb-5 flex items-center">
+      <div className="mb-5 flex items-center justify-center md:justify-start">
         <div
           role="tablist"
           aria-label="艺人详情分类"

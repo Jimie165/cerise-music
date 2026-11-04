@@ -77,13 +77,9 @@ export default function AlbumDetailView({
         transitionSource={transitionSource}
         metadata={
           <>
-            <span>{album.songs[0]?.genre || '音乐'}</span>
-            {album.songs[0]?.year ? (
-              <>
-                <span>·</span>
-                <span>{album.songs[0].year}年</span>
-              </>
-            ) : null}
+            {album.songs[0]?.genre && <span>{album.songs[0].genre}</span>}
+            {album.songs[0]?.genre && album.songs[0].year ? <span>·</span> : null}
+            {album.songs[0]?.year ? <span>{album.songs[0].year}年</span> : null}
           </>
         }
         actions={

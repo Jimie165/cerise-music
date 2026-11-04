@@ -140,7 +140,7 @@ export default function AlbumGridView({
       <VirtualizedGrid
         data={albums}
         itemKey={(_index, album) => getAlbumId(album)}
-        listClassName="grid content-grid-cover gap-x-5 gap-y-6 pt-2 pb-20"
+        listClassName="grid content-grid-cover pt-2 pb-20"
         listStyle={getSparseGridStyle(mainContentWidth, albums.length, 20, 'cover')}
         itemContent={(_index, album) => {
           const id = getAlbumId(album);

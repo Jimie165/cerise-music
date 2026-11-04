@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
 import VirtualizedGrid from '@/components/common/VirtualizedGrid';
+import SharedCover from '@/components/common/SharedCover';
 import OnlineMusicCover from '@/features/online-music/OnlineMusicCover';
 import type { MusicProvider, OnlinePlaylist } from '@/features/online-music/types';
 import { useSongOperations } from '@/hooks/menu/useSongOperations';
@@ -16,7 +17,7 @@ interface OnlinePlaylistGridProps {
   playlists: OnlinePlaylist[];
   provider: MusicProvider;
   busy: boolean;
-  onOpen: (playlist: OnlinePlaylist, search?: boolean) => void;
+  onOpen: (playlist: OnlinePlaylist, card: HTMLElement) => void;
   onPlay: (playlist: OnlinePlaylist, shuffle?: boolean) => void;
   onAddToQueue: (playlist: OnlinePlaylist) => void;
 }
@@ -52,24 +53,27 @@ function OnlinePlaylistCard({
       if (!busy) onAddToQueue(playlist);
     },
   });
-  const open = () => {
+  const coverId = `online-playlist-cover-${provider}-${playlist.id}`;
+  const open = (card: HTMLElement) => {
     if (isSelectionMode) select();
-    else onOpen(playlist);
+    else onOpen(playlist, card);
   };
   return (
     <div
       data-music-context-target
       role="presentation"
-      onClick={open}
+      onClick={(event) => open(event.currentTarget)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' '))
           return;
         event.preventDefault();
-        open();
+        open(event.currentTarget);
       }}
       className="group flex cursor-pointer flex-col rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
     >
-      <div
+      <SharedCover
+        data-transition-cover={coverId}
+        layoutId={coverId}
         className={clsx(
           'relative aspect-square overflow-hidden rounded-lg bg-neutral-100 shadow-[0_2px_10px_rgba(0,0,0,0.08)] ring-1 ring-black/5 dark:bg-neutral-800 dark:ring-white/10',
           selected && 'ring-2 ring-primary',
@@ -103,7 +107,7 @@ function OnlinePlaylistCard({
             )}
           </div>
         )}
-      </div>
+      </SharedCover>
       <h3 className="mt-2 truncate text-[13px] leading-snug text-on-surface">{playlist.name}</h3>
       <p className="truncate text-xs leading-snug text-on-surface-variant">
         {playlist.owned ? '自建歌单' : '收藏歌单'} · {playlist.count} 首
@@ -147,7 +151,7 @@ export default function OnlinePlaylistGrid({
     <VirtualizedGrid
       data={playlists}
       itemKey={(_index, playlist) => `${provider}/${playlist.id}`}
-      listClassName="grid content-grid-cover gap-x-5 gap-y-6 pb-8"
+      listClassName="grid content-grid-cover pb-8"
       listStyle={getSparseGridStyle(width, playlists.length, 20, 'cover')}
       itemContent={(_index, playlist) => (
         <OnlinePlaylistCard

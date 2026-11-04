@@ -44,7 +44,8 @@ export function NowPlayingNarrowBottomControls({
 >) {
   return (
     <div className="flex flex-col gap-6">
-      <div className="relative z-30">
+      {/* z-30 makes this its own blend group, so the group itself must blend with the background. */}
+      <div className="relative z-30 mix-blend-plus-lighter">
         <NowPlayingProgress
           metadata={metadata}
           onChange={handleSeekChange}

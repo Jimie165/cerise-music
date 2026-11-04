@@ -220,7 +220,11 @@ function GlobalDetailStack() {
                       ) : null;
                     case 'online_playlist_detail':
                       return isOnlineDetailTarget(activeView.data) ? (
-                        <OnlinePlaylistDetail target={activeView.data} active={isTopOverlay} />
+                        <OnlinePlaylistDetail
+                          target={activeView.data}
+                          active={isTopOverlay}
+                          transitionSource={activeView.transitionSource}
+                        />
                       ) : null;
                     case 'online_album_detail':
                     case 'online_artist_detail':

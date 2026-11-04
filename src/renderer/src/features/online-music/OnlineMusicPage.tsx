@@ -31,7 +31,7 @@ import {
   dropdownPanelClassName,
   MenuGlass,
 } from '@/components/common/MenuSurface';
-import { pageMotion } from '@/utils/viewTransition';
+import { getCoverTransitionSource, pageMotion } from '@/utils/viewTransition';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -672,8 +672,11 @@ function PlatformPanel({
               playlists={playlists}
               provider={provider}
               busy={loading || !!playing}
-              onOpen={(playlist) =>
-                openOnlinePlaylist({ provider, id: playlist.id, name: playlist.name, playlist })
+              onOpen={(playlist, card) =>
+                openOnlinePlaylist(
+                  { provider, id: playlist.id, name: playlist.name, playlist },
+                  getCoverTransitionSource(card),
+                )
               }
               onPlay={(playlist, shuffle) => {
                 void quickPlayPlaylist(playlist, shuffle);

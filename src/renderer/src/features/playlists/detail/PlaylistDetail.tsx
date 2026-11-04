@@ -429,7 +429,7 @@ export default function PlaylistDetail({
           />
         </div>
 
-        <div className="page-content-inset relative z-10 py-7 pt-24 md:pt-16 flex flex-col md:flex-row gap-7 items-center md:items-stretch">
+        <div className="page-content-inset relative z-10 py-7 pt-24 md:pt-16 flex flex-col md:flex-row gap-5 md:gap-7 items-center md:items-stretch">
           {/* Cover Art */}
           <div className="shrink-0 group relative">
             <SharedCover
@@ -470,7 +470,7 @@ export default function PlaylistDetail({
           </div>
 
           {/* Metadata */}
-          <div className="flex-1 min-w-0 min-h-[270px] flex flex-col justify-between text-center md:text-left items-center md:items-start">
+          <div className="flex-1 min-w-0 md:min-h-[270px] flex flex-col gap-4 md:gap-0 md:justify-between text-center md:text-left items-center md:items-start">
             <div className="flex flex-1 flex-col justify-center items-center md:items-start">
               <h1 className="text-[22px] leading-[26px] md:text-[26px] md:leading-[30px] font-bold tracking-[-0.015em] text-on-surface text-balance">
                 {displayName}
@@ -498,7 +498,7 @@ export default function PlaylistDetail({
             </div>
 
             {/* Actions */}
-            <div className="flex items-center gap-2.5 pt-4">
+            <div className="flex items-center gap-2.5 md:pt-4">
               <button
                 onClick={() => {
                   void handlePlayAll().catch(console.error);

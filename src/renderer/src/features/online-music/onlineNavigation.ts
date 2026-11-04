@@ -8,6 +8,7 @@ import type {
   OnlineSearchSection,
 } from '@/features/online-music/types';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
+import type { CoverTransitionSource } from '@/utils/viewTransition';
 
 export function isOnlineDetailTarget(data: unknown): data is OnlineDetailTarget {
   return (
@@ -31,8 +32,13 @@ export function openOnlineDetail(kind: 'album' | 'artist', target: OnlineDetailT
 
 export type OnlinePlaylistTarget = OnlineDetailTarget & { playlist?: OnlinePlaylist };
 
-export function openOnlinePlaylist(target: OnlinePlaylistTarget) {
-  useNavigationStore.getState().push({ type: 'online_playlist_detail', data: target });
+export function openOnlinePlaylist(
+  target: OnlinePlaylistTarget,
+  transitionSource?: CoverTransitionSource,
+) {
+  useNavigationStore
+    .getState()
+    .push({ type: 'online_playlist_detail', data: target, transitionSource });
 }
 
 export function openOnlineArtistCollection(target: OnlineDetailTarget, tab: 'songs' | 'albums') {

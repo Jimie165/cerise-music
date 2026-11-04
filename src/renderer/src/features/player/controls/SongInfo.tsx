@@ -13,15 +13,27 @@ interface SongInfoProps {
   metadata: SongMetadata | null;
   isFullScreen: boolean;
   onToggleFullScreen: () => void;
+  /** The progress bar is hidden, so nothing sits below the text. */
+  isMini?: boolean;
 }
 
-export default function SongInfo({ metadata, isFullScreen, onToggleFullScreen }: SongInfoProps) {
+export default function SongInfo({
+  metadata,
+  isFullScreen,
+  onToggleFullScreen,
+  isMini = false,
+}: SongInfoProps) {
   const { push } = useNavigationStore();
   const canNavigate = !!metadata && (typeof metadata.id === 'number' || Boolean(metadata.online));
 
   return (
     <div className="player-song-info flex min-w-0 justify-start transition-[opacity,filter] duration-200">
-      <div className="group relative flex h-14 w-full min-w-0 items-center pb-1.5 text-left">
+      <div
+        className={clsx(
+          'group relative flex h-14 w-full min-w-0 items-center text-left',
+          !isMini && 'pb-1.5',
+        )}
+      >
         <button
           type="button"
           aria-label="展开正在播放"
