@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { IoPlay, IoShuffle } from 'react-icons/io5';
 import clsx from 'clsx';
 import CoverImage from '@/components/common/CoverImage';
+import OverlayScrollbar from '@/components/common/OverlayScrollbar';
 import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
 import AlbumGridView from '@/features/library/components/AlbumGridView';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
@@ -56,65 +57,79 @@ export default function ArtistSplitView({
     return buildAlbums(selected.songs, 'name').sort((a, b) => albumYear(b) - albumYear(a));
   }, [selected]);
 
+  const listRef = useRef<HTMLElement>(null);
+
   if (!selected) return null;
 
   return (
     <div className="flex items-start">
-      <nav
-        aria-label="艺人"
+      <div
         className={clsx(
           isNarrow
-            ? 'w-full pb-28'
-            : 'sticky top-[84px] h-[calc(100vh-84px)] w-[clamp(200px,26%,264px)] shrink-0 overflow-y-auto overscroll-contain border-r border-black/[0.08] pr-2 pb-28 scrollbar-hidden dark:border-white/[0.08]',
+            ? 'w-full'
+            : 'sticky top-[84px] h-[calc(100vh-84px)] w-[clamp(200px,26%,264px)] shrink-0 border-r border-black/[0.08] dark:border-white/[0.08]',
         )}
       >
-        {artists.map((artist) => {
-          const isActive = !isNarrow && artist.name === selected.name;
-          return (
-            <button
-              key={artist.name}
-              type="button"
-              aria-current={isActive ? 'true' : undefined}
-              onClick={() => (isNarrow ? onOpenArtist(artist) : setSelectedName(artist.name))}
-              onDoubleClick={() => onOpenArtist(artist)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                setContextMenu({ x: e.clientX, y: e.clientY, artist });
-              }}
-              className={clsx(
-                'flex w-full items-center gap-3 rounded-[6px] pl-2 text-left transition-colors',
-                isNarrow ? 'h-16' : 'h-[52px]',
-                isActive
-                  ? 'bg-black/[0.07] dark:bg-white/[0.09]'
-                  : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.05]',
-              )}
-            >
-              <span
+        <nav
+          ref={listRef}
+          aria-label="艺人"
+          className={clsx(
+            isNarrow
+              ? 'pb-28'
+              : 'h-full overflow-y-auto overscroll-contain pr-2 pb-28 scrollbar-hidden',
+          )}
+        >
+          {artists.map((artist) => {
+            const isActive = !isNarrow && artist.name === selected.name;
+            return (
+              <button
+                key={artist.name}
+                type="button"
+                aria-current={isActive ? 'true' : undefined}
+                onClick={() => (isNarrow ? onOpenArtist(artist) : setSelectedName(artist.name))}
+                onDoubleClick={() => onOpenArtist(artist)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setContextMenu({ x: e.clientX, y: e.clientY, artist });
+                }}
                 className={clsx(
-                  'shrink-0 overflow-hidden rounded-full bg-surface-container ring-1 ring-black/[0.06] dark:ring-white/[0.08]',
-                  isNarrow ? 'size-12' : 'size-10',
+                  'flex w-full items-center gap-3 rounded-[6px] pl-2 text-left transition-colors',
+                  isNarrow ? 'h-16' : 'h-[52px]',
+                  isActive
+                    ? 'bg-black/[0.07] dark:bg-white/[0.09]'
+                    : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.05]',
                 )}
               >
-                <CoverImage
-                  song={artist.songs[0]}
-                  src={artist.cover}
-                  className="h-full w-full object-cover"
-                  iconClassName="text-xl opacity-40"
-                />
-              </span>
-              <span
-                className={clsx(
-                  'flex h-full min-w-0 flex-1 items-center pr-2 text-on-surface',
-                  isNarrow ? 'text-[15px]' : 'text-[13px]',
-                  !isActive && 'border-b border-black/[0.06] dark:border-white/[0.06]',
-                )}
-              >
-                <span className="truncate">{artist.name}</span>
-              </span>
-            </button>
-          );
-        })}
-      </nav>
+                <span
+                  className={clsx(
+                    'shrink-0 overflow-hidden rounded-full bg-surface-container ring-1 ring-black/[0.06] dark:ring-white/[0.08]',
+                    isNarrow ? 'size-12' : 'size-10',
+                  )}
+                >
+                  <CoverImage
+                    song={artist.songs[0]}
+                    src={artist.cover}
+                    className="h-full w-full object-cover"
+                    iconClassName="text-xl opacity-40"
+                  />
+                </span>
+                <span
+                  className={clsx(
+                    'flex h-full min-w-0 flex-1 items-center pr-2 text-on-surface',
+                    isNarrow ? 'text-[15px]' : 'text-[13px]',
+                    !isActive && 'border-b border-black/[0.06] dark:border-white/[0.06]',
+                  )}
+                >
+                  <span className="truncate">{artist.name}</span>
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+        {!isNarrow && (
+          <OverlayScrollbar viewportRef={listRef} appearance="content" smoothWheel={false} />
+        )}
+      </div>
 
       {!isNarrow && (
         <section aria-label={selected.name} className="main-content-query min-w-0 flex-1 pl-6">

@@ -94,8 +94,7 @@ export function useNarrowPanelControls({
     if (!isNarrowPanelLayout) return;
     const target = event.target;
     const queueViewport = event.currentTarget.querySelector<HTMLElement>('[data-queue-viewport]');
-    let onScrollbar =
-      target instanceof Element && target.closest('.plain-lyrics-scrollbar') !== null;
+    let onScrollbar = target instanceof Element && target.closest('.overlay-scrollbar') !== null;
     if (!onScrollbar && queueViewport && target instanceof Node && queueViewport.contains(target)) {
       const rect = queueViewport.getBoundingClientRect();
       const contentRight = rect.left + queueViewport.clientLeft + queueViewport.clientWidth;

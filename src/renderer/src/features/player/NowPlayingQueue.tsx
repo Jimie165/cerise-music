@@ -30,7 +30,7 @@ import { IoClose } from 'react-icons/io5';
 import CoverImage from '@/components/common/CoverImage';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import ScrollArea from '@/components/common/ScrollArea';
-import LyricsScrollbar from '@/features/player/scrollbar/LyricsScrollbar';
+import OverlayScrollbar from '@/components/common/OverlayScrollbar';
 import {
   canNavigateFromQueueContext,
   navigateFromQueueContext,
@@ -642,8 +642,7 @@ export default function NowPlayingQueue({
             {queueContent}
           </div>
           {variant === 'narrow' && (
-            <LyricsScrollbar
-              enabled
+            <OverlayScrollbar
               viewportRef={scrollContainerRef}
               onUserScroll={(delta) =>
                 onUserScrollDirection?.(delta > 0 ? 'down' : 'up', Math.abs(delta))

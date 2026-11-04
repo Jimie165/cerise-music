@@ -1,4 +1,4 @@
-export class LyricsScrollbarScroll {
+export class OverlayScrollbarScroll {
   private frame: number | null = null;
   private motion: { element: HTMLElement; target: number; lastTime: number } | null = null;
 
