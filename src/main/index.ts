@@ -76,6 +76,9 @@ async function createWindow(): Promise<void> {
   }
 }
 
+// SMTC takes the app name and icon from the Start menu shortcut matching this ID (same as electron-builder's appId).
+app.setAppUserModelId('io.github.jimie165.cerise-music');
+
 app
   .whenReady()
   .then(async () => {

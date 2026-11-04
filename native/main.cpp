@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <exception>
 #include <print>
+#include <shobjidl.h>
 #include <string_view>
 #include <vector>
 
@@ -15,8 +16,14 @@ auto wmain(int argc, wchar_t* wide[]) -> int try {
     for (auto& argument : arguments)
         pointers.push_back(argument.data());
     auto* argv = pointers.data();
-    if (argc > 1 && std::string_view{argv[1]} == "--serve")
+    if (argc > 1 && std::string_view{argv[1]} == "--serve") {
+        // SMTC resolves the app name and icon from the Start menu shortcut with this ID, which
+        // electron-builder's NSIS installer creates from appId. Electron's own ID does not
+        // apply to this separate process.
+        if (FAILED(SetCurrentProcessExplicitAppUserModelID(L"io.github.jimie165.cerise-music")))
+            std::println(stderr, "Cannot set the AppUserModelID");
         return cerise::serve(argc, argv);
+    }
     std::println(stderr,
                  "Usage: cerise-core --serve data-directory tools-directory [--null-audio]");
     return 2;

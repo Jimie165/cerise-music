@@ -12,8 +12,7 @@ class Library {
     std::unique_ptr<sqlite3, DbCloser> db_;
     Media media_;
     Emit emit_;
-    Json query(std::string_view sql, std::initializer_list<Json> bindings = {},
-               sqlite3* source = nullptr);
+    Json query(std::string_view sql, std::initializer_list<Json> bindings = {});
     Json songs(std::string_view sql =
                    "SELECT id,path,data,status FROM songs WHERE status='active' ORDER BY id",
                std::initializer_list<Json> bindings = {});

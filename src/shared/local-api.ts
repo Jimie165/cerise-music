@@ -22,7 +22,6 @@ export const LOCAL_METHODS = [
   'audio.setOutput',
   'audio.setReactive',
   'audio.lyrics',
-  'library.importLegacy',
   'library.registerOnline',
   'library.getFolders',
   'library.addFolder',

@@ -14,7 +14,6 @@ import {
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { DatabaseSync } from 'node:sqlite';
 import type { LocalCore as CoreType } from '@main/local-core.js';
 import type { LocalMethod } from '@shared/local-api.js';
 import type * as StreamModule from '@main/online/stream.js';
@@ -337,64 +336,6 @@ await test('local player: all five codecs, pause/seek/volume/end, cancellation a
     invoke('audio.load', { path: join(nested, '测试.wav'), session: cancelled, duration: 4 }),
     /CANCELLED/,
   );
-});
-await test('schema 18 database-copy import is read-only, transactional and preserves duplicate IDs', async (t) => {
-  const file = join(root, 'legacy-copy.sqlite3');
-  const db = new DatabaseSync(file);
-  db.exec(`CREATE TABLE schema_version(id INTEGER PRIMARY KEY,version INTEGER);INSERT INTO schema_version VALUES(1,18);
-    CREATE TABLE library_folders(id INTEGER PRIMARY KEY,path TEXT,folder_type TEXT,created_at TEXT);
-    CREATE TABLE songs(id INTEGER PRIMARY KEY,path TEXT,title TEXT,artist TEXT,album TEXT,duration INTEGER,folder_id INTEGER,is_favorite INTEGER,play_count INTEGER,status TEXT,metadata_overridden INTEGER);
-    CREATE TABLE playlists(id INTEGER PRIMARY KEY,name TEXT,description TEXT,cover_path TEXT,created_at TEXT,updated_at TEXT,last_played_at TEXT);
-    CREATE TABLE playlist_songs(id INTEGER PRIMARY KEY,playlist_id INTEGER,song_id INTEGER,position INTEGER);
-    CREATE TABLE play_queue(song_id INTEGER,position INTEGER);`);
-  const legacyPath = (value: string) => value.replaceAll('\\', '\\\\');
-  db.prepare('INSERT INTO library_folders VALUES(1,?,?,?)').run(
-    legacyPath(nested),
-    'music',
-    '2026-01-01',
-  );
-  db.prepare('INSERT INTO songs VALUES(7,?,?,?,?,?,1,1,9,?,0)').run(
-    legacyPath(join(nested, '测试.wav')),
-    '旧歌曲',
-    '旧艺人',
-    '旧专辑',
-    4,
-    'active',
-  );
-  db.exec(
-    "INSERT INTO playlists VALUES(3,'旧歌单',NULL,NULL,'2026-01-01','2026-01-01',NULL);INSERT INTO playlist_songs VALUES(4,3,7,0),(8,3,7,1);INSERT INTO play_queue VALUES(7,0),(7,1)",
-  );
-  db.close();
-  const original = hash(file);
-  core = new LocalCore(executable, join(root, '导入数据库'), tools, () => undefined, true);
-  t.after(async () => {
-    await core.close();
-  });
-  const result = await invoke<{ songs: number }>('library.importLegacy', { path: file });
-  assert.equal(result.songs, 1);
-  assert.deepEqual(
-    (await invoke<Song[]>('library.getPlaylistSongs', { id: 3 })).map((item) => item.unique_id),
-    [4, 8],
-  );
-  assert.equal((await songs())[0]?.play_count, 9);
-  assert.equal((await invoke<Song[]>('library.getPlayQueue')).length, 2);
-  const imported = (await songs())[0]!;
-  assert.equal(imported.path, join(nested, '测试.wav'));
-  const session = await invoke<number>('audio.beginLoad');
-  const loaded = await invoke<{ path: string }>('audio.load', {
-    path: imported.path,
-    duration: 4,
-    session,
-  });
-  assert.equal(loaded.path, imported.path);
-  await invoke('audio.stop');
-  await assert.rejects(invoke('library.importLegacy', { path: file }), /empty/);
-  await invoke('library.removeFolder', { folder: nested });
-  assert.equal((await songs()).length, 0);
-  assert.equal((await invoke<unknown[]>('library.getFolders')).length, 0);
-  assert.equal((await invoke<Song[]>('library.getPlaylistSongs', { id: 3 })).length, 0);
-  await core.close();
-  assert.equal(hash(file), original);
 });
 await test('local lyrics: sidecar precedence, UTF-16, embedded text and timed SYLT', async (t) => {
   core = new LocalCore(executable, join(root, '歌词数据库'), tools, () => undefined, true);

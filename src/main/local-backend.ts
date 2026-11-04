@@ -119,7 +119,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     sender(event);
     if (!allowed.has(method) || typeof args !== 'object' || args === null || Array.isArray(args))
       throw new Error('Invalid local request');
-    if (method === 'file.readText' || method === 'library.importLegacy') {
+    if (method === 'file.readText') {
       if (typeof args['path'] !== 'string' || !selected.has(await realpath(args['path'])))
         throw new Error('Choose this file using the file dialog first');
     }

@@ -66,8 +66,8 @@ Library::Library(const fs::path& data, const fs::path& tools, Emit emit)
           "TEXT,offset_ms INTEGER NOT NULL)");
     query("COMMIT");
 }
-Json Library::query(std::string_view sql, std::initializer_list<Json> bindings, sqlite3* source) {
-    auto* connection = source ? source : db_.get();
+Json Library::query(std::string_view sql, std::initializer_list<Json> bindings) {
+    auto* connection = db_.get();
     sqlite3_stmt* raw = nullptr;
     if (sqlite3_prepare_v2(connection, sql.data(), static_cast<int>(sql.size()), &raw, nullptr) !=
         SQLITE_OK)
@@ -313,119 +313,6 @@ Json Library::playlistSongs(std::int64_t id) {
 }
 Json Library::dispatch(std::string_view method, const Json& a, const std::atomic_bool& stopping) {
     const auto id = [&] { return a.at("id").get<std::int64_t>(); };
-    if (method == "library.importLegacy") {
-        const auto file = path(a.at("path"));
-        localFile(file);
-        if (!query("SELECT id FROM songs LIMIT 1").empty() ||
-            !query("SELECT id FROM playlists LIMIT 1").empty() ||
-            !query("SELECT id FROM folders LIMIT 1").empty())
-            throw Error("INVALID_INPUT", "Import requires an empty Cerise library");
-        sqlite3* raw = nullptr;
-        const auto result =
-            sqlite3_open_v2(utf8(file).c_str(), &raw, SQLITE_OPEN_READONLY, nullptr);
-        const std::unique_ptr<sqlite3, DbCloser> legacy(raw);
-        if (result != SQLITE_OK)
-            throw Error("DATABASE", "Cannot open legacy database copy read-only");
-        const auto version =
-            query("SELECT version FROM schema_version ORDER BY id DESC LIMIT 1", {}, raw);
-        if (version.empty() || version[0]["version"] != 18)
-            throw Error("DATABASE", "Only Simple Player schema 18 database copies are supported");
-        return transaction([&] {
-            std::set<std::int64_t> folderIds;
-            for (const auto& folder : query("SELECT * FROM library_folders", {}, raw)) {
-                if (folder.value("folder_type", "music") != "music" &&
-                    folder.value("folder_type", "music") != "mixed")
-                    continue;
-                query("INSERT INTO folders(id,path,created_at) VALUES(?,?,?)",
-                      {folder.at("id"), utf8(fs::weakly_canonical(path(folder.at("path")))),
-                       folder.at("created_at")});
-                folderIds.insert(folder.at("id").get<std::int64_t>());
-            }
-            std::size_t count = 0;
-            for (auto item : query("SELECT * FROM songs", {}, raw)) {
-                if (!Media::audioFile(path(item.at("path"))))
-                    continue;
-                item["path"] = utf8(fs::weakly_canonical(path(item.at("path"))));
-                item["is_favorite"] = item.value("is_favorite", 0) != 0;
-                item["metadata_overridden"] = item.value("metadata_overridden", Json{}).is_number()
-                                                  ? item["metadata_overridden"].get<int>() != 0
-                                                  : false;
-                item["embedded_cover_path"] = item.value("cover_path", Json{});
-                for (const auto& key : {"embedded_cover_path", "artwork_path"})
-                    if (item.value(key, Json{}).is_string()) {
-                        const auto original = path(item[key]);
-                        const auto candidate =
-                            original.is_absolute() ? original : file.parent_path() / original;
-                        if (fs::is_regular_file(candidate))
-                            item[key] = utf8(media_.coverCopy(candidate));
-                        else
-                            item[key] = nullptr;
-                    }
-                item["cover_path"] = item.value("artwork_path", Json{}).is_null()
-                                         ? item["embedded_cover_path"]
-                                         : item["artwork_path"];
-                query(
-                    "INSERT INTO songs(id,path,data,status) VALUES(?,?,?,?)",
-                    {item.at("id"), item.at("path"), item.dump(), item.value("status", "active")});
-                if (item.value("folder_id", Json{}).is_number_integer() &&
-                    folderIds.contains(item["folder_id"].get<std::int64_t>()))
-                    query("INSERT INTO song_folders VALUES(?,?)",
-                          {item.at("id"), item["folder_id"]});
-                ++count;
-            }
-            for (auto playlist : query("SELECT * FROM playlists", {}, raw)) {
-                if (playlist.value("cover_path", Json{}).is_string()) {
-                    const auto original = path(playlist["cover_path"]);
-                    const auto candidate =
-                        original.is_absolute() ? original : file.parent_path() / original;
-                    playlist["cover_path"] = fs::is_regular_file(candidate)
-                                                 ? Json(utf8(media_.coverCopy(candidate)))
-                                                 : Json{};
-                }
-                query("INSERT INTO "
-                      "playlists(id,name,description,cover_path,created_at,updated_at,last_played_"
-                      "at) VALUES(?,?,?,?,?,?,?)",
-                      {playlist.at("id"), playlist.at("name"),
-                       playlist.value("description", Json{}), playlist.value("cover_path", Json{}),
-                       playlist.at("created_at"), playlist.at("updated_at"),
-                       playlist.value("last_played_at", Json{})});
-            }
-            for (const auto& item :
-                 query("SELECT * FROM playlist_songs ORDER BY position,id", {}, raw))
-                if (!query("SELECT id FROM songs WHERE id=?", {item.at("song_id")}).empty())
-                    query("INSERT INTO playlist_items(id,playlist_id,song_id,position) "
-                          "VALUES(?,?,?,?)",
-                          {item.at("id"), item.at("playlist_id"), item.at("song_id"),
-                           item.at("position")});
-            for (const auto& item : query("SELECT * FROM play_queue ORDER BY position", {}, raw))
-                if (!query("SELECT id FROM songs WHERE id=?", {item.at("song_id")}).empty())
-                    query("INSERT INTO queue(song_id,position) VALUES(?,?)",
-                          {item.at("song_id"), item.at("position")});
-            if (!query("SELECT name FROM sqlite_master WHERE type='table' AND name='app_settings'",
-                       {}, raw)
-                     .empty()) {
-                auto ignored = Json{{"common", Json::array()}, {"music", Json::array()}};
-                for (const auto& key : {"library.ignored_dirs", "library.ignored_dirs.common",
-                                        "library.ignored_dirs.music"}) {
-                    const auto rows =
-                        query("SELECT value FROM app_settings WHERE key=?", {key}, raw);
-                    if (!rows.empty()) {
-                        const auto names = Json::parse(rows[0].at("value").get<std::string>());
-                        if (!names.is_array() || std::ranges::any_of(names, [](const Json& name) {
-                                return !name.is_string();
-                            }))
-                            throw Error("DATABASE", "Invalid imported ignore rules");
-                        ignored[std::string_view(key).ends_with("music") ? "music" : "common"] =
-                            names;
-                    }
-                }
-                setting("ignored", ignored);
-            }
-            emit_("library_scan_complete", {{"scanned", count}, {"failed", 0}});
-            return Json{
-                {"songs", count}, {"playlists", playlists().size()}, {"folders", folderIds.size()}};
-        });
-    }
     if (method == "file.metadata" || method == "file.originalMetadata") {
         const auto file = fs::weakly_canonical(path(a.at("path")));
         if (method == "file.originalMetadata")

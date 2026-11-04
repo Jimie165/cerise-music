@@ -71,8 +71,6 @@ const visibleSongs = (songs: SongMetadata[]) =>
 export const libraryService = {
   ensureSong: (song: SongMetadata): Promise<SongMetadata> =>
     song.online ? invokeLocal('library.registerOnline', { song }) : Promise.resolve(song),
-  importLegacy: (path: string): Promise<{ songs: number; playlists: number; folders: number }> =>
-    invokeLocal('library.importLegacy', { path }),
   getFolders: (): Promise<LibraryFolder[]> => invokeLocal('library.getFolders', {}),
   addFolder: (folder: string): Promise<AddLibraryFolderResult> =>
     invokeLocal('library.addFolder', { folder }),

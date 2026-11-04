@@ -426,7 +426,7 @@ function rangedPlatform(t: TestContext, bytes: Buffer) {
     const start = Number(/^bytes=(\d+)-/.exec(range)![1]);
     const end = Math.min(start + 512 * 1024, bytes.length);
     return Promise.resolve(
-      new Response(bytes.subarray(start, end), {
+      new Response(new Uint8Array(bytes.subarray(start, end)), {
         status: 206,
         headers: { 'Content-Range': `bytes ${start}-${end - 1}/${bytes.length}` },
       }),
