@@ -254,6 +254,9 @@ importers:
       oxlint-tsgolint:
         specifier: 7.0.2005
         version: 7.0.2005
+      resedit:
+        specifier: 1.7.2
+        version: 1.7.2
       simple-git-hooks:
         specifier: 2.14.0
         version: 2.14.0
