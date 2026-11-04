@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { getDetailMotion, pageMotion } from '@/utils/viewTransition';
-import { AnimatePresence } from 'framer-motion';
+import { AnimatePresence, motion as m } from 'framer-motion';
 import ArtworkThemeLayer from '@/components/layout/ArtworkThemeLayer';
 import ScrollArea from '@/components/common/ScrollArea';
 import PlaylistDetail from '@/features/playlists/detail/PlaylistDetail';
@@ -11,17 +12,30 @@ export default function PlaylistsRoot({ isPageVisible }: { isPageVisible: boolea
   const activePlaylistDetail = useNavigationStore((state) => state.activePlaylistDetail);
   const entered = useNavigationStore((state) => state.playlistDetailEntered);
 
-  // Suppress the covered list's paint while retaining measurable return targets. A detail opened
-  // from the sidebar fades in like any other page, so the list must not show through it.
-  const covered = activePlaylistDetail && (entered || !activePlaylistDetail.transitionSource);
+  const sidebarDetail = !!activePlaylistDetail && !activePlaylistDetail.transitionSource;
+  // Whether the list was last covered by a sidebar-opened detail, which swaps like a page change.
+  const [pageSwap, setPageSwap] = useState(sidebarDetail);
+  if (activePlaylistDetail && sidebarDetail !== pageSwap) setPageSwap(sidebarDetail);
+
+  // Suppress the covered list's paint while retaining measurable return targets.
+  const covered = !!activePlaylistDetail && (entered || sidebarDetail);
   return (
-    <div
-      className={covered ? 'min-h-full opacity-0' : 'min-h-full'}
+    <m.div
+      className="min-h-full"
+      initial={false}
+      // A sidebar-opened detail swaps with the list like any page change: the list fades out
+      // first and only fades back in after the detail has left. Cover transitions stay instant.
+      animate={covered ? { opacity: 0, y: pageSwap ? pageMotion.exit.y : 0 } : { opacity: 1, y: 0 }}
+      transition={
+        pageSwap
+          ? { ...pageMotion.transition, delay: covered ? 0 : pageMotion.transition.duration }
+          : { duration: 0 }
+      }
       inert={!!activePlaylistDetail}
       aria-hidden={!!activePlaylistDetail}
     >
       <PlaylistList isVisible={isPageVisible && !activePlaylistDetail} />
-    </div>
+    </m.div>
   );
 }
 
@@ -35,9 +49,22 @@ export function PlaylistDetailOverlay({ isVisible }: { isVisible: boolean }) {
   const motion = detail?.transitionSource
     ? getDetailMotion(detail.transitionSource, undefined, moreTransitionsEnabled)
     : pageMotion;
+  // Like page changes, a sidebar-opened detail enters only after what it replaces has faded out:
+  // another detail (AnimatePresence waits), or the previous page / playlist list (same duration).
+  const pageSwap = !!detail && !detail.transitionSource;
+  const [shown, setShown] = useState(detail);
+  const [enterDelay, setEnterDelay] = useState(0);
+  if (detail !== shown) {
+    setShown(detail);
+    setEnterDelay(pageSwap && !shown ? pageMotion.transition.duration : 0);
+  }
 
   return (
-    <AnimatePresence initial={false} custom={{ page: currentPage, coverTransition }}>
+    <AnimatePresence
+      initial={false}
+      mode={pageSwap ? 'wait' : 'sync'}
+      custom={{ page: currentPage, coverTransition }}
+    >
       {detail && (
         <ArtworkThemeLayer
           key={`${detail.id}-${detail.scrollKey}`}
@@ -45,6 +72,7 @@ export function PlaylistDetailOverlay({ isVisible }: { isVisible: boolean }) {
           {...motion}
           animate={{
             ...motion.animate,
+            ...(pageSwap && { transition: { ...pageMotion.transition, delay: enterDelay } }),
             // The content surface owns the resting corner clip. Keeping a second
             // clip-path here leaves WebView compositing the transparent source page.
             transitionEnd: { clipPath: 'none' },

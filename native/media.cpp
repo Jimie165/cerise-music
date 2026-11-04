@@ -6,6 +6,9 @@
 #include <format>
 #include <fstream>
 #include <print>
+#include <ranges>
+#include <string>
+#include <vector>
 
 namespace cerise {
 namespace {
@@ -31,6 +34,22 @@ std::string lower(std::string value) {
     std::ranges::transform(value, value.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return value;
+}
+// ffprobe joins repeated tag fields with ';'. Some taggers append a field again on every save, so
+// a file can hold the same ARTIST or GENRE dozens of times; keep each distinct value once.
+std::string distinctValues(const std::string& value) {
+    std::string result;
+    std::vector<std::string> seen;
+    for (const auto part : std::views::split(value, ';')) {
+        const std::string item(part.begin(), part.end());
+        if (std::ranges::contains(seen, lower(item)))
+            continue;
+        seen.push_back(lower(item));
+        if (!result.empty())
+            result += ';';
+        result += item;
+    }
+    return result;
 }
 double number(const Json& value) {
     if (value.is_number())
@@ -162,7 +181,7 @@ Json Media::metadata(const fs::path& file, bool cover) const {
     const auto format = probe.value("format", Json::object());
     Json result{{"path", utf8(file)},
                 {"title", tags.value("title", utf8(file.stem()))},
-                {"artist", tags.value("artist", "Unknown Artist")},
+                {"artist", distinctValues(tags.value("artist", "Unknown Artist"))},
                 {"album", tags.value("album", "Unknown Album")},
                 {"duration", number(format.value("duration", Json{}))},
                 {"size", fs::file_size(file)},
@@ -171,8 +190,8 @@ Json Media::metadata(const fs::path& file, bool cover) const {
                 {"bitrate", number(format.value("bit_rate", Json{})) / 1000},
                 {"bit_depth", number(stream->value("bits_per_raw_sample",
                                                    stream->value("bits_per_sample", Json{})))},
-                {"album_artist", tags.value("album_artist", "")},
-                {"genre", tags.value("genre", "")},
+                {"album_artist", distinctValues(tags.value("album_artist", ""))},
+                {"genre", distinctValues(tags.value("genre", ""))},
                 {"year", number(tags.value("date", Json{}))},
                 {"play_count", 0},
                 {"is_favorite", false},

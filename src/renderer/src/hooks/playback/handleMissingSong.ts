@@ -4,9 +4,13 @@ import { useDialogStore } from '@/store/useDialogStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import type { SongMetadata } from '@/types';
 
+// The native core rejects a moved or deleted file with this message (see native/common.hpp).
+const isMissingAudioFile = (error: unknown) =>
+  error instanceof Error && error.message.includes('NOT_FOUND: Local audio file does not exist');
+
 // Only a confirmed missing file should offer removal, not other playback errors.
 export function handleMissingSong(error: unknown, song: SongMetadata): boolean {
-  if (error !== 'AUDIO_FILE_NOT_FOUND') return false;
+  if (!isMissingAudioFile(error)) return false;
 
   const canRemove = typeof song.id === 'number';
   useDialogStore.getState().openDeleteConfirm(

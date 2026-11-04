@@ -163,7 +163,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
     ),
   searchQuery: '',
   setSearchQuery: (query) => set({ searchQuery: query }),
-  searchSource: 'library',
+  searchSource: 'online',
   setSearchSource: (source) => set({ searchSource: source }),
   currentPage: 'home',
   currentTab: 'songs',

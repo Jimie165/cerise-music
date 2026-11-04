@@ -5,6 +5,7 @@ import { getManualNextIndexFn, getPreviousIndexFn } from '@/store/actions/queueA
 import { audioService } from '@/services/audioService';
 import type { RecentItem, SongMetadata } from '@/types';
 import toast from 'react-hot-toast';
+import { handleMissingSong } from '@/hooks/playback/handleMissingSong';
 
 export interface PlayOptions {
   restartIfCurrent?: boolean;
@@ -82,14 +83,13 @@ function reportPlaybackFailure(error: unknown, song: SongMetadata) {
   if (error instanceof Error && error.message === '音频加载请求已被替代') return;
   if (usePlayerStore.getState().metadata?.path !== song.path) return;
   usePlayerStore.setState({ isPlaying: false, isAudioLoaded: false, audioBuffering: false });
+  if (handleMissingSong(error, song)) return;
   const reason =
-    error === 'AUDIO_FILE_NOT_FOUND'
-      ? '找不到歌曲文件，请检查文件位置'
-      : song.online && error instanceof Error
-        ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '')
-        : song.online && typeof error === 'string'
-          ? error
-          : '歌曲加载失败';
+    song.online && error instanceof Error
+      ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '')
+      : song.online && typeof error === 'string'
+        ? error
+        : '歌曲加载失败';
   toast.error(`${reason}，请点击播放重试`, { id: 'audio-playback-failure' });
 }
 

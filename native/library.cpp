@@ -292,7 +292,8 @@ Json Library::scan(bool refresh, bool restore, const std::atomic_bool& stopping)
     query("UPDATE songs SET status='archived' WHERE status='active' AND NOT EXISTS(SELECT 1 FROM "
           "song_folders f WHERE f.song_id=songs.id) AND path NOT LIKE 'online://%'");
     emit_("library_scan_complete", {{"scanned", scanned}, {"failed", failed}});
-    return songs("SELECT id,path,data,status FROM songs WHERE path NOT LIKE 'online://%'");
+    return songs("SELECT id,path,data,status FROM songs WHERE status='active' AND path NOT LIKE "
+                 "'online://%' ORDER BY id");
 }
 void Library::validPlaylist(std::int64_t id) {
     if (query("SELECT id FROM playlists WHERE id=?", {id}).empty())
@@ -562,7 +563,9 @@ Json Library::dispatch(std::string_view method, const Json& a, const std::atomic
         return rows;
     }
     if (method == "library.getLibrarySongs")
-        return songs("SELECT id,path,data,status FROM songs WHERE path NOT LIKE 'online://%'");
+        return songs(
+            "SELECT id,path,data,status FROM songs WHERE status='active' AND path NOT LIKE "
+            "'online://%' ORDER BY id");
     if (method == "library.getArchivedSongs")
         return songs("SELECT id,path,data,status FROM songs WHERE status IN "
                      "('excluded','missing','archived') AND path NOT LIKE 'online://%'");
