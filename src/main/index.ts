@@ -1,10 +1,12 @@
 import { setupLocalBackend } from '@main/local-backend.js';
 import type { LocalBackend } from '@main/local-backend.js';
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme } from 'electron';
 import type { IpcMainInvokeEvent, Rectangle } from 'electron';
 import { probeCore } from '@main/core.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import lightIconPath from '@resources/icon.png?asset';
+import darkIconPath from '@resources/icon-dark.png?asset';
 
 const directory = fileURLToPath(new URL('.', import.meta.url));
 
@@ -27,6 +29,11 @@ app.on('before-quit', (event) => {
     .finally(() => app.quit());
 });
 
+const lightIcon = nativeImage.createFromPath(lightIconPath);
+const darkIcon = nativeImage.createFromPath(darkIconPath);
+const systemIcon = (): Electron.NativeImage =>
+  nativeTheme.shouldUseDarkColors ? darkIcon : lightIcon;
+
 async function createWindow(): Promise<void> {
   const window = new BrowserWindow({
     width: 1200,
@@ -34,6 +41,7 @@ async function createWindow(): Promise<void> {
     minWidth: 480,
     minHeight: 480,
     title: 'Cerise Music',
+    icon: systemIcon(),
     frame: false,
     backgroundColor: '#fafafa',
     show: false,
@@ -46,6 +54,10 @@ async function createWindow(): Promise<void> {
   });
 
   window.setMenu(null);
+  // The window and taskbar icon follows the system's light/dark appearance.
+  const updateIcon = (): void => window.setIcon(systemIcon());
+  nativeTheme.on('updated', updateIcon);
+  window.once('closed', () => nativeTheme.off('updated', updateIcon));
   const notifyMaximized = (): void => {
     window.webContents.send('window:maximized-changed', window.isMaximized());
   };

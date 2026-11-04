@@ -8,7 +8,11 @@ const sharedAlias = { '@shared': fileURLToPath(new URL('./src/shared', import.me
 export default defineConfig({
   main: {
     resolve: {
-      alias: { ...sharedAlias, '@main': fileURLToPath(new URL('./src/main', import.meta.url)) },
+      alias: {
+        ...sharedAlias,
+        '@main': fileURLToPath(new URL('./src/main', import.meta.url)),
+        '@resources': fileURLToPath(new URL('./resources', import.meta.url)),
+      },
     },
   },
   preload: {

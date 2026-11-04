@@ -3,8 +3,10 @@ productName: Cerise Music
 asar: true
 directories:
   output: dist
+  buildResources: resources
 files:
   - out/**
+  - resources/*.png
   - package.json
 extraResources:
   - from: build/native/release
@@ -16,6 +18,7 @@ extraResources:
   - from: native/DEPENDENCIES.md
     to: media-tools/DEPENDENCIES.md
 win:
+  icon: resources/icon.ico
   target:
     - target: nsis
       arch: [x64]

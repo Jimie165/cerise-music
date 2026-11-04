@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <chrono>
 #include <print>
+#include <shcore.h>
 #include <systemmediatransportcontrolsinterop.h>
 #include <windows.h>
 // SMTC uses no DirectX math; avoid its compiler-specific SIMD headers in the SDK projection.
@@ -9,6 +10,7 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Media.h>
 #include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.Storage.h>
 
 namespace cerise {
 namespace {
@@ -110,16 +112,19 @@ void SystemMedia::metadata(const Json& item) try {
     if (item.value("cover_path", Json{}).is_string()) {
         const auto file = path(item["cover_path"]);
         if (file.is_absolute() && fs::is_regular_file(file)) {
-            const auto uri = L"file:///" + file.generic_wstring();
-            const auto uriFactory = winrt::get_activation_factory<
-                winrt::Windows::Foundation::Uri,
-                winrt::Windows::Foundation::IUriRuntimeClassFactory>();
-            const auto streamFactory = winrt::get_activation_factory<
-                winrt::Windows::Storage::Streams::RandomAccessStreamReference,
-                winrt::Windows::Storage::Streams::IRandomAccessStreamReferenceStatics>();
-            if (!uriFactory || !streamFactory)
+            // The shell reads the artwork out of process and cannot open a file: URI under the
+            // app's data directory, so hand it a stream over the file instead.
+            using namespace winrt::Windows::Storage::Streams;
+            const auto referenceFactory =
+                winrt::get_activation_factory<RandomAccessStreamReference,
+                                              IRandomAccessStreamReferenceStatics>();
+            if (!referenceFactory)
                 throw Error("SYSTEM_MEDIA", "Media artwork factories are unavailable");
-            updater.Thumbnail(streamFactory.CreateFromUri(uriFactory.CreateUri(uri)));
+            IRandomAccessStream stream{nullptr};
+            winrt::check_hresult(CreateRandomAccessStreamOnFile(
+                file.c_str(), static_cast<DWORD>(winrt::Windows::Storage::FileAccessMode::Read),
+                winrt::guid_of<IRandomAccessStream>(), winrt::put_abi(stream)));
+            updater.Thumbnail(referenceFactory.CreateFromStream(stream));
         }
     }
     updater.Update();

@@ -18,7 +18,8 @@
       "@/*": ["./src/renderer/src/*"],
       "@main/*": ["./src/main/*"],
       "@preload/*": ["./src/preload/*"],
-      "@shared/*": ["./src/shared/*"]
+      "@shared/*": ["./src/shared/*"],
+      "@resources/*": ["./resources/*"]
     },
     "skipLibCheck": true
   }
