@@ -1,7 +1,7 @@
 import SharedCover from '@/components/common/SharedCover';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { IoCheckmarkCircle, IoEllipseOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 
@@ -50,7 +50,11 @@ export default function AlbumGridView({
   hideYear = false,
   coverScope = 'library-albums',
 }: AlbumGridViewProps) {
-  const mainContentWidth = useMainContentWidth(getSparseGridBreakpoints(albums.length, 'cover'));
+  const gridHostRef = useRef<HTMLDivElement>(null);
+  const mainContentWidth = useMainContentWidth(
+    getSparseGridBreakpoints(albums.length, 'large'),
+    gridHostRef,
+  );
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [albumToDelete, setAlbumToDelete] = useState<AlbumData | null>(null);
   const openEditAlbum = useDialogStore((state) => state.openEditAlbum);
@@ -137,141 +141,143 @@ export default function AlbumGridView({
         type="danger"
       />
 
-      <VirtualizedGrid
-        data={albums}
-        itemKey={(_index, album) => getAlbumId(album)}
-        listClassName="grid content-grid-cover pt-2 pb-20"
-        listStyle={getSparseGridStyle(mainContentWidth, albums.length, 20, 'cover')}
-        itemContent={(_index, album) => {
-          const id = getAlbumId(album);
-          const isSelected = selectedIds.has(id);
-          const canEditAlbum = !isSelected || selectedIds.size <= 1;
-          const canOpenArtist =
-            !!onOpenArtist && album.songs.some((song) => song.artist === album.artist);
+      <div ref={gridHostRef} className="content-grid-large-host">
+        <VirtualizedGrid
+          data={albums}
+          itemKey={(_index, album) => getAlbumId(album)}
+          listClassName="grid content-grid-large pt-2 pb-20"
+          listStyle={getSparseGridStyle(mainContentWidth, albums.length, 24, 'large')}
+          itemContent={(_index, album) => {
+            const id = getAlbumId(album);
+            const isSelected = selectedIds.has(id);
+            const canEditAlbum = !isSelected || selectedIds.size <= 1;
+            const canOpenArtist =
+              !!onOpenArtist && album.songs.some((song) => song.artist === album.artist);
 
-          return (
-            <div
-              role="presentation"
-              className="group flex flex-col cursor-pointer relative select-none min-w-0"
-              onClick={(e) => handleItemClick(album, e)}
-              onContextMenu={(e) => handleContextMenu(e, album)}
-            >
-              <SharedCover
-                data-transition-cover={`${coverScope}-${id}`}
-                layoutId={`${coverScope}-${id}`}
-                className={clsx(
-                  'aspect-square w-full rounded-[8px] apple-lockup-shadow bg-surface-container overflow-hidden relative',
-                  isSelected && 'ring-2 ring-primary',
-                )}
+            return (
+              <div
+                role="presentation"
+                className="group flex flex-col cursor-pointer relative select-none min-w-0"
+                onClick={(e) => handleItemClick(album, e)}
+                onContextMenu={(e) => handleContextMenu(e, album)}
               >
-                <CoverImage
-                  song={album.songs[0]}
-                  src={album.cover}
-                  className="w-full h-full"
-                  iconClassName="text-5xl opacity-40"
-                />
-
-                {isSelected && (
-                  <div className="absolute inset-0 bg-black/30 z-10 pointer-events-none" />
-                )}
-
-                {isSelectionMode && (
-                  <div className="absolute top-2.5 left-2.5 z-20">
-                    <div
-                      role="presentation"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleSelection(id, 'album', album);
-                      }}
-                      className="size-6 rounded-md bg-white/80 dark:bg-black/65 backdrop-blur-md flex items-center justify-center transition-colors"
-                    >
-                      {isSelected ? (
-                        <IoCheckmarkCircle className="selection-accent text-primary text-xl" />
-                      ) : (
-                        <IoEllipseOutline className="text-on-surface/75 text-xl" />
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {!isSelectionMode && (
-                  <div className="absolute inset-0 bg-[#333333]/30 opacity-0 group-hover:opacity-100 transition-opacity duration-100 ease-in">
-                    <CardPlayButton
-                      variant="cover"
-                      onClick={() => onPlayAlbum(album)}
-                      className="bottom-2.5 left-2.5"
-                    />
-
-                    <SmartMusicContextMenu
-                      className="absolute bottom-2.5 right-2.5"
-                      variant="cover"
-                      tooltipText="更多"
-                      items={album}
-                      context={hideArtist ? 'artist_detail' : 'library'}
-                      onPlay={() => onPlayAlbum(album)}
-                      onShuffle={onShuffleAlbum ? () => onShuffleAlbum(album) : undefined}
-                      onDelete={onDeleteAlbum ? () => handleDeleteClick(album) : undefined}
-                      onEdit={canEditAlbum ? () => openEditAlbum(album) : undefined}
-                      onOpen={() => setContextMenu(null)}
-                      isSelected={isSelected}
-                      onSelect={() =>
-                        isSelectionMode
-                          ? toggleSelection(id, 'album', album)
-                          : toggleSelectionMode({ id, type: 'album', data: album })
-                      }
-                    />
-                  </div>
-                )}
-              </SharedCover>
-
-              <div className="mt-1.5 flex flex-col min-w-0">
-                <CustomTooltip
-                  text={album.name}
-                  onlyWhenOverflow
-                  className="inline-block w-fit max-w-full min-w-0 align-top"
+                <SharedCover
+                  data-transition-cover={`${coverScope}-${id}`}
+                  layoutId={`${coverScope}-${id}`}
+                  className={clsx(
+                    'aspect-square w-full rounded-[8px] apple-lockup-shadow bg-surface-container overflow-hidden relative',
+                    isSelected && 'ring-2 ring-primary',
+                  )}
                 >
-                  <span
-                    className={clsx(
-                      'block truncate text-[13px] leading-[1.35]',
-                      isSelected ? 'text-primary font-medium' : 'text-on-surface font-normal',
-                    )}
-                  >
-                    {album.name}
-                  </span>
-                </CustomTooltip>
-                {!hideArtist && (
+                  <CoverImage
+                    song={album.songs[0]}
+                    src={album.cover}
+                    className="w-full h-full"
+                    iconClassName="text-5xl opacity-40"
+                  />
+
+                  {isSelected && (
+                    <div className="absolute inset-0 bg-black/30 z-10 pointer-events-none" />
+                  )}
+
+                  {isSelectionMode && (
+                    <div className="absolute top-2.5 left-2.5 z-20">
+                      <div
+                        role="presentation"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSelection(id, 'album', album);
+                        }}
+                        className="size-6 rounded-md bg-white/80 dark:bg-black/65 backdrop-blur-md flex items-center justify-center transition-colors"
+                      >
+                        {isSelected ? (
+                          <IoCheckmarkCircle className="selection-accent text-primary text-xl" />
+                        ) : (
+                          <IoEllipseOutline className="text-on-surface/75 text-xl" />
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {!isSelectionMode && (
+                    <div className="absolute inset-0 bg-[#333333]/30 opacity-0 group-hover:opacity-100 transition-opacity duration-100 ease-in">
+                      <CardPlayButton
+                        variant="cover"
+                        onClick={() => onPlayAlbum(album)}
+                        className="bottom-2.5 left-2.5"
+                      />
+
+                      <SmartMusicContextMenu
+                        className="absolute bottom-2.5 right-2.5"
+                        variant="cover"
+                        tooltipText="更多"
+                        items={album}
+                        context={hideArtist ? 'artist_detail' : 'library'}
+                        onPlay={() => onPlayAlbum(album)}
+                        onShuffle={onShuffleAlbum ? () => onShuffleAlbum(album) : undefined}
+                        onDelete={onDeleteAlbum ? () => handleDeleteClick(album) : undefined}
+                        onEdit={canEditAlbum ? () => openEditAlbum(album) : undefined}
+                        onOpen={() => setContextMenu(null)}
+                        isSelected={isSelected}
+                        onSelect={() =>
+                          isSelectionMode
+                            ? toggleSelection(id, 'album', album)
+                            : toggleSelectionMode({ id, type: 'album', data: album })
+                        }
+                      />
+                    </div>
+                  )}
+                </SharedCover>
+
+                <div className="mt-1.5 flex flex-col min-w-0">
                   <CustomTooltip
-                    text={album.artist}
+                    text={album.name}
                     onlyWhenOverflow
                     className="inline-block w-fit max-w-full min-w-0 align-top"
                   >
                     <span
-                      role="presentation"
                       className={clsx(
-                        'mt-[1px] block truncate text-[13px] leading-[1.35] text-on-surface-variant',
-                        canOpenArtist && 'hover:text-primary hover:underline transition-colors',
+                        'block truncate text-[13px] leading-[1.35]',
+                        isSelected ? 'text-primary font-medium' : 'text-on-surface font-normal',
                       )}
-                      onClick={(e) => {
-                        if (canOpenArtist) {
-                          e.stopPropagation();
-                          onOpenArtist?.(album.artist);
-                        }
-                      }}
                     >
-                      {album.artist}
+                      {album.name}
                     </span>
                   </CustomTooltip>
-                )}
-                {!hideYear && (
-                  <span className="mt-0.5 truncate text-[11px] font-medium text-on-surface-variant/75">
-                    {album.songs[0]?.year || 'Unknown Year'}
-                  </span>
-                )}
+                  {!hideArtist && (
+                    <CustomTooltip
+                      text={album.artist}
+                      onlyWhenOverflow
+                      className="inline-block w-fit max-w-full min-w-0 align-top"
+                    >
+                      <span
+                        role="presentation"
+                        className={clsx(
+                          'mt-[1px] block truncate text-[13px] leading-[1.35] text-on-surface-variant',
+                          canOpenArtist && 'hover:text-primary hover:underline transition-colors',
+                        )}
+                        onClick={(e) => {
+                          if (canOpenArtist) {
+                            e.stopPropagation();
+                            onOpenArtist?.(album.artist);
+                          }
+                        }}
+                      >
+                        {album.artist}
+                      </span>
+                    </CustomTooltip>
+                  )}
+                  {!hideYear && (
+                    <span className="mt-0.5 truncate text-[11px] font-medium text-on-surface-variant/75">
+                      {album.songs[0]?.year || 'Unknown Year'}
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        }}
-      />
+            );
+          }}
+        />
+      </div>
       {contextMenu && (
         <SmartCursorContextMenu
           x={contextMenu.x}

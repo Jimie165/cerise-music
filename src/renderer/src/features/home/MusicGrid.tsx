@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import clsx from 'clsx';
 import { IoFolder, IoCheckmarkCircle, IoEllipseOutline } from 'react-icons/io5';
 import favoritesCover from '@/assets/favorites-cover.svg';
@@ -18,7 +18,9 @@ import PlaylistCoverCollage from '@/components/common/PlaylistCoverCollage';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import { useRecentPlayback } from '@/features/home/hooks/useRecentPlayback';
-import HorizontalShelf from '@/components/common/HorizontalShelf';
+import VirtualizedGrid from '@/components/common/VirtualizedGrid';
+import { useMainContentWidth } from '@/hooks/useMainContentWidth';
+import { getSparseGridBreakpoints, getSparseGridStyle } from '@/utils/gridLayout';
 
 function PlaylistGridCover({ item }: { item: RecentItem }) {
   const [coverPaths, setCoverPaths] = useState<string[]>([]);
@@ -46,6 +48,11 @@ function PlaylistGridCover({ item }: { item: RecentItem }) {
 
 export default function MusicGrid() {
   const { recentHistory } = useLibraryStore();
+  const sectionRef = useRef<HTMLElement>(null);
+  const contentWidth = useMainContentWidth(
+    getSparseGridBreakpoints(recentHistory.length, 'large'),
+    sectionRef,
+  );
   const recentCoverSongs = useMemo(
     () =>
       new Map<string, SongMetadata>(
@@ -111,7 +118,7 @@ export default function MusicGrid() {
         />
       }
     >
-      <section>
+      <section ref={sectionRef} className="content-grid-large-host">
         <div className="mb-1 flex items-center justify-between">
           <h2 className="text-[17px] font-bold leading-[22px] tracking-[-0.015em] text-on-surface">
             最近播放
@@ -125,8 +132,12 @@ export default function MusicGrid() {
             }}
           />
         ) : (
-          <HorizontalShelf label="最近播放" className="home-recent-shelf" alignToCover>
-            {recentHistory.map((item) => {
+          <VirtualizedGrid
+            data={recentHistory}
+            itemKey={(_index, item) => item.id}
+            listClassName="grid content-grid-large pt-3 pb-8"
+            listStyle={getSparseGridStyle(contentWidth, recentHistory.length, 24, 'large')}
+            itemContent={(_index, item) => {
               const isSelected = selectedIds.has(item.id);
               const description = `${item.description}${item.album ? ` · ${item.album}` : ''}`;
 
@@ -250,8 +261,8 @@ export default function MusicGrid() {
                   </div>
                 </div>
               );
-            })}
-          </HorizontalShelf>
+            }}
+          />
         )}
 
         {contextMenu && (

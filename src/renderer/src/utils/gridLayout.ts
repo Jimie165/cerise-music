@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 
-type GridKind = 'cover' | 'video';
+type GridKind = 'cover' | 'large' | 'video';
 
 const NO_GRID_BREAKPOINTS: readonly number[] = [];
 
@@ -15,6 +15,14 @@ const GRID_CONFIGS: Record<GridKind, GridConfig> = {
     breakpoints: [520, 700, 920, 1140, 1360],
     columns: [2, 3, 4, 5, 6, 7],
     fallbackLockedWidth: 208,
+  },
+  // Larger cards, at most six per row (home recents, albums). Measured on the grid's own
+  // .content-grid-large-host, so the sidebar and the queue panel are already excluded.
+  // Breakpoints match .content-grid-large in index.css.
+  large: {
+    breakpoints: [440, 720, 1000, 1280],
+    columns: [2, 3, 4, 5, 6],
+    fallbackLockedWidth: 260,
   },
   video: {
     breakpoints: [520, 700, 920],

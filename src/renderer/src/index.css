@@ -713,35 +713,45 @@ body {
     }
   }
 
-  /* 主页横向书架与封面网格使用相同的列数断点。 */
-  .home-recent-shelf {
-    --shelf-gap: 20px;
-    --shelf-item-width: calc((100% - 20px) / 2);
+  /* 封面网格组件，一行最多 6 个。按网格自身容器的宽度换列，
+     展开播放队列变窄时列数随之减少，而不只是卡片缩小。 */
+  .content-grid-large-host {
+    container: cover-grid / inline-size;
   }
 
-  @container (min-width: 520px) {
-    .home-recent-shelf {
-      --shelf-item-width: calc((100% - 40px) / 3);
+  .content-grid-large {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+
+  @container cover-grid (min-width: 440px) {
+    .content-grid-large {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
-  @container (min-width: 710px) {
-    .home-recent-shelf {
-      --shelf-item-width: calc((100% - 60px) / 4);
+
+  @container cover-grid (min-width: 720px) {
+    .content-grid-large {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
     }
   }
-  @container (min-width: 1010px) {
-    .home-recent-shelf {
-      --shelf-item-width: calc((100% - 80px) / 5);
+
+  @container cover-grid (min-width: 1000px) {
+    .content-grid-large {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
     }
   }
-  @container (min-width: 1340px) {
-    .home-recent-shelf {
-      --shelf-item-width: calc((100% - 100px) / 6);
+
+  @container cover-grid (min-width: 1280px) {
+    .content-grid-large {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
     }
   }
-  @container (min-width: 2000px) {
-    .home-recent-shelf {
-      --shelf-item-width: calc((100% - 120px) / 7);
+
+  /* 窄窗口下设置分类只显示图标；名称保留在按钮的 aria-label 和悬停提示里。 */
+  @container (max-width: 560px) {
+    .settings-tab-label {
+      display: none;
     }
   }
 

@@ -1,17 +1,24 @@
 import { useLayoutEffect, useState } from 'react';
+import type { RefObject } from 'react';
 
 const MAIN_CONTENT_SELECTOR = '[data-main-content-query]';
 
-/** 只依赖布局断点的视图可传入断点，避免宽度动画逐像素触发重渲染。 */
-export function useMainContentWidth(breakpoints?: readonly number[]) {
+/**
+ * 只依赖布局断点的视图可传入断点，避免宽度动画逐像素触发重渲染。
+ * 传入 `target` 时改为测量该元素，例如需要扣除侧栏和播放队列的网格容器。
+ */
+export function useMainContentWidth(
+  breakpoints?: readonly number[],
+  target?: RefObject<HTMLElement | null>,
+) {
   // The content area is narrower than window.innerWidth because of the
   // sidebar and detail layers. Using the window width for the first render
   // makes a newly mounted grid pick the wrong card width for one frame.
   const [width, setWidth] = useState(0);
 
   useLayoutEffect(() => {
-    const target = document.querySelector(MAIN_CONTENT_SELECTOR);
-    if (!(target instanceof HTMLElement)) return;
+    const element = target ? target.current : document.querySelector(MAIN_CONTENT_SELECTOR);
+    if (!(element instanceof HTMLElement)) return;
 
     let lastWidth = 0;
     const updateWidth = (nextWidth: number) => {
@@ -27,16 +34,16 @@ export function useMainContentWidth(breakpoints?: readonly number[]) {
       setWidth(roundedWidth);
     };
 
-    updateWidth(target.clientWidth);
+    updateWidth(element.clientWidth);
     if (breakpoints?.length === 0) return;
 
     const resizeObserver = new ResizeObserver(([entry]) => {
       if (entry) updateWidth(entry.contentRect.width);
     });
-    resizeObserver.observe(target);
+    resizeObserver.observe(element);
 
     return () => resizeObserver.disconnect();
-  }, [breakpoints]);
+  }, [breakpoints, target]);
 
   return width;
 }

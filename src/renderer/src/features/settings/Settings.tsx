@@ -61,6 +61,8 @@ export default function Settings() {
                   type="button"
                   role="tab"
                   aria-selected={selected}
+                  aria-label={tab.label}
+                  title={tab.label}
                   onClick={() => setActiveTab(tab.id)}
                   className={clsx(
                     'relative flex items-center gap-1.5 rounded-full px-4 h-8 text-[13px] transition-colors select-none',
@@ -82,7 +84,7 @@ export default function Settings() {
                       selected ? 'text-primary' : 'text-on-surface-variant',
                     )}
                   />
-                  <span className="relative z-10">{tab.label}</span>
+                  <span className="settings-tab-label relative z-10">{tab.label}</span>
                 </button>
               );
             })}
