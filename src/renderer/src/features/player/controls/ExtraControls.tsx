@@ -3,7 +3,8 @@ import { useState, useRef, useEffect } from 'react';
 import {
   IoVolumeHigh,
   IoVolumeLow,
-  IoVolumeMute,
+  IoVolumeMedium,
+  IoVolumeOff,
   IoInformationCircleOutline,
   IoListOutline,
 } from 'react-icons/io5';
@@ -121,8 +122,9 @@ export default function ExtraControls({
             )}
           >
             {(() => {
-              if (localVolume === 0) return <IoVolumeMute className={volumeIconClass} />;
-              if (localVolume <= 50) return <IoVolumeLow className={volumeIconClass} />;
+              if (localVolume === 0) return <IoVolumeOff className={volumeIconClass} />;
+              if (localVolume <= 33) return <IoVolumeLow className={volumeIconClass} />;
+              if (localVolume <= 66) return <IoVolumeMedium className={volumeIconClass} />;
               return <IoVolumeHigh className={volumeIconClass} />;
             })()}
           </button>

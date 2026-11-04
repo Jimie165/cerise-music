@@ -344,7 +344,6 @@ function App() {
               </AnimatePresence>
               <div className="relative z-70">
                 <PlayerControl
-                  isFullScreen={isFullScreen}
                   isSuspended={isFullScreen}
                   isCovered={isFullScreenCovering}
                   onToggleFullScreen={toggleFullScreenPlayer}

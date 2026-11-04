@@ -11,18 +11,12 @@ import { useNavigationStore } from '@/store/useNavigationStore';
 
 interface SongInfoProps {
   metadata: SongMetadata | null;
-  isFullScreen: boolean;
   onToggleFullScreen: () => void;
   /** The progress bar is hidden, so nothing sits below the text. */
   isMini?: boolean;
 }
 
-export default function SongInfo({
-  metadata,
-  isFullScreen,
-  onToggleFullScreen,
-  isMini = false,
-}: SongInfoProps) {
+export default function SongInfo({ metadata, onToggleFullScreen, isMini = false }: SongInfoProps) {
   const { push } = useNavigationStore();
   const canNavigate = !!metadata && (typeof metadata.id === 'number' || Boolean(metadata.online));
 
@@ -38,12 +32,7 @@ export default function SongInfo({
           type="button"
           aria-label="展开正在播放"
           onClick={onToggleFullScreen}
-          className={clsx(
-            'group/cover relative shrink-0 flex items-center justify-center overflow-hidden bg-surface-container shadow-sm ring-1 ring-(--player-cover-ring) transition-all duration-500 ease-[cubic-bezier(0.2,0,0,1)]',
-            isFullScreen
-              ? 'w-0 h-14 opacity-0 -translate-y-12 scale-150 mr-0'
-              : 'size-[34px] opacity-100 translate-y-0 scale-100 mr-2 rounded-[6px] hover:scale-105 focus-visible:scale-105',
-          )}
+          className="group/cover relative mr-2 flex size-[34px] shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-surface-container shadow-sm ring-1 ring-(--player-cover-ring) transition-transform duration-150 hover:scale-105 focus-visible:scale-105"
         >
           <CoverImage
             thumbnail={128}

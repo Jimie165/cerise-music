@@ -13,7 +13,6 @@ import InfoDialog from '@/components/common/InfoDialog';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 
 interface PlayerControlProps {
-  isFullScreen: boolean;
   isSuspended: boolean;
   /** Now Playing still covers the page, so its pixels must not tint the bar. */
   isCovered: boolean;
@@ -27,7 +26,6 @@ interface PlayerControlProps {
 }
 
 export default function PlayerControl({
-  isFullScreen,
   isSuspended,
   isCovered,
   onToggleFullScreen,
@@ -70,7 +68,6 @@ export default function PlayerControl({
             >
               <SongInfo
                 metadata={metadata}
-                isFullScreen={isFullScreen}
                 onToggleFullScreen={onToggleFullScreen}
                 isMini={isMini}
               />

@@ -267,11 +267,13 @@ body {
   }
 
   .content-player-shell {
+    --player-fill: #000;
     --player-track: rgba(0, 0, 0, 0.075);
     --player-cover-ring: rgba(0, 0, 0, 0.05);
   }
 
   .dark .content-player-shell {
+    --player-fill: #fff;
     --player-track: rgba(255, 255, 255, 0.12);
     --player-cover-ring: rgba(255, 255, 255, 0.1);
   }
@@ -284,6 +286,7 @@ body {
     --color-on-surface-variant: rgba(0, 0, 0, 0.56);
     --md-sys-color-primary: var(--player-primary-light);
     --color-primary: var(--player-primary-light);
+    --player-fill: #000;
     --player-track: rgba(0, 0, 0, 0.075);
     --player-cover-ring: rgba(0, 0, 0, 0.05);
   }
@@ -295,6 +298,7 @@ body {
     --color-on-surface-variant: rgba(255, 255, 255, 0.64);
     --md-sys-color-primary: var(--player-primary-dark);
     --color-primary: var(--player-primary-dark);
+    --player-fill: #fff;
     --player-track: rgba(255, 255, 255, 0.12);
     --player-cover-ring: rgba(255, 255, 255, 0.1);
   }

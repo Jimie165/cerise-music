@@ -10,11 +10,12 @@ import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSe
 import { switchCurrentOnlineQuality } from '@/features/online-music/switchCurrentOnlineQuality';
 import type { OnlineQuality } from '@/features/online-music/types';
 import { usePlayerStore } from '@/store/usePlayerStore';
+import { useLibraryStore } from '@/store/useLibraryStore';
 
 const qualityOptions: { value: OnlineQuality; label: string }[] = [
   { value: 'hires', label: '高解析度无损' },
-  { value: 'lossless', label: '无损优先' },
-  { value: 'high', label: '高品质优先' },
+  { value: 'lossless', label: '无损' },
+  { value: 'high', label: '高质量' },
   { value: 'standard', label: '标准音质' },
 ];
 
@@ -24,6 +25,15 @@ export default function OnlineMusicSection() {
   const quality = useOnlineMusicSettings((state) => state.quality);
   const setQuality = useOnlineMusicSettings((state) => state.setQuality);
   const [changing, setChanging] = useState(false);
+
+  const changeEnabled = (value: boolean) => {
+    setEnabled(value);
+    // Online songs appear in or drop out of library, playlist and favorite views.
+    const library = useLibraryStore.getState();
+    library.triggerLibraryUpdate();
+    library.triggerPlaylistUpdate();
+    void library.refreshFavorites().catch(console.error);
+  };
 
   const changeQuality = async (value: OnlineQuality) => {
     if (changing || value === quality) return;
@@ -51,7 +61,7 @@ export default function OnlineMusicSection() {
         label="显示在线音乐"
         description="在音乐库下方显示入口，连接音乐账号、浏览歌单和播放在线歌曲"
       >
-        <SettingsSwitch checked={enabled} onChange={setEnabled} label="显示在线音乐" />
+        <SettingsSwitch checked={enabled} onChange={changeEnabled} label="显示在线音乐" />
       </SettingsRow>
       {enabled && (
         <SettingsRow label="默认音质" description="单曲可在歌曲信息中单独设置音质">

@@ -55,11 +55,11 @@ export function PlaybackProgressBar({
             'h-[2px] group-hover:h-1.5',
           )}
         >
-          {loading && <PlaybackLoadingIndicator className="text-primary/90" />}
+          {loading && <PlaybackLoadingIndicator className="text-(--player-fill)" />}
         </div>
         <div
           className={clsx(
-            'pointer-events-none absolute left-0 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-primary/90 transition-[height] duration-150',
+            'pointer-events-none absolute left-0 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-(--player-fill) transition-[height] duration-150',
             'group-hover:h-1.5',
             loading && 'playback-progress-loading-fill',
           )}
