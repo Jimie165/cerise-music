@@ -350,7 +350,7 @@ export default function SortableSongList({
     <div ref={listRef} className="-ml-8 w-[calc(100%+40px)] relative select-none">
       <div
         style={gridStyle}
-        className="sticky top-10 z-45 grid gap-2 pr-2 pt-1.5 pb-2.5 mb-1 text-[12px] text-on-surface-variant font-semibold after:absolute after:bottom-0 after:left-8 after:right-2 after:border-b after:border-black/[0.08] dark:after:border-white/[0.08] after:pointer-events-none"
+        className="sticky top-10 z-45 grid gap-2 pr-2 pt-2 pb-3 text-[13px] text-on-surface-variant font-medium after:absolute after:bottom-0 after:left-8 after:right-2 after:border-b after:border-on-surface/10 after:pointer-events-none"
       >
         <ScrollHeaderBackdrop />
         {/* Removed Index Header */}

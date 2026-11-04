@@ -1,7 +1,7 @@
 import { setupLocalBackend } from '@main/local-backend.js';
 import type { LocalBackend } from '@main/local-backend.js';
 import { app, BrowserWindow, ipcMain } from 'electron';
-import type { IpcMainInvokeEvent } from 'electron';
+import type { IpcMainInvokeEvent, Rectangle } from 'electron';
 import { probeCore } from '@main/core.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,6 +74,22 @@ app
     });
     ipcMain.handle('window:close', (event) => senderWindow(event).close());
     ipcMain.handle('window:is-maximized', (event) => senderWindow(event).isMaximized());
+    ipcMain.handle('window:sample-luminance', async (event, rects: Rectangle[]) => {
+      // Average relative luminance of small window regions, for adaptive glass surfaces.
+      const { webContents } = senderWindow(event);
+      let sum = 0;
+      let count = 0;
+      for (const rect of rects) {
+        const image = await webContents.capturePage(rect);
+        const pixels = image.resize({ width: 8, height: 2 }).toBitmap();
+        for (let i = 0; i < pixels.length; i += 4) {
+          // BGRA
+          sum += 0.0722 * pixels[i]! + 0.7152 * pixels[i + 1]! + 0.2126 * pixels[i + 2]!;
+          count++;
+        }
+      }
+      return count === 0 ? null : sum / count / 255;
+    });
     ipcMain.handle('core:probe', (event) => {
       if (event.senderFrame !== event.sender.mainFrame) throw new Error('Untrusted frame');
       return probeCore();

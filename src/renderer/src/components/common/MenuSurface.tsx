@@ -2,28 +2,53 @@ import { forwardRef } from 'react';
 import type { ComponentPropsWithoutRef } from 'react';
 import { MenuItem } from '@headlessui/react';
 import type { MenuItemData } from '@/hooks/menu/useSongOperations';
+import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
+import { useThemeStore } from '@/store/useThemeStore';
+import type { GlassAppearance } from '@/utils/liquidGlass';
 
 export const dropdownPanelClassName =
-  'z-9999 origin-top-right rounded-xl border border-(--content-glass-edge) bg-(--content-glass-background) p-1 text-on-surface shadow-xl ring-1 ring-on-surface/5 backdrop-blur-lg backdrop-saturate-220 [--anchor-gap:8px] transition-[opacity,scale,translate] duration-150 ease-out data-closed:-translate-y-1 data-closed:scale-95 data-closed:opacity-0 focus:outline-none motion-reduce:transition-none';
+  'glass-panel isolate z-9999 origin-top-right rounded-xl p-1 text-on-surface [--anchor-gap:8px] data-closed:-translate-y-1 data-closed:scale-95 focus:outline-none';
 export const dropdownItemClassName =
   'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm text-on-surface transition-colors hover:bg-menu-hover data-focus:bg-menu-hover aria-pressed:bg-menu-highlight';
 export const dropdownTriggerClassName =
   'flex size-8 items-center justify-center rounded-full transition-[background-color,color,scale,box-shadow] duration-200 active:scale-95 motion-reduce:transition-none';
 
+/** Liquid glass backing for a menu panel; the panel must be positioned and `isolate`. */
+export function MenuGlass({
+  radius = 12,
+  appearance,
+}: {
+  radius?: number;
+  appearance?: GlassAppearance;
+}) {
+  const isDark = useThemeStore((state) => state.isDark);
+  return (
+    <LiquidGlassSurface
+      radius={radius}
+      refraction={14}
+      maxBezel={16}
+      blur={8}
+      appearance={appearance ?? (isDark ? 'dark' : 'light')}
+    />
+  );
+}
+
 export const MenuSurface = forwardRef<
   HTMLDivElement,
   ComponentPropsWithoutRef<'div'> & { variant?: 'default' | 'apple' }
->(function MenuSurface({ variant = 'default', className = '', ...props }, ref) {
+>(function MenuSurface({ variant = 'default', className = '', children, ...props }, ref) {
+  const apple = variant === 'apple';
   return (
     <div
       {...props}
       ref={ref}
-      className={`menu-surface fixed z-9999 w-56 rounded-xl border p-1 text-sm shadow-2xl ring-1 focus:outline-none pointer-events-auto ${
-        variant === 'apple'
-          ? 'bg-neutral-900/60 backdrop-blur-lg backdrop-saturate-220 border-white/5 ring-white/10 text-white'
-          : 'border-(--content-glass-edge) bg-(--content-glass-background) backdrop-blur-lg backdrop-saturate-220 text-on-surface ring-on-surface/5'
+      className={`glass-panel menu-surface fixed isolate z-9999 w-56 rounded-xl p-1 text-sm focus:outline-none pointer-events-auto ${
+        apple ? 'text-white' : 'text-on-surface'
       } ${className}`}
-    />
+    >
+      <MenuGlass appearance={apple ? 'dark' : undefined} />
+      {children}
+    </div>
   );
 });
 

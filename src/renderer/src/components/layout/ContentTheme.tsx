@@ -8,6 +8,7 @@ import { ArtworkColorCache } from '@/utils/artworkColorCache';
 import { ArtworkColorCacheContext } from '@/hooks/artworkThemeContexts';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
+import { usePageArtworkDark } from '@/hooks/usePageAppearance';
 
 export function ContentTheme({ children }: { children: ReactNode }) {
   const [pageTheme, setTheme] = useState<ArtworkTheme | null>(null);
@@ -32,6 +33,10 @@ export function ContentTheme({ children }: { children: ReactNode }) {
       root.removeAttribute('data-navigation-updating');
     };
   }, [currentPage]);
+
+  useLayoutEffect(() => {
+    usePageArtworkDark.setState({ dark: theme ? theme.isDark : null });
+  }, [theme]);
 
   useLayoutEffect(() => {
     if (previousTheme.current === theme) return;

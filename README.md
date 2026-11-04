@@ -68,6 +68,5 @@ scripts/            # 工程与自动化构建脚本
 
 ## 开发规范与协议
 
-- 当前界面使用示例数据，真实音频播放尚未迁移。
 - 详细开发规范与架构说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - 本项目采用 [GPL-3.0-only](LICENSE) 许可证。

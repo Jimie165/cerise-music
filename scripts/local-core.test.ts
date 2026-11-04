@@ -344,9 +344,14 @@ await test('schema 18 database-copy import is read-only, transactional and prese
     CREATE TABLE playlists(id INTEGER PRIMARY KEY,name TEXT,description TEXT,cover_path TEXT,created_at TEXT,updated_at TEXT,last_played_at TEXT);
     CREATE TABLE playlist_songs(id INTEGER PRIMARY KEY,playlist_id INTEGER,song_id INTEGER,position INTEGER);
     CREATE TABLE play_queue(song_id INTEGER,position INTEGER);`);
-  db.prepare('INSERT INTO library_folders VALUES(1,?,?,?)').run(nested, 'music', '2026-01-01');
+  const legacyPath = (value: string) => value.replaceAll('\\', '\\\\');
+  db.prepare('INSERT INTO library_folders VALUES(1,?,?,?)').run(
+    legacyPath(nested),
+    'music',
+    '2026-01-01',
+  );
   db.prepare('INSERT INTO songs VALUES(7,?,?,?,?,?,1,1,9,?,0)').run(
-    join(nested, '测试.wav'),
+    legacyPath(join(nested, '测试.wav')),
     '旧歌曲',
     '旧艺人',
     '旧专辑',
@@ -370,7 +375,21 @@ await test('schema 18 database-copy import is read-only, transactional and prese
   );
   assert.equal((await songs())[0]?.play_count, 9);
   assert.equal((await invoke<Song[]>('library.getPlayQueue')).length, 2);
+  const imported = (await songs())[0]!;
+  assert.equal(imported.path, join(nested, '测试.wav'));
+  const session = await invoke<number>('audio.beginLoad');
+  const loaded = await invoke<{ path: string }>('audio.load', {
+    path: imported.path,
+    duration: 4,
+    session,
+  });
+  assert.equal(loaded.path, imported.path);
+  await invoke('audio.stop');
   await assert.rejects(invoke('library.importLegacy', { path: file }), /empty/);
+  await invoke('library.removeFolder', { folder: nested });
+  assert.equal((await songs()).length, 0);
+  assert.equal((await invoke<unknown[]>('library.getFolders')).length, 0);
+  assert.equal((await invoke<Song[]>('library.getPlaylistSongs', { id: 3 })).length, 0);
   await core.close();
   assert.equal(hash(file), original);
 });

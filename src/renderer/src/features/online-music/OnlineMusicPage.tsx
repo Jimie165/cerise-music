@@ -38,7 +38,11 @@ import PageContainer from '@/components/layout/PageContainer';
 import SongListView from '@/features/library/components/SongListView';
 import type { SongMetadata } from '@/types';
 import MenuDismiss from '@/components/common/MenuDismiss';
-import { dropdownItemClassName, dropdownPanelClassName } from '@/components/common/MenuSurface';
+import {
+  dropdownItemClassName,
+  dropdownPanelClassName,
+  MenuGlass,
+} from '@/components/common/MenuSurface';
 import { pageMotion } from '@/utils/viewTransition';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -120,6 +124,7 @@ function QualitySelector({
             anchor="bottom end"
             className={clsx('w-64', dropdownPanelClassName)}
           >
+            <MenuGlass />
             <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-on-surface-variant/60">
               播放音质偏好
             </div>
@@ -906,6 +911,7 @@ function PlatformPanel({
           >
             {({ close }) => (
               <>
+                <MenuGlass />
                 <p className="px-2 pt-1 text-xs font-medium text-on-surface-variant">音乐平台</p>
                 <div className="my-2 space-y-1">
                   {musicProviders.map((item) => (

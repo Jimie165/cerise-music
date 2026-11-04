@@ -1,12 +1,3 @@
-/**
- * Refractive "Liquid Glass" engine adapted from gentpan/liquidglass.
- *
- * Generates a runtime displacement map from a rounded-rectangle / capsule lens shape
- * (R/G = horizontal/vertical Snell refraction bend, B = directional rim specular highlight,
- * A = anti-aliased lens coverage) and drives an SVG filter graph (`feDisplacementMap` +
- * optional chromatic dispersion + specular rim pass).
- */
-
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const XLINK_NS = 'http://www.w3.org/1999/xlink';
 const NEUTRAL = 128;
@@ -20,6 +11,8 @@ export interface LiquidGlassOptics {
   radius: number;
   refraction: number;
   bezel: number;
+  /** Upper bound of the refracting rim in px, so large panels keep a thin lens edge. */
+  maxBezel: number;
   curvature: number;
   ior: number;
   invert: boolean;
@@ -29,6 +22,9 @@ export interface LiquidGlassOptics {
   specularWidth: number;
   lightAngle: number;
   mapScale: number;
+  brightness: number;
+  contrast: number;
+  saturation: number;
 }
 
 export interface CreateGlassOptions extends Partial<LiquidGlassOptics> {
@@ -56,6 +52,7 @@ export const LIQUID_GLASS_DEFAULTS: Readonly<LiquidGlassOptics> = Object.freeze(
   radius: 32,
   refraction: 22,
   bezel: 0.85,
+  maxBezel: Infinity,
   curvature: 2.8,
   ior: 1.5,
   invert: false,
@@ -65,6 +62,9 @@ export const LIQUID_GLASS_DEFAULTS: Readonly<LiquidGlassOptics> = Object.freeze(
   specularWidth: 2,
   lightAngle: -115,
   mapScale: 0,
+  brightness: 0,
+  contrast: 1,
+  saturation: 1,
 });
 
 const MAP_KEYS: ReadonlyArray<keyof LiquidGlassOptics> = [
@@ -72,6 +72,7 @@ const MAP_KEYS: ReadonlyArray<keyof LiquidGlassOptics> = [
   'height',
   'radius',
   'bezel',
+  'maxBezel',
   'curvature',
   'ior',
   'invert',
@@ -136,9 +137,9 @@ function profileTable(curvature: number, ior: number): Float32Array {
   return table;
 }
 
+// Kyant's default highlight: a hairline lit on both the light-facing and the opposite edge.
 function rimLight(rim: number, facing: number): number {
-  const shade = 0.12 + 0.88 * (facing > 0 ? facing : -0.4 * facing);
-  return NEUTRAL + Math.round(127 * Math.min(1, rim * shade));
+  return NEUTRAL + Math.round(127 * Math.min(1, rim * Math.abs(facing)));
 }
 
 function writePixel(
@@ -178,7 +179,7 @@ export function renderLensMap(
   const hw = p.width / 2;
   const hh = p.height / 2;
   const r = Math.max(0, Math.min(p.radius, hw, hh));
-  const bezel = Math.max(0.5, p.bezel * Math.min(hw, hh));
+  const bezel = Math.max(0.5, Math.min(p.bezel * Math.min(hw, hh), p.maxBezel));
   const table = profileTable(p.curvature, p.ior);
   const N = table.length - 1;
   const rimWidth = Math.max(0.5, p.specularWidth);
@@ -222,9 +223,7 @@ export function renderLensMap(
       const bx = Math.round(127 * m * nx * dir);
       const by = Math.round(127 * m * ny * dir);
 
-      const crisp = Math.max(0, 1 - inset / rimWidth);
-      const glow = Math.max(0, 1 - inset / (rimWidth * 5));
-      const rim = p.specular * (crisp * crisp + 0.3 * glow * glow);
+      const rim = p.specular * Math.max(0, 1 - inset / rimWidth);
       const a = Math.round(alpha * 255);
 
       const i2 = w - 1 - i;
@@ -320,13 +319,9 @@ function lensMap(p: LiquidGlassOptics, scale: number, key: string): MapCacheEntr
   return entry;
 }
 
-let svgRoot: SVGSVGElement | null = null;
-
-function defsNode(): SVGDefsElement {
-  if (svgRoot?.isConnected && svgRoot.firstChild instanceof SVGDefsElement) {
-    return svgRoot.firstChild;
-  }
-  svgRoot = document.createElementNS(SVG_NS, 'svg');
+// Each controller owns its SVG tree: opening/closing a menu must not invalidate a sibling lens.
+function createFilterRoot(): SVGSVGElement {
+  const svgRoot = document.createElementNS(SVG_NS, 'svg');
   svgRoot.setAttribute('aria-hidden', 'true');
   svgRoot.setAttribute('width', '0');
   svgRoot.setAttribute('height', '0');
@@ -334,7 +329,7 @@ function defsNode(): SVGDefsElement {
   const defs = document.createElementNS(SVG_NS, 'defs');
   svgRoot.appendChild(defs);
   document.body.appendChild(svgRoot);
-  return defs;
+  return svgRoot;
 }
 
 function createSvgNode(name: string, attrs: Record<string, string | number>): SVGElement {
@@ -352,6 +347,7 @@ const CHANNELS = [
 ] as const;
 
 interface FilterGraph {
+  tone: SVGElement | null;
   image: SVGElement;
   aspect: SVGElement | null;
   blur: SVGElement | null;
@@ -359,7 +355,9 @@ interface FilterGraph {
   lensRect: SVGElement[];
 }
 
-function buildGraph(filter: SVGElement, p: LiquidGlassOptics): FilterGraph {
+// `clipped`: the target is already clipped to the lens shape by CSS, so the passes that
+// mask the lens and restore the backdrop around it can be skipped (each is a full-size pass).
+function buildGraph(filter: SVGElement, p: LiquidGlassOptics, clipped: boolean): FilterGraph {
   filter.replaceChildren();
   const lensRect: SVGElement[] = [];
   const add = (
@@ -373,24 +371,36 @@ function buildGraph(filter: SVGElement, p: LiquidGlassOptics): FilterGraph {
     return n;
   };
 
-  add(
-    'feFlood',
-    { 'flood-color': 'rgb(128,128,128)', 'flood-opacity': '1', result: 'neutral' },
-    true,
-  );
+  if (!clipped) {
+    add(
+      'feFlood',
+      { 'flood-color': 'rgb(128,128,128)', 'flood-opacity': '1', result: 'neutral' },
+      true,
+    );
+  }
   const image = add('feImage', { preserveAspectRatio: 'none', result: 'lensShape' }, true);
-  add('feComposite', { in: 'lensShape', in2: 'neutral', operator: 'over', result: 'map' }, true);
+  const map = clipped ? 'lensShape' : 'map';
+  if (!clipped) {
+    add('feComposite', { in: 'lensShape', in2: 'neutral', operator: 'over', result: 'map' }, true);
+  }
   const aspect =
     engine === 'webkit'
-      ? add('feColorMatrix', { in: 'map', type: 'matrix', result: 'bend' }, true)
+      ? add('feColorMatrix', { in: map, type: 'matrix', result: 'bend' }, true)
       : null;
-  const bendMap = aspect ? 'bend' : 'map';
+  const bendMap = aspect ? 'bend' : map;
 
   let source = 'SourceGraphic';
   let blur: SVGElement | null = null;
   if (p.blur > 0) {
-    blur = add('feGaussianBlur', { in: 'SourceGraphic', edgeMode: 'duplicate', result: 'frosted' });
+    blur = add('feGaussianBlur', { in: source, edgeMode: 'duplicate', result: 'frosted' });
     source = 'frosted';
+  }
+  // Toning after the blur also restores full alpha where the blur pulled in the empty area
+  // beyond the backdrop, which would otherwise darken the glass edge.
+  let tone: SVGElement | null = null;
+  if (isToned(p)) {
+    tone = add('feColorMatrix', { in: source, type: 'matrix', result: 'toned' });
+    source = 'toned';
   }
 
   const displace: SVGElement[] = [];
@@ -445,7 +455,7 @@ function buildGraph(filter: SVGElement, p: LiquidGlassOptics): FilterGraph {
     add(
       'feColorMatrix',
       {
-        in: 'map',
+        in: map,
         type: 'matrix',
         values: `0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 2 0 ${-(2 * NEUTRAL) / 255}`,
         result: 'rim',
@@ -469,11 +479,75 @@ function buildGraph(filter: SVGElement, p: LiquidGlassOptics): FilterGraph {
     lit = 'lit';
   }
 
-  add('feComposite', { in: lit, in2: 'lensShape', operator: 'in', result: 'lens' }, true);
-  add('feComposite', { in: 'SourceGraphic', in2: 'lensShape', operator: 'out', result: 'outside' });
-  add('feComposite', { in: 'lens', in2: 'outside', operator: 'over' });
+  if (!clipped) {
+    add('feComposite', { in: lit, in2: 'lensShape', operator: 'in', result: 'lens' }, true);
+    add('feComposite', {
+      in: 'SourceGraphic',
+      in2: 'lensShape',
+      operator: 'out',
+      result: 'outside',
+    });
+    add('feComposite', { in: 'lens', in2: 'outside', operator: 'over' });
+  }
 
-  return { image, aspect, blur, displace, lensRect };
+  return { tone, image, aspect, blur, displace, lensRect };
+}
+
+function isToned(p: LiquidGlassOptics): boolean {
+  return p.brightness !== 0 || p.contrast !== 1 || p.saturation !== 1;
+}
+
+/** Brightness (additive), contrast and saturation as one colour matrix, matching Kyant's colorControls. */
+function toneMatrix({ brightness, contrast: c, saturation: s }: LiquidGlassOptics): string {
+  const r = 0.213 * (1 - s);
+  const g = 0.715 * (1 - s);
+  const b = 0.072 * (1 - s);
+  const t = 0.5 - c * 0.5 + brightness;
+  return [
+    [c * (r + s), c * g, c * b, 0, t],
+    [c * r, c * (g + s), c * b, 0, t],
+    [c * r, c * g, c * (b + s), 0, t],
+    [0, 0, 0, 0, 1],
+  ]
+    .map((row) => row.join(' '))
+    .join('  ');
+}
+
+const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+export type GlassAppearance = 'light' | 'dark';
+export type GlassTone = Pick<LiquidGlassOptics, 'brightness' | 'contrast' | 'saturation' | 'blur'>;
+
+/**
+ * Backdrop tone for adaptive glass, as Apple's Liquid Glass does for small floating controls:
+ * the appearance follows the content beneath, and the whole surface lifts (light) or deepens (dark)
+ * the backdrop just enough that labels stay legible over local extremes, such as a black cover
+ * under light glass, while the refracted detail stays visible. Brighter or darker averages push
+ * further toward frosted white / clear dark, after Kyant.
+ */
+export function glassTone(luminance: number, appearance: GlassAppearance): GlassTone {
+  if (appearance === 'light') {
+    const k = Math.max(0, luminance * 2 - 1) ** 2;
+    const floor = lerp(0.42, 0.56, k);
+    return { contrast: 1 - floor, brightness: floor / 2, saturation: 1.6, blur: lerp(1.5, 2.5, k) };
+  }
+  const k = Math.max(0, 1 - luminance * 2) ** 2;
+  const ceiling = lerp(0.55, 0.38, k);
+  return {
+    contrast: ceiling,
+    brightness: ceiling / 2 - 0.5,
+    saturation: 1.6,
+    blur: lerp(1.5, 1, k),
+  };
+}
+
+/**
+ * The same tone as a native CSS filter chain, for surfaces without the SVG lens: contrast c with
+ * additive brightness b equals contrast(c / k) brightness(k) for k = 1 + 2b.
+ */
+export function glassToneFilter({ brightness, contrast, saturation, blur }: GlassTone): string {
+  const k = 1 + 2 * brightness;
+  return `blur(${blur}px) saturate(${saturation}) contrast(${contrast / k}) brightness(${k})`;
 }
 
 function bendScale(px: number, w: number, h: number): { scale: number; kx: number; ky: number } {
@@ -529,7 +603,7 @@ export function createGlass(
     target.style.setProperty('-webkit-backdrop-filter', fallback);
   }
 
-  const filter = createSvgNode('filter', {
+  const filterAttrs = {
     filterUnits: 'objectBoundingBox',
     x: 0,
     y: 0,
@@ -537,17 +611,20 @@ export function createGlass(
     height: 1,
     primitiveUnits: 'objectBoundingBox',
     'color-interpolation-filters': 'sRGB',
-  });
-  if (active) {
-    defsNode().appendChild(filter);
-  }
+  };
+  const filter = createSvgNode('filter', filterAttrs);
+  // Frost without refraction, shown until the lens map has decoded so the surface is never bare.
+  const frost = createSvgNode('filter', filterAttrs);
+  filter.id = base;
+  frost.id = base + '-frost';
+  const filterRoot = active ? createFilterRoot() : null;
+  filterRoot?.firstElementChild?.append(filter, frost);
 
   let graph: FilterGraph | null = null;
   let structure = '';
   let wanted = '';
   let requested = 0;
   let shown = { key: '', seq: -1 };
-  let version = 0;
   let frame = 0;
   let settleTimers: ReturnType<typeof setTimeout>[] = [];
   let destroyed = false;
@@ -583,6 +660,23 @@ export function createGlass(
     return true;
   }
 
+  function showFrost(W: number, H: number): void {
+    const primitives: SVGElement[] = [];
+    if (p.blur > 0) {
+      primitives.push(
+        createSvgNode('feGaussianBlur', {
+          edgeMode: 'duplicate',
+          stdDeviation: `${p.blur / W} ${p.blur / H}`,
+        }),
+      );
+    }
+    if (isToned(p)) {
+      primitives.push(createSvgNode('feColorMatrix', { type: 'matrix', values: toneMatrix(p) }));
+    }
+    frost.replaceChildren(...primitives);
+    target.style.backdropFilter = `url(#${frost.id})`;
+  }
+
   function flush(): void {
     frame = 0;
     if (destroyed || !active) return;
@@ -605,9 +699,9 @@ export function createGlass(
     }
     if (p.width < 1 || p.height < 1) return;
 
-    const s = `${p.chroma > 0}|${p.blur > 0}|${p.specular > 0}`;
+    const s = `${p.chroma > 0}|${p.blur > 0}|${p.specular > 0}|${isToned(p)}`;
     if (s !== structure) {
-      graph = buildGraph(filter, p);
+      graph = buildGraph(filter, p, flags.clip && flags.fit);
       structure = s;
       shown = { key: '', seq: -1 };
       wanted = '';
@@ -642,7 +736,10 @@ export function createGlass(
       const r = Math.min(p.radius, w / 2, h / 2);
       target.style.clipPath = `inset(${y}px ${W - x - w}px ${H - y - h}px ${x}px round ${r}px)`;
     }
-    if (!shown.key) return;
+    if (!shown.key) {
+      if (useBackdropURL) showFrost(W, H);
+      return;
+    }
 
     for (const n of graph.lensRect) {
       setRect(n, x / W, y / H, w / W, h / H);
@@ -657,13 +754,13 @@ export function createGlass(
         `${kx} 0 0 0 ${(1 - kx) / 2}  0 ${ky} 0 0 ${(1 - ky) / 2}  0 0 1 0 0  0 0 0 1 0`,
       );
     }
+    graph.tone?.setAttribute('values', toneMatrix(p));
     if (graph.blur) {
       graph.blur.setAttribute('stdDeviation', `${p.blur / W} ${p.blur / H}`);
       const pad = Math.ceil(p.refraction * (1 + p.chroma) + 3 * p.blur);
       setRect(graph.blur, (x - pad) / W, (y - pad) / H, (w + 2 * pad) / W, (h + 2 * pad) / H);
     }
 
-    filter.id = `${base}-v${++version}`;
     const ref = `url(#${filter.id})`;
     if (useBackdropURL) {
       target.style.backdropFilter = ref;
@@ -672,7 +769,7 @@ export function createGlass(
     }
   }
 
-  schedule();
+  flush();
 
   return {
     update(next: CreateGlassOptions = {}) {
@@ -701,11 +798,11 @@ export function createGlass(
       if (frame) cancelAnimationFrame(frame);
       settleTimers.forEach(clearTimeout);
       observer?.disconnect();
-      filter.remove();
       target.style.filter = '';
       target.style.backdropFilter = '';
       target.style.removeProperty('-webkit-backdrop-filter');
       if (flags.clip) target.style.clipPath = '';
+      filterRoot?.remove();
     },
   };
 }

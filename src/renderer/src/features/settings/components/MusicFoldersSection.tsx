@@ -3,6 +3,7 @@ import { toast } from 'react-hot-toast';
 import { IoAdd, IoTrashOutline, IoChevronUp, IoChevronDown, IoFolder } from 'react-icons/io5';
 import { openFileDialog } from '@/services/dialogService';
 import { libraryService } from '@/services/libraryService';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import { SettingsGroup } from '@/features/settings/components/SettingsControls';
 import RestoreExcludedSongsDialog from '@/features/library/dialogs/RestoreExcludedSongsDialog';
@@ -16,6 +17,7 @@ export default function MusicFoldersSection() {
   const libraryVersion = useLibraryStore((s) => s.libraryVersion);
   const triggerLibraryUpdate = useLibraryStore((s) => s.triggerLibraryUpdate);
   const [musicFolders, setMusicFolders] = useState<LibraryFolder[]>([]);
+  const [folderToRemove, setFolderToRemove] = useState<LibraryFolder | null>(null);
   const [isAddingFolder, setIsAddingFolder] = useState(false);
   const [foldersExpanded, setFoldersExpanded] = useState(false);
   const [restorePrompt, setRestorePrompt] = useState<{
@@ -67,14 +69,8 @@ export default function MusicFoldersSection() {
   };
 
   const handleRemoveFolder = async (folder: LibraryFolder) => {
-    if (
-      !confirm(
-        `确定移除文件夹？\n${folder.path}\n该目录下的歌曲会从音乐库删除（收藏与播放列表中的引用一并清理）。`,
-      )
-    ) {
-      return;
-    }
     try {
+      setFolderToRemove(null);
       await libraryService.removeFolder(folder.path);
       await reloadFolders();
       triggerLibraryUpdate();
@@ -100,6 +96,16 @@ export default function MusicFoldersSection() {
 
   return (
     <>
+      <ConfirmDialog
+        isOpen={folderToRemove !== null}
+        onClose={() => setFolderToRemove(null)}
+        onConfirm={() => {
+          if (folderToRemove) void handleRemoveFolder(folderToRemove);
+        }}
+        title="移除文件夹"
+        description={`确定移除 ${folderToRemove?.path ?? ''}？该目录下的歌曲及其收藏、播放列表引用会从资料库删除，原始文件会保留。`}
+        confirmText="移除"
+      />
       <SettingsGroup title="音乐文件夹">
         {musicFolders.length === 0 ? (
           <div className="px-3.5 py-3 text-sm text-on-surface-variant">尚未添加任何音乐文件夹</div>
@@ -114,7 +120,7 @@ export default function MusicFoldersSection() {
                 <CustomTooltip text="移除此文件夹">
                   <button
                     onClick={() => {
-                      void handleRemoveFolder(folder).catch(console.error);
+                      setFolderToRemove(folder);
                     }}
                     aria-label="移除此文件夹"
                     className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-on-surface-variant opacity-60 transition-all hover:bg-error/10 hover:text-error hover:opacity-100 active:scale-95 group-hover:opacity-100"

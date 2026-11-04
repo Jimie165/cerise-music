@@ -20,14 +20,14 @@ export default function SongInfo({ metadata, isFullScreen, onToggleFullScreen }:
   const canNavigate = !!metadata && (typeof metadata.id === 'number' || Boolean(metadata.online));
 
   return (
-    <div className="player-song-info flex min-w-0 justify-start transition-opacity duration-200">
+    <div className="player-song-info flex min-w-0 justify-start transition-[opacity,filter] duration-200">
       <div className="group relative flex h-14 w-full min-w-0 items-center pb-1.5 text-left">
         <button
           type="button"
           aria-label="展开正在播放"
           onClick={onToggleFullScreen}
           className={clsx(
-            'group/cover relative shrink-0 flex items-center justify-center overflow-hidden bg-surface-container shadow-sm ring-1 ring-black/5 transition-all duration-500 ease-[cubic-bezier(0.2,0,0,1)] dark:ring-white/10',
+            'group/cover relative shrink-0 flex items-center justify-center overflow-hidden bg-surface-container shadow-sm ring-1 ring-(--player-cover-ring) transition-all duration-500 ease-[cubic-bezier(0.2,0,0,1)]',
             isFullScreen
               ? 'w-0 h-14 opacity-0 -translate-y-12 scale-150 mr-0'
               : 'size-[34px] opacity-100 translate-y-0 scale-100 mr-2 rounded-[6px] hover:scale-105 focus-visible:scale-105',

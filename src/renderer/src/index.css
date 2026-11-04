@@ -4,6 +4,13 @@
   padding-inline: clamp(25px, 3.5%, 40px);
 }
 
+/* Keep the viewport and artwork full bleed; only inset the readable page content. */
+.main-content-query [data-scroll-viewport] > .relative {
+  padding-left: var(--navigation-inset, 0px);
+  padding-right: var(--queue-inset, 0px);
+  container-type: inline-size;
+}
+
 /* 紧凑标题栏的背景已向上覆盖窗口标题栏，隐藏通用滚动背景，避免两层模糊衔接不一致。 */
 [data-scroll-viewport]:has([data-compact-page-header]) [data-detail-scroll-header] {
   visibility: hidden;
@@ -21,8 +28,23 @@
   app-region: no-drag;
 }
 
+/* Native drag regions can intercept clicks even beneath a modal's portal. */
+body:has([role='dialog'][aria-modal='true']) [data-tauri-drag-region] {
+  app-region: no-drag;
+}
+
 .window-controls,
 .window-controls * {
+  app-region: no-drag;
+}
+
+/* Native drag hit regions ignore pointer-events; keep them clear of content controls. */
+.main-content-query [data-tauri-drag-region]:not([data-tauri-drag-region='false']) {
+  left: calc(var(--navigation-inset, 0px) + 32px);
+}
+
+.content-back-button,
+.content-back-button * {
   app-region: no-drag;
 }
 
@@ -99,7 +121,7 @@
   --md-sys-color-on-error: #ffffff;
 
   --md-sys-color-surface: #f5f5f7;
-  --md-sys-color-background: #ffffff;
+  --md-sys-color-background: #fdffff;
   --md-sys-color-on-surface: rgba(0, 0, 0, 0.88);
   --md-sys-color-surface-variant: #e8e8ed;
   --md-sys-color-on-surface-variant: rgba(0, 0, 0, 0.56);
@@ -120,14 +142,8 @@
   --content-glass-edge: rgba(0, 0, 0, 0.05);
   --content-glass-divider: rgba(0, 0, 0, 0.1);
   --content-glass-shadow: rgba(0, 0, 0, 0.1);
-  --player-liquid-tint: linear-gradient(
-    180deg,
-    rgba(245, 245, 247, 0.65) 0%,
-    rgba(245, 245, 247, 0.52) 100%
-  );
-  --player-liquid-shadow:
-    inset 0 0.5px 0 0 rgba(255, 255, 255, 0.7), inset 0 0 0 0.5px rgba(0, 0, 0, 0.06),
-    0 10px 40px rgba(0, 0, 0, 0.12);
+  --liquid-glass-tone: saturate(1.6) contrast(0.72) brightness(1.18);
+  --player-liquid-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 10px 40px rgba(0, 0, 0, 0.12);
   --menu-highlight: rgba(0, 0, 0, 0.08);
   --menu-hover: rgba(0, 0, 0, 0.05);
 
@@ -164,7 +180,7 @@
   --md-sys-color-on-error: #ffffff;
 
   --md-sys-color-surface: #262628;
-  --md-sys-color-background: #1f1f1f;
+  --md-sys-color-background: #44484b;
   --md-sys-color-on-surface: rgba(255, 255, 255, 0.92);
   --md-sys-color-surface-variant: #2c2c2e;
   --md-sys-color-on-surface-variant: rgba(255, 255, 255, 0.64);
@@ -185,14 +201,8 @@
   --content-glass-edge: rgba(255, 255, 255, 0.14);
   --content-glass-divider: rgba(255, 255, 255, 0.1);
   --content-glass-shadow: rgba(0, 0, 0, 0.28);
-  --player-liquid-tint: linear-gradient(
-    180deg,
-    rgba(44, 44, 46, 0.68) 0%,
-    rgba(38, 38, 40, 0.6) 100%
-  );
-  --player-liquid-shadow:
-    inset 0 0.5px 0 0 rgba(255, 255, 255, 0.22), inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
-    0 10px 40px rgba(0, 0, 0, 0.32);
+  --liquid-glass-tone: saturate(1.6) contrast(0.82) brightness(0.72);
+  --player-liquid-shadow: 0 10px 40px rgba(0, 0, 0, 0.32);
   --menu-highlight: rgba(255, 255, 255, 0.1);
   --menu-hover: rgba(255, 255, 255, 0.06);
 
@@ -256,15 +266,55 @@ body {
     --color-on-primary: var(--player-on-primary-dark);
   }
 
+  .content-player-shell {
+    --player-track: rgba(0, 0, 0, 0.075);
+    --player-cover-ring: rgba(0, 0, 0, 0.05);
+  }
+
+  .dark .content-player-shell {
+    --player-track: rgba(255, 255, 255, 0.12);
+    --player-cover-ring: rgba(255, 255, 255, 0.1);
+  }
+
+  /* Adaptive glass: content contrasts with the sampled backdrop instead of following the page theme. */
+  :is([data-glass-tone='light'], [data-glass-tone='light'] .content-player-shell) {
+    --md-sys-color-on-surface: rgba(0, 0, 0, 0.88);
+    --color-on-surface: rgba(0, 0, 0, 0.88);
+    --md-sys-color-on-surface-variant: rgba(0, 0, 0, 0.56);
+    --color-on-surface-variant: rgba(0, 0, 0, 0.56);
+    --md-sys-color-primary: var(--player-primary-light);
+    --color-primary: var(--player-primary-light);
+    --player-track: rgba(0, 0, 0, 0.075);
+    --player-cover-ring: rgba(0, 0, 0, 0.05);
+  }
+
+  :is([data-glass-tone='dark'], [data-glass-tone='dark'] .content-player-shell) {
+    --md-sys-color-on-surface: rgba(255, 255, 255, 0.92);
+    --color-on-surface: rgba(255, 255, 255, 0.92);
+    --md-sys-color-on-surface-variant: rgba(255, 255, 255, 0.64);
+    --color-on-surface-variant: rgba(255, 255, 255, 0.64);
+    --md-sys-color-primary: var(--player-primary-dark);
+    --color-primary: var(--player-primary-dark);
+    --player-track: rgba(255, 255, 255, 0.12);
+    --player-cover-ring: rgba(255, 255, 255, 0.1);
+  }
+
   .liquid-glass-refract {
-    backdrop-filter: blur(2px) saturate(150%);
-    -webkit-backdrop-filter: blur(2px) saturate(150%);
+    backdrop-filter: var(--liquid-glass-tone) blur(3px);
+    -webkit-backdrop-filter: var(--liquid-glass-tone) blur(3px);
     will-change: backdrop-filter;
   }
 
   .liquid-glass-chrome {
-    background: var(--player-liquid-tint);
     box-shadow: var(--player-liquid-shadow);
+  }
+
+  /* Without the SVG lens, a hairline lit on two opposite edges stands in for its specular rim. */
+  .liquid-glass-chrome[data-rim] {
+    box-shadow:
+      inset 0.5px 0.5px 0 rgb(255 255 255 / 0.5),
+      inset -0.5px -0.5px 0 rgb(255 255 255 / 0.3),
+      var(--player-liquid-shadow);
   }
 
   @media (prefers-reduced-transparency: reduce) {
@@ -276,24 +326,8 @@ body {
   .content-player-shell:has(.player-progress:hover, .player-progress[data-dragging])
     .player-song-info {
     opacity: 0.5;
+    filter: blur(4px);
     pointer-events: none;
-  }
-
-  .player-progress::before {
-    content: '';
-    position: absolute;
-    inset-inline: -8px;
-    bottom: 0;
-    height: 72px;
-    z-index: -1;
-    pointer-events: none;
-    opacity: 0;
-    backdrop-filter: blur(4px);
-    transition: opacity 200ms ease;
-  }
-
-  .player-progress:is(:hover, [data-dragging])::before {
-    opacity: 1;
   }
 
   .player-progress[data-dragging] span {
@@ -305,13 +339,7 @@ body {
   }
 
   .content-queue-shell {
-    transition:
-      background-color 200ms ease,
-      border-color 200ms ease;
-    background: var(--content-glass-background);
-    backdrop-filter: saturate(220%) blur(20px);
-    border-left: 0.5px solid var(--content-glass-divider);
-    box-shadow: 0 10px 40px var(--content-glass-shadow);
+    background: transparent;
   }
 
   .settings-group {
@@ -371,14 +399,6 @@ body {
       inset 0 0 0 0.5px var(--glass-border),
       0 0 0 0.5px var(--settings-border),
       0 2px 6px rgba(0, 0, 0, 0.04);
-  }
-
-  .settings-menu {
-    background: color-mix(in srgb, var(--md-sys-color-surface) 95%, transparent);
-    backdrop-filter: saturate(180%) blur(24px);
-    box-shadow:
-      0 0 0 0.5px var(--settings-border),
-      0 12px 32px rgba(0, 0, 0, 0.18);
   }
 }
 
@@ -996,18 +1016,50 @@ body {
     --kg 250ms ease-in-out;
 }
 
+/*
+ * Glass panels fade their layers through --glass-fade instead of their own opacity: a translucent
+ * ancestor is a backdrop root and would empty the liquid glass inside it.
+ */
+@property --glass-fade {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
+.glass-panel {
+  transition:
+    --glass-fade 150ms ease-out,
+    scale 150ms ease-out,
+    translate 150ms ease-out;
+}
+
+.glass-panel[data-closed] {
+  --glass-fade: 0;
+}
+
+.glass-panel > :not(.liquid-glass-surface) {
+  filter: opacity(var(--glass-fade));
+}
+
+.glass-panel .liquid-glass-refract,
+.glass-panel .liquid-glass-chrome {
+  opacity: var(--glass-fade);
+  /* --glass-fade is the animation; a second opacity transition would trail behind it. */
+  transition: none;
+}
+
 @keyframes menu-surface-enter {
   from {
-    opacity: 0;
+    --glass-fade: 0;
     transform: scale(0.95);
   }
   to {
-    opacity: 1;
+    --glass-fade: 1;
     transform: scale(1);
   }
 }
 
-.menu-surface {
+.menu-surface:not(.menu-dropdown) {
   animation: menu-surface-enter 150ms ease-out;
 }
 
@@ -1242,6 +1294,9 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .glass-panel {
+    transition: none;
+  }
   .menu-surface {
     animation: none;
   }

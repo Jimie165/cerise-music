@@ -45,7 +45,7 @@ export function generateThemeVariables(sourceHex: string, isDark: boolean): Them
         ? 'rgba(255, 55, 95, 0.18)'
         : 'rgba(214, 0, 23, 0.10)',
       '--md-sys-color-on-tertiary-container': isDark ? '#FF859D' : '#9E0010',
-      '--md-sys-color-background': isDark ? '#1F1F1F' : '#FFFFFF',
+      '--md-sys-color-background': isDark ? '#44484B' : '#FDFFFF',
       '--md-sys-color-surface': isDark ? '#262628' : '#F5F5F7',
       '--md-sys-color-on-surface': isDark ? 'rgba(255, 255, 255, 0.92)' : 'rgba(0, 0, 0, 0.88)',
       '--md-sys-color-surface-variant': isDark ? '#2C2C2E' : '#E8E8ED',
@@ -88,7 +88,7 @@ export function generateThemeVariables(sourceHex: string, isDark: boolean): Them
     '--md-sys-color-on-tertiary': hexFromArgb(scheme.onTertiary),
     '--md-sys-color-tertiary-container': hexFromArgb(scheme.tertiaryContainer),
     '--md-sys-color-on-tertiary-container': hexFromArgb(scheme.onTertiaryContainer),
-    '--md-sys-color-background': isDark ? '#161618' : '#FFFFFF',
+    '--md-sys-color-background': isDark ? '#44484B' : '#FDFFFF',
     '--md-sys-color-surface': hexFromArgb(scheme.surface),
     '--md-sys-color-on-surface': hexFromArgb(scheme.onSurface),
     '--md-sys-color-surface-variant': hexFromArgb(scheme.surfaceVariant),

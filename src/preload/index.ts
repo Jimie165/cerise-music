@@ -1,6 +1,6 @@
 import type { FileDialogOptions, LocalEvent, LocalMethod } from '@shared/local-api.js';
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopApi } from '@shared/desktop-api.js';
+import type { DesktopApi, Rectangle } from '@shared/desktop-api.js';
 
 const api = {
   local: {
@@ -32,6 +32,7 @@ const api = {
       };
     },
   },
+  sampleLuminance: (rects: Rectangle[]) => ipcRenderer.invoke('window:sample-luminance', rects),
   probeCore: () => ipcRenderer.invoke('core:probe'),
   versions: {
     electron: process.versions.electron,

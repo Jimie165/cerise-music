@@ -23,11 +23,13 @@ import { useLowFrequencyLevel } from '@/features/player/now-playing/hooks/useLow
 export default function NowPlayingView({
   onClose,
   onOpened,
+  onClosed,
   isOpen,
   mainContentWidth,
 }: {
   onClose: () => void;
   onOpened: () => void;
+  onClosed: () => void;
   isOpen: boolean;
   mainContentWidth: number;
 }) {
@@ -218,6 +220,7 @@ export default function NowPlayingView({
       transition={{ duration: 0.4, ease: [0.32, 0.72, 0, 1] }}
       onAnimationComplete={() => {
         if (isOpen) onOpened();
+        else onClosed();
       }}
       style={{ willChange: isOpen ? 'transform, opacity' : 'auto', backfaceVisibility: 'hidden' }}
       className="absolute inset-0 z-200 flex flex-col overflow-hidden bg-neutral-900"

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import clsx from 'clsx';
 import { usePlayerStore } from '@/store/usePlayerStore';
+import { GlassBackdropContext, useBackdropLuminance } from '@/hooks/useBackdropLuminance';
 
 // 引入子组件
 import SongInfo from '@/features/player/controls/SongInfo';
@@ -14,6 +15,8 @@ import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 interface PlayerControlProps {
   isFullScreen: boolean;
   isSuspended: boolean;
+  /** Now Playing still covers the page, so its pixels must not tint the bar. */
+  isCovered: boolean;
   onToggleFullScreen: () => void;
   sidebarOffset: number;
   rightOffset: number;
@@ -26,6 +29,7 @@ interface PlayerControlProps {
 export default function PlayerControl({
   isFullScreen,
   isSuspended,
+  isCovered,
   onToggleFullScreen,
   sidebarOffset,
   rightOffset,
@@ -37,6 +41,8 @@ export default function PlayerControl({
   const metadata = usePlayerStore((s) => s.metadata);
   const [isInfoOpen, setIsInfoOpen] = useState(false);
   const isMini = mode === 'mini';
+  const shellRef = useRef<HTMLDivElement>(null);
+  const backdrop = useBackdropLuminance(shellRef, !isCovered);
 
   return (
     <>
@@ -47,34 +53,38 @@ export default function PlayerControl({
         style={{ left: sidebarOffset, right: rightOffset }}
       >
         <div
+          ref={shellRef}
+          data-glass-tone={backdrop?.appearance}
           className={clsx(
             'content-player-shell pointer-events-auto relative isolate grid w-full items-center gap-3 rounded-full',
             !isMini && 'h-14 max-w-170 grid-cols-[auto_minmax(0,1fr)_auto] gap-x-4 px-4',
             isMini && 'h-14 max-w-115 grid-cols-[minmax(0,1fr)_auto] pr-4 pl-[11px]',
           )}
         >
-          <LiquidGlassSurface radius={Infinity} />
-          <PlaybackControls mode={mode} isSuspended={isSuspended} />
+          <GlassBackdropContext.Provider value={backdrop}>
+            <LiquidGlassSurface radius={Infinity} />
+            <PlaybackControls mode={mode} isSuspended={isSuspended} />
 
-          <div
-            className={clsx('relative z-10 row-start-1', isMini ? 'col-start-1' : 'col-start-2')}
-          >
-            <SongInfo
-              metadata={metadata}
-              isFullScreen={isFullScreen}
-              onToggleFullScreen={onToggleFullScreen}
-            />
-          </div>
+            <div
+              className={clsx('relative z-10 row-start-1', isMini ? 'col-start-1' : 'col-start-2')}
+            >
+              <SongInfo
+                metadata={metadata}
+                isFullScreen={isFullScreen}
+                onToggleFullScreen={onToggleFullScreen}
+              />
+            </div>
 
-          <div className={clsx('relative z-10 col-start-3 row-start-1', isMini && 'hidden')}>
-            <ExtraControls
-              mode={mode}
-              onInfoClick={() => setIsInfoOpen(true)}
-              isQueueOpen={isQueueOpen}
-              canShowQueue={canShowQueue}
-              onToggleQueue={onToggleQueue}
-            />
-          </div>
+            <div className={clsx('relative z-10 col-start-3 row-start-1', isMini && 'hidden')}>
+              <ExtraControls
+                mode={mode}
+                onInfoClick={() => setIsInfoOpen(true)}
+                isQueueOpen={isQueueOpen}
+                canShowQueue={canShowQueue}
+                onToggleQueue={onToggleQueue}
+              />
+            </div>
+          </GlassBackdropContext.Provider>
         </div>
       </div>
 

@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { IoCaretUp, IoCaretDown } from 'react-icons/io5';
+import { IoCaretUp, IoCaretDown, IoTimeOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 import { Virtuoso } from 'react-virtuoso';
 import type { SongMetadata } from '@/types';
@@ -391,15 +391,12 @@ export default function SongListView({
         ref={headerRef}
         style={gridStyle}
         className={clsx(
-          'sticky z-45 grid pt-2 pb-2 mb-0.5 after:absolute after:bottom-0 after:right-2 after:border-b after:border-black/[0.08] dark:after:border-white/[0.08] after:pointer-events-none',
+          'sticky z-45 grid pt-2 pb-3 after:absolute after:bottom-0 after:right-2 after:border-b after:border-on-surface/10 after:pointer-events-none',
           showFavoriteColumn ? 'after:left-8' : 'after:left-2',
           headerTopClass,
           gridGapClass,
           headerPaddingClass,
-          'text-[12px] text-on-surface font-semibold',
-          // 列标题之间用细分隔线区分，与表格视图一致。
-          '[&>[role=presentation]+[role=presentation]]:relative [&>[role=presentation]+[role=presentation]]:before:absolute [&>[role=presentation]+[role=presentation]]:before:inset-y-0 [&>[role=presentation]+[role=presentation]]:before:-left-1 [&>[role=presentation]+[role=presentation]]:before:border-l [&>[role=presentation]+[role=presentation]]:before:border-black/[0.1] dark:[&>[role=presentation]+[role=presentation]]:before:border-white/[0.1]',
-          context === 'album_detail' && 'hidden',
+          'text-[13px] text-on-surface-variant font-medium',
         )}
       >
         <ScrollHeaderBackdrop
@@ -409,10 +406,15 @@ export default function SongListView({
           )}
         />
         {showFavoriteColumn && <div />}
-        {renderHeaderCell('名称', 'title', 'pl-0', !disableSort)}
+        {renderHeaderCell('标题', 'title', 'pl-0', !disableSort)}
         {!effectiveHideArtist && renderHeaderCell('艺人', 'artist', undefined, !disableSort)}
         {!effectiveHideAlbum && renderHeaderCell('专辑', 'album', undefined, !disableSort)}
-        {renderHeaderCell('时长', 'duration', 'justify-end pr-2', !disableSort)}
+        {renderHeaderCell(
+          <IoTimeOutline className="text-base" />,
+          'duration',
+          'justify-end pr-2',
+          !disableSort,
+        )}
         <div></div>
       </div>
 

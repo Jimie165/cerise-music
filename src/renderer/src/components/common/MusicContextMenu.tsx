@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Menu, MenuButton, MenuItems, Portal } from '@headlessui/react';
 import {
   IoEllipsisHorizontal,
@@ -176,9 +176,17 @@ function MenuContent({
   menuPosition: { top: number; left: number; origin: string } | null;
   updateMenuPosition: () => void;
 }) {
-  useEffect(() => {
+  const attachMenu = useCallback(
+    (node: HTMLDivElement | null) => {
+      menuRef.current = node;
+      if (node) updateMenuPosition();
+    },
+    [menuRef, updateMenuPosition],
+  );
+  useLayoutEffect(() => {
     if (!open) return;
-    let raf = requestAnimationFrame(() => updateMenuPosition());
+    updateMenuPosition();
+    let raf = 0;
     const handleViewportChange = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => updateMenuPosition());
@@ -220,10 +228,11 @@ function MenuContent({
         )}
         <MenuItems
           as={MenuSurface}
-          ref={menuRef}
+          modal={false}
+          ref={attachMenu}
           data-menu-portal="true"
           transition
-          className="transition duration-200 ease-out data-closed:scale-95 data-closed:opacity-0!"
+          className="menu-dropdown data-closed:scale-95"
           style={positionedStyle}
           onPointerDown={(e) => e.stopPropagation()}
         >

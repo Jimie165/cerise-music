@@ -164,13 +164,7 @@ export default function ExtraControls({
 
       {showCompactMenu && (
         <div className="content-player-shell isolate absolute right-0 bottom-10 z-30 flex items-center gap-2 rounded-full px-3 py-1.5">
-          <LiquidGlassSurface
-            radius={Infinity}
-            refraction={18}
-            bezel={0.9}
-            specular={0.85}
-            specularWidth={2}
-          />
+          <LiquidGlassSurface radius={Infinity} refraction={18} bezel={0.9} />
           {controls}
         </div>
       )}

@@ -138,7 +138,7 @@ Json Library::songs(std::string_view sql, std::initializer_list<Json> bindings) 
     for (const auto& row : query(sql, bindings)) {
         auto value = Json::parse(row.at("data").get<std::string>());
         value["id"] = row.at("id");
-        value["path"] = row.at("path");
+        value["path"] = utf8(fs::weakly_canonical(path(row.at("path"))));
         value["status"] = row.at("status");
         if (row.contains("unique_id"))
             value["unique_id"] = row["unique_id"];
@@ -332,13 +332,15 @@ Json Library::dispatch(std::string_view method, const Json& a, const std::atomic
                     folder.value("folder_type", "music") != "mixed")
                     continue;
                 query("INSERT INTO folders(id,path,created_at) VALUES(?,?,?)",
-                      {folder.at("id"), folder.at("path"), folder.at("created_at")});
+                      {folder.at("id"), utf8(fs::weakly_canonical(path(folder.at("path")))),
+                       folder.at("created_at")});
                 folderIds.insert(folder.at("id").get<std::int64_t>());
             }
             std::size_t count = 0;
             for (auto item : query("SELECT * FROM songs", {}, raw)) {
                 if (!Media::audioFile(path(item.at("path"))))
                     continue;
+                item["path"] = utf8(fs::weakly_canonical(path(item.at("path"))));
                 item["is_favorite"] = item.value("is_favorite", 0) != 0;
                 item["metadata_overridden"] = item.value("metadata_overridden", Json{}).is_number()
                                                   ? item["metadata_overridden"].get<int>() != 0
@@ -460,8 +462,10 @@ Json Library::dispatch(std::string_view method, const Json& a, const std::atomic
     }
     if (method == "library.getFolders") {
         auto rows = query("SELECT id,path,created_at FROM folders ORDER BY id");
-        for (auto& row : rows)
+        for (auto& row : rows) {
             row["folder_type"] = "music";
+            row["path"] = utf8(fs::weakly_canonical(path(row.at("path"))));
+        }
         return rows;
     }
     if (method == "library.getLibrarySongs")
@@ -489,8 +493,10 @@ Json Library::dispatch(std::string_view method, const Json& a, const std::atomic
     }
     if (method == "library.removeFolder")
         return transaction([&] {
-            query("DELETE FROM folders WHERE path=?",
-                  {utf8(fs::weakly_canonical(path(a.at("folder"))))});
+            const auto target = normal(path(a.at("folder")));
+            for (const auto& folder : query("SELECT id,path FROM folders"))
+                if (normal(path(folder.at("path"))) == target)
+                    query("DELETE FROM folders WHERE id=?", {folder.at("id")});
             query("DELETE FROM songs WHERE NOT EXISTS(SELECT 1 FROM song_folders f WHERE "
                   "f.song_id=songs.id)");
             return dispatch("library.getFolders", {}, stopping);

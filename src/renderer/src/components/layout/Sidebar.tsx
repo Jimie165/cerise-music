@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react';
+import { usePageAppearance } from '@/hooks/usePageAppearance';
 import type { ReactNode } from 'react';
 import clsx from 'clsx';
 import AppLogo from '@/components/common/AppLogo';
+import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 import {
   IoAlbumsOutline,
   IoAppsOutline,
-  IoChevronBack,
   IoGridOutline,
   IoHeartOutline,
   IoHomeOutline,
@@ -27,8 +28,6 @@ interface SidebarProps {
   onNavigate: (id: string, tab?: string) => void;
   collapsed: boolean;
   onToggle: () => void;
-  canGoBack: boolean;
-  onBack: () => void;
   isOverlay?: boolean;
   onRequestClose?: () => void;
 }
@@ -48,14 +47,14 @@ function SidebarEntry({ icon, label, isActive, collapsed, onClick }: SidebarEntr
       onClick={onClick}
       title={collapsed ? label : undefined}
       className={clsx(
-        'group flex items-center w-full h-9 rounded-[8px] transition-colors duration-150 select-none mb-1',
+        'group flex items-center w-full h-9 rounded-full transition-colors duration-150 select-none mb-1',
         collapsed ? 'justify-center px-0' : 'px-2 gap-2',
         isActive
-          ? 'bg-[#1f1f1f]/[0.07] dark:bg-white/[0.08] text-on-surface font-semibold'
-          : 'text-on-surface hover:bg-black/[0.035] dark:hover:bg-white/[0.05] font-normal',
+          ? 'bg-on-surface/8 text-primary font-semibold'
+          : 'text-on-surface hover:bg-on-surface/5 font-normal',
       )}
     >
-      <span className="flex size-6 shrink-0 items-center justify-center text-primary [&_svg]:size-[20px]">
+      <span className="flex size-6 shrink-0 items-center justify-center [&_svg]:size-[20px]">
         {icon}
       </span>
       {!collapsed && (
@@ -70,11 +69,10 @@ export default function Sidebar({
   onNavigate,
   collapsed,
   onToggle,
-  canGoBack,
-  onBack,
   isOverlay = false,
   onRequestClose,
 }: SidebarProps) {
+  const appearance = usePageAppearance();
   const onlineEnabled = useOnlineMusicSettings((state) => state.enabled);
   const currentTab = useNavigationStore((state) => state.currentTab);
   const activePlaylistDetail = useNavigationStore((state) => state.activePlaylistDetail);
@@ -110,33 +108,26 @@ export default function Sidebar({
     }
   };
 
-  const layoutWidth = isOverlay ? 'w-[64px]' : collapsed ? 'w-[64px]' : 'w-[260px]';
+  const layoutWidth = isOverlay ? 'w-[64px]' : collapsed ? 'w-[64px]' : 'w-[220px]';
 
   return (
     <div
       className={clsx(
-        'relative shrink-0 h-full select-none',
+        'absolute left-3 top-3 bottom-3 select-none',
         isOverlay && !collapsed ? 'z-97' : 'z-80',
         'transition-[width] duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
         layoutWidth,
       )}
     >
       <aside
+        data-glass-tone={appearance}
         aria-label="主导航侧栏"
         className={clsx(
-          'relative flex flex-col h-full overflow-hidden transition-all duration-250 ease-[cubic-bezier(0.2,0,0,1)] border-r border-black/[0.06] dark:border-white/[0.06]',
-          isOverlay
-            ? [
-                'absolute left-0 top-0 bottom-0 z-50',
-                collapsed
-                  ? 'w-[64px] bg-[#f5f5f7]/80 dark:bg-[#262628]/85 backdrop-blur-2xl backdrop-saturate-[220%]'
-                  : 'w-[260px] bg-[#f5f5f7]/92 dark:bg-[#262628]/92 backdrop-blur-2xl backdrop-saturate-[220%] shadow-2xl',
-              ]
-            : [
-                'relative w-full bg-[#f5f5f7]/65 dark:bg-[#262628]/65 backdrop-blur-2xl backdrop-saturate-[220%]',
-              ],
+          'relative isolate flex flex-col h-full overflow-hidden rounded-[24px]',
+          isOverlay && !collapsed ? 'w-[220px]' : 'w-full',
         )}
       >
+        <LiquidGlassSurface lens={false} blur={24} appearance={appearance} />
         {/* 应用标识与窗口导航 */}
         <div
           data-tauri-drag-region
@@ -144,7 +135,7 @@ export default function Sidebar({
             'flex items-center shrink-0',
             collapsed
               ? 'justify-center px-2 pt-3 pb-2 flex-col gap-1.5'
-              : 'justify-between h-[52px] mt-1 pl-5 pr-3',
+              : 'justify-between h-12 mt-1 pl-3 pr-3',
           )}
         >
           {!collapsed ? (
@@ -163,17 +154,6 @@ export default function Sidebar({
                 </span>
               </button>
               <div className="flex items-center gap-0.5">
-                {canGoBack && (
-                  <button
-                    type="button"
-                    onClick={onBack}
-                    aria-label="返回"
-                    title="返回"
-                    className="flex size-7 items-center justify-center rounded-full text-on-surface/75 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] hover:text-on-surface transition-colors"
-                  >
-                    <IoChevronBack className="text-[20px]" />
-                  </button>
-                )}
                 {isOverlay && (
                   <button
                     type="button"
@@ -196,16 +176,6 @@ export default function Sidebar({
               >
                 <IoMenu className="text-[20px]" />
               </button>
-              {canGoBack && (
-                <button
-                  type="button"
-                  onClick={onBack}
-                  aria-label="返回"
-                  className="flex size-8 items-center justify-center rounded-[8px] text-on-surface/80 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors"
-                >
-                  <IoChevronBack className="text-[20px]" />
-                </button>
-              )}
             </div>
           )}
         </div>
@@ -214,7 +184,7 @@ export default function Sidebar({
         <div
           className={clsx(
             'flex-1 min-h-0 overflow-y-auto overflow-x-hidden scrollbar-hidden pb-3',
-            collapsed ? 'px-2.5' : 'pl-5 pr-3',
+            collapsed ? 'px-2.5' : 'pl-3 pr-3',
           )}
         >
           <div className="flex flex-col">
@@ -322,7 +292,7 @@ export default function Sidebar({
         <div
           className={clsx(
             'shrink-0 border-t border-black/[0.06] dark:border-white/[0.06] py-2',
-            collapsed ? 'px-2.5' : 'pl-5 pr-3',
+            collapsed ? 'px-2.5' : 'pl-3 pr-3',
           )}
         >
           <SidebarEntry

@@ -1,0 +1,22 @@
+import { IoChevronBack } from 'react-icons/io5';
+import { usePageAppearance } from '@/hooks/usePageAppearance';
+import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
+
+export default function ContentBackButton({ left, onBack }: { left: number; onBack: () => void }) {
+  const appearance = usePageAppearance();
+  return (
+    <button
+      type="button"
+      aria-label="返回"
+      title="返回"
+      data-tauri-drag-region="false"
+      data-glass-tone={appearance}
+      onClick={onBack}
+      style={{ left }}
+      className="content-back-button absolute top-12 z-96 isolate flex size-7 items-center justify-center rounded-full text-on-surface after:absolute after:inset-0 after:-z-1 after:rounded-full after:transition-colors hover:after:bg-on-surface/8 focus-visible:outline-2 focus-visible:outline-primary"
+    >
+      <LiquidGlassSurface refraction={8} appearance={appearance} />
+      <IoChevronBack className="text-lg" />
+    </button>
+  );
+}

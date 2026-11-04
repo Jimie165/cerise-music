@@ -74,7 +74,7 @@ export const SongListItem = memo(
   ({
     song,
     index,
-    isLast: _isLast = false,
+    isLast = false,
     style: gridStyle,
     isSelectionMode,
     selected,
@@ -130,20 +130,18 @@ export const SongListItem = memo(
         role="presentation"
         style={gridStyle}
         className={clsx(
-          'group isolate grid h-[54px] gap-2 pr-2 items-center relative touch-pan-y before:absolute before:inset-y-0 before:left-6 before:right-0 before:-z-10 before:pointer-events-none before:transition-colors before:duration-100',
+          'group isolate grid h-13.5 gap-2 pr-2 items-center relative touch-pan-y before:absolute before:inset-y-0 before:left-6 before:right-0 before:-z-10 before:pointer-events-none before:transition-colors before:duration-150 after:absolute after:bottom-0 after:right-2 after:border-b after:border-outline-variant/40 after:pointer-events-none after:transition-opacity after:duration-150 hover:after:opacity-0',
+          isLast ? 'after:left-8' : 'after:left-22',
           isOverlay
-            ? 'rounded-[8px] bg-(--content-glass-background) backdrop-blur-lg backdrop-saturate-220 border border-(--content-glass-edge) cursor-grabbing shadow-2xl scale-[1.02]'
+            ? 'rounded-xl bg-(--content-glass-background) backdrop-blur-lg backdrop-saturate-220 border border-(--content-glass-edge) cursor-grabbing shadow-2xl scale-[1.02] after:opacity-0'
             : selected
-              ? 'before:bg-primary/14'
+              ? 'before:bg-on-surface/12 base-theme:before:bg-secondary-container after:opacity-0'
               : isDragging
                 ? 'bg-(--content-glass-background) backdrop-blur-lg opacity-50'
-                : [
-                    index % 2 === 0 && 'before:bg-black/[0.025] dark:before:bg-white/[0.03]',
-                    'hover:before:bg-black/[0.06] dark:hover:before:bg-white/[0.06] active:before:bg-black/[0.09] dark:active:before:bg-white/[0.09]',
-                  ],
-          (!selected || !previousSelected) && 'before:rounded-t-[7px]',
-          (!selected || !nextSelected) && 'before:rounded-b-[7px]',
-          'cursor-default text-[13px]',
+                : 'hover:before:bg-on-surface/8 active:before:bg-on-surface/10',
+          (!selected || !previousSelected) && 'before:rounded-t-xl',
+          (!selected || !nextSelected) && 'before:rounded-b-xl',
+          'cursor-default text-[14px]',
           isDragging && !isOverlay ? 'opacity-30' : '',
         )}
         onClick={(e) => handleItemClick && handleItemClick(e, song)}
@@ -196,7 +194,7 @@ export const SongListItem = memo(
         </div>
 
         <div className="flex items-center gap-3 overflow-hidden">
-          <div className="size-10 rounded-[5px] shrink-0 bg-surface-container overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.1)] ring-1 ring-black/[0.08] dark:ring-white/[0.08] relative group/cover cursor-pointer">
+          <div className="w-11 h-11 rounded-sm shrink-0 bg-neutral-200 dark:bg-neutral-800 overflow-hidden shadow-sm border border-neutral-200/10 relative group/cover cursor-pointer">
             <SongCoverOverlay
               song={song}
               className="w-full h-full"
@@ -206,7 +204,7 @@ export const SongListItem = memo(
               restartOnPlay
             />
           </div>
-          <span className="font-normal truncate pr-4 text-on-surface">{song.title}</span>
+          <span className="font-medium truncate pr-4 text-on-surface">{song.title}</span>
         </div>
 
         {!hideArtist && (

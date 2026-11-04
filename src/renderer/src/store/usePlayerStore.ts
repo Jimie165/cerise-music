@@ -139,7 +139,7 @@ export const usePlayerStore = create<PlayerState>()(
             isSeeking: metadata ? false : state.isSeeking,
             playbackPath: snapshot.path,
             mediaKind: snapshot.status === 'idle' ? null : 'audio',
-            volume: snapshot.volume * 100,
+            volume: Math.round(Math.max(0, Math.min(1, snapshot.volume)) * 100),
             playbackRevision:
               snapshot.session_id !== 0 && snapshot.session_id !== state.playbackSessionId
                 ? state.playbackRevision + 1
@@ -159,7 +159,7 @@ export const usePlayerStore = create<PlayerState>()(
           playbackPath: path ?? null,
           playbackRevision: state.playbackRevision + 1,
         })),
-      setVolume: (volume) => set({ volume }),
+      setVolume: (volume) => set({ volume: Math.round(Math.max(0, Math.min(100, volume))) }),
 
       setShuffleState: (state) => set({ isShuffling: state }),
       setRepeatState: (mode) => set({ repeatMode: mode }),
@@ -267,7 +267,9 @@ export const usePlayerStore = create<PlayerState>()(
         }
 
         if (state) {
-          void audioService.setVolume(state.volume / 100).catch((restoreError) => {
+          const volume = Math.round(Math.max(0, Math.min(100, state.volume)));
+          state.setVolume(volume);
+          void audioService.setVolume(volume / 100).catch((restoreError) => {
             console.error('Failed to restore audio volume', restoreError);
           });
         }

@@ -1,8 +1,9 @@
 import { useId, type ReactNode } from 'react';
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from '@headlessui/react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { IoCheckmark, IoChevronDown } from 'react-icons/io5';
 import clsx from 'clsx';
+import { MenuGlass } from '@/components/common/MenuSurface';
 
 /** macOS 分组表单：标题 + 圆角分组 + 可选脚注。 */
 export function SettingsGroup({
@@ -150,56 +151,47 @@ export function SettingsPopup<T extends string>({
 
   return (
     <Listbox value={value} onChange={onChange}>
-      {({ open }) => (
-        <>
-          <ListboxButton
-            aria-label={label}
-            className="settings-control flex max-w-64 items-center gap-1.5 rounded-md py-1 pl-2.5 pr-1.5 text-[13px] text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-          >
-            <span className="truncate">{selectedLabel}</span>
-            <IoChevronDown className="shrink-0 text-base text-on-surface-variant" />
-          </ListboxButton>
-          <AnimatePresence>
-            {open && (
-              <ListboxOptions
-                static
-                anchor="bottom end"
-                as={motion.div}
-                initial={{ opacity: 0, y: -4 }}
-                animate={{ opacity: 1, y: 0, transition: { duration: 0.14, ease: 'easeOut' } }}
-                exit={{ opacity: 0, transition: { duration: 0.1, ease: 'easeIn' } }}
+      <ListboxButton
+        aria-label={label}
+        className="settings-control flex max-w-64 items-center gap-1.5 rounded-md py-1 pl-2.5 pr-1.5 text-[13px] text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+      >
+        <span className="truncate">{selectedLabel}</span>
+        <IoChevronDown className="shrink-0 text-base text-on-surface-variant" />
+      </ListboxButton>
+      <ListboxOptions
+        anchor="bottom end"
+        transition
+        className={clsx(
+          'glass-panel isolate min-w-(--button-width) rounded-xl p-1 [--anchor-gap:6px] focus:outline-none data-closed:-translate-y-1',
+          menuClassName,
+        )}
+      >
+        <MenuGlass />
+        <div className="max-h-70 overflow-y-auto">
+          {options.map((option) => (
+            <ListboxOption
+              key={option.value}
+              value={option.value}
+              className="group flex cursor-default items-start gap-2 rounded-md px-2 py-1.5 text-[13px] text-on-surface data-selected:bg-secondary-container/50 data-focus:bg-secondary-container data-focus:text-on-secondary-container"
+            >
+              <IoCheckmark
                 className={clsx(
-                  'settings-menu max-h-72 min-w-(--button-width) overflow-y-auto rounded-xl p-1 [--anchor-gap:6px] focus:outline-none',
-                  menuClassName,
+                  'mt-0.5 shrink-0 text-sm',
+                  option.value === value ? 'opacity-100' : 'opacity-0',
                 )}
-              >
-                {options.map((option) => (
-                  <ListboxOption
-                    key={option.value}
-                    value={option.value}
-                    className="group flex cursor-default items-start gap-2 rounded-md px-2 py-1.5 text-[13px] text-on-surface data-selected:bg-secondary-container/50 data-focus:bg-secondary-container data-focus:text-on-secondary-container"
-                  >
-                    <IoCheckmark
-                      className={clsx(
-                        'mt-0.5 shrink-0 text-sm',
-                        option.value === value ? 'opacity-100' : 'opacity-0',
-                      )}
-                    />
-                    <span className="min-w-0">
-                      <span className="block">{option.label}</span>
-                      {option.description && (
-                        <span className="block text-[11px] text-on-surface-variant group-data-focus:text-on-secondary-container/80">
-                          {option.description}
-                        </span>
-                      )}
-                    </span>
-                  </ListboxOption>
-                ))}
-              </ListboxOptions>
-            )}
-          </AnimatePresence>
-        </>
-      )}
+              />
+              <span className="min-w-0">
+                <span className="block">{option.label}</span>
+                {option.description && (
+                  <span className="block text-[11px] text-on-surface-variant group-data-focus:text-on-secondary-container/80">
+                    {option.description}
+                  </span>
+                )}
+              </span>
+            </ListboxOption>
+          ))}
+        </div>
+      </ListboxOptions>
     </Listbox>
   );
 }

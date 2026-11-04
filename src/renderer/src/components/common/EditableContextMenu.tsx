@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { MenuGlass } from '@/components/common/MenuSurface';
 import {
   IoCopyOutline,
   IoCutOutline,
@@ -251,11 +252,12 @@ export default function EditableContextMenu() {
     <div
       ref={menuRef}
       tabIndex={-1}
-      className="fixed z-9999 w-40 rounded-xl border border-(--content-glass-edge) bg-(--content-glass-background) p-1 text-sm text-on-surface shadow-2xl backdrop-blur-lg backdrop-saturate-220"
+      className="glass-panel fixed isolate z-9999 w-40 rounded-xl p-1 text-sm text-on-surface"
       style={position}
       role="menu"
       onContextMenu={(event) => event.preventDefault()}
     >
+      <MenuGlass />
       {items.map(({ label, icon: Icon, command, disabled }, index) => (
         <div key={command}>
           {index === 2 && <div className="my-1 h-px bg-on-surface/10" />}

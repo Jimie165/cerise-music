@@ -49,14 +49,7 @@ export default function VolumePopup({ show, onChange }: VolumePopupProps) {
           : 'invisible translate-y-2 pointer-events-none [transition:translate_180ms_ease-in,visibility_0s_180ms]',
       )}
     >
-      <LiquidGlassSurface
-        visible={show}
-        radius={12}
-        refraction={18}
-        bezel={0.9}
-        specular={0.85}
-        specularWidth={2}
-      />
+      <LiquidGlassSurface visible={show} radius={12} refraction={18} bezel={0.9} />
       <div
         className={clsx(
           'flex items-center gap-3 w-32 transition-opacity duration-180',

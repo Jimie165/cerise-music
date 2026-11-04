@@ -9,6 +9,7 @@ import {
   dropdownItemClassName,
   dropdownPanelClassName,
   dropdownTriggerClassName,
+  MenuGlass,
 } from '@/components/common/MenuSurface';
 
 interface SortMenuProps<T extends string> {
@@ -75,6 +76,7 @@ export default function SortMenu<T extends string>({
             anchor="bottom end"
             className={clsx('w-56', dropdownPanelClassName)}
           >
+            <MenuGlass />
             {options.map((option) => (
               <MenuItem key={option.value}>
                 <button

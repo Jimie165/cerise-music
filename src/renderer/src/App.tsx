@@ -1,5 +1,9 @@
+import ContentBackButton from '@/components/layout/ContentBackButton';
 import { pageMotion } from '@/utils/viewTransition';
 import { Activity, useState, useEffect, useRef } from 'react';
+import type { CSSProperties } from 'react';
+import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
+import { usePageAppearance } from '@/hooks/usePageAppearance';
 import { listenDesktopEvent } from '@/services/eventService';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useAudioOutputStore } from '@/store/useAudioOutputStore';
@@ -47,6 +51,7 @@ const CONTENT_QUEUE_WIDTH = 300;
 
 function App() {
   const { init: initTheme } = useThemeStore();
+  const pageAppearance = usePageAppearance();
   const playlist = useLibraryStore((state) => state.playlist);
   const currentSongIndex = useLibraryStore((state) => state.currentSongIndex);
   const setMetadata = usePlayerStore((state) => state.setMetadata);
@@ -125,9 +130,11 @@ function App() {
   const {
     isOpen: isFullScreen,
     isBaseLayerFrozen,
+    isCovering: isFullScreenCovering,
     close: closeFullScreenPlayer,
     toggle: toggleFullScreenPlayer,
     handleOpened: handleFullScreenPlayerOpened,
+    handleClosed: handleFullScreenPlayerClosed,
   } = useImmersivePlayerTransition();
 
   useQueuePersistence();
@@ -141,14 +148,14 @@ function App() {
       setWindowWidth(window.innerWidth);
       const compact = window.innerWidth < 768;
       setIsCompactSidebar(compact);
-      const nextSidebarOffset = compact || sidebarCollapsed ? 64 : 260;
+      const nextSidebarOffset = compact || sidebarCollapsed ? 88 : 244;
       if (window.innerWidth - nextSidebarOffset < FULL_PLAYER_MIN_WIDTH) setIsQueueOpen(false);
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, [sidebarCollapsed]);
 
-  const sidebarOffset = isSidebarOverlay || sidebarCollapsed ? 64 : 260;
+  const sidebarOffset = isSidebarOverlay || sidebarCollapsed ? 88 : 244;
   const mainContentWidth = windowWidth - sidebarOffset;
   const canShowQueue = mainContentWidth >= FULL_PLAYER_MIN_WIDTH;
   const queueOffset = isQueueOpen && canShowQueue ? CONTENT_QUEUE_WIDTH : 0;
@@ -177,11 +184,24 @@ function App() {
     });
   };
 
+  const canGoBack =
+    mainHistory.length > 0 ||
+    (hasOverlay && !activeOverlay?.type.startsWith('online_')) ||
+    activePlaylistDetail !== null ||
+    isFullScreen;
+
   const mainContent = (
     <div
       data-main-content-query
+      style={
+        {
+          '--navigation-inset': `${sidebarOffset}px`,
+          '--queue-inset': `${queueOffset}px`,
+        } as CSSProperties
+      }
       className="main-content-query flex flex-1 flex-col min-w-0 overflow-hidden relative z-0"
     >
+      {canGoBack && <ContentBackButton left={sidebarOffset - 6} onBack={handleBack} />}
       <div
         data-tauri-drag-region
         className="pointer-events-none absolute top-0 left-0 right-36 h-8 z-40 bg-transparent"
@@ -256,49 +276,45 @@ function App() {
       >
         <ContentTheme>
           <SelectionMenuBar leftOffset={sidebarOffset} />
-          {isSidebarOverlay && !sidebarCollapsed && (
-            <div
-              role="presentation"
-              className="absolute inset-y-0 left-16 right-0 z-96 bg-black/25 backdrop-blur-[2px] animate-in fade-in duration-200"
-              onClick={() => setSidebarCollapsed(true)}
-            />
-          )}
           <div className="app-shell-background absolute inset-0 flex">
-            <Sidebar
-              activeId={currentPage}
-              onNavigate={handleNavigate}
-              collapsed={sidebarCollapsed}
-              onToggle={() => {
-                setSidebarCollapsed((prev) => !prev);
-                if (windowWidth - 260 < FULL_PLAYER_MIN_WIDTH) setIsQueueOpen(false);
-              }}
-              canGoBack={
-                mainHistory.length > 0 ||
-                (hasOverlay && !activeOverlay?.type.startsWith('online_')) ||
-                activePlaylistDetail !== null ||
-                isFullScreen
-              }
-              onBack={handleBack}
-              isOverlay={isSidebarOverlay}
-              onRequestClose={() => setSidebarCollapsed(true)}
-            />
-
             <ContentSurface hidePageBackground={hasOverlay}>
+              {isSidebarOverlay && !sidebarCollapsed && (
+                <div
+                  role="presentation"
+                  className="absolute inset-0 z-96 bg-black/25 animate-in fade-in duration-200"
+                  onClick={() => setSidebarCollapsed(true)}
+                />
+              )}
+
+              <Sidebar
+                activeId={currentPage}
+                onNavigate={handleNavigate}
+                collapsed={sidebarCollapsed}
+                onToggle={() => {
+                  setSidebarCollapsed((prev) => !prev);
+                  if (windowWidth - 244 < FULL_PLAYER_MIN_WIDTH) setIsQueueOpen(false);
+                }}
+                isOverlay={isSidebarOverlay}
+                onRequestClose={() => setSidebarCollapsed(true)}
+              />
+
               {mainContent}
 
               <AnimatePresence initial={false}>
                 {isQueueOpen && canShowQueue && (
                   <motion.aside
+                    data-glass-tone={pageAppearance}
                     id="content-play-queue"
                     aria-label="播放队列"
-                    initial={{ width: 0 }}
-                    animate={{ width: CONTENT_QUEUE_WIDTH }}
-                    exit={{ width: 0 }}
+                    initial={{ x: CONTENT_QUEUE_WIDTH + 24 }}
+                    animate={{ x: 0 }}
+                    exit={{ x: CONTENT_QUEUE_WIDTH + 24 }}
                     transition={{ duration: 0.3, ease: [0.2, 0, 0, 1] }}
-                    className="content-queue-shell relative z-30 shrink-0 min-h-0"
+                    className="content-queue-shell absolute right-0 inset-y-0 z-80 isolate w-75 min-h-0 overflow-hidden border-l border-on-surface/10"
                   >
+                    <LiquidGlassSurface lens={false} blur={24} appearance={pageAppearance} />
                     <div className="relative h-full w-full overflow-hidden">
-                      <div className="absolute inset-y-0 left-0 flex flex-col w-75 pt-8">
+                      <div className="absolute inset-y-0 left-0 flex flex-col w-75 pt-10">
                         <div
                           data-tauri-drag-region
                           className="absolute left-0 right-36 top-0 h-8"
@@ -316,21 +332,21 @@ function App() {
                   </motion.aside>
                 )}
               </AnimatePresence>
+              <div className="relative z-70">
+                <PlayerControl
+                  isFullScreen={isFullScreen}
+                  isSuspended={isFullScreen}
+                  isCovered={isFullScreenCovering}
+                  onToggleFullScreen={toggleFullScreenPlayer}
+                  sidebarOffset={sidebarOffset}
+                  rightOffset={queueOffset}
+                  mode={playerMode}
+                  isQueueOpen={isQueueOpen}
+                  canShowQueue={canShowQueue}
+                  onToggleQueue={() => setIsQueueOpen((open) => !open)}
+                />
+              </div>
             </ContentSurface>
-          </div>
-
-          <div className="relative z-70">
-            <PlayerControl
-              isFullScreen={isFullScreen}
-              isSuspended={isFullScreen}
-              onToggleFullScreen={toggleFullScreenPlayer}
-              sidebarOffset={sidebarOffset}
-              rightOffset={queueOffset}
-              mode={playerMode}
-              isQueueOpen={isQueueOpen}
-              canShowQueue={canShowQueue}
-              onToggleQueue={() => setIsQueueOpen((open) => !open)}
-            />
           </div>
         </ContentTheme>
       </div>
@@ -343,6 +359,7 @@ function App() {
         isOpen={isFullScreen}
         onClose={() => void closeFullScreenPlayer()}
         onOpened={handleFullScreenPlayerOpened}
+        onClosed={handleFullScreenPlayerClosed}
         mainContentWidth={mainContentWidth}
       />
       {!isFullScreen && <TitleBar />}

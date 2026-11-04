@@ -6,37 +6,21 @@ import { libraryService, type ScopedIgnoredDirNames } from '@/services/librarySe
 import CustomTooltip from '@/components/common/CustomTooltip';
 import { SettingsGroup } from '@/features/settings/components/SettingsControls';
 
-type IgnoreScope = keyof ScopedIgnoredDirNames;
-
 const EMPTY_IGNORED_DIRS: ScopedIgnoredDirNames = {
   common: [],
   music: [],
 };
 
-const SCOPE_CONFIG: Record<
-  IgnoreScope,
-  { title: string; emptyText: string; placeholder: string; description: string }
-> = {
+const SCOPE_CONFIG = {
   common: {
-    title: '通用忽略目录',
-    emptyText: '列表为空，尚未配置通用忽略目录',
-    placeholder: '输入通用忽略的目录名',
-    description: '应用于所有媒体文件夹扫描。',
-  },
-  music: {
-    title: '音乐库忽略目录',
-    emptyText: '列表为空，音乐库只使用通用忽略目录',
-    placeholder: '输入仅音乐库忽略的目录名',
-    description: '只应用于音乐库扫描。',
+    emptyText: '尚未配置忽略目录',
+    placeholder: '输入忽略的目录名',
   },
 };
 
 export default function IgnoredDirsSection() {
   const [ignoredDirs, setIgnoredDirs] = useState<ScopedIgnoredDirNames>(EMPTY_IGNORED_DIRS);
-  const [inputs, setInputs] = useState<Record<IgnoreScope, string>>({
-    common: '',
-    music: '',
-  });
+  const [input, setInput] = useState('');
   const [savingIgnored, setSavingIgnored] = useState(false);
 
   useEffect(() => {
@@ -46,7 +30,9 @@ export default function IgnoredDirsSection() {
       .getScopedIgnoredDirNames()
       .then((list) => {
         if (!cancelled) {
-          setIgnoredDirs(list);
+          const names = new Map<string, string>();
+          for (const name of [...list.common, ...list.music]) names.set(name.toLowerCase(), name);
+          setIgnoredDirs({ common: [...names.values()], music: [] });
         }
       })
       .catch((e) => {
@@ -72,54 +58,39 @@ export default function IgnoredDirsSection() {
     }
   };
 
-  const setInput = (scope: IgnoreScope, value: string) => {
-    setInputs((current) => ({ ...current, [scope]: value }));
-  };
-
-  const addIgnoredDir = (scope: IgnoreScope) => {
-    const name = inputs[scope].trim();
+  const addIgnoredDir = () => {
+    if (savingIgnored) return;
+    const name = input.trim();
     if (!name) return;
 
-    const existsInTarget = ignoredDirs[scope].some((d) => d.toLowerCase() === name.toLowerCase());
-    const existsInCommon =
-      scope !== 'common' && ignoredDirs.common.some((d) => d.toLowerCase() === name.toLowerCase());
-    if (existsInTarget || existsInCommon) {
-      setInput(scope, '');
+    if (ignoredDirs.common.some((d) => d.toLowerCase() === name.toLowerCase())) {
+      setInput('');
       return;
     }
 
     const next: ScopedIgnoredDirNames = {
       ...ignoredDirs,
-      [scope]: [...ignoredDirs[scope], name],
+      common: [...ignoredDirs.common, name],
     };
 
-    if (scope === 'common') {
-      next.music = next.music.filter((d) => d.toLowerCase() !== name.toLowerCase());
-    }
-
-    setInput(scope, '');
+    setInput('');
     void persistIgnoredDirs(next).catch(console.error);
   };
 
-  const removeIgnoredDir = (scope: IgnoreScope, name: string) => {
+  const removeIgnoredDir = (name: string) => {
     const next: ScopedIgnoredDirNames = {
       ...ignoredDirs,
-      [scope]: ignoredDirs[scope].filter((d) => d !== name),
+      common: ignoredDirs.common.filter((d) => d !== name),
     };
     void persistIgnoredDirs(next).catch(console.error);
   };
 
-  const renderScope = (scope: IgnoreScope) => {
-    const config = SCOPE_CONFIG[scope];
-    const dirs = ignoredDirs[scope];
-    const input = inputs[scope];
+  const renderDirs = () => {
+    const config = SCOPE_CONFIG.common;
+    const dirs = ignoredDirs.common;
 
     return (
       <div className="space-y-2.5 px-3.5 py-3">
-        <div>
-          <div className="text-sm text-on-surface">{config.title}</div>
-          <div className="mt-0.5 text-xs text-on-surface-variant">{config.description}</div>
-        </div>
         <div className="flex flex-wrap gap-1.5">
           {dirs.length === 0 && (
             <span className="text-xs text-on-surface-variant/70">{config.emptyText}</span>
@@ -132,7 +103,8 @@ export default function IgnoredDirsSection() {
               {name}
               <CustomTooltip text="移除">
                 <button
-                  onClick={() => removeIgnoredDir(scope, name)}
+                  disabled={savingIgnored}
+                  onClick={() => removeIgnoredDir(name)}
                   aria-label={`移除 ${name}`}
                   className="flex h-4 w-4 items-center justify-center rounded-full text-on-surface-variant hover:bg-on-surface/10 hover:text-on-surface active:scale-90"
                 >
@@ -146,18 +118,18 @@ export default function IgnoredDirsSection() {
           <input
             type="text"
             value={input}
-            onChange={(e) => setInput(scope, e.target.value)}
+            onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
-                addIgnoredDir(scope);
+                addIgnoredDir();
               }
             }}
             placeholder={config.placeholder}
             className="settings-control flex-1 rounded-md px-2.5 py-1 text-[13px] text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:ring-2 focus:ring-primary/50"
           />
           <button
-            onClick={() => addIgnoredDir(scope)}
+            onClick={() => addIgnoredDir()}
             disabled={!input.trim() || savingIgnored}
             className={clsx(
               'rounded-md px-3 py-1 text-[13px] font-medium transition-transform active:scale-[0.97]',
@@ -175,11 +147,10 @@ export default function IgnoredDirsSection() {
 
   return (
     <SettingsGroup
-      title="扫描忽略目录"
+      title="忽略目录"
       footer="扫描时会跳过名称匹配以下任一项的目录（不区分大小写）。常用于排除项目目录里的非音乐内容。"
     >
-      {renderScope('common')}
-      {renderScope('music')}
+      {renderDirs()}
     </SettingsGroup>
   );
 }

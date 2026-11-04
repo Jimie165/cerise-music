@@ -3,6 +3,7 @@ import { IoDocumentOutline, IoFolderOpenOutline, IoChevronDown } from 'react-ico
 import clsx from 'clsx';
 import { useRef } from 'react';
 import MenuDismiss from '@/components/common/MenuDismiss';
+import { MenuGlass } from '@/components/common/MenuSurface';
 import { useSelectionStore } from '@/store/useSelectionStore';
 
 interface OpenFileMenuProps {
@@ -67,8 +68,9 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
             modal={false}
             transition
             anchor={{ to: 'bottom end', gap: 6 }}
-            className="z-9999 w-44 origin-top-right overflow-hidden rounded-[10px] border border-(--content-glass-edge) bg-(--content-glass-background) p-1 text-on-surface shadow-xl backdrop-blur-xl focus:outline-none transition duration-150 ease-out data-closed:-translate-y-1 data-closed:scale-[0.98] data-closed:opacity-0"
+            className="glass-panel isolate z-9999 w-44 origin-top-right rounded-[10px] p-1 text-on-surface focus:outline-none data-closed:-translate-y-1 data-closed:scale-[0.98]"
           >
+            <MenuGlass radius={10} />
             <MenuItem>
               <button
                 type="button"

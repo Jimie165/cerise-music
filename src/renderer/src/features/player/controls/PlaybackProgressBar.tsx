@@ -51,7 +51,7 @@ export function PlaybackProgressBar({
         </span>
         <div
           className={clsx(
-            'pointer-events-none absolute left-0 right-0 overflow-hidden rounded-full bg-black/[0.075] transition-[height] duration-150 dark:bg-white/[0.12]',
+            'pointer-events-none absolute left-0 right-0 overflow-hidden rounded-full bg-(--player-track) transition-[height] duration-150',
             'h-[2px] group-hover:h-1.5',
           )}
         >

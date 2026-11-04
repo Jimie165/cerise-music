@@ -3,6 +3,7 @@ out/
 dist/
 build/
 .cache/
+.tmp/
 coverage/
 test-results/
 playwright-report/

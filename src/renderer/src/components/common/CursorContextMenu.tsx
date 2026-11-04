@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { MenuItemData } from '@/hooks/menu/useSongOperations';
 import { MenuSurface, MenuEntries } from '@/components/common/MenuSurface';
@@ -27,7 +27,7 @@ export default function CursorContextMenu({
   useMenuDismiss(true, ref, onClose);
 
   // Smart Positioning Logic
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (ref.current) {
       const menuRect = { width: ref.current.offsetWidth, height: ref.current.offsetHeight };
       const windowWidth = window.innerWidth;
@@ -51,10 +51,11 @@ export default function CursorContextMenu({
       // Constrain top to 0 (don't go off-screen top)
       if (newTop < 0) newTop = 0;
 
-      const frame = requestAnimationFrame(() => {
-        setPosition({ top: newTop, left: newLeft });
-      });
-      return () => cancelAnimationFrame(frame);
+      setPosition((previous) =>
+        previous.top === newTop && previous.left === newLeft
+          ? previous
+          : { top: newTop, left: newLeft },
+      );
     }
   }, [x, y, menuGroups, placement]);
 

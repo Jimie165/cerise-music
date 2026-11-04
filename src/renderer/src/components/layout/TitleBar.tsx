@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { usePageAppearance } from '@/hooks/usePageAppearance';
 import {
   VscChromeMinimize,
   VscChromeMaximize,
@@ -8,6 +9,7 @@ import {
 import { systemService } from '@/services/systemService';
 
 export default function TitleBar() {
+  const appearance = usePageAppearance();
   const [isMaximized, setIsMaximized] = useState(false);
 
   useEffect(() => {
@@ -33,8 +35,9 @@ export default function TitleBar() {
     'flex h-8 w-8 items-center justify-center rounded-full text-on-surface transition-colors focus-visible:outline-2 focus-visible:outline-primary';
   return (
     <div
+      data-glass-tone={appearance}
       data-tauri-drag-region="false"
-      className="window-controls fixed top-0 right-0 z-100 flex h-10 items-center gap-1 pr-3"
+      className="window-controls fixed top-2 right-3 z-100 isolate flex h-9 items-center gap-1 rounded-full px-1"
     >
       <button
         type="button"

@@ -42,7 +42,7 @@ export default function GeneralSettingsSection() {
       triggerLibraryUpdate();
       await refreshFavorites();
       await refreshRecentHistory();
-      toast.success('音乐库已刷新', { id: 'refresh-music-library' });
+      toast.success('资料库已刷新', { id: 'refresh-music-library' });
     } catch (error) {
       console.error('Failed to refresh music library', error);
       const message =
@@ -50,8 +50,8 @@ export default function GeneralSettingsSection() {
           ? error
           : error instanceof Error
             ? error.message
-            : '刷新音乐库失败';
-      toast.error(message || '刷新音乐库失败', { id: 'refresh-music-library' });
+            : '刷新资料库失败';
+      toast.error(message || '刷新资料库失败', { id: 'refresh-music-library' });
     } finally {
       setTimeout(() => setIsRefreshingMusic(false), 800);
     }
@@ -73,7 +73,7 @@ export default function GeneralSettingsSection() {
           {isImporting ? '导入中…' : '选择副本'}
         </button>
       </SettingsRow>
-      <SettingsRow label="刷新音乐库" description="重新扫描音乐文件夹并更新元数据">
+      <SettingsRow label="刷新资料库" description="重新扫描文件夹并更新元数据">
         <button
           onClick={() => {
             void handleRefreshMusicLibrary().catch(console.error);

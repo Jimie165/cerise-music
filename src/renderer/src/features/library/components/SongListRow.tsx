@@ -15,7 +15,7 @@ import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 
 function SongListRowImpl({
   index,
-  isLast: _isLast,
+  isLast,
   song,
   gridStyle,
   gridGapClass,
@@ -95,21 +95,29 @@ function SongListRowImpl({
       onContextMenu={(e) => onContextMenu(e, song, index)}
       style={gridStyle}
       className={clsx(
-        'group isolate grid items-center relative before:absolute before:inset-y-0 before:-z-10 before:pointer-events-none before:transition-colors before:duration-100',
-        hideCover ? 'h-[46px]' : 'h-11',
+        'group isolate grid items-center relative before:absolute before:inset-y-0 before:-z-10 before:pointer-events-none before:transition-colors before:duration-150 after:absolute after:bottom-0 after:right-2 after:border-b after:border-outline-variant/40 after:pointer-events-none after:transition-opacity after:duration-150 hover:after:opacity-0',
+        'h-13.5',
         'before:right-0',
         showFavoriteColumn ? 'before:left-6' : 'before:left-0',
+        isLast
+          ? showFavoriteColumn
+            ? 'after:left-8'
+            : 'after:left-2'
+          : hideCover
+            ? showFavoriteColumn
+              ? 'after:left-18'
+              : 'after:left-12'
+            : showFavoriteColumn
+              ? 'after:left-22'
+              : 'after:left-16',
         gridGapClass,
         rowPaddingClass,
         selected
-          ? 'before:bg-primary/14'
-          : [
-              index % 2 === 0 && 'before:bg-black/[0.025] dark:before:bg-white/[0.03]',
-              'hover:before:bg-black/[0.06] dark:hover:before:bg-white/[0.06] active:before:bg-black/[0.09] dark:active:before:bg-white/[0.09]',
-            ],
-        (!selected || !previousSelected) && 'before:rounded-t-[6px]',
-        (!selected || !nextSelected) && 'before:rounded-b-[6px]',
-        'cursor-default text-[13px]',
+          ? 'before:bg-on-surface/12 base-theme:before:bg-secondary-container after:opacity-0'
+          : 'hover:before:bg-on-surface/8 active:before:bg-on-surface/10',
+        (!selected || !previousSelected) && 'before:rounded-t-xl',
+        (!selected || !nextSelected) && 'before:rounded-b-xl',
+        'cursor-default text-[14px]',
       )}
     >
       {showFavoriteColumn && (
@@ -145,7 +153,7 @@ function SongListRowImpl({
 
       <div className="flex items-center gap-3 overflow-hidden">
         {!hideCover && (
-          <div className="size-9 rounded-[4px] shrink-0 bg-surface-container overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.1)] ring-1 ring-black/[0.08] dark:ring-white/[0.08] relative group/cover cursor-pointer">
+          <div className="w-11 h-11 rounded-sm shrink-0 bg-neutral-200 dark:bg-neutral-800 overflow-hidden shadow-sm border border-neutral-200/10 relative group/cover cursor-pointer">
             <SongCoverOverlay
               song={song}
               className="w-full h-full"
@@ -164,7 +172,7 @@ function SongListRowImpl({
           />
         )}
         <div className="min-w-0 pr-4">
-          <span className="block truncate font-normal text-on-surface">{song.title}</span>
+          <span className="block truncate font-medium text-on-surface">{song.title}</span>
           {showArtistUnderTitle && song.artist && (
             <div className="truncate text-[12px] leading-4 text-on-surface-variant">
               {song.online?.artists?.length && !isSelectionMode ? (

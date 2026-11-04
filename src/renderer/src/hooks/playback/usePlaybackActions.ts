@@ -562,7 +562,7 @@ export function usePlaybackActions() {
   );
 
   const setVolume = useCallback(async (volume: number) => {
-    const clamped = Math.max(0, Math.min(100, volume));
+    const clamped = Math.round(Math.max(0, Math.min(100, volume)));
     await audioService.setVolume(clamped / 100);
     usePlayerStore.getState().setVolume(clamped);
   }, []);

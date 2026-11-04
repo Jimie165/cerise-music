@@ -100,6 +100,7 @@ export default function MetadataEditDialogShell<T extends string>({
                   <div className="relative shrink-0 px-6 pt-7">
                     <button
                       type="button"
+                      aria-label="关闭编辑信息"
                       onClick={onClose}
                       disabled={saving}
                       className="absolute right-6 top-4 grid h-8 w-8 place-items-center text-neutral-900 transition-colors hover:text-[#ff2d46] disabled:opacity-50 dark:text-neutral-100"
