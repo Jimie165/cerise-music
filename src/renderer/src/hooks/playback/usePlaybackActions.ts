@@ -85,9 +85,11 @@ function reportPlaybackFailure(error: unknown, song: SongMetadata) {
   const reason =
     error === 'AUDIO_FILE_NOT_FOUND'
       ? '找不到歌曲文件，请检查文件位置'
-      : song.online && typeof error === 'string'
-        ? error
-        : '歌曲加载失败';
+      : song.online && error instanceof Error
+        ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '')
+        : song.online && typeof error === 'string'
+          ? error
+          : '歌曲加载失败';
   toast.error(`${reason}，请点击播放重试`, { id: 'audio-playback-failure' });
 }
 

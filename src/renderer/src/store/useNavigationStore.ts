@@ -3,13 +3,13 @@ import type { PageId } from '@/types/index';
 import type { CoverTransitionFrame, CoverTransitionSource } from '@/utils/viewTransition';
 import { captureReturnCover } from '@/utils/viewTransition';
 import { useThemeStore } from '@/store/useThemeStore';
-import type { OnlineDetailTarget } from '@/features/online-music/types';
 
 export type ViewType =
   | 'artist_detail'
   | 'album_detail'
   | 'online_album_detail'
   | 'online_artist_detail'
+  | 'online_playlist_detail'
   | 'online_search_detail';
 
 export interface PlaylistDetailState {
@@ -29,6 +29,8 @@ export interface ViewState {
   transitionSource?: CoverTransitionSource;
 }
 
+export type SearchSource = 'library' | 'online';
+
 interface MainState {
   scrollKey: number;
   searchQuery: string;
@@ -39,14 +41,14 @@ interface MainState {
 }
 
 interface NavigationState {
-  onlinePlaylistTarget: OnlineDetailTarget | null;
-  setOnlinePlaylistTarget: (target: OnlineDetailTarget | null) => void;
   scrollKey: number;
   nextScrollKey: number;
   scrollPositions: Record<number, number>;
   saveScrollPosition: (key: number, top: number) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
+  searchSource: SearchSource;
+  setSearchSource: (source: SearchSource) => void;
   currentPage: PageId;
   currentTab: string;
   mainHistory: MainState[];
@@ -150,8 +152,6 @@ function getOverlayKey(view: ViewState): string {
 }
 
 export const useNavigationStore = create<NavigationState>()((set, get) => ({
-  onlinePlaylistTarget: null,
-  setOnlinePlaylistTarget: (target) => set({ onlinePlaylistTarget: target }),
   scrollKey: 0,
   nextScrollKey: 1,
   scrollPositions: {},
@@ -163,6 +163,8 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
     ),
   searchQuery: '',
   setSearchQuery: (query) => set({ searchQuery: query }),
+  searchSource: 'library',
+  setSearchSource: (source) => set({ searchSource: source }),
   currentPage: 'home',
   currentTab: 'songs',
   mainHistory: [],
@@ -445,7 +447,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
 
     const { overlayStack, mainHistory, currentPage, activePlaylistDetail, pop } = get();
 
-    if (overlayStack.length > 0 && !get().activeOverlay?.type.startsWith('online_')) {
+    if (overlayStack.length > 0) {
       pop();
       return;
     }

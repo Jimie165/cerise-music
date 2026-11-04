@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { toast } from 'react-hot-toast';
 import CoverImage from '@/components/common/CoverImage';
+import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import SharedCover from '@/components/common/SharedCover';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import SectionChevron from '@/components/common/SectionChevron';
@@ -117,7 +118,7 @@ export default function OnlineSearchResults({
   );
   const { playSong } = usePlaybackActions();
   const mainActive = useNavigationStore(
-    (state) => state.currentPage === 'online-music' && state.overlayStack.length === 0,
+    (state) => state.currentPage === 'search' && state.overlayStack.length === 0,
   );
   const active = activeDetail ?? mainActive;
   const root = useRef<HTMLDivElement>(null);
@@ -250,6 +251,7 @@ export default function OnlineSearchResults({
       ref={root}
       className={`online-detail ${section === 'all' ? 'search-results' : 'search-collection'}`}
     >
+      {section !== 'all' && <DetailScrollHeader />}
       <div className={section === 'all' ? 'search-sections' : 'online-detail-content'}>
         {section !== 'all' && section !== 'songs' && (
           <OnlineCollectionHeader name={query} title={names[section]} />

@@ -1,4 +1,6 @@
 import { setupLocalBackend } from '@main/local-backend.js';
+import { setupOnlineBackend } from '@main/online-backend.js';
+import type { OnlineAccounts } from '@main/online/accounts.js';
 import type { LocalBackend } from '@main/local-backend.js';
 import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme } from 'electron';
 import type { IpcMainInvokeEvent, Rectangle } from 'electron';
@@ -18,13 +20,13 @@ function senderWindow(event: IpcMainInvokeEvent): BrowserWindow {
 }
 
 let localCore: LocalBackend | null = null;
+let onlineAccounts: OnlineAccounts | null = null;
 let quitting = false;
 app.on('before-quit', (event) => {
   if (quitting || !localCore) return;
   event.preventDefault();
   quitting = true;
-  void localCore
-    .close()
+  void Promise.all([localCore.close(), onlineAccounts?.close()])
     .catch(console.error)
     .finally(() => app.quit());
 });
@@ -106,7 +108,8 @@ app
       if (event.senderFrame !== event.sender.mainFrame) throw new Error('Untrusted frame');
       return probeCore();
     });
-    localCore = await setupLocalBackend();
+    onlineAccounts = await setupOnlineBackend();
+    localCore = await setupLocalBackend(onlineAccounts);
     await createWindow();
   })
   .catch((error: unknown) => {

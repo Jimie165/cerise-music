@@ -1,0 +1,58 @@
+import type { CatalogResults, OnlineQuality, OnlineTrack } from '@shared/music-catalog.js';
+export type LyricsProvider = 'amll' | 'qq' | 'kugou' | 'netease' | 'lrclib';
+export interface OnlineLyricsCandidate {
+  provider: string;
+  id: string;
+  numeric_id?: string | null;
+  title: string;
+  artist: string;
+  album: string;
+  duration_ms: number;
+}
+export interface OnlineLyricsPayload {
+  content: string;
+  format: string;
+  translation: string | null;
+  romanization: string | null;
+}
+export interface LyricsSearchResult {
+  candidates: OnlineLyricsCandidate[];
+  errors: string[];
+}
+export type MusicProvider = 'netease' | 'qq' | 'kugou';
+export interface OnlineAccount {
+  provider: MusicProvider;
+  connected: boolean;
+  expired: boolean;
+  user_id: string;
+  nickname: string;
+}
+export interface OnlineLogin {
+  key: string;
+  image: string;
+  expires_at: number;
+  status: string;
+  web: boolean;
+}
+export type OnlineCoverResult = { path: string } | { error: string; retryable: boolean };
+export interface OnlineApi {
+  catalog<M extends keyof CatalogResults>(
+    method: M,
+    provider: MusicProvider,
+    value: string,
+    page: number,
+  ): Promise<CatalogResults[M]>;
+  /** Every track of a playlist, fetched in bounded parallel pages. */
+  allTracks(provider: MusicProvider, id: string, expectedCount?: number): Promise<OnlineTrack[]>;
+  /** Prepares the next track's stream; `null` cancels pending work. */
+  prefetch(track: OnlineTrack | null, quality: OnlineQuality): Promise<void>;
+  /** Caches platform artwork and returns a path relative to the data directory. */
+  cover(url: string, cacheOnly: boolean): Promise<OnlineCoverResult>;
+  searchLyrics(keyword: string, provider: string): Promise<LyricsSearchResult>;
+  fetchLyrics(candidate: OnlineLyricsCandidate): Promise<OnlineLyricsPayload>;
+  accounts(): Promise<OnlineAccount[]>;
+  login(provider: MusicProvider, web: boolean): Promise<OnlineLogin>;
+  checkLogin(provider: MusicProvider, key: string): Promise<string>;
+  cancelLogin(provider: MusicProvider, key?: string): Promise<void>;
+  disconnect(provider: MusicProvider): Promise<void>;
+}

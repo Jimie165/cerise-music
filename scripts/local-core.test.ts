@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -15,6 +17,7 @@ import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import type { LocalCore as CoreType } from '@main/local-core.js';
 import type { LocalMethod } from '@shared/local-api.js';
+import type * as StreamModule from '@main/online/stream.js';
 const { LocalCore } = (await import(pathToFileURL(resolve('src/main/local-core.ts')).href)) as {
   LocalCore: typeof CoreType;
 };
@@ -440,4 +443,156 @@ await test('local lyrics: sidecar precedence, UTF-16, embedded text and timed SY
   frame.writeUInt32BE(payload.length + 100, 4);
   writeFileSync(synced, Buffer.concat([header, frame, payload]));
   await assert.rejects(invoke('audio.lyrics', { path: synced }), /Truncated ID3 frame/);
+});
+await test('automatic online lyrics only fill the matching active song without replacing lyrics', async (t) => {
+  core = new LocalCore(executable, join(root, '在线歌词保存'), tools, () => undefined, true);
+  t.after(async () => {
+    await core.close();
+  });
+  const folder = join(root, '自动歌词');
+  mkdirSync(folder);
+  ffmpeg([
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=220:duration=1',
+    '-c:a',
+    'pcm_s16le',
+    join(folder, 'empty.wav'),
+  ]);
+  const withSidecar = join(folder, 'sidecar.mp3');
+  copyFileSync(join(nested, '测试.mp3'), withSidecar);
+  writeFileSync(join(folder, 'sidecar.lrc'), '[00:00.00]已有歌词');
+  copyFileSync(join(nested, '测试.m4a'), join(folder, 'embedded.m4a'));
+  const added = await invoke<{ songs: Song[] }>('library.addFolder', { folder });
+  const empty = added.songs.find((song) => song.path.endsWith('empty.wav'))!;
+  const args = { id: empty.id, path: empty.path, lyrics: '[00:00.00]在线歌词' };
+  assert.equal(await invoke('lyrics.saveIfMissing', { ...args, path: withSidecar }), false);
+  await assert.rejects(
+    invoke('lyrics.saveIfMissing', { ...args, lyrics: ' ' }),
+    /Invalid online lyrics/,
+  );
+  for (const song of added.songs.filter((song) => song.id !== empty.id)) {
+    assert.equal(
+      await invoke('lyrics.saveIfMissing', { ...args, id: song.id, path: song.path }),
+      false,
+    );
+  }
+  const results = await Promise.all([
+    invoke('lyrics.saveIfMissing', args),
+    invoke('lyrics.saveIfMissing', { ...args, lyrics: '[00:00.00]过时结果' }),
+  ]);
+  assert.deepEqual(results, [true, false]);
+  assert.equal(
+    (await invoke<{ text: string }>('audio.lyrics', { path: empty.path })).text,
+    args.lyrics,
+  );
+});
+await test('downloaded online audio retains identity across load, resume and seek', async (t) => {
+  core = new LocalCore(executable, join(root, '在线音频播放'), tools, () => undefined, true);
+  t.after(async () => {
+    await core.close();
+  });
+  const session = await invoke<number>('audio.beginLoad');
+  const identity = 'online://qq/fixture';
+  const loaded = await invoke<{ path: string; status: string }>('audio.load', {
+    path: join(nested, '测试.wav'),
+    identity,
+    session,
+    duration: 4,
+  });
+  assert.equal(loaded.path, identity);
+  assert.equal(loaded.status, 'paused');
+  await invoke('audio.resume');
+  await invoke('audio.seek', { position: 1 });
+  assert.equal((await invoke<{ path: string }>('audio.snapshot')).path, identity);
+  const switched = await invoke<{ quality: string; position: number; session_id: number }>(
+    'audio.load',
+    {
+      path: join(nested, '测试.wav'),
+      identity,
+      session,
+      duration: 4,
+      quality: '无损 · FLAC',
+      position: 1.5,
+    },
+  );
+  assert.equal(switched.quality, '无损 · FLAC');
+  assert.equal(switched.position, 1.5);
+  assert.equal(switched.session_id, session);
+  await invoke('audio.pause');
+  await invoke('audio.stop');
+});
+await test('online audio streams from the loopback proxy with seek and stream details', async (t) => {
+  const { AudioStream, StreamServer } = (await import(
+    pathToFileURL(resolve('src/main/online/stream.ts')).href
+  )) as typeof StreamModule;
+  const source = join(root, '在线流.flac');
+  ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=220:sample_rate=48000:duration=4', '-y', source]);
+  const bytes = readFileSync(source);
+  const platform = createServer((request, response) => {
+    const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? '')!;
+    const last = Math.min(Number(end), bytes.length - 1);
+    response.writeHead(206, {
+      'Content-Range': `bytes ${start}-${last}/${bytes.length}`,
+      'Content-Length': String(last - Number(start) + 1),
+    });
+    response.end(bytes.subarray(Number(start), last + 1));
+  });
+  platform.listen(0, '127.0.0.1');
+  await once(platform, 'listening');
+  const origin = `http://127.0.0.1:${(platform.address() as { port: number }).port}/audio.flac`;
+  const spec = { url: origin, referer: '', quality: '无损 · FLAC' };
+  const server = await StreamServer.start();
+  core = new LocalCore(executable, join(root, '在线流播放'), tools, () => undefined, true);
+  t.after(async () => {
+    await core.close();
+    await server.close();
+    platform.close();
+  });
+  const url = server.register(await new AudioStream(spec, () => Promise.resolve(spec)).open());
+  const details = await core.invoke('stream.details', { url });
+  assert.equal((details as { sample_rate: number }).sample_rate, 48000);
+  assert.ok(Math.abs((details as { duration: number }).duration - 4) < 0.1);
+  await assert.rejects(core.invoke('stream.details', { url: 'http://example.com/a' }), /loopback/);
+  const session = await invoke<number>('audio.beginLoad');
+  const identity = 'online://kugou/fixture';
+  const loaded = await invoke<{ path: string; quality: string }>('audio.play', {
+    path: url,
+    identity,
+    session,
+    duration: 4,
+    quality: '无损 · FLAC',
+  });
+  assert.equal(loaded.path, identity);
+  assert.equal(loaded.quality, '无损 · FLAC');
+  assert.ok((await invoke<number>('audio.seek', { position: 3.5 })) >= 3.5);
+  await invoke('audio.stop');
+  await assert.rejects(
+    invoke('audio.load', {
+      path: 'http://127.0.0.1:1/../x',
+      session: await invoke<number>('audio.beginLoad'),
+    }),
+  );
+});
+await test('online lyrics overrides persist and validate identities', async (t) => {
+  core = new LocalCore(executable, join(root, '在线歌词'), tools, () => undefined, true);
+  t.after(async () => {
+    await core.close();
+  });
+  const path = 'online://qq/0039MnYb0qxYhV';
+  assert.equal(await invoke('onlineLyrics.get', { path }), null);
+  await invoke('onlineLyrics.save', { path, lyrics: '[00:01.00]自定义', offset_ms: 300 });
+  assert.deepEqual(await invoke('onlineLyrics.get', { path }), {
+    lyrics_text: '[00:01.00]自定义',
+    lyrics_offset_ms: 300,
+  });
+  await invoke('onlineLyrics.save', { path, lyrics: null, offset_ms: -200 });
+  assert.deepEqual(await invoke('onlineLyrics.get', { path }), {
+    lyrics_text: null,
+    lyrics_offset_ms: -200,
+  });
+  for (const bad of ['online://evil/x', 'online://qq/../x', 'C:/music.mp3'])
+    await assert.rejects(invoke('onlineLyrics.get', { path: bad }));
+  await assert.rejects(invoke('onlineLyrics.save', { path, lyrics: '', offset_ms: 9000 }));
 });

@@ -127,7 +127,7 @@ export default function SelectionMenuBar({ leftOffset }: { leftOffset: number })
 
   return (
     <div
-      className={`fixed ${currentPage === 'online-music' && !activeOverlay && !activePlaylistDetail ? 'top-24' : 'top-6'} right-0 z-95 flex justify-center pointer-events-none`}
+      className="fixed top-6 right-0 z-95 flex justify-center pointer-events-none"
       style={{ left: leftOffset }}
     >
       <AnimatePresence>

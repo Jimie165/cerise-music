@@ -104,7 +104,11 @@ export class LocalCore {
     return child;
   }
 
-  invoke(method: LocalMethod, args: Record<string, unknown> = {}): Promise<unknown> {
+  /** `stream.details` probes loopback online streams and is reachable only from the main process. */
+  invoke(
+    method: LocalMethod | 'stream.details',
+    args: Record<string, unknown> = {},
+  ): Promise<unknown> {
     let child: ChildProcessWithoutNullStreams;
     try {
       child = this.start();

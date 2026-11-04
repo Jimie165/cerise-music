@@ -26,7 +26,7 @@ class Player {
     std::string failure_;
     std::uint64_t session_ = 0;
     double start_ = 0, duration_ = 0;
-    std::string path_, state_ = "idle";
+    std::string path_, inputPath_, quality_, state_ = "idle";
     Json devices_ = Json::array();
     std::vector<ma_device_id> deviceIds_;
     std::optional<std::string> preference_;

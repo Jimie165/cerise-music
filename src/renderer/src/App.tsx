@@ -115,7 +115,6 @@ function App() {
     scrollKey,
     mainHistory,
     hasOverlay,
-    activeOverlay,
     activePlaylistDetail,
     navigate: storeNavigate,
     goBack: storeGoBack,
@@ -194,7 +193,7 @@ function App() {
 
   const canGoBack =
     mainHistory.length > 0 ||
-    (hasOverlay && !activeOverlay?.type.startsWith('online_')) ||
+    hasOverlay ||
     (activePlaylistDetail !== null && !activePlaylistDetail.root) ||
     isFullScreen;
 
@@ -250,7 +249,7 @@ function App() {
               >
                 <ScrollArea className="h-full" topOffset={32} navigationScrollKey={scrollKey}>
                   <div className="relative">
-                    {currentPage !== 'online-music' && <DetailScrollHeader className="-mb-8" />}
+                    <DetailScrollHeader className="-mb-8" />
                     <div className="pt-6 min-h-full pb-24 transition-colors duration-300">
                       {currentPage === 'settings' ? (
                         <Settings />
@@ -269,7 +268,6 @@ function App() {
 
       <PlaylistDetailOverlay isVisible={!isBaseLayerFrozen && !hasOverlay} />
       <GlobalDetailStack />
-      <div id="online-music-header" className="pointer-events-none absolute inset-x-0 top-0 z-95" />
     </div>
   );
 

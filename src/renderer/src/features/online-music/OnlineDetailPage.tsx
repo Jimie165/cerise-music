@@ -4,6 +4,7 @@ import { toast } from 'react-hot-toast';
 import InfoDialog from '@/components/common/InfoDialog';
 import '@/features/online-music/OnlineDetailPage.css';
 import CoverImage from '@/components/common/CoverImage';
+import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import SongListView from '@/features/library/components/SongListView';
 import AlbumDetailHeader from '@/features/library/components/AlbumDetailHeader';
@@ -256,6 +257,7 @@ export default function OnlineDetailPage({
 
   return (
     <div className="online-detail">
+      <DetailScrollHeader />
       <main className={`online-detail-content online-detail-${kind}`}>
         {loading && (
           <div aria-live="polite" className="online-detail-status">

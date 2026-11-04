@@ -160,28 +160,29 @@ void Player::startDecoder(double position) {
     frames_.store(0);
     createDevice();
     maChecked(ma_device_start(&device_));
-    decoder_ = std::make_unique<Child>(tools_ / L"ffmpeg.exe",
-                                       std::vector<std::string>{"-v",
-                                                                "error",
-                                                                "-nostdin",
-                                                                "-protocol_whitelist",
-                                                                "file,pipe",
-                                                                "-ss",
-                                                                std::to_string(position),
-                                                                "-i",
-                                                                path_,
-                                                                "-map",
-                                                                "0:a:0",
-                                                                "-vn",
-                                                                "-sn",
-                                                                "-dn",
-                                                                "-ac",
-                                                                "2",
-                                                                "-ar",
-                                                                "48000",
-                                                                "-f",
-                                                                "f32le",
-                                                                "pipe:1"});
+    decoder_ = std::make_unique<Child>(
+        tools_ / L"ffmpeg.exe",
+        std::vector<std::string>{"-v",
+                                 "error",
+                                 "-nostdin",
+                                 "-protocol_whitelist",
+                                 loopbackStream(inputPath_) ? "http,tcp" : "file,pipe",
+                                 "-ss",
+                                 std::to_string(position),
+                                 "-i",
+                                 inputPath_,
+                                 "-map",
+                                 "0:a:0",
+                                 "-vn",
+                                 "-sn",
+                                 "-dn",
+                                 "-ac",
+                                 "2",
+                                 "-ar",
+                                 "48000",
+                                 "-f",
+                                 "f32le",
+                                 "pipe:1"});
     reader_ = std::jthread([this](std::stop_token stop) {
         try {
             std::array<float, 8192> buffer{};
@@ -239,6 +240,7 @@ Json Player::snapshot() {
         {"path", path_.empty() ? Json{} : Json(path_)},
         {"position", start_ + static_cast<double>(frames_.load()) / rate},
         {"duration", duration_ > 0 ? Json(duration_) : Json{}},
+        {"quality", quality_.empty() ? Json{} : Json(quality_)},
         {"volume", volume_.load()},
         {"buffering", playing_.load() && !eof_.load() && ma_pcm_rb_available_read(&ring_) == 0},
         {"output_unavailable", unavailable_.load()}};
@@ -348,6 +350,8 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
     if (method == "audio.stop") {
         stopDecoder();
         path_.clear();
+        inputPath_.clear();
+        quality_.clear();
         duration_ = 0;
         start_ = 0;
         frames_.store(0);
@@ -356,11 +360,18 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         return snapshot();
     }
     if (method == "audio.load" || method == "audio.play") {
-        const auto file = fs::weakly_canonical(path(args.at("path")));
-        localFile(file);
+        const auto requested = args.at("path").get<std::string>();
+        auto input = requested;
+        if (!loopbackStream(requested)) {
+            const auto file = fs::weakly_canonical(path(requested));
+            localFile(file);
+            input = utf8(file);
+        }
         stopDecoder();
         session_ = loadSession;
-        path_ = utf8(file);
+        inputPath_ = input;
+        path_ = args.value("identity", inputPath_);
+        quality_ = args.value("quality", "");
         duration_ = args.value("duration", 0.0);
         state_ = "paused";
         if (systemMedia_ && args.contains("metadata")) {
@@ -370,7 +381,7 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
                 emit_("smtc:error", {{"message", error.what()}});
             }
         }
-        startDecoder(0);
+        startDecoder(args.value("position", 0.0));
         waitForInitialBuffer();
         if (ma_pcm_rb_available_read(&ring_) == 0) {
             stopDecoder();

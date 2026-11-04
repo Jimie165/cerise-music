@@ -1,5 +1,6 @@
 import type { FileDialogOptions, LocalEvent, LocalMethod } from '@shared/local-api.js';
 import type { CoreProbe, CoreResult } from '@shared/playback.js';
+import type { OnlineApi } from '@shared/online-api.js';
 
 export interface Rectangle {
   x: number;
@@ -9,6 +10,7 @@ export interface Rectangle {
 }
 
 export interface DesktopApi {
+  readonly online: OnlineApi;
   readonly local: {
     invoke: (method: LocalMethod, args: Record<string, unknown>) => Promise<unknown>;
     openDialog: (options: FileDialogOptions) => Promise<string | string[] | null>;

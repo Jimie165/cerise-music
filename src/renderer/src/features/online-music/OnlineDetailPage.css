@@ -7,7 +7,7 @@
 }
 .online-detail-content {
   min-width: 0;
-  padding: 120px clamp(20px, 4%, 56px) 128px;
+  padding: 64px clamp(20px, 4%, 56px) 128px;
 }
 .online-detail-content:has(.horizontal-shelf) {
   padding-inline: clamp(40px, 4%, 56px);
@@ -152,6 +152,25 @@
 }
 .online-artist-overview-no-release {
   grid-template-columns: minmax(0, 1fr);
+}
+/* Beside the latest release, top songs scroll only within their own column: they fade
+   out across the column gap instead of sliding over the release, which stays put. */
+@container content-width (min-width: 860px) {
+  .online-artist-overview:not(.online-artist-overview-no-release)
+    .online-artist-top
+    .horizontal-shelf {
+    --shelf-bleed: 28px;
+  }
+  .online-artist-overview:not(.online-artist-overview-no-release)
+    .online-artist-top
+    .horizontal-shelf-viewport {
+    mask-image: linear-gradient(to right, transparent, #000 var(--shelf-bleed));
+  }
+  .online-artist-overview:not(.online-artist-overview-no-release)
+    .online-artist-top
+    .horizontal-shelf-previous {
+    left: 0;
+  }
 }
 .online-artist-overview h2,
 .online-artist-albums h2 {

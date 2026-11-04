@@ -1,19 +1,6 @@
-export interface OnlineLyricsCandidate {
-  provider: string;
-  id: string;
-  numeric_id?: string | null;
-  title: string;
-  artist: string;
-  album: string;
-  duration_ms: number;
-}
-
-export interface OnlineLyricsPayload {
-  content: string;
-  format: string;
-  translation: string | null;
-  romanization: string | null;
-}
+import { invokeLocal } from '@/services/localService';
+import type { OnlineLyricsCandidate, OnlineLyricsPayload } from '@shared/online-api';
+export type { OnlineLyricsCandidate, OnlineLyricsPayload } from '@shared/online-api';
 
 export const lyricsProviders = [
   ['all', '全部来源'],
@@ -36,20 +23,10 @@ export function orderedLyricsProviders(order: readonly string[]) {
 }
 
 export const onlineLyricsService = {
-  saveIfMissing: (_id: number, _path: string, _lyrics: string): Promise<boolean> =>
-    Promise.resolve(false),
-
-  search: (
-    _keyword: string,
-    _provider: string,
-  ): Promise<{ candidates: OnlineLyricsCandidate[]; errors: string[] }> =>
-    Promise.resolve({ candidates: [], errors: [] }),
-
-  fetch: (_candidate: OnlineLyricsCandidate): Promise<OnlineLyricsPayload> =>
-    Promise.resolve({
-      content: '',
-      format: 'lrc',
-      translation: null,
-      romanization: null,
-    }),
+  saveIfMissing: (id: number, path: string, lyrics: string): Promise<boolean> =>
+    invokeLocal('lyrics.saveIfMissing', { id, path, lyrics }),
+  search: (keyword: string, provider: string) =>
+    window.cerise.online.searchLyrics(keyword, provider),
+  fetch: (candidate: OnlineLyricsCandidate): Promise<OnlineLyricsPayload> =>
+    window.cerise.online.fetchLyrics(candidate),
 };

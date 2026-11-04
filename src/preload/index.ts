@@ -3,6 +3,22 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { DesktopApi, Rectangle } from '@shared/desktop-api.js';
 
 const api = {
+  online: {
+    catalog: (method, provider, value, page) =>
+      ipcRenderer.invoke('online:catalog', method, provider, value, page),
+    allTracks: (provider, id, expectedCount) =>
+      ipcRenderer.invoke('online:all-tracks', provider, id, expectedCount),
+    prefetch: (track, quality) => ipcRenderer.invoke('online:prefetch', track, quality),
+    cover: (url, cacheOnly) => ipcRenderer.invoke('online:cover', url, cacheOnly),
+    searchLyrics: (keyword, provider) =>
+      ipcRenderer.invoke('online:search-lyrics', keyword, provider),
+    fetchLyrics: (candidate) => ipcRenderer.invoke('online:fetch-lyrics', candidate),
+    accounts: () => ipcRenderer.invoke('online:accounts'),
+    login: (provider, web) => ipcRenderer.invoke('online:login', provider, web),
+    checkLogin: (provider, key) => ipcRenderer.invoke('online:check-login', provider, key),
+    cancelLogin: (provider, key) => ipcRenderer.invoke('online:cancel-login', provider, key),
+    disconnect: (provider) => ipcRenderer.invoke('online:disconnect', provider),
+  },
   local: {
     invoke: (method: LocalMethod, args: Record<string, unknown>) =>
       ipcRenderer.invoke('local:invoke', method, args),

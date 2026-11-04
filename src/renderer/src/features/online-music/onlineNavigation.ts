@@ -2,12 +2,12 @@ import { toast } from 'react-hot-toast';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import type {
   OnlineDetailTarget,
+  OnlinePlaylist,
   OnlineTrack,
   MusicProvider,
   OnlineSearchSection,
 } from '@/features/online-music/types';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
-import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 
 export function isOnlineDetailTarget(data: unknown): data is OnlineDetailTarget {
   return (
@@ -23,21 +23,16 @@ export function isOnlineDetailTarget(data: unknown): data is OnlineDetailTarget 
 }
 
 export function openOnlineDetail(kind: 'album' | 'artist', target: OnlineDetailTarget) {
-  const navigation = useNavigationStore.getState();
-  if (navigation.currentPage !== 'online-music') navigation.navigate('online-music');
-  useOnlineMusicSettings.getState().setProvider(target.provider);
   useNavigationStore.getState().push({
     type: kind === 'album' ? 'online_album_detail' : 'online_artist_detail',
     data: target,
   });
 }
 
-export function openOnlinePlaylist(target: OnlineDetailTarget) {
-  const navigation = useNavigationStore.getState();
-  if (navigation.currentPage !== 'online-music') navigation.navigate('online-music');
-  else navigation.reset();
-  useOnlineMusicSettings.getState().setProvider(target.provider);
-  useNavigationStore.getState().setOnlinePlaylistTarget(target);
+export type OnlinePlaylistTarget = OnlineDetailTarget & { playlist?: OnlinePlaylist };
+
+export function openOnlinePlaylist(target: OnlinePlaylistTarget) {
+  useNavigationStore.getState().push({ type: 'online_playlist_detail', data: target });
 }
 
 export function openOnlineArtistCollection(target: OnlineDetailTarget, tab: 'songs' | 'albums') {
@@ -52,17 +47,6 @@ export function openOnlineSearchCollection(
   useNavigationStore
     .getState()
     .push({ type: 'online_search_detail', data: { provider, id: query, name: query }, tab });
-}
-
-export function goBackOnlineDetail(): boolean {
-  const navigation = useNavigationStore.getState();
-  if (
-    navigation.currentPage !== 'online-music' ||
-    !navigation.activeOverlay?.type.startsWith('online_')
-  )
-    return false;
-  navigation.pop();
-  return true;
 }
 
 export async function openOnlineTrackDetail(

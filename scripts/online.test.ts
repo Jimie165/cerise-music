@@ -1,0 +1,635 @@
+import type * as StreamModule from '@main/online/stream.js';
+import type * as ArtworkModule from '@main/online/artwork.js';
+import { get } from 'node:http';
+import type * as AudioModule from '@main/online/audio.js';
+import type { Json } from '@main/online/http.js';
+import type * as CatalogModule from '@main/online/catalog.js';
+import type { OnlinePage, OnlineTrack, OnlinePlaylist } from '@shared/music-catalog.js';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { registerHooks } from 'node:module';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { deflateSync } from 'node:zlib';
+import type * as Lyrics from '@main/online/lyrics.js';
+import type * as Http from '@main/online/http.js';
+import type * as Platforms from '@main/online/platforms.js';
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier.startsWith('@main/'))
+      return {
+        url: pathToFileURL(resolve('src/main', specifier.slice(6).replace(/\.js$/, '.ts'))).href,
+        shortCircuit: true,
+      };
+    return next(specifier, context);
+  },
+});
+const lyrics = (await import(
+  pathToFileURL(resolve('src/main/online/lyrics.ts')).href
+)) as typeof Lyrics;
+const http = (await import(pathToFileURL(resolve('src/main/online/http.ts')).href)) as typeof Http;
+const platforms = (await import(
+  pathToFileURL(resolve('src/main/online/platforms.ts')).href
+)) as typeof Platforms;
+const reply = (data: unknown): Promise<Response> => Promise.resolve(Response.json(data));
+const textReply = (data: string, init?: ResponseInit): Promise<Response> =>
+  Promise.resolve(new Response(data, init));
+const candidate = {
+  provider: 'netease',
+  id: '123',
+  title: 'Song',
+  artist: 'Artist',
+  album: 'Album',
+  duration_ms: 1000,
+};
+await test('lyrics reject invalid input before making requests', async () => {
+  await assert.rejects(lyrics.searchLyrics('', 'all'));
+  await assert.rejects(lyrics.searchLyrics('Song', 'unknown'));
+  await assert.rejects(lyrics.fetchLyrics({ ...candidate, id: '../secret' }));
+  await assert.rejects(lyrics.fetchLyrics({ ...candidate, provider: 'unknown' }));
+});
+await test('one failed lyrics source does not hide other results', async (t) => {
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const endpoint = input instanceof Request ? input.url : String(input);
+    if (endpoint.includes('music.163.com'))
+      return reply({
+        code: 200,
+        result: {
+          songs: [
+            {
+              id: 123,
+              name: 'Song',
+              artists: [{ name: 'Artist' }],
+              album: { name: 'Album' },
+              duration: 1000,
+            },
+          ],
+        },
+      });
+    return textReply('Unavailable', { status: 503 });
+  });
+  const result = await lyrics.searchLyrics('Song', 'all');
+  assert.deepEqual(result.candidates, [{ ...candidate, numeric_id: null }]);
+  assert.equal(result.errors.length, 4);
+});
+await test('AMLL normalization matches punctuation and ranks exact titles', async (t) => {
+  t.mock.method(globalThis, 'fetch', () =>
+    textReply(
+      [
+        {
+          rawLyricFile: '1.ttml',
+          metadata: [
+            ['musicName', ['Idol']],
+            ['artists', ['YOASOBI']],
+            ['album', ['Album']],
+          ],
+        },
+        {
+          rawLyricFile: '2.ttml',
+          metadata: [
+            ['musicName', ['Unrelated']],
+            ['artists', ['Someone']],
+          ],
+        },
+      ]
+        .map((v) => JSON.stringify(v))
+        .join('\n'),
+    ),
+  );
+  const result = await lyrics.searchLyrics('Idol / YOASOBI', 'amll');
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.candidates[0]?.id, '1.ttml');
+});
+await test('YRC lyrics retain translation and romanization', async (t) => {
+  t.mock.method(globalThis, 'fetch', () =>
+    reply({
+      yrc: { lyric: '[0,1000](0,1000,0)Hello' },
+      tlyric: { lyric: '[00:00]你好' },
+      romalrc: { lyric: '[00:00]hello' },
+    }),
+  );
+  const value = await lyrics.fetchLyrics(candidate);
+  assert.equal(value.format, 'yrc');
+  assert.equal(value.translation, '[00:00]你好');
+  assert.equal(value.romanization, '[00:00]hello');
+});
+await test('KRC uses the XOR key and zlib decoder', async (t) => {
+  const text = '[0,1000]<0,1000,0>Hello';
+  const key = [64, 71, 97, 119, 94, 50, 116, 71, 81, 54, 49, 45, 206, 210, 110, 105];
+  const encoded = Buffer.concat([
+    Buffer.from('krc1'),
+    deflateSync(text).map((byte, index) => byte ^ key[index % 16]!),
+  ]).toString('base64');
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) =>
+    reply(
+      (input instanceof Request ? input.url : String(input)).includes('/search')
+        ? { candidates: [{ id: '1', accesskey: 'key' }] }
+        : { content: encoded },
+    ),
+  );
+  const value = await lyrics.fetchLyrics({ ...candidate, provider: 'kugou' });
+  assert.equal(value.format, 'krc');
+  assert.equal(value.content, text);
+});
+await test('cookie merging keeps values containing equals and ignores cookie attributes', () => {
+  const raw = http.mergeCookies(
+    'NMTID=previous; MUSIC_U=old',
+    ['MUSIC_U=new==; Path=/; HttpOnly'],
+    { cookie: '__csrf=csrf; Path=/; Domain=music.163.com' },
+  );
+  assert.equal(http.cookie(raw, 'MUSIC_U'), 'new==');
+  assert.equal(http.cookie(raw, 'NMTID'), 'previous');
+  assert.equal(http.cookie(raw, '__csrf'), 'csrf');
+  assert.equal(http.cookie(raw, 'Path'), '');
+});
+await test('QQ account requires music authorization and respects WeChat login identity', () => {
+  const c = { cookie: 'uin=o123; p_skey=web-only', user_id: '', nickname: '', device_id: 'device' };
+  assert.equal(platforms.qqAccount(c), null);
+  const account = platforms.qqAccount({
+    ...c,
+    cookie: 'uin=o123; wxuin=456; login_type=2; qm_keyst=secret',
+  });
+  assert.equal(account?.user_id, '456');
+  assert.ok(account?.nickname);
+});
+await test('QQ rate limits remain distinct from account expiry', async (t) => {
+  const c = { cookie: 'qm_keyst=secret', user_id: '123', nickname: 'name', device_id: 'device' };
+  const mock = t.mock.method(globalThis, 'fetch', () => reply({ code: 2001 }));
+  await assert.rejects(platforms.valid('qq', c), /暂时无法确认/);
+  mock.mock.mockImplementation(() => reply({ code: 104401 }));
+  assert.equal(await platforms.valid('qq', c), false);
+});
+await test('incomplete Netease account responses are not treated as expired sessions', async (t) => {
+  const c = { cookie: 'MUSIC_U=secret', user_id: '123', nickname: 'name', device_id: 'device' };
+  const mock = t.mock.method(globalThis, 'fetch', () => reply({ code: 200 }));
+  await assert.rejects(platforms.valid('netease', c), /暂时无法确认/);
+  mock.mock.mockImplementation(() => reply({ code: 200, account: null, profile: null }));
+  assert.equal(await platforms.valid('netease', c), false);
+});
+const catalogModule = (await import(
+  pathToFileURL(resolve('src/main/online/catalog.ts')).href
+)) as typeof CatalogModule;
+await test('catalog searches send requests and normalize results for all three providers', async (t) => {
+  const c = { cookie: '', user_id: '', nickname: '', device_id: 'device' };
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const endpoint = input instanceof Request ? input.url : String(input);
+    if (endpoint.includes('163.com'))
+      return reply({
+        code: 200,
+        result: {
+          songs: [
+            {
+              id: 1,
+              name: 'Song',
+              ar: [{ id: 2, name: 'Artist' }],
+              al: { id: 3, name: 'Album' },
+              dt: 1000,
+            },
+          ],
+          songCount: 31,
+        },
+      });
+    if (endpoint.includes('qq.com'))
+      return reply({
+        code: 0,
+        req_0: {
+          code: 0,
+          data: {
+            body: {
+              song: {
+                list: [
+                  {
+                    mid: 'song',
+                    title: 'Song',
+                    singer: [{ mid: 'artist', name: 'Artist' }],
+                    album: { mid: 'album', name: 'Album' },
+                    interval: 1,
+                  },
+                ],
+              },
+            },
+            meta: { sum: 31, nextpage: 2 },
+          },
+        },
+      });
+    return reply({
+      status: 1,
+      error_code: 0,
+      data: {
+        lists: [
+          { Hash: 'hash', SongName: 'Song', SingerName: 'Artist', AlbumID: 'album', Duration: 1 },
+        ],
+        total: 31,
+      },
+    });
+  });
+  for (const provider of ['qq', 'netease', 'kugou'] as const) {
+    const result = (await catalogModule.catalog(
+      'search',
+      provider,
+      'Song',
+      1,
+      c,
+    )) as OnlinePage<OnlineTrack>;
+    assert.equal(result.items[0]?.title, 'Song');
+    assert.equal(result.has_more, true);
+  }
+});
+await test('QQ owned playlists preserve favorite directory IDs and stored credentials', async (t) => {
+  const c = { cookie: 'qm_keyst=private', user_id: '123', nickname: 'name', device_id: 'device' };
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+    assert.equal(new Headers(init?.headers).get('Cookie'), c.cookie);
+    const endpoint = input instanceof Request ? input.url : String(input);
+    return endpoint.includes('musicu.fcg')
+      ? reply({
+          code: 0,
+          req_0: {
+            code: 0,
+            data: { v_playlist: [{ dirId: 201, dirName: '我喜欢', songNum: 42 }] },
+          },
+        })
+      : reply({ code: 0, data: { cdlist: [] } });
+  });
+  const result = (await catalogModule.catalog(
+    'playlists',
+    'qq',
+    '',
+    1,
+    c,
+  )) as OnlinePage<OnlinePlaylist>;
+  assert.equal(result.items[0]?.id, 'dir:201');
+  assert.equal(result.items[0]?.count, 42);
+});
+await test('catalog rejects failed responses instead of returning successful empty data', async (t) => {
+  t.mock.method(globalThis, 'fetch', () => reply({ code: 301 }));
+  await assert.rejects(
+    catalogModule.catalog('search', 'netease', 'Song', 1, {
+      cookie: '',
+      user_id: '',
+      nickname: '',
+      device_id: 'device',
+    }),
+    /301/,
+  );
+  await assert.rejects(
+    catalogModule.catalog('playlists', 'qq', '', 1, {
+      cookie: '',
+      user_id: '',
+      nickname: '',
+      device_id: 'device',
+    }),
+    /请先连接账号/,
+  );
+});
+await test('QQ playlist details send numeric IDs and preserve pagination', async (t) => {
+  const c = { cookie: 'qm_keyst=private', user_id: '123', nickname: 'name', device_id: 'device' };
+  const params: Json[] = [];
+  t.mock.method(globalThis, 'fetch', (_input: string | URL | Request, init?: RequestInit) => {
+    assert.equal(typeof init?.body, 'string');
+    const body = JSON.parse(init!.body as string) as Json;
+    params.push(http.field(body, 'req_0', 'param'));
+    assert.equal(new Headers(init?.headers).get('Cookie'), c.cookie);
+    return reply({
+      code: 0,
+      req_0: {
+        code: 0,
+        data: { songlist: [{ mid: 'song', title: 'Song', interval: 1 }], total_song_num: 101 },
+      },
+    });
+  });
+  const ordinary = (await catalogModule.catalog(
+    'tracks',
+    'qq',
+    '9209322001',
+    2,
+    c,
+  )) as OnlinePage<OnlineTrack>;
+  const liked = (await catalogModule.catalog(
+    'tracks',
+    'qq',
+    'dir:201',
+    1,
+    c,
+  )) as OnlinePage<OnlineTrack>;
+  assert.equal(http.field(params[0]!, 'disstid'), 9209322001);
+  assert.equal(http.field(params[0]!, 'dirid'), 0);
+  assert.equal(http.field(params[0]!, 'song_begin'), 50);
+  assert.equal(http.field(params[1]!, 'disstid'), 0);
+  assert.equal(http.field(params[1]!, 'dirid'), 201);
+  assert.equal(ordinary.has_more, true);
+  assert.equal(liked.items[0]?.id, 'song');
+});
+await test('QQ playlist IDs reject invalid and unsafe values before requesting', async (t) => {
+  const mock = t.mock.method(globalThis, 'fetch', () => reply({}));
+  const c = { cookie: '', user_id: '', nickname: '', device_id: 'device' };
+  for (const id of ['abc', '0', '-1', '1e3', '9007199254740993', 'dir:bad', 'dir:0']) {
+    await assert.rejects(catalogModule.catalog('tracks', 'qq', id, 1, c), /无效的 QQ 歌单标识/);
+  }
+  await assert.rejects(catalogModule.catalog('tracks', 'qq', 'dir:201', 1, c), /请先连接/);
+  assert.equal(mock.mock.callCount(), 0);
+});
+const audioModule = (await import(
+  pathToFileURL(resolve('src/main/online/audio.ts')).href
+)) as typeof AudioModule;
+await test('online audio resolves QQ media filenames and probes the selected address', async (t) => {
+  const c = { cookie: '', user_id: '', nickname: '', device_id: 'device' };
+  const song = {
+    provider: 'qq',
+    id: 'song',
+    media_id: 'media',
+    album_id: 'album',
+    title: 'Song',
+    artist: 'Artist',
+    album: 'Album',
+    cover: '',
+    duration: 10,
+  } as OnlineTrack;
+  t.mock.method(globalThis, 'fetch', (_input: string | URL | Request, init?: RequestInit) => {
+    if (!init?.body) return Promise.resolve(new Response(new Uint8Array([1]), { status: 206 }));
+    const body = JSON.parse(init.body as string) as Json;
+    const param = http.field(body, 'req_0', 'param');
+    assert.ok(http.list(http.field(param, 'filename')).includes('M500media.mp3'));
+    return reply({
+      code: 0,
+      req_0: {
+        code: 0,
+        data: {
+          sip: ['https://stream.qqmusic.qq.com/'],
+          midurlinfo: [{ result: 0, purl: 'audio.mp3' }],
+        },
+      },
+    });
+  });
+  assert.equal(
+    (await audioModule.resolveAudio(song, 'standard', c)).url,
+    'https://stream.qqmusic.qq.com/audio.mp3',
+  );
+});
+await test('online audio refuses trial-only tracks and unsafe track IDs', async (t) => {
+  const c = { cookie: '', user_id: '', nickname: '', device_id: 'device' };
+  const song = {
+    provider: 'netease',
+    id: '123',
+    media_id: '',
+    album_id: '',
+    title: 'Song',
+    artist: 'Artist',
+    album: 'Album',
+    cover: '',
+    duration: 10,
+  } as OnlineTrack;
+  t.mock.method(globalThis, 'fetch', () =>
+    reply({
+      code: 200,
+      data: [
+        { code: 200, url: 'https://example.com/trial.mp3', freeTrialInfo: { start: 0, end: 30 } },
+      ],
+    }),
+  );
+  await assert.rejects(audioModule.resolveAudio(song, 'standard', c), /完整音频/);
+  await assert.rejects(audioModule.resolveAudio({ ...song, id: '../123' }, 'standard', c), /无效/);
+});
+const streamModule = (await import(
+  pathToFileURL(resolve('src/main/online/stream.ts')).href
+)) as typeof StreamModule;
+const artworkModule = (await import(
+  pathToFileURL(resolve('src/main/online/artwork.ts')).href
+)) as typeof ArtworkModule;
+/** Reads the loopback proxy with node:http, since the global fetch is mocked for the platform. */
+function loopback(
+  url: string,
+  range?: string,
+): Promise<{ status: number; headers: Record<string, unknown>; body: Buffer }> {
+  return new Promise((done, fail) => {
+    get(url, { headers: range ? { Range: range } : {} }, (response) => {
+      const parts: Buffer[] = [];
+      response.on('data', (part: Buffer) => parts.push(part));
+      response.on('end', () =>
+        done({
+          status: response.statusCode ?? 0,
+          headers: response.headers,
+          body: Buffer.concat(parts),
+        }),
+      );
+      response.on('error', fail);
+    }).on('error', fail);
+  });
+}
+function rangedPlatform(t: TestContext, bytes: Buffer) {
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+    const endpoint = input instanceof Request ? input.url : String(input);
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get('Accept-Encoding'), 'identity');
+    const range = headers.get('Range')!;
+    if (endpoint.includes('expired')) return Promise.resolve(new Response(null, { status: 404 }));
+    const start = Number(/^bytes=(\d+)-/.exec(range)![1]);
+    const end = Math.min(start + 512 * 1024, bytes.length);
+    return Promise.resolve(
+      new Response(bytes.subarray(start, end), {
+        status: 206,
+        headers: { 'Content-Range': `bytes ${start}-${end - 1}/${bytes.length}` },
+      }),
+    );
+  });
+}
+await test('QQ skips a 404 high-quality URL and reports the readable bitrate', async (t) => {
+  const song = {
+    provider: 'qq',
+    id: 'song',
+    media_id: 'media',
+    album_id: 'album',
+    title: 'Song',
+    artist: 'Artist',
+    album: 'Album',
+    cover: '',
+    duration: 10,
+  } as OnlineTrack;
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+    if (init?.body)
+      return reply({
+        code: 0,
+        req_0: {
+          code: 0,
+          data: {
+            sip: ['https://stream.test/'],
+            midurlinfo: [
+              { result: 0, filename: 'M800media.mp3', purl: 'missing.mp3' },
+              { result: 0, filename: 'M500media.mp3', purl: 'available.mp3' },
+            ],
+          },
+        },
+      });
+    const endpoint = input instanceof Request ? input.url : String(input);
+    return Promise.resolve(
+      new Response(new Uint8Array([1]), { status: endpoint.includes('missing') ? 404 : 206 }),
+    );
+  });
+  const spec = await audioModule.resolveAudio(song, 'high', {
+    cookie: '',
+    user_id: '',
+    nickname: '',
+    device_id: 'device',
+  });
+  assert.equal(spec.url, 'https://stream.test/available.mp3');
+  assert.equal(spec.quality, 'MP3 · 128 kbps');
+});
+await test('audio stream refreshes expired URLs and serves arbitrary ranges over loopback', async (t) => {
+  const bytes = Buffer.alloc(512 * 1024 * 3 + 17);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
+  rangedPlatform(t, bytes);
+  let resolves = 0;
+  const refresh = () => {
+    resolves++;
+    return Promise.resolve({
+      url: 'https://test/fresh',
+      referer: 'https://y.qq.com/',
+      quality: 'FLAC',
+    });
+  };
+  const stream = await new streamModule.AudioStream(
+    { url: 'https://test/expired', referer: 'https://y.qq.com/', quality: 'FLAC' },
+    refresh,
+  ).open();
+  assert.equal(resolves, 1);
+  assert.equal(stream.size, bytes.length);
+  const server = await streamModule.StreamServer.start();
+  t.after(() => server.close());
+  const url = server.register(stream);
+  const full = await loopback(url);
+  assert.equal(full.status, 200);
+  assert.deepEqual(full.body, bytes);
+  const tail = await loopback(url, `bytes=${bytes.length - 40}-`);
+  assert.equal(tail.status, 206);
+  assert.equal(
+    tail.headers['content-range'],
+    `bytes ${bytes.length - 40}-${bytes.length - 1}/${bytes.length}`,
+  );
+  assert.deepEqual(tail.body, bytes.subarray(bytes.length - 40));
+  const middle = await loopback(url, 'bytes=524280-524300');
+  assert.deepEqual(middle.body, bytes.subarray(524280, 524301));
+  assert.equal((await loopback(url, `bytes=${bytes.length}-`)).status, 416);
+  server.release(url);
+  assert.equal((await loopback(url)).status, 404);
+});
+await test('audio stream rejects truncated or resized resources', async (t) => {
+  t.mock.method(globalThis, 'fetch', () =>
+    Promise.resolve(
+      new Response(new Uint8Array([1]), {
+        status: 206,
+        headers: { 'Content-Range': 'bytes 0-9/10' },
+      }),
+    ),
+  );
+  const spec = { url: 'https://test/audio', referer: '' };
+  await assert.rejects(
+    new streamModule.AudioStream(spec, () => Promise.resolve(spec)).open(),
+    /不完整/,
+  );
+});
+await test('prefetched streams are consumed once and discarded after invalidation', () => {
+  const stream = () =>
+    new streamModule.AudioStream({ url: 'https://test/a', referer: '' }, () =>
+      Promise.resolve({ url: 'https://test/a', referer: '' }),
+    );
+  const slot = new streamModule.PrefetchSlot();
+  const old = slot.begin('song:high');
+  const current = slot.begin('song:hires');
+  slot.finish(old, stream());
+  assert.equal(slot.take('song:high'), null);
+  const revision = slot.begin('song:high');
+  slot.finish(revision, stream());
+  assert.ok(slot.take('song:high'));
+  assert.equal(slot.take('song:high'), null);
+  slot.finish(current, stream());
+  assert.equal(slot.take('song:hires'), null);
+});
+await test('cover sources only accept platform CDNs and pick their referer', () => {
+  const qq = artworkModule.coverSource('//y.gtimg.cn/cover.jpg');
+  assert.equal(qq.url.href, 'https://y.gtimg.cn/cover.jpg');
+  assert.equal(qq.referer, 'https://y.qq.com/');
+  assert.equal(
+    artworkModule.coverSource('https://p1.music.126.net/x').referer,
+    'https://music.163.com/',
+  );
+  assert.equal(
+    artworkModule.coverSource('https://imge.kugou.com/x').referer,
+    'https://www.kugou.com/',
+  );
+  assert.throws(() => artworkModule.coverSource('https://y.qq.com.evil.example/x'));
+  assert.throws(() => artworkModule.coverSource('file:///x.jpg'));
+});
+await test('playlist pages load in bounded parallel batches without partial results', async () => {
+  let active = 0;
+  let peak = 0;
+  const track = (id: number) => ({ provider: 'qq', id: String(id) }) as OnlineTrack;
+  const result = await catalogModule.collectPlaylistPages(async (page) => {
+    peak = Math.max(peak, ++active);
+    await new Promise((done) => setTimeout(done, 8 - page));
+    active--;
+    return { items: [track(page)], has_more: page < 7 };
+  }, 350);
+  assert.deepEqual(
+    result.map((x) => x.id),
+    ['1', '2', '3', '4', '5', '6', '7'],
+  );
+  assert.ok(peak <= 3);
+  await assert.rejects(
+    catalogModule.collectPlaylistPages((page) =>
+      page === 3
+        ? Promise.reject(new Error('page 3 failed'))
+        : Promise.resolve({ items: [track(page)], has_more: true }),
+    ),
+    /page 3 failed/,
+  );
+  await assert.rejects(
+    catalogModule.collectPlaylistPages(() => Promise.resolve({ items: [], has_more: true })),
+    /分页/,
+  );
+});
+await test('Kugou Hi-Res uses its distinct resource hash and actual format', async (t) => {
+  const hash = '1234567890abcdef1234567890abcdef';
+  const song = {
+    provider: 'kugou',
+    id: 'abcdef1234567890abcdef1234567890',
+    media_id: '12',
+    album_id: '34',
+    title: 'Song',
+    artist: 'Artist',
+    album: 'Album',
+    cover: '',
+    duration: 10,
+  } as OnlineTrack;
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const address = new URL(input instanceof Request ? input.url : String(input));
+    if (address.pathname === '/v2/get_res_privilege/lite')
+      return reply({
+        data: [
+          {
+            relate_goods: [
+              { level: 5, quality: 'flac', hash: 'other' },
+              { level: 6, quality: 'high', hash },
+            ],
+          },
+        ],
+      });
+    assert.equal(address.searchParams.get('hash'), hash);
+    assert.equal(address.searchParams.get('quality'), 'high');
+    return reply({
+      data: {
+        url: ['https://test/hires.flac'],
+        extName: 'flac',
+        hash,
+        is_trial: 0,
+        timeLength: 10,
+      },
+    });
+  });
+  const spec = await audioModule.resolveAudio(song, 'hires', {
+    cookie: '',
+    user_id: '',
+    nickname: '',
+    device_id: 'device',
+  });
+  assert.equal(spec.quality, '高解析度无损 · FLAC');
+});

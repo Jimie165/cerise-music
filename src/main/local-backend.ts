@@ -1,3 +1,8 @@
+import type { OnlineAccounts } from '@main/online/accounts.js';
+import { AudioStream, PrefetchSlot, StreamServer } from '@main/online/stream.js';
+import { cacheCover } from '@main/online/artwork.js';
+import type { OnlineTrack, OnlineQuality, OnlineAudioDetails } from '@shared/music-catalog.js';
+import { resolveAudio } from '@main/online/audio.js';
 import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron';
 import { watch } from 'node:fs';
 import type { FSWatcher } from 'node:fs';
@@ -25,8 +30,9 @@ const images = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp']);
 export interface LocalBackend {
   close(): Promise<void>;
 }
-export async function setupLocalBackend(): Promise<LocalBackend> {
-  const data = join(app.getPath('userData'), 'local-music');
+export const localDataDirectory = (): string => join(app.getPath('userData'), 'local-music');
+export async function setupLocalBackend(accounts: OnlineAccounts): Promise<LocalBackend> {
+  const data = localDataDirectory();
   await mkdir(data, { recursive: true });
   const dataRoot = await realpath(data);
   const selected = new Set<string>();
@@ -62,6 +68,7 @@ export async function setupLocalBackend(): Promise<LocalBackend> {
           .then(async () => {
             if (closed) return;
             await core.close();
+
             await copyFile(built, executable);
             core = createCore();
             console.log('[local-core] restarted with the rebuilt binary');
@@ -71,6 +78,25 @@ export async function setupLocalBackend(): Promise<LocalBackend> {
       }, 500);
     });
   }
+  const streams = await StreamServer.start();
+  const prefetched = new PrefetchSlot();
+  // The loopback address the native player currently reads; released once playback moves on.
+  let currentStream: { identity: string; url: string } | null = null;
+  let loadingSession = 0;
+  const identity = (track: OnlineTrack) => `online://${track.provider}/${track.id}`;
+  const openStream = async (track: OnlineTrack, quality: OnlineQuality) => {
+    const credentials = await accounts.catalogCredentials(track.provider);
+    const resolve = () => resolveAudio(track, quality, credentials);
+    return new AudioStream(await resolve(), resolve).open();
+  };
+  const releaseCurrent = () => {
+    streams.release(currentStream?.url);
+    currentStream = null;
+  };
+  const coverFile = async (url: string): Promise<string | null> => {
+    const result = await cacheCover(data, url, false).catch(() => null);
+    return result && 'path' in result ? join(data, result.path) : null;
+  };
   const allowed = new Set<string>(LOCAL_METHODS);
   const sender = (event: Electron.IpcMainInvokeEvent) => {
     if (event.senderFrame !== event.sender.mainFrame) throw new Error('Untrusted frame');
@@ -78,6 +104,17 @@ export async function setupLocalBackend(): Promise<LocalBackend> {
     if (!window) throw new Error('Unknown desktop window');
     return window;
   };
+  ipcMain.handle('online:prefetch', async (event, track: OnlineTrack | null, quality: unknown) => {
+    sender(event);
+    const revision = prefetched.begin(track ? `${identity(track)}:${String(quality)}` : null);
+    if (!track) return;
+    prefetched.finish(revision, await openStream(track, quality as OnlineQuality));
+  });
+  ipcMain.handle('online:cover', (event, url: unknown, cacheOnly: unknown) => {
+    sender(event);
+    if (typeof url !== 'string' || url.length > 2048) throw new Error('无效封面地址');
+    return cacheCover(data, url, cacheOnly === true);
+  });
   ipcMain.handle('local:invoke', async (event, method: string, args: Record<string, unknown>) => {
     sender(event);
     if (!allowed.has(method) || typeof args !== 'object' || args === null || Array.isArray(args))
@@ -85,6 +122,106 @@ export async function setupLocalBackend(): Promise<LocalBackend> {
     if (method === 'file.readText' || method === 'library.importLegacy') {
       if (typeof args['path'] !== 'string' || !selected.has(await realpath(args['path'])))
         throw new Error('Choose this file using the file dialog first');
+    }
+    if (method === 'audio.beginLoad') {
+      loadingSession = (await core.invoke(method, args)) as number;
+      return loadingSession;
+    }
+    if (method === 'audio.stop' || method === 'audio.load' || method === 'audio.play') {
+      // Loopback stream addresses are issued only by audio.online below.
+      if (typeof args['path'] === 'string' && args['path'].includes('://'))
+        throw new Error('Invalid local audio path');
+      try {
+        return await core.invoke(method, args);
+      } finally {
+        // The native player no longer reads the previous online stream.
+        releaseCurrent();
+      }
+    }
+    if (method === 'audio.details') {
+      const track = args['track'] as OnlineTrack;
+      const current = currentStream?.identity === identity(track) ? currentStream.url : null;
+      const url =
+        current ?? streams.register(await openStream(track, args['quality'] as OnlineQuality));
+      try {
+        const info = (await core.invoke('stream.details', { url })) as OnlineAudioDetails;
+        return {
+          ...info,
+          size: info.size || streams.stream(url)!.size,
+          duration: info.duration || track.duration,
+          quality: streams.stream(url)!.quality,
+          bit_depth: info.bit_depth || null,
+        };
+      } finally {
+        if (!current) streams.release(url);
+      }
+    }
+    if (method === 'audio.online') {
+      const track = args['track'] as OnlineTrack;
+      const quality = args['quality'] as OnlineQuality;
+      const session = args['session'];
+      const key = identity(track);
+      if (session !== loadingSession || !session) throw new Error('音频加载请求已被替代');
+      const cover = track.cover ? coverFile(track.cover) : Promise.resolve(null);
+      const cached = args['preserveState'] === true ? null : prefetched.take(`${key}:${quality}`);
+      let stream: AudioStream;
+      try {
+        stream = cached ?? (await openStream(track, quality));
+      } catch (error) {
+        if (session !== loadingSession) throw new Error('音频加载请求已被替代', { cause: error });
+        throw error;
+      }
+      if (session !== loadingSession) {
+        stream.close();
+        throw new Error('音频加载请求已被替代');
+      }
+      let position = 0;
+      let autoplay = args['autoplay'] === true;
+      if (args['preserveState'] === true) {
+        const snapshot = (await core.invoke('audio.snapshot')) as {
+          session_id: number;
+          path: string;
+          position: number;
+          status: string;
+        };
+        if (snapshot.session_id !== session || snapshot.path !== key) {
+          stream.close();
+          throw new Error('音频加载请求已被替代');
+        }
+        position = snapshot.position;
+        autoplay = snapshot.status === 'playing';
+      }
+      const metadata = args['metadata'] as Record<string, unknown> | undefined;
+      const coverPath = await cover;
+      const play = (url: string) =>
+        core.invoke(autoplay ? 'audio.play' : 'audio.load', {
+          path: url,
+          quality: streams.stream(url)!.quality,
+          position,
+          identity: key,
+          duration: track.duration,
+          metadata: metadata && { ...metadata, cover_path: coverPath },
+          session,
+        });
+      let url = streams.register(stream);
+      let snapshot: unknown;
+      try {
+        snapshot = await play(url);
+      } catch (error) {
+        streams.release(url);
+        // A prefetched address may have expired; resolve once more before reporting failure.
+        if (!cached || session !== loadingSession) throw error;
+        url = streams.register(await openStream(track, quality));
+        try {
+          snapshot = await play(url);
+        } catch (retryError) {
+          streams.release(url);
+          throw retryError;
+        }
+      }
+      releaseCurrent();
+      currentStream = { identity: key, url };
+      return snapshot;
     }
     return core.invoke(method as LocalMethod, args);
   });
@@ -140,6 +277,7 @@ export async function setupLocalBackend(): Promise<LocalBackend> {
       watcher?.close();
       await restart;
       await core.close();
+      await streams.close();
     },
   };
 }

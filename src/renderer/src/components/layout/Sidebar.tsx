@@ -7,7 +7,7 @@ import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 import {
   IoAlbumsOutline,
   IoAppsOutline,
-  IoGridOutline,
+  IoCloudOutline,
   IoHeartOutline,
   IoHomeOutline,
   IoListOutline,
@@ -226,7 +226,7 @@ export default function Sidebar({
             />
             {onlineEnabled && (
               <SidebarEntry
-                icon={<IoGridOutline />}
+                icon={<IoCloudOutline />}
                 label="在线音乐"
                 isActive={activeId === 'online-music'}
                 collapsed={collapsed}

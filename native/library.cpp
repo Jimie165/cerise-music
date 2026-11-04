@@ -62,6 +62,8 @@ Library::Library(const fs::path& data, const fs::path& tools, Emit emit)
           "NOT NULL "
           "REFERENCES songs(id) ON DELETE CASCADE,position INTEGER NOT NULL)");
     query("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)");
+    query("CREATE TABLE IF NOT EXISTS online_lyrics(path TEXT PRIMARY KEY,lyrics_text "
+          "TEXT,offset_ms INTEGER NOT NULL)");
     query("COMMIT");
 }
 Json Library::query(std::string_view sql, std::initializer_list<Json> bindings, sqlite3* source) {
@@ -439,6 +441,70 @@ Json Library::dispatch(std::string_view method, const Json& a, const std::atomic
             if (entry.is_regular_file() && Media::audioFile(entry.path()))
                 result.push_back(media_.metadata(entry.path()));
         return result;
+    }
+    if (method == "onlineLyrics.get" || method == "onlineLyrics.save") {
+        const auto key = a.at("path").get<std::string>();
+        const auto separator = key.find('/', 9);
+        const auto host = key.substr(9, separator - 9);
+        const auto songId =
+            separator == std::string::npos ? std::string{} : key.substr(separator + 1);
+        if (!key.starts_with("online://") ||
+            (host != "qq" && host != "netease" && host != "kugou") || songId.empty() ||
+            songId.size() > 160 || !std::ranges::all_of(songId, [](unsigned char c) {
+                return std::isalnum(c) || c == '_' || c == '-' || c == ':';
+            }))
+            throw Error("INVALID_INPUT", "Invalid online song identity");
+        if (method == "onlineLyrics.get") {
+            const auto rows =
+                query("SELECT lyrics_text,offset_ms FROM online_lyrics WHERE path=?", {key});
+            return rows.empty() ? Json{}
+                                : Json{{"lyrics_text", rows[0]["lyrics_text"]},
+                                       {"lyrics_offset_ms", rows[0]["offset_ms"]}};
+        }
+        // A null override restores platform lyrics; an empty string deliberately clears them.
+        const auto lyrics = a.value("lyrics", Json{});
+        const auto offset = a.at("offset_ms").get<std::int64_t>();
+        if ((!lyrics.is_null() &&
+             (!lyrics.is_string() || lyrics.get<std::string>().size() > 4 * 1024 * 1024)) ||
+            offset < -5000 || offset > 5000)
+            throw Error("INVALID_INPUT", "Invalid online lyrics or offset");
+        query("INSERT INTO online_lyrics(path,lyrics_text,offset_ms) VALUES(?,?,?) ON "
+              "CONFLICT(path) DO UPDATE SET lyrics_text=excluded.lyrics_text,"
+              "offset_ms=excluded.offset_ms",
+              {key, lyrics, offset});
+        return Json{};
+    }
+    if (method == "stream.details")
+        return media_.streamDetails(a.at("url").get<std::string>());
+    if (method == "lyrics.saveIfMissing") {
+        const auto text = a.at("lyrics").get<std::string>();
+        if (text.find_first_not_of(" \r\n\t") == std::string::npos || text.size() > 4 * 1024 * 1024)
+            throw Error("INVALID_INPUT", "Invalid online lyrics");
+        const auto file = fs::weakly_canonical(path(a.at("path")));
+        const auto item = song(a.at("id"));
+        if (fs::weakly_canonical(path(item.at("path"))) != file ||
+            item.value("status", "") != "active")
+            return false;
+        if (!media_.lyrics(file).empty() || !Media::synchronizedLyrics(file).empty())
+            return false;
+        const auto embedded = media_.metadata(file, false).value("embedded_lyrics", Json{});
+        if (embedded.is_string() && !embedded.get<std::string>().empty())
+            return false;
+        return transaction([&] {
+            auto current = song(a.at("id"));
+            if (fs::weakly_canonical(path(current.at("path"))) != file ||
+                current.value("status", "") != "active")
+                return Json(false);
+            for (const auto* key : {"lyrics_text", "lyrics_source_path"}) {
+                const auto value = current.value(key, Json{});
+                if (value.is_string() &&
+                    value.get<std::string>().find_first_not_of(" \r\n\t") != std::string::npos)
+                    return Json(false);
+            }
+            current["lyrics_text"] = text;
+            save(current);
+            return Json(true);
+        });
     }
     if (method == "audio.lyrics") {
         const auto file = path(a.at("path"));

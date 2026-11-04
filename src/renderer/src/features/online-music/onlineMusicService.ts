@@ -1,13 +1,9 @@
+import { invokeLocal } from '@/services/localService';
 import type {
   MusicProvider,
   OnlineAccount,
-  OnlineAlbum,
-  OnlineAlbumDetail,
-  OnlineArtist,
-  OnlineArtistDetail,
   OnlineAudioDetails,
   OnlineLogin,
-  OnlinePage,
   OnlinePlaylist,
   OnlineQuality,
   OnlineTrack,
@@ -19,115 +15,56 @@ export interface OnlineLyricsOverride {
   lyrics_offset_ms: number;
 }
 
-const emptyPage = <T>(): OnlinePage<T> => ({
-  items: [],
-  has_more: false,
-});
-
 export const onlineMusicService = {
-  album: (provider: MusicProvider, id: string): Promise<OnlineAlbumDetail> =>
-    Promise.resolve({
-      album: {
-        id,
-        name: '',
-        cover: '',
-        artists: [],
-        release_date: '',
-        company: provider,
-        description: '',
-        kind: '',
-        genre: '',
-        language: '',
-        count: 0,
-      },
-      tracks: [],
-    }),
+  album: (provider: MusicProvider, id: string, page = 1) =>
+    window.cerise.online.catalog('album', provider, id, page),
+  artist: (provider: MusicProvider, id: string, page = 1) =>
+    window.cerise.online.catalog('artist', provider, id, page),
+  artistSongs: (provider: MusicProvider, id: string, page = 1) =>
+    window.cerise.online.catalog('artistSongs', provider, id, page),
+  artistAlbums: (provider: MusicProvider, id: string, page = 1) =>
+    window.cerise.online.catalog('artistAlbums', provider, id, page),
+  prefetch: (track: OnlineTrack | null, quality: OnlineQuality): Promise<void> =>
+    window.cerise.online.prefetch(track, quality),
 
-  artist: (_provider: MusicProvider, id: string): Promise<OnlineArtistDetail> =>
-    Promise.resolve({
-      id,
-      name: '',
-      cover: '',
-      description: '',
-      songs: [],
-      songs_has_more: false,
-    }),
-
-  artistSongs: (
-    _provider: MusicProvider,
-    _id: string,
-    _page: number,
-  ): Promise<OnlinePage<OnlineTrack>> => Promise.resolve(emptyPage()),
-
-  artistAlbums: (
-    _provider: MusicProvider,
-    _id: string,
-    _page: number,
-  ): Promise<OnlinePage<OnlineAlbum>> => Promise.resolve(emptyPage()),
-
-  prefetch: (_track: OnlineTrack | null, _quality: OnlineQuality): Promise<void> =>
-    Promise.resolve(),
-
-  audioDetails: (_track: OnlineTrack, quality: OnlineQuality): Promise<OnlineAudioDetails> =>
-    Promise.resolve({
-      size: 0,
-      duration: 0,
-      bitrate: 0,
-      sample_rate: 44100,
-      channels: 2,
-      bit_depth: null,
-      quality,
-    }),
-
+  audioDetails: (track: OnlineTrack, quality: OnlineQuality): Promise<OnlineAudioDetails> =>
+    invokeLocal('audio.details', { track, quality }),
   switchQuality: (
-    _track: OnlineTrack,
-    _quality: OnlineQuality,
-    _sessionId: number,
-  ): Promise<PlaybackSnapshot | null> => Promise.resolve(null),
+    track: OnlineTrack,
+    quality: OnlineQuality,
+    session: number,
+  ): Promise<PlaybackSnapshot | null> =>
+    invokeLocal('audio.online', {
+      track,
+      quality,
+      session,
+      preserveState: true,
+      metadata: onlineTrackMetadata(track),
+    }),
+  lyricsOverride: (path: string): Promise<OnlineLyricsOverride | null> =>
+    invokeLocal('onlineLyrics.get', { path }),
+  /** A null override restores platform lyrics; an empty string deliberately clears them. */
+  saveLyrics: (path: string, lyrics: string | null, offsetMs: number): Promise<void> =>
+    invokeLocal('onlineLyrics.save', { path, lyrics, offset_ms: offsetMs }),
 
-  lyricsOverride: (_path: string): Promise<OnlineLyricsOverride | null> => Promise.resolve(null),
-
-  saveLyrics: (_path: string, _lyrics: string | null, _offsetMs: number): Promise<void> =>
-    Promise.resolve(),
-
-  accounts: (): Promise<OnlineAccount[]> => Promise.resolve([]),
-
-  login: (_provider: MusicProvider, _web = false): Promise<OnlineLogin> =>
-    Promise.reject(new Error('在线音乐后端接口尚未接入')),
-
-  checkLogin: (_provider: MusicProvider, _key: string): Promise<string> =>
-    Promise.resolve('waiting'),
-
-  cancelLogin: (_provider: MusicProvider, _key?: string): Promise<void> => Promise.resolve(),
-
-  disconnect: (_provider: MusicProvider): Promise<void> => Promise.resolve(),
-
-  search: (
-    _provider: MusicProvider,
-    _query: string,
-    _page: number,
-  ): Promise<OnlinePage<OnlineTrack>> => Promise.resolve(emptyPage()),
-
-  searchArtists: (
-    _provider: MusicProvider,
-    _query: string,
-    _page: number,
-  ): Promise<OnlinePage<OnlineArtist>> => Promise.resolve(emptyPage()),
-
-  searchAlbums: (
-    _provider: MusicProvider,
-    _query: string,
-    _page: number,
-  ): Promise<OnlinePage<OnlineAlbum>> => Promise.resolve(emptyPage()),
-
-  playlists: (_provider: MusicProvider, _page: number): Promise<OnlinePage<OnlinePlaylist>> =>
-    Promise.resolve(emptyPage()),
-
-  tracks: (
-    _provider: MusicProvider,
-    _id: string,
-    _page: number,
-  ): Promise<OnlinePage<OnlineTrack>> => Promise.resolve(emptyPage()),
+  accounts: (): Promise<OnlineAccount[]> => window.cerise.online.accounts(),
+  login: (provider: MusicProvider, web = false): Promise<OnlineLogin> =>
+    window.cerise.online.login(provider, web),
+  checkLogin: (provider: MusicProvider, key: string): Promise<string> =>
+    window.cerise.online.checkLogin(provider, key),
+  cancelLogin: (provider: MusicProvider, key?: string): Promise<void> =>
+    window.cerise.online.cancelLogin(provider, key),
+  disconnect: (provider: MusicProvider): Promise<void> => window.cerise.online.disconnect(provider),
+  search: (provider: MusicProvider, value: string, page: number) =>
+    window.cerise.online.catalog('search', provider, value, page),
+  searchArtists: (provider: MusicProvider, value: string, page: number) =>
+    window.cerise.online.catalog('searchArtists', provider, value, page),
+  searchAlbums: (provider: MusicProvider, value: string, page: number) =>
+    window.cerise.online.catalog('searchAlbums', provider, value, page),
+  tracks: (provider: MusicProvider, value: string, page: number) =>
+    window.cerise.online.catalog('tracks', provider, value, page),
+  playlists: (provider: MusicProvider, page: number) =>
+    window.cerise.online.catalog('playlists', provider, '', page),
 };
 
 export function onlineTrackMetadata(track: OnlineTrack): SongMetadata {
@@ -173,16 +110,17 @@ export async function findOnlinePlaylist(
   return null;
 }
 
-export function fetchAllPlaylistTracks(
-  _provider: MusicProvider,
-  _id: string,
+export async function fetchAllPlaylistTracks(
+  provider: MusicProvider,
+  id: string,
   isCurrent: () => boolean = () => true,
-  _expectedCount?: number,
+  expectedCount?: number,
 ): Promise<OnlineTrack[]> {
-  if (!isCurrent()) return Promise.reject(new Error('歌单读取已取消'));
-  return Promise.resolve([]);
+  if (!isCurrent()) throw new Error('歌单读取已取消');
+  const tracks = await window.cerise.online.allTracks(provider, id, expectedCount);
+  if (!isCurrent()) throw new Error('歌单读取已取消');
+  return tracks;
 }
-
 export function playlistQueueFromSelection(
   loaded: SongMetadata[],
   index: number,

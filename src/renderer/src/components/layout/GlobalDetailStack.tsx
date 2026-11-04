@@ -8,6 +8,7 @@ import AlbumDetailView from '@/features/library/components/AlbumDetailView';
 import ArtistDetailView from '@/features/library/components/ArtistDetailView';
 import OnlineDetailPage from '@/features/online-music/OnlineDetailPage';
 import OnlineSearchResults from '@/features/online-music/OnlineSearchResults';
+import OnlinePlaylistDetail from '@/features/online-music/OnlinePlaylistDetail';
 import { isOnlineDetailTarget } from '@/features/online-music/onlineNavigation';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import type { ArtistData } from '@/features/library/utils/grouping';
@@ -197,7 +198,7 @@ function GlobalDetailStack() {
             />
             <ScrollArea
               className="h-full"
-              topOffset={activeView.type.startsWith('online_') ? 112 : 48}
+              topOffset={48}
               navigationScrollKey={activeView.scrollKey}
               navigationActive={isTopOverlay}
             >
@@ -216,6 +217,10 @@ function GlobalDetailStack() {
                           section={activeView.tab}
                           active={isTopOverlay}
                         />
+                      ) : null;
+                    case 'online_playlist_detail':
+                      return isOnlineDetailTarget(activeView.data) ? (
+                        <OnlinePlaylistDetail target={activeView.data} active={isTopOverlay} />
                       ) : null;
                     case 'online_album_detail':
                     case 'online_artist_detail':

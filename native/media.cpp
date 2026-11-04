@@ -223,6 +223,27 @@ Json Media::metadata(const fs::path& file, bool cover) const {
     }
     return result;
 }
+Json Media::streamDetails(const std::string& url) const {
+    if (!loopbackStream(url))
+        throw Error("INVALID_INPUT", "Stream details require a loopback audio stream");
+    const auto probe =
+        Json::parse(capture(tools_ / L"ffprobe.exe",
+                            {"-v", "error", "-protocol_whitelist", "http,tcp", "-show_format",
+                             "-show_streams", "-of", "json=string_validation=ignore", "-i", url}));
+    const auto streams = probe.value("streams", Json::array());
+    const auto stream = std::ranges::find_if(
+        streams, [](const Json& item) { return item.value("codec_type", "") == "audio"; });
+    if (stream == streams.end())
+        throw Error("DECODE", "Stream has no audio");
+    const auto format = probe.value("format", Json::object());
+    return {{"duration", number(format.value("duration", Json{}))},
+            {"size", number(format.value("size", Json{}))},
+            {"sample_rate", number(stream->value("sample_rate", Json{}))},
+            {"channels", stream->value("channels", 0)},
+            {"bitrate", number(format.value("bit_rate", Json{})) / 1000},
+            {"bit_depth", number(stream->value("bits_per_raw_sample",
+                                               stream->value("bits_per_sample", Json{})))}};
+}
 fs::path Media::coverCopy(const fs::path& source) const {
     localFile(source);
     const auto target = data_ / "artwork" / (key(source) + ".jpg");

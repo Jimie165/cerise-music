@@ -1,0 +1,260 @@
+import { neRequest, qqRequest, track as normalizeTrack } from '@main/online/catalog.js';
+import { kugou } from '@main/online/platforms.js';
+import type { Credentials } from '@main/online/platforms.js';
+import { cookie, field as f, list, str } from '@main/online/http.js';
+import type { Json } from '@main/online/http.js';
+import type { OnlineTrack, OnlineQuality } from '@shared/music-catalog.js';
+export interface OnlineStream {
+  url: string;
+  referer: string;
+  quality?: string;
+}
+export async function resolveAudio(
+  track: OnlineTrack,
+  quality: OnlineQuality,
+  c: Credentials,
+): Promise<OnlineStream> {
+  if (
+    !track ||
+    !['qq', 'netease', 'kugou'].includes(track.provider) ||
+    !/^[a-z\d_-]+$/i.test(track.id) ||
+    !['standard', 'high', 'lossless', 'hires'].includes(quality)
+  )
+    throw new Error('无效在线歌曲或音质');
+  if (track.provider === 'netease') {
+    if (!/^\d+$/.test(track.id)) throw new Error('无效网易云歌曲 ID');
+    const levels =
+      quality === 'hires'
+        ? ['hires', 'lossless', 'exhigh', 'standard']
+        : quality === 'lossless'
+          ? ['lossless', 'exhigh', 'standard']
+          : quality === 'high'
+            ? ['exhigh', 'standard']
+            : ['standard'];
+    for (const level of levels) {
+      let v: Json;
+      try {
+        v = await neRequest(c, '/api/song/enhance/player/url/v1', {
+          ids: `[${track.id}]`,
+          level,
+          encodeType: 'flac',
+        });
+      } catch (error) {
+        // Accounts without Hi-Res access may reject the level outright.
+        if (level === 'hires') continue;
+        throw error;
+      }
+      const data = list(f(v, 'data'))[0] ?? null;
+      const address = str(f(data, 'url'));
+      if (address && f(data, 'code') === 200 && f(data, 'freeTrialInfo') === null)
+        return {
+          url: address,
+          referer: 'https://music.163.com/',
+          quality:
+            str(f(data, 'level')) === 'hires'
+              ? '高解析度无损 · FLAC'
+              : str(f(data, 'type')).toLowerCase() === 'flac'
+                ? '无损 · FLAC'
+                : str(f(data, 'type')).toUpperCase() +
+                  ' · ' +
+                  Math.round(Number(f(data, 'br')) / 1000) +
+                  ' kbps',
+        };
+    }
+  } else if (track.provider === 'qq') {
+    let media = track.media_id;
+    if (!media) {
+      // The detail lookup only adds candidate file names; the song id itself is still tried.
+      const detail = await qqRequest(c, 'music.pf_song_detail_svr', 'get_song_detail_yqq', {
+        song_mid: track.id,
+      }).catch(() => null);
+      media = detail ? normalizeTrack('qq', f(detail, 'track_info')).media_id : '';
+    }
+    if (media && !/^[a-z\d_-]+$/i.test(media)) throw new Error('无效 QQ 音频标识');
+    const formats =
+      quality === 'hires'
+        ? ['RS01:flac', 'F000:flac', 'M800:mp3', 'M500:mp3', 'C400:m4a']
+        : quality === 'lossless'
+          ? ['F000:flac', 'M800:mp3', 'M500:mp3', 'C400:m4a']
+          : quality === 'high'
+            ? ['M800:mp3', 'M500:mp3', 'C400:m4a']
+            : ['M500:mp3', 'C400:m4a'];
+    const filenames = [
+      ...new Set(
+        formats.flatMap((format) => {
+          const [prefix, ext] = format.split(':');
+          return [media, track.id].filter(Boolean).map((id) => `${prefix!}${id}.${ext!}`);
+        }),
+      ),
+    ];
+    const v = await qqRequest(c, 'vkey.GetVkeyServer', 'CgiGetVkey', {
+      guid: String(Date.now()),
+      songmid: filenames.map(() => track.id),
+      songtype: filenames.map(() => 0),
+      uin: c.user_id || '0',
+      loginflag: 1,
+      platform: '20',
+      filename: filenames,
+    });
+    const rejected: number[] = [];
+    for (const info of list(f(v, 'midurlinfo'))) {
+      const purl = str(f(info, 'purl'));
+      if (f(info, 'result') !== 0 || !purl) continue;
+      const bases = list(f(v, 'sip')).map(str).filter(Boolean);
+      if (!bases.length) bases.push('https://ws.stream.qqmusic.qq.com/');
+      for (const base of bases) {
+        const address = new URL(purl, base);
+        if (!['http:', 'https:'].includes(address.protocol)) throw new Error('无效 QQ 音频地址');
+        const response = await fetch(address, {
+          headers: {
+            Referer: 'https://y.qq.com/',
+            Range: 'bytes=0-0',
+            'Accept-Encoding': 'identity',
+          },
+          signal: AbortSignal.timeout(8000),
+        });
+        await response.body?.cancel();
+        if (response.ok) {
+          const prefix = str(f(info, 'filename')).slice(0, 4) || purl.split('/').pop()?.slice(0, 4);
+          return {
+            url: address.href,
+            referer: 'https://y.qq.com/',
+            quality:
+              prefix === 'RS01'
+                ? '高解析度无损 · FLAC'
+                : prefix === 'F000'
+                  ? '无损 · FLAC'
+                  : prefix === 'M800'
+                    ? 'MP3 · 320 kbps'
+                    : prefix === 'M500'
+                      ? 'MP3 · 128 kbps'
+                      : 'AAC · 标准',
+          };
+        }
+        rejected.push(response.status);
+      }
+    }
+    const infos = list(f(v, 'midurlinfo'));
+    if (infos.some((info) => Number(f(info, 'result')) === 104013))
+      throw new Error('当前账号的播放设备受限，平台未提供完整音频');
+    if (rejected.length)
+      throw new Error(
+        `QQ 音频服务器拒绝读取（HTTP ${[...new Set(rejected)].join(' / ')}），已尝试其他音质和地址`,
+      );
+    const codes = infos.map((info) => str(f(info, 'result'))).filter(Boolean);
+    throw new Error(
+      `平台未返回此曲的完整音频（返回码：${codes.join(' / ')}），可能是账号授权、地区或曲目可用性限制`,
+    );
+  } else {
+    let hiresHash = '';
+    if (quality === 'hires') {
+      const details = await kugou(
+        c,
+        '/v2/get_res_privilege/lite',
+        {},
+        {
+          appid: 1005,
+          area_code: 1,
+          behavior: 'play',
+          clientver: 20489,
+          need_hash_offset: 1,
+          relate: 1,
+          support_verify: 1,
+          resource: [
+            {
+              type: 'audio',
+              page_id: 0,
+              hash: track.id.toLowerCase(),
+              album_id: track.album_id || '0',
+            },
+          ],
+          qualities: ['high'],
+        },
+        false,
+        'media.store.kugou.com',
+      ).catch(() => null);
+      hiresHash = str(
+        f(
+          list(f(list(f(details, 'data'))[0] ?? null, 'relate_goods')).find(
+            (x) => f(x, 'level') === 6 && f(x, 'quality') === 'high',
+          ) ?? null,
+          'hash',
+        ),
+      );
+      if (!/^[a-f\d]{32}$/i.test(hiresHash)) hiresHash = '';
+    }
+    const qualities =
+      quality === 'hires' || quality === 'lossless'
+        ? ['flac', '320', '128']
+        : quality === 'high'
+          ? ['320', '128']
+          : ['128'];
+    if (hiresHash) qualities.unshift('high');
+    for (const q of qualities) {
+      const v = await kugou(
+        c,
+        '/v5/url',
+        {
+          album_id: track.album_id || '0',
+          area_code: '1',
+          hash: q === 'high' ? hiresHash.toLowerCase() : track.id.toLowerCase(),
+          ssa_flag: 'is_fromtrack',
+          version: '11430',
+          page_id: '151369488',
+          quality: q,
+          album_audio_id: track.media_id || '0',
+          behavior: 'play',
+          pid: '2',
+          cmd: '26',
+          pidversion: '3001',
+          IsFreePart: '0',
+          ppage_id: '463467626,350369493,788954147',
+          cdnBackup: '1',
+          module: '',
+          clientver: '11430',
+          userid: c.user_id || '0',
+          token: cookie(c.cookie, 'token'),
+        },
+        undefined,
+        false,
+        'trackercdn.kugou.com',
+      ).catch(() => null);
+      // A rejected quality falls through to the next lower one.
+      if (v === null) continue;
+      const data = f(v, 'data') ?? v;
+      const address = str(list(f(data, 'url'))[0] ?? f(data, 'play_url') ?? f(data, 'url'));
+      const duration = Number(f(data, 'timeLength')) || Number(f(data, 'timelength')) / 1000;
+      if (
+        address &&
+        !Number(f(data, 'is_free_part')) &&
+        !Number(f(data, 'is_trial')) &&
+        !(duration > 0 && track.duration > 0 && duration + 5 < track.duration * 0.9)
+      ) {
+        const extension = (
+          str(f(data, 'extName')) ||
+          str(f(data, 'extname')) ||
+          str(f(data, 'format')) ||
+          new URL(address).pathname.split('.').pop() ||
+          ''
+        ).toLowerCase();
+        const bitrate =
+          Number(f(data, 'bitRate')) || Number(f(data, 'bitrate')) || Number(f(data, 'bit_rate'));
+        const kbps = bitrate < 1000 ? bitrate : Math.round(bitrate / 1000);
+        const returnedHash = str(f(data, 'hash') ?? f(data, 'fileHash') ?? f(data, 'filehash'));
+        return {
+          url: address,
+          referer: 'https://www.kugou.com/',
+          quality:
+            extension === 'flac'
+              ? q === 'high' && returnedHash.toLowerCase() === hiresHash.toLowerCase()
+                ? '高解析度无损 · FLAC'
+                : '无损 · FLAC'
+              : extension && kbps > 0
+                ? extension.toUpperCase() + ' · ' + kbps + ' kbps'
+                : '平台未提供音质信息',
+        };
+      }
+    }
+  }
+  throw new Error('平台未提供完整音频，请检查账号登录、会员或单曲购买权限');
+}

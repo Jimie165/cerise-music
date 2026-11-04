@@ -15,6 +15,9 @@ import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { buildAlbums } from '@/features/library/utils/grouping';
+import OnlineSearchResults from '@/features/online-music/OnlineSearchResults';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import SearchSourceSwitch from '@/features/search/SearchSourceSwitch';
 import '@/features/search/SearchResults.css';
 
 type TopSearchItem =
@@ -37,6 +40,11 @@ const buildRecentForSong = (s: SongMetadata) => ({
 export default function SearchPage() {
   const query = useNavigationStore((state) => state.searchQuery);
   const setSearchQuery = useNavigationStore((state) => state.setSearchQuery);
+  const onlineEnabled = useOnlineMusicSettings((state) => state.enabled);
+  const provider = useOnlineMusicSettings((state) => state.provider);
+  const searchSource = useNavigationStore((state) => state.searchSource);
+  const online = onlineEnabled && searchSource === 'online';
+  const [onlineQuery, setOnlineQuery] = useState(query.trim());
   const inputRef = useRef<HTMLInputElement>(null);
   const updateQuery = (value: string): void => {
     setSearchQuery(value);
@@ -52,6 +60,13 @@ export default function SearchPage() {
   const { push } = useNavigationStore();
 
   useEffect(() => {
+    if (!online) return;
+    const timer = setTimeout(() => setOnlineQuery(query.trim()), 400);
+    return () => clearTimeout(timer);
+  }, [online, query]);
+
+  useEffect(() => {
+    if (online) return;
     let isCancelled = false;
 
     const performSearch = async (): Promise<void> => {
@@ -89,7 +104,7 @@ export default function SearchPage() {
       isCancelled = true;
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, online]);
 
   const { matchingArtists, matchingAlbums, matchingSongs } = useMemo(() => {
     const lowerQuery = query.toLowerCase();
@@ -179,7 +194,7 @@ export default function SearchPage() {
           <input
             ref={inputRef}
             type="search"
-            aria-label="搜索资料库"
+            aria-label={online ? '搜索在线音乐' : '搜索资料库'}
             placeholder="搜索歌曲、艺人或专辑"
             value={query}
             onChange={(event) => updateQuery(event.target.value)}
@@ -200,14 +215,21 @@ export default function SearchPage() {
           )}
         </div>
       }
+      actions={onlineEnabled && <SearchSourceSwitch />}
     >
       {!query.trim() ? (
         <div className="flex h-72 flex-col items-center justify-center text-center">
           <IoSearch aria-hidden="true" className="mb-3 text-[56px] text-on-surface-variant/45" />
           <p className="text-[22px] leading-7 font-bold tracking-[-0.015em] text-on-surface">
-            搜索你的资料库
+            {online ? '搜索在线音乐' : '搜索你的资料库'}
           </p>
         </div>
+      ) : online ? (
+        onlineQuery && (
+          <div className="pt-4 pb-12">
+            <OnlineSearchResults provider={provider} query={onlineQuery} />
+          </div>
+        )
       ) : loading ? (
         <div className="flex h-64 items-center justify-center text-on-surface-variant">
           <div className="animate-spin rounded-full size-7 border-2 border-on-surface/15 border-t-primary" />
