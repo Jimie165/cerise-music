@@ -321,7 +321,7 @@ export default function OnlineDetailPage({
                       </button>
                       <button
                         type="button"
-                        className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
+                        className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-4 whitespace-nowrap rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
                         disabled={!metadata.length}
                         onClick={() => play(0, true)}
                       >

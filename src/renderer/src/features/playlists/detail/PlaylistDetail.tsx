@@ -539,7 +539,7 @@ export default function PlaylistDetail({
                 onClick={() => {
                   void handleShuffle().catch(console.error);
                 }}
-                className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 bg-primary hover:opacity-90 text-on-primary rounded-full transition-all text-[14px] font-semibold active:scale-97"
+                className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-4 whitespace-nowrap bg-primary hover:opacity-90 text-on-primary rounded-full transition-all text-[14px] font-semibold active:scale-97"
               >
                 <IoShuffle className="text-[16px]" />
                 随机播放

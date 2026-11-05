@@ -94,7 +94,7 @@ export default function AlbumDetailView({
 
             <button
               onClick={onShuffle}
-              className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 rounded-full bg-primary hover:opacity-90 text-on-primary text-[14px] font-semibold transition-all active:scale-97"
+              className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-4 whitespace-nowrap rounded-full bg-primary hover:opacity-90 text-on-primary text-[14px] font-semibold transition-all active:scale-97"
             >
               <IoShuffle className="text-[16px]" />
               随机播放

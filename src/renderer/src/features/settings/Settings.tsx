@@ -49,11 +49,11 @@ export default function Settings() {
         <div className="absolute inset-0 bg-surface-container dark:bg-transparent" />
       </ContentBackground>
       <div className="w-full pb-20">
-        <div className="mb-7 flex justify-center">
+        <div className="@container/settings-tabs mb-7 flex justify-center">
           <div
             role="tablist"
             aria-label="设置分类"
-            className="inline-flex items-center gap-1 rounded-full p-1 bg-black/[0.05] dark:bg-white/[0.08]"
+            className="inline-flex max-w-full items-center gap-1.5 overflow-x-auto scrollbar-hidden rounded-full p-1 bg-black/[0.05] @min-[35rem]/settings-tabs:gap-1 dark:bg-white/[0.08]"
           >
             {TABS.map((tab) => {
               const Icon = tab.icon;
@@ -68,7 +68,7 @@ export default function Settings() {
                   title={tab.label}
                   onClick={() => setActiveTab(tab.id)}
                   className={clsx(
-                    'relative flex items-center gap-1.5 rounded-full px-4 h-8 text-[13px] transition-colors select-none',
+                    'relative flex h-8 w-11 shrink-0 items-center justify-center gap-1.5 rounded-full text-[13px] transition-colors select-none @min-[35rem]/settings-tabs:w-auto @min-[35rem]/settings-tabs:px-4',
                     selected
                       ? 'text-on-surface font-semibold'
                       : 'text-on-surface-variant font-medium hover:text-on-surface',
@@ -83,11 +83,13 @@ export default function Settings() {
                   )}
                   <Icon
                     className={clsx(
-                      'relative z-10 text-[17px]',
+                      'relative z-10 shrink-0 text-[22px] @min-[35rem]/settings-tabs:text-[17px]',
                       selected ? 'text-primary' : 'text-on-surface-variant',
                     )}
                   />
-                  <span className="settings-tab-label relative z-10">{tab.label}</span>
+                  <span className="relative z-10 hidden whitespace-nowrap @min-[35rem]/settings-tabs:inline">
+                    {tab.label}
+                  </span>
                 </button>
               );
             })}
