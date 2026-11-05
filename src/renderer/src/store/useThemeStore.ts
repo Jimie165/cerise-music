@@ -23,6 +23,8 @@ interface ThemeState {
   moreTransitionsEnabled: boolean;
   /** Sidebar destinations reopen where they were last scrolled. */
   keepScrollPosition: boolean;
+  /** Playlist rows show the song source in place of the artist column (artist under the title). */
+  playlistSourceColumn: boolean;
 
   setThemeMode: (mode: ThemeMode) => void;
   setPlayerEffectMode: (mode: PlayerEffectMode) => void;
@@ -35,6 +37,7 @@ interface ThemeState {
   setArtworkBackgroundEnabled: (enabled: boolean) => void;
   setMoreTransitionsEnabled: (enabled: boolean) => void;
   setKeepScrollPosition: (enabled: boolean) => void;
+  setPlaylistSourceColumn: (enabled: boolean) => void;
   setSourceColor: (hex: string, isCustom?: boolean) => void;
 
   applyTheme: () => void;
@@ -58,6 +61,7 @@ export const useThemeStore = create<ThemeState>()(
       artworkBackgroundEnabled: false,
       moreTransitionsEnabled: false,
       keepScrollPosition: true,
+      playlistSourceColumn: false,
 
       setThemeMode: (mode) => {
         set({ themeMode: mode });
@@ -82,6 +86,7 @@ export const useThemeStore = create<ThemeState>()(
       setArtworkBackgroundEnabled: (enabled) => set({ artworkBackgroundEnabled: enabled }),
       setMoreTransitionsEnabled: (enabled) => set({ moreTransitionsEnabled: enabled }),
       setKeepScrollPosition: (enabled) => set({ keepScrollPosition: enabled }),
+      setPlaylistSourceColumn: (enabled) => set({ playlistSourceColumn: enabled }),
 
       setSourceColor: (hex, isCustom = false) => {
         if (get().sourceColor === hex && get().isCustomColor === isCustom) return;
@@ -150,6 +155,7 @@ export const useThemeStore = create<ThemeState>()(
         artworkBackgroundEnabled: state.artworkBackgroundEnabled,
         moreTransitionsEnabled: state.moreTransitionsEnabled,
         keepScrollPosition: state.keepScrollPosition,
+        playlistSourceColumn: state.playlistSourceColumn,
       }),
       merge: (persisted, current) => {
         const persistedState = persisted as Partial<ThemeState> | undefined;
@@ -171,6 +177,7 @@ export const useThemeStore = create<ThemeState>()(
           artworkBackgroundEnabled: persistedState?.artworkBackgroundEnabled === true,
           moreTransitionsEnabled: persistedState?.moreTransitionsEnabled === true,
           keepScrollPosition: persistedState?.keepScrollPosition !== false,
+          playlistSourceColumn: persistedState?.playlistSourceColumn === true,
         };
       },
     },

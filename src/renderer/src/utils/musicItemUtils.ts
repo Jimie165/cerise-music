@@ -191,3 +191,20 @@ export async function resolveSongsFromItems(items: unknown[]): Promise<SongMetad
 
   return songs;
 }
+
+type SongLinkFields = Pick<SongMetadata, 'artist' | 'album' | 'online'>;
+
+/** Whether the song carries enough artist info to open an artist page. */
+export function canOpenSongArtist(song: SongLinkFields): boolean {
+  const track = song.online;
+  if (!track) return Boolean(song.artist?.trim());
+  // Without artist links the artist is looked up through the album.
+  return track.artists?.length
+    ? track.artists.some((artist) => artist.id)
+    : Boolean(track.album_id);
+}
+
+/** Whether the song carries enough album info to open an album page. */
+export function canOpenSongAlbum(song: SongLinkFields): boolean {
+  return song.online ? Boolean(song.online.album_id) : Boolean(song.album?.trim());
+}

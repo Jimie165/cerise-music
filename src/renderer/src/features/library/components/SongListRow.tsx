@@ -1,4 +1,5 @@
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
+import { canOpenSongAlbum, canOpenSongArtist } from '@/utils/musicItemUtils';
 import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
 import React from 'react';
 import { IoStar, IoStarOutline } from 'react-icons/io5';
@@ -73,6 +74,11 @@ function SongListRowImpl({
   const id = getMusicItemId(song);
   const { togglePlayback } = usePlaybackActions();
   const hasOnlineArtistLinks = Boolean(song.online?.artists?.length && !isSelectionMode);
+  // Songs without artist / album info have no page to open, so their names are plain text.
+  const artistLinked =
+    !isSelectionMode && Boolean(onOpenArtist || song.online) && canOpenSongArtist(song);
+  const albumLinked =
+    !isSelectionMode && Boolean(onOpenAlbum || song.online) && canOpenSongAlbum(song);
 
   return (
     <div
@@ -176,7 +182,7 @@ function SongListRowImpl({
             <div className="truncate text-[12px] leading-4 text-on-surface-variant">
               {song.online?.artists?.length && !isSelectionMode ? (
                 <OnlineArtistLinks artists={song.online.artists} provider={song.online.provider} />
-              ) : (song.online || onOpenArtist) && !isSelectionMode ? (
+              ) : artistLinked ? (
                 <button
                   type="button"
                   className="cursor-pointer text-left transition-colors hover:text-primary"
@@ -202,16 +208,11 @@ function SongListRowImpl({
           role="presentation"
           className={clsx(
             'truncate text-on-surface transition-colors',
-            !hasOnlineArtistLinks &&
-              !isSelectionMode &&
-              (onOpenArtist || song.online) &&
-              song.artist &&
-              'hover:text-primary cursor-pointer',
+            !hasOnlineArtistLinks && artistLinked && 'hover:text-primary cursor-pointer',
           )}
           onClick={(e) => {
             if (e.detail !== 1) return;
-            if (isSelectionMode) return;
-            if (hasOnlineArtistLinks) return;
+            if (hasOnlineArtistLinks || !artistLinked) return;
             if (song.online && !song.online.artists?.length) {
               e.stopPropagation();
               void openOnlineTrackDetail(song.online, 'artist');
@@ -238,14 +239,11 @@ function SongListRowImpl({
           role="presentation"
           className={clsx(
             'truncate text-on-surface transition-colors',
-            !isSelectionMode &&
-              (onOpenAlbum || song.online) &&
-              song.album &&
-              'hover:text-primary cursor-pointer',
+            albumLinked && 'hover:text-primary cursor-pointer',
           )}
           onClick={(e) => {
             if (e.detail !== 1) return;
-            if (isSelectionMode) return;
+            if (!albumLinked) return;
             if (song.online) {
               e.stopPropagation();
               void openOnlineTrackDetail(song.online, 'album');

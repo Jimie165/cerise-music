@@ -12,12 +12,20 @@ import type { MusicMenuContext } from '@/hooks/menu/useSongOperations';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useNavigationStore } from '@/store/useNavigationStore';
+import { musicProviders } from '@/features/online-music/types';
+import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
+import { canOpenSongAlbum, canOpenSongArtist } from '@/utils/musicItemUtils';
 
 const getSongId = (song: SongMetadata, index: number) => {
   if (song.unique_id !== undefined && song.unique_id !== null) return song.unique_id.toString();
   if (song.id !== undefined && song.id !== null) return `${song.id}-${index}`;
   return song.path ? `${song.path}-${index}` : `temp-${index}`;
 };
+
+const songSource = (song: SongMetadata) =>
+  song.online
+    ? (musicProviders.find((provider) => provider.id === song.online?.provider)?.name ?? '')
+    : '本地资料库';
 
 const SongListItemMenu = memo(
   ({
@@ -86,6 +94,7 @@ export const SongListItem = memo(
     handleContextMenu,
     hideAlbum,
     hideArtist,
+    showSource = false,
     formatDuration,
     toggleFavorite,
     isDragging,
@@ -111,6 +120,8 @@ export const SongListItem = memo(
     handleContextMenu?: (e: React.MouseEvent, song: SongMetadata, index: number) => void;
     hideAlbum?: boolean;
     hideArtist?: boolean;
+    /** Artist moves under the title; album takes the artist column and the source the album's. */
+    showSource?: boolean;
     formatDuration: (sec: number) => string;
     toggleFavorite?: (song: SongMetadata) => void;
     isDragging?: boolean;
@@ -125,6 +136,89 @@ export const SongListItem = memo(
   }) => {
     const { push } = useNavigationStore();
     const { togglePlayback } = usePlaybackActions();
+    // Songs without artist / album info have no page to open, so their names are plain text.
+    const artistLinked = !isSelectionMode && canOpenSongArtist(song);
+    const albumLinked = !isSelectionMode && canOpenSongAlbum(song);
+    const openArtist = (e: React.MouseEvent) => {
+      if (e.detail !== 1) return;
+      if (!artistLinked) return;
+      e.stopPropagation();
+      if (song.online) void openOnlineTrackDetail(song.online, 'artist');
+      else push({ type: 'artist_detail', data: { name: song.artist } });
+    };
+
+    // Online artists link one by one; one without an id has no page and stays plain text.
+    const artistName =
+      song.online?.artists?.length && !isSelectionMode ? (
+        <OnlineArtistLinks artists={song.online.artists} provider={song.online.provider} />
+      ) : (
+        <span
+          role="presentation"
+          className={clsx(
+            'transition-colors',
+            artistLinked ? 'cursor-pointer hover:text-primary' : 'cursor-default',
+          )}
+          onClick={openArtist}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+          }}
+        >
+          {song.artist}
+        </span>
+      );
+
+    const artistCell = (
+      <div
+        className={clsx(
+          'truncate transition-colors',
+          selected ? 'text-on-surface' : 'text-on-surface-variant',
+        )}
+      >
+        {artistName}
+      </div>
+    );
+
+    const albumCell = (
+      <div
+        className={clsx(
+          'truncate transition-colors',
+          selected ? 'text-on-surface' : 'text-on-surface-variant',
+        )}
+      >
+        <span
+          role="presentation"
+          className={clsx(
+            'transition-colors',
+            albumLinked ? 'cursor-pointer hover:text-primary' : 'cursor-default',
+          )}
+          onClick={(e) => {
+            if (e.detail !== 1) return;
+            if (!albumLinked) return;
+            e.stopPropagation();
+            if (song.online) void openOnlineTrackDetail(song.online, 'album');
+            else push({ type: 'album_detail', data: { name: song.album, artist: song.artist } });
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+          }}
+        >
+          {song.album}
+        </span>
+      </div>
+    );
+
+    const sourceCell = (
+      <div
+        className={clsx(
+          'truncate transition-colors',
+          selected ? 'text-on-surface' : 'text-on-surface-variant',
+        )}
+      >
+        {songSource(song)}
+      </div>
+    );
 
     return (
       <div
@@ -205,69 +299,19 @@ export const SongListItem = memo(
               restartOnPlay
             />
           </div>
-          <span className="font-medium truncate pr-4 text-on-surface">{song.title}</span>
+          <div className="min-w-0 pr-4">
+            <span className="block font-medium truncate text-on-surface">{song.title}</span>
+            {showSource && song.artist && (
+              <div className="truncate text-[12px] leading-4 text-on-surface-variant">
+                {artistName}
+              </div>
+            )}
+          </div>
         </div>
 
-        {!hideArtist && (
-          <div
-            className={clsx(
-              'truncate transition-colors',
-              selected ? 'text-on-surface' : 'text-on-surface-variant',
-            )}
-          >
-            <span
-              role="presentation"
-              className={clsx(
-                'transition-colors',
-                !isSelectionMode ? 'cursor-pointer hover:text-primary' : 'cursor-default',
-              )}
-              onClick={(e) => {
-                if (e.detail !== 1) return;
-                if (isSelectionMode) return;
-                e.stopPropagation();
-                if (song.online) void openOnlineTrackDetail(song.online, 'artist');
-                else push({ type: 'artist_detail', data: { name: song.artist } });
-              }}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-              }}
-            >
-              {song.artist}
-            </span>
-          </div>
-        )}
+        {!hideArtist && (showSource ? albumCell : artistCell)}
 
-        {!hideAlbum && (
-          <div
-            className={clsx(
-              'truncate transition-colors',
-              selected ? 'text-on-surface' : 'text-on-surface-variant',
-            )}
-          >
-            <span
-              role="presentation"
-              className={clsx(
-                'transition-colors',
-                !isSelectionMode ? 'cursor-pointer hover:text-primary' : 'cursor-default',
-              )}
-              onClick={(e) => {
-                if (e.detail !== 1) return;
-                if (isSelectionMode) return;
-                e.stopPropagation();
-                if (song.online) void openOnlineTrackDetail(song.online, 'album');
-                else
-                  push({ type: 'album_detail', data: { name: song.album, artist: song.artist } });
-              }}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-              }}
-            >
-              {song.album}
-            </span>
-          </div>
-        )}
+        {!hideAlbum && (showSource ? sourceCell : albumCell)}
 
         <div
           className={clsx(

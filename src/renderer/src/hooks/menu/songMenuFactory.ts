@@ -14,8 +14,9 @@ import {
   IoRemoveCircleOutline,
 } from 'react-icons/io5';
 import type { IconType } from 'react-icons';
-import { getMusicItemType } from '@/utils/musicItemUtils';
+import { canOpenSongAlbum, canOpenSongArtist, getMusicItemType } from '@/utils/musicItemUtils';
 import type { MusicItem } from '@/utils/musicItemUtils';
+import type { SongMetadata } from '@/types';
 
 interface MenuItemDataLike {
   id: string;
@@ -152,8 +153,14 @@ export function buildSongMenuGroups({
       (type === 'album' ? item?.artist : undefined);
 
     const isSongFile = type === 'song' || type === 'file';
+    // A song without album / artist info has no page to go to. (Such a song is typed 'file' above,
+    // so recognise song metadata by its duration; recent items carry an explicit type instead.)
+    const song =
+      item?.type === undefined && typeof item?.duration === 'number'
+        ? (firstItem as SongMetadata)
+        : undefined;
 
-    if (showAlbum && (albumValue || isSongFile)) {
+    if (showAlbum && (albumValue || isSongFile) && (!song || canOpenSongAlbum(song))) {
       if (
         typeof item?.id === 'number' ||
         item?.isLibraryItem === true ||
@@ -164,7 +171,7 @@ export function buildSongMenuGroups({
         group2.push({ id: 'album', label: '前往专辑', icon: IoDisc, onClick: handleShowAlbum });
       }
     }
-    if (showArtist && (artistValue || isSongFile)) {
+    if (showArtist && (artistValue || isSongFile) && (!song || canOpenSongArtist(song))) {
       if (
         typeof item?.id === 'number' ||
         item?.isLibraryItem === true ||

@@ -194,8 +194,7 @@ function App() {
   const canGoBack =
     mainHistory.length > 0 ||
     hasOverlay ||
-    (activePlaylistDetail !== null && !activePlaylistDetail.root) ||
-    isFullScreen;
+    (activePlaylistDetail !== null && !activePlaylistDetail.root);
 
   const mainContent = (
     <div

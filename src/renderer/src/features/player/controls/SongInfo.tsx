@@ -1,5 +1,6 @@
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
+import { canOpenSongAlbum, canOpenSongArtist } from '@/utils/musicItemUtils';
 import clsx from 'clsx';
 import { IoStar } from 'react-icons/io5';
 import { FiMaximize2 } from 'react-icons/fi';
@@ -69,9 +70,9 @@ export default function SongInfo({ metadata, onToggleFullScreen, isMini = false 
             ) : (
               <button
                 type="button"
-                disabled={!canNavigate || !metadata?.artist}
+                disabled={!canNavigate || !metadata || !canOpenSongArtist(metadata)}
                 onClick={(e) => {
-                  if (!canNavigate || !metadata?.artist) return;
+                  if (!canNavigate || !metadata || !canOpenSongArtist(metadata)) return;
                   e.stopPropagation();
                   if (metadata.online) {
                     void openOnlineTrackDetail(metadata.online, 'artist');
@@ -98,7 +99,7 @@ export default function SongInfo({ metadata, onToggleFullScreen, isMini = false 
                 <span>{' — '}</span>
                 <button
                   type="button"
-                  disabled={!canNavigate}
+                  disabled={!canNavigate || !canOpenSongAlbum(metadata)}
                   onClick={() => {
                     if (metadata.online) void openOnlineTrackDetail(metadata.online, 'album');
                     else
@@ -113,7 +114,7 @@ export default function SongInfo({ metadata, onToggleFullScreen, isMini = false 
                         },
                       });
                   }}
-                  className="text-left enabled:cursor-pointer enabled:hover:text-on-surface enabled:hover:underline"
+                  className="text-left enabled:cursor-pointer enabled:hover:text-on-surface enabled:hover:underline disabled:cursor-default"
                 >
                   {metadata.album}
                 </button>

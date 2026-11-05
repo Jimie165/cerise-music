@@ -11,6 +11,7 @@ import { switchCurrentOnlineQuality } from '@/features/online-music/switchCurren
 import type { OnlineQuality } from '@/features/online-music/types';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
+import { useThemeStore } from '@/store/useThemeStore';
 
 const qualityOptions: { value: OnlineQuality; label: string }[] = [
   { value: 'hires', label: '高解析度无损' },
@@ -24,6 +25,8 @@ export default function OnlineMusicSection() {
   const setEnabled = useOnlineMusicSettings((state) => state.setEnabled);
   const quality = useOnlineMusicSettings((state) => state.quality);
   const setQuality = useOnlineMusicSettings((state) => state.setQuality);
+  const playlistSourceColumn = useThemeStore((state) => state.playlistSourceColumn);
+  const setPlaylistSourceColumn = useThemeStore((state) => state.setPlaylistSourceColumn);
   const [changing, setChanging] = useState(false);
 
   const changeEnabled = (value: boolean) => {
@@ -64,14 +67,23 @@ export default function OnlineMusicSection() {
         <SettingsSwitch checked={enabled} onChange={changeEnabled} label="显示在线音乐" />
       </SettingsRow>
       {enabled && (
-        <SettingsRow label="默认音质" description="单曲可在歌曲信息中单独设置音质">
-          <SettingsPopup
-            label="默认音质"
-            value={quality}
-            onChange={(value) => void changeQuality(value)}
-            options={qualityOptions}
-          />
-        </SettingsRow>
+        <>
+          <SettingsRow label="默认音质" description="单曲可在歌曲信息中单独设置音质">
+            <SettingsPopup
+              label="默认音质"
+              value={quality}
+              onChange={(value) => void changeQuality(value)}
+              options={qualityOptions}
+            />
+          </SettingsRow>
+          <SettingsRow label="播放列表显示歌曲来源" description="艺人改为显示在歌曲标题下方">
+            <SettingsSwitch
+              label="播放列表显示歌曲来源"
+              checked={playlistSourceColumn}
+              onChange={setPlaylistSourceColumn}
+            />
+          </SettingsRow>
+        </>
       )}
     </SettingsGroup>
   );

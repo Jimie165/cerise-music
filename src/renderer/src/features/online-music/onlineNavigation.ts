@@ -78,7 +78,8 @@ export async function openOnlineTrackDetail(
         artists = detail.tracks.find((item) => item.id === track.id)?.artists;
         if (!artists?.length && detail.album.artists.length === 1) artists = detail.album.artists;
       }
-      const artist = artists?.[0];
+      // An artist without an id has no page to open.
+      const artist = artists?.find((item) => item.id);
       if (!artist) throw new Error('这首歌曲暂未提供艺人信息');
       openOnlineDetail(kind, { provider: track.provider, ...artist });
     }
