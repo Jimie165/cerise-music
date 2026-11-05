@@ -43,6 +43,8 @@ interface MainState {
 interface NavigationState {
   scrollKey: number;
   nextScrollKey: number;
+  /** Scroll keys of sidebar destinations, reused so switching back restores their position. */
+  rootScrollKeys: Record<string, number>;
   scrollPositions: Record<number, number>;
   saveScrollPosition: (key: number, top: number) => void;
   searchQuery: string;
@@ -105,6 +107,27 @@ function captureScrollPositions(state: NavigationState): Record<number, number> 
   return positions;
 }
 
+/**
+ * Hands out scroll keys; with keepScrollPosition on, a root id reuses the key its sidebar
+ * destination had last time.
+ */
+function scrollKeyAllocator(state: NavigationState) {
+  const keep = useThemeStore.getState().keepScrollPosition;
+  let nextScrollKey = state.nextScrollKey;
+  let rootScrollKeys = state.rootScrollKeys;
+  return {
+    take(rootId?: string, fresh = false): number {
+      if (!keep) return nextScrollKey++;
+      const existing = rootId === undefined || fresh ? undefined : rootScrollKeys[rootId];
+      if (existing !== undefined) return existing;
+      const key = nextScrollKey++;
+      if (rootId !== undefined) rootScrollKeys = { ...rootScrollKeys, [rootId]: key };
+      return key;
+    },
+    updates: () => ({ nextScrollKey, rootScrollKeys }),
+  };
+}
+
 function historyCover(source?: CoverTransitionSource): CoverTransitionSource | undefined {
   return source ? { ...source, images: undefined, flight: undefined } : undefined;
 }
@@ -154,6 +177,8 @@ function getOverlayKey(view: ViewState): string {
 export const useNavigationStore = create<NavigationState>()((set, get) => ({
   scrollKey: 0,
   nextScrollKey: 1,
+  // The startup page is a sidebar destination too.
+  rootScrollKeys: { 'home:songs': 0 },
   scrollPositions: {},
   saveScrollPosition: (key, top) =>
     set((state) =>
@@ -250,10 +275,12 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         !state.hasOverlay &&
         !state.activePlaylistDetail
       ) {
+        // Picking the current page again starts it over from the top.
+        const keys = scrollKeyAllocator(state);
         return {
           scrollPositions: captureScrollPositions(state),
-          scrollKey: state.nextScrollKey,
-          nextScrollKey: state.nextScrollKey + 1,
+          scrollKey: keys.take(resetHistory ? `${page}:${state.currentTab}` : undefined, true),
+          ...keys.updates(),
           activePlaylistDetail: null,
           playlistDetailEntered: false,
           overlayStack: [],
@@ -272,10 +299,11 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         targetTab = tab || state.lastSettingsTab || 'general';
       }
 
+      const keys = scrollKeyAllocator(state);
       const updates: Partial<NavigationState> = {
         scrollPositions: captureScrollPositions(state),
-        scrollKey: state.nextScrollKey,
-        nextScrollKey: state.nextScrollKey + 1,
+        scrollKey: keys.take(resetHistory ? `${page}:${targetTab}` : undefined),
+        ...keys.updates(),
         currentPage: page,
         searchQuery: page === 'search' ? (query ?? state.searchQuery) : state.searchQuery,
         currentTab: targetTab,
@@ -340,12 +368,14 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
   openPlaylistDetail: (detail, resetHistory = false) =>
     set((state) => {
       const root = resetHistory ? { root: true } : undefined;
+      const keys = scrollKeyAllocator(state);
       if (state.currentPage === 'playlists') {
+        const scrollKey = keys.take(resetHistory ? `playlist:${detail.id}` : undefined);
         return {
           ...(resetHistory ? { mainHistory: [] } : {}),
-          activePlaylistDetail: { ...detail, ...root, scrollKey: state.nextScrollKey },
+          activePlaylistDetail: { ...detail, ...root, scrollKey },
           scrollPositions: captureScrollPositions(state),
-          nextScrollKey: state.nextScrollKey + 1,
+          ...keys.updates(),
           playlistDetailEntered: false,
           coverTransition: null,
           overlayStack: [],
@@ -354,14 +384,16 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         };
       }
 
+      const scrollKey = keys.take(resetHistory ? 'playlists:songs' : undefined);
+      const detailScrollKey = keys.take(resetHistory ? `playlist:${detail.id}` : undefined);
       return {
         currentPage: 'playlists',
         scrollPositions: captureScrollPositions(state),
-        scrollKey: state.nextScrollKey,
-        nextScrollKey: state.nextScrollKey + 2,
+        scrollKey,
+        ...keys.updates(),
         currentTab: 'songs',
         mainHistory: resetHistory ? [] : appendMainHistory(state),
-        activePlaylistDetail: { ...detail, ...root, scrollKey: state.nextScrollKey + 1 },
+        activePlaylistDetail: { ...detail, ...root, scrollKey: detailScrollKey },
         playlistDetailEntered: false,
         coverTransition: null,
         overlayStack: [],

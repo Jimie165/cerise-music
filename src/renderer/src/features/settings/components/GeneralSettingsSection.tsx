@@ -2,11 +2,18 @@ import { useState } from 'react';
 import { IoRefresh } from 'react-icons/io5';
 import clsx from 'clsx';
 import { toast } from 'react-hot-toast';
-import { SettingsGroup, SettingsRow } from '@/features/settings/components/SettingsControls';
+import {
+  SettingsGroup,
+  SettingsRow,
+  SettingsSwitch,
+} from '@/features/settings/components/SettingsControls';
 import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
+import { useThemeStore } from '@/store/useThemeStore';
 
 export default function GeneralSettingsSection() {
+  const keepScrollPosition = useThemeStore((s) => s.keepScrollPosition);
+  const setKeepScrollPosition = useThemeStore((s) => s.setKeepScrollPosition);
   const triggerLibraryUpdate = useLibraryStore((s) => s.triggerLibraryUpdate);
   const refreshFavorites = useLibraryStore((s) => s.refreshFavorites);
   const refreshRecentHistory = useLibraryStore((s) => s.refreshRecentHistory);
@@ -35,19 +42,30 @@ export default function GeneralSettingsSection() {
   };
 
   return (
-    <SettingsGroup title="资料库">
-      <SettingsRow label="刷新资料库" description="重新扫描文件夹并更新元数据">
-        <button
-          onClick={() => {
-            void handleRefreshMusicLibrary().catch(console.error);
-          }}
-          disabled={isRefreshingMusic}
-          className="settings-control flex items-center gap-1.5 rounded-md px-3 py-1 text-[13px] font-medium text-on-surface transition-transform active:scale-[0.97] disabled:cursor-wait disabled:text-on-surface-variant"
-        >
-          <IoRefresh className={clsx('text-base', isRefreshingMusic && 'animate-spin')} />
-          {isRefreshingMusic ? '刷新中…' : '刷新'}
-        </button>
-      </SettingsRow>
-    </SettingsGroup>
+    <>
+      <SettingsGroup title="浏览">
+        <SettingsRow label="保留滚动位置" description="通过侧栏切换页面时，回到上次浏览的位置">
+          <SettingsSwitch
+            label="保留滚动位置"
+            checked={keepScrollPosition}
+            onChange={setKeepScrollPosition}
+          />
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup title="资料库">
+        <SettingsRow label="刷新资料库" description="重新扫描文件夹并更新元数据">
+          <button
+            onClick={() => {
+              void handleRefreshMusicLibrary().catch(console.error);
+            }}
+            disabled={isRefreshingMusic}
+            className="settings-control flex items-center gap-1.5 rounded-md px-3 py-1 text-[13px] font-medium text-on-surface transition-transform active:scale-[0.97] disabled:cursor-wait disabled:text-on-surface-variant"
+          >
+            <IoRefresh className={clsx('text-base', isRefreshingMusic && 'animate-spin')} />
+            {isRefreshingMusic ? '刷新中…' : '刷新'}
+          </button>
+        </SettingsRow>
+      </SettingsGroup>
+    </>
   );
 }

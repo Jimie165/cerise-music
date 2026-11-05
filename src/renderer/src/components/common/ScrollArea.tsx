@@ -5,6 +5,8 @@ import { motion } from 'framer-motion';
 import OverlayScrollbar from '@/components/common/OverlayScrollbar';
 import { useNavigationStore } from '@/store/useNavigationStore';
 
+const HOLD_SPACER_FRAMES = 30;
+
 interface ScrollAreaProps {
   children: ReactNode;
   className?: string;
@@ -31,6 +33,7 @@ export default function ScrollArea({
     [],
   );
   const contentRef = useRef<HTMLDivElement>(null);
+  const spacerRef = useRef<HTMLDivElement>(null);
   const resetStateRef = useRef<{ initialized: boolean; key: unknown }>({
     initialized: false,
     key: undefined,
@@ -53,21 +56,36 @@ export default function ScrollArea({
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     const content = contentRef.current;
-    if (navigationScrollKey === undefined || !navigationActive || !viewport || !content) return;
+    const spacer = spacerRef.current;
+    if (navigationScrollKey === undefined || !navigationActive || !viewport || !content || !spacer)
+      return;
     const top = useNavigationStore.getState().scrollPositions[navigationScrollKey] ?? 0;
     let position = top;
     let restoring = true;
     viewport.setAttribute('data-navigation-scroll-restoring', '');
     const observer = new ResizeObserver(restore);
+    // Lists reach their full height a few frames after they mount. Until then a spacer keeps
+    // the old position scrollable, so the page (and its scrolled header) never shows the top.
+    let holdSpacer = true;
     function restore() {
-      if (!restoring || !viewport) return;
+      if (!restoring || !viewport || !content || !spacer) return;
+      const missing =
+        holdSpacer && top > 0 ? top + viewport.clientHeight - content.offsetHeight : 0;
+      spacer.style.height = missing > 0 ? `${missing}px` : '';
       viewport.scrollTop = top;
-      if (Math.abs(viewport.scrollTop - top) < 1) stopRestoring();
+      if (missing <= 0 && Math.abs(viewport.scrollTop - top) < 1) stopRestoring();
     }
     function stopRestoring() {
       restoring = false;
       observer.disconnect();
       viewport?.removeAttribute('data-navigation-scroll-restoring');
+      releaseSpacer();
+    }
+    let spacerFrame = 0;
+    function releaseSpacer() {
+      cancelAnimationFrame(spacerFrame);
+      holdSpacer = false;
+      if (spacer) spacer.style.height = '';
     }
     const recordPosition = () => {
       if (!restoring && viewport.clientHeight > 0) position = viewport.scrollTop;
@@ -76,11 +94,24 @@ export default function ScrollArea({
     observer.observe(viewport);
     observer.observe(content);
     restore();
+    if (restoring) {
+      // Content that never grows back (the list got shorter) settles at its real end instead.
+      let frames = 0;
+      const tick = () => {
+        if (++frames < HOLD_SPACER_FRAMES) spacerFrame = requestAnimationFrame(tick);
+        else {
+          releaseSpacer();
+          restore();
+        }
+      };
+      spacerFrame = requestAnimationFrame(tick);
+    }
     viewport.addEventListener('wheel', stopRestoring, { passive: true });
     viewport.addEventListener('pointerdown', stopRestoring);
     viewport.addEventListener('keydown', stopRestoring);
     viewport.addEventListener('scroll', recordPosition, { passive: true });
     return () => {
+      releaseSpacer();
       observer.disconnect();
       viewport.removeAttribute('data-navigation-scroll-restoring');
       viewport.removeEventListener('wheel', stopRestoring);
@@ -111,6 +142,7 @@ export default function ScrollArea({
         <div ref={contentRef} className="relative isolate">
           {children}
         </div>
+        <div ref={spacerRef} aria-hidden="true" />
       </motion.div>
 
       <OverlayScrollbar

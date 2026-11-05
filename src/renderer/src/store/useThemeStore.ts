@@ -21,6 +21,8 @@ interface ThemeState {
   lyricsScrollbarEnabled: boolean;
   artworkBackgroundEnabled: boolean;
   moreTransitionsEnabled: boolean;
+  /** Sidebar destinations reopen where they were last scrolled. */
+  keepScrollPosition: boolean;
 
   setThemeMode: (mode: ThemeMode) => void;
   setPlayerEffectMode: (mode: PlayerEffectMode) => void;
@@ -32,6 +34,7 @@ interface ThemeState {
   setLyricLineBlendEnabled: (enabled: boolean) => void;
   setArtworkBackgroundEnabled: (enabled: boolean) => void;
   setMoreTransitionsEnabled: (enabled: boolean) => void;
+  setKeepScrollPosition: (enabled: boolean) => void;
   setSourceColor: (hex: string, isCustom?: boolean) => void;
 
   applyTheme: () => void;
@@ -54,6 +57,7 @@ export const useThemeStore = create<ThemeState>()(
       lyricsScrollbarEnabled: true,
       artworkBackgroundEnabled: false,
       moreTransitionsEnabled: false,
+      keepScrollPosition: true,
 
       setThemeMode: (mode) => {
         set({ themeMode: mode });
@@ -77,6 +81,7 @@ export const useThemeStore = create<ThemeState>()(
       setLyricLineBlendEnabled: (enabled) => set({ lyricLineBlendEnabled: enabled }),
       setArtworkBackgroundEnabled: (enabled) => set({ artworkBackgroundEnabled: enabled }),
       setMoreTransitionsEnabled: (enabled) => set({ moreTransitionsEnabled: enabled }),
+      setKeepScrollPosition: (enabled) => set({ keepScrollPosition: enabled }),
 
       setSourceColor: (hex, isCustom = false) => {
         if (get().sourceColor === hex && get().isCustomColor === isCustom) return;
@@ -144,6 +149,7 @@ export const useThemeStore = create<ThemeState>()(
         lyricsScrollbarEnabled: state.lyricsScrollbarEnabled,
         artworkBackgroundEnabled: state.artworkBackgroundEnabled,
         moreTransitionsEnabled: state.moreTransitionsEnabled,
+        keepScrollPosition: state.keepScrollPosition,
       }),
       merge: (persisted, current) => {
         const persistedState = persisted as Partial<ThemeState> | undefined;
@@ -164,6 +170,7 @@ export const useThemeStore = create<ThemeState>()(
           lyricsScrollbarEnabled: persistedState?.lyricsScrollbarEnabled !== false,
           artworkBackgroundEnabled: persistedState?.artworkBackgroundEnabled === true,
           moreTransitionsEnabled: persistedState?.moreTransitionsEnabled === true,
+          keepScrollPosition: persistedState?.keepScrollPosition !== false,
         };
       },
     },

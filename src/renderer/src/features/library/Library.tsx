@@ -1,7 +1,7 @@
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { pageMotion } from '@/utils/viewTransition';
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 
 import PageContainer from '@/components/layout/PageContainer';
 import SongListView from '@/features/library/components/SongListView';
@@ -274,48 +274,47 @@ export default function Library() {
     >
       <div className="flex flex-col h-full">
         <div className="flex-1 min-h-0 relative">
-          <AnimatePresence mode="wait" initial={false}>
-            {activeTab === 'songs' && (
-              <motion.div key="songs" {...pageMotion} className="h-full">
-                <SongListView
-                  songs={librarySongs}
-                  onPlay={(song, index, options, songs) => {
-                    void handlePlaySong(song, index, songs, true, options).catch(console.error);
-                  }}
-                  sortControl={{ value: songSorting, onChange: handleSongSortingChange }}
-                  onOpenArtist={handleOpenArtistByName}
-                  onOpenAlbum={handleOpenAlbumByName}
-                  footerSpacerClassName="h-6"
-                  headerTopClassName="top-[84px]"
-                />
-              </motion.div>
-            )}
-            {activeTab === 'albums' && (
-              <motion.div key="albums" {...pageMotion} className="h-full">
-                <AlbumGridView
-                  albums={albums}
-                  hideYear={true}
-                  onPlayAlbum={handlePlayAlbum}
-                  onShuffleAlbum={handleShuffleAlbum}
-                  onOpenAlbum={handleOpenAlbum}
-                  onOpenArtist={handleOpenArtistByName}
-                />
-              </motion.div>
-            )}
-            {activeTab === 'artists' && (
-              <motion.div key="artists" {...pageMotion} className="h-full">
-                <ArtistSplitView
-                  artists={artists}
-                  onPlayArtist={handlePlayArtist}
-                  onShuffleArtist={handleShuffleArtist}
-                  onOpenArtist={handleOpenArtist}
-                  onPlayAlbum={handlePlayAlbum}
-                  onShuffleAlbum={handleShuffleAlbum}
-                  onOpenAlbum={handleOpenAlbum}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {/* No exit animation: the new tab must be in place when its scroll position is restored. */}
+          {activeTab === 'songs' && (
+            <motion.div key="songs" {...pageMotion} className="h-full">
+              <SongListView
+                songs={librarySongs}
+                onPlay={(song, index, options, songs) => {
+                  void handlePlaySong(song, index, songs, true, options).catch(console.error);
+                }}
+                sortControl={{ value: songSorting, onChange: handleSongSortingChange }}
+                onOpenArtist={handleOpenArtistByName}
+                onOpenAlbum={handleOpenAlbumByName}
+                footerSpacerClassName="h-6"
+                headerTopClassName="top-[84px]"
+              />
+            </motion.div>
+          )}
+          {activeTab === 'albums' && (
+            <motion.div key="albums" {...pageMotion} className="h-full">
+              <AlbumGridView
+                albums={albums}
+                hideYear={true}
+                onPlayAlbum={handlePlayAlbum}
+                onShuffleAlbum={handleShuffleAlbum}
+                onOpenAlbum={handleOpenAlbum}
+                onOpenArtist={handleOpenArtistByName}
+              />
+            </motion.div>
+          )}
+          {activeTab === 'artists' && (
+            <motion.div key="artists" {...pageMotion} className="h-full">
+              <ArtistSplitView
+                artists={artists}
+                onPlayArtist={handlePlayArtist}
+                onShuffleArtist={handleShuffleArtist}
+                onOpenArtist={handleOpenArtist}
+                onPlayAlbum={handlePlayAlbum}
+                onShuffleAlbum={handleShuffleAlbum}
+                onOpenAlbum={handleOpenAlbum}
+              />
+            </motion.div>
+          )}
         </div>
       </div>
     </PageContainer>

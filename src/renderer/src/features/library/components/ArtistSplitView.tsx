@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { IoPlay, IoShuffle } from 'react-icons/io5';
 import clsx from 'clsx';
 import CoverImage from '@/components/common/CoverImage';
@@ -10,6 +10,7 @@ import type { ArtistData } from '@/features/library/utils/grouping';
 import { buildAlbums } from '@/features/library/utils/grouping';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useMainContentWidth } from '@/hooks/useMainContentWidth';
+import { useNavigationStore } from '@/store/useNavigationStore';
 
 // Below this width the artist list takes the whole page and an artist opens on its own page.
 const SPLIT_MIN_WIDTH = 700;
@@ -28,6 +29,12 @@ interface ArtistSplitViewProps {
 const actionButtonClassName =
   'flex h-8 items-center justify-center gap-1 rounded-full bg-primary px-4 text-[13px] font-semibold text-on-primary transition-[opacity,scale] hover:opacity-90 active:scale-97';
 
+/**
+ * Selected artist and artist-list scroll per navigation scroll key, so returning to the same
+ * view (sidebar with keepScrollPosition, or going back) restores both panes like the page scroll.
+ */
+const paneStates = new Map<number, { selectedName: string | null; listTop: number }>();
+
 const albumYear = (album: AlbumData) =>
   album.songs.reduce((max, song) => Math.max(max, song.year ?? 0), 0);
 
@@ -43,7 +50,14 @@ export default function ArtistSplitView({
 }: ArtistSplitViewProps) {
   const contentWidth = useMainContentWidth(SPLIT_BREAKPOINTS);
   const isNarrow = contentWidth > 0 && contentWidth < SPLIT_MIN_WIDTH;
-  const [selectedName, setSelectedName] = useState<string | null>(null);
+  const [paneKey] = useState(() => useNavigationStore.getState().scrollKey);
+  const [selectedName, setSelectedName] = useState(
+    () => paneStates.get(paneKey)?.selectedName ?? null,
+  );
+  const selectArtist = (name: string) => {
+    paneStates.set(paneKey, { listTop: paneStates.get(paneKey)?.listTop ?? 0, selectedName: name });
+    setSelectedName(name);
+  };
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -58,6 +72,9 @@ export default function ArtistSplitView({
   }, [selected]);
 
   const listRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = paneStates.get(paneKey)?.listTop ?? 0;
+  }, [paneKey]);
 
   if (!selected) return null;
 
@@ -73,6 +90,9 @@ export default function ArtistSplitView({
         <nav
           ref={listRef}
           aria-label="艺人"
+          onScroll={(e) => {
+            paneStates.set(paneKey, { selectedName, listTop: e.currentTarget.scrollTop });
+          }}
           className={clsx(
             isNarrow
               ? 'pb-28'
@@ -86,7 +106,7 @@ export default function ArtistSplitView({
                 key={artist.name}
                 type="button"
                 aria-current={isActive ? 'true' : undefined}
-                onClick={() => (isNarrow ? onOpenArtist(artist) : setSelectedName(artist.name))}
+                onClick={() => (isNarrow ? onOpenArtist(artist) : selectArtist(artist.name))}
                 onDoubleClick={() => onOpenArtist(artist)}
                 onContextMenu={(e) => {
                   e.preventDefault();

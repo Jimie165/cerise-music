@@ -71,6 +71,12 @@ function playlistRecentItem(
   };
 }
 
+/**
+ * Songs last loaded per playlist. A revisited playlist renders them at once (then refreshes), so
+ * its restored scroll position is not first shown at the top of an empty list.
+ */
+const songsCache = new Map<number | 'favorites', SongMetadata[]>();
+
 export default function PlaylistDetail({
   id,
   name: initialName,
@@ -79,12 +85,12 @@ export default function PlaylistDetail({
 }: PlaylistDetailProps) {
   const isPresent = useIsPresent();
   const entered = useNavigationStore((state) => state.playlistDetailEntered);
-  const [songs, setSongs] = useState<SongMetadata[]>([]);
+  const [songs, setSongs] = useState<SongMetadata[]>(() => songsCache.get(id) ?? []);
   const [loading, setLoading] = useState(false);
   const [playlistInfo, setPlaylistInfo] = useState<Playlist | null>(null);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [dataRefreshVersion, setDataRefreshVersion] = useState(0);
-  const initialLoadRef = useRef(true);
+  const initialLoadRef = useRef(!songsCache.has(id));
 
   // Sort State - Load initial state from store if available, else default
   const getPlaylistSettings = useLibraryStore((state) => state.getPlaylistSettings);
@@ -112,9 +118,9 @@ export default function PlaylistDetail({
     setLocalSortKey(settings.sortKey);
     setLocalSortOrder(settings.sortOrder);
 
-    // When switching playlists, we want a clean slate and a fresh loader
-    setSongs([]);
-    initialLoadRef.current = true;
+    // When switching playlists, show what was last loaded for it, or a fresh loader
+    setSongs(songsCache.get(id) ?? []);
+    initialLoadRef.current = !songsCache.has(id);
   }, [id, getPlaylistSettings]);
 
   // Search State
@@ -159,6 +165,7 @@ export default function PlaylistDetail({
           list = await libraryService.getPlaylistSongs(id);
         }
         if (!isCurrent()) return false;
+        songsCache.set(id, list);
         setSongs(list);
 
         // 2. Load Playlist Info (for description, cover updates)
