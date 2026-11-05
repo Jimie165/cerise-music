@@ -1,6 +1,7 @@
 #pragma once
 #include "common.hpp"
 #include "process.hpp"
+#include "pulse_analysis.hpp"
 #include "system_media.hpp"
 #include <array>
 #include <atomic>
@@ -13,7 +14,9 @@ class Player {
     ma_context context_{};
     ma_device device_{};
     ma_pcm_rb ring_{};
-    bool contextReady_ = false, deviceReady_ = false, ringReady_ = false;
+    // Mono copy of the decoded output, produced by the device callback while reactive.
+    ma_pcm_rb monoRing_{};
+    bool contextReady_ = false, deviceReady_ = false, ringReady_ = false, monoRingReady_ = false;
     bool nullOutput_;
     bool outputErrorReported_ = false;
     std::unique_ptr<Child> decoder_;
@@ -23,7 +26,7 @@ class Player {
     std::atomic<std::uint64_t> frames_{0};
     // Frames actually sent to the device in this session, across seeks and reloads.
     std::atomic<std::uint64_t> listened_{0};
-    std::atomic<float> volume_{1}, bass_{0};
+    std::atomic<float> volume_{1};
     std::atomic_bool reactive_{false};
     std::string failure_;
     std::uint64_t session_ = 0;
@@ -33,9 +36,8 @@ class Player {
     std::vector<ma_device_id> deviceIds_;
     std::optional<std::string> preference_;
     std::optional<std::string> activeDevice_;
-    double lowPass_ = 0;
-    std::uint64_t onset_ = 0;
-    float lastBass_ = 0;
+    PulseAnalysis pulse_;
+    std::vector<float> pulseReports_;
     static void callback(ma_device* device, void* output, const void* input,
                          ma_uint32 frames) noexcept;
     void stopDecoder();

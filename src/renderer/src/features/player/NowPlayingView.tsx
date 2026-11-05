@@ -18,7 +18,7 @@ import { useCoverBackground } from '@/features/player/now-playing/hooks/useCover
 import { usePlayerFullscreen } from '@/features/player/hooks/usePlayerFullscreen';
 import { useImmersivePlaybackControls } from '@/features/player/now-playing/hooks/useImmersivePlaybackControls';
 import { useNarrowPanelControls } from '@/features/player/now-playing/hooks/useNarrowPanelControls';
-import { useLowFrequencyLevel } from '@/features/player/now-playing/hooks/useLowFrequencyLevel';
+import { usePulseLevel } from '@/features/player/now-playing/hooks/usePulseLevel';
 
 export default function NowPlayingView({
   onClose,
@@ -52,7 +52,7 @@ export default function NowPlayingView({
   const { playNext, playPrev, seek, setVolume, togglePlayback, toggleShuffle } =
     usePlaybackActions();
   const { playerEffectMode, reactiveBackgroundEnabled } = useTheme();
-  const lowFrequencyRef = useLowFrequencyLevel(
+  const pulseRef = usePulseLevel(
     isOpen && isPlaying && playerEffectMode === 'animation' && reactiveBackgroundEnabled,
   );
 
@@ -234,7 +234,7 @@ export default function NowPlayingView({
         src={bgImageSrc}
         active={isOpen}
         variant={playerEffectMode === 'animation' ? 'fluid' : 'isolation'}
-        lowFrequencyRef={lowFrequencyRef}
+        pulseRef={pulseRef}
       />
 
       <NowPlayingTopBar

@@ -13,7 +13,7 @@ void maChecked(ma_result result) {
 }
 } // namespace
 Player::Player(fs::path tools, Emit emit, bool nullOutput)
-    : tools_(std::move(tools)), emit_(std::move(emit)), nullOutput_(nullOutput) {
+    : tools_(std::move(tools)), emit_(std::move(emit)), nullOutput_(nullOutput), pulse_(rate) {
     const ma_backend backend = ma_backend_null;
     maChecked(ma_context_init(nullOutput_ ? &backend : nullptr, nullOutput_ ? 1U : 0U, nullptr,
                               &context_));
@@ -25,6 +25,16 @@ Player::Player(fs::path tools, Emit emit, bool nullOutput)
         maChecked(result);
     }
     ringReady_ = true;
+    const auto monoResult =
+        ma_pcm_rb_init(ma_format_f32, 1, rate / 2, nullptr, nullptr, &monoRing_);
+    if (monoResult != MA_SUCCESS) {
+        ma_pcm_rb_uninit(&ring_);
+        ringReady_ = false;
+        ma_context_uninit(&context_);
+        contextReady_ = false;
+        maChecked(monoResult);
+    }
+    monoRingReady_ = true;
     if (!nullOutput_) {
         try {
             systemMedia_ = std::make_unique<SystemMedia>(emit_);
@@ -39,6 +49,8 @@ Player::~Player() {
         ma_device_uninit(&device_);
     if (ringReady_)
         ma_pcm_rb_uninit(&ring_);
+    if (monoRingReady_)
+        ma_pcm_rb_uninit(&monoRing_);
     if (contextReady_)
         ma_context_uninit(&context_);
 }
@@ -49,7 +61,7 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
     if (!player.playing_.load(std::memory_order_relaxed))
         return;
     ma_uint32 copied = 0;
-    double energy = 0;
+    const bool reactive = player.reactive_.load(std::memory_order_relaxed);
     while (copied < frameCount) {
         ma_uint32 available = frameCount - copied;
         void* source = nullptr;
@@ -58,23 +70,27 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
             break;
         const auto* input = static_cast<const float*>(source);
         const auto volume = player.volume_.load(std::memory_order_relaxed);
+        // Pre-volume mono for the pulse analysis; frames that do not fit are dropped.
+        ma_uint32 monoCount = reactive ? available : 0;
+        void* monoTarget = nullptr;
+        if (monoCount != 0 &&
+            ma_pcm_rb_acquire_write(&player.monoRing_, &monoCount, &monoTarget) != MA_SUCCESS)
+            monoCount = 0;
+        auto* mono = static_cast<float*>(monoTarget);
         for (ma_uint32 i = 0; i < available; ++i) {
-            const auto mono = (input[i * channels] + input[i * channels + 1]) * 0.5;
-            player.lowPass_ += 0.026 * (mono - player.lowPass_);
-            energy += player.lowPass_ * player.lowPass_;
+            if (i < monoCount)
+                mono[i] = (input[i * channels] + input[i * channels + 1]) * 0.5F;
             samples[(copied + i) * channels] = input[i * channels] * volume;
             samples[(copied + i) * channels + 1] = input[i * channels + 1] * volume;
         }
+        if (monoCount != 0)
+            ma_pcm_rb_commit_write(&player.monoRing_, monoCount);
         if (ma_pcm_rb_commit_read(&player.ring_, available) != MA_SUCCESS)
             break;
         copied += available;
     }
     player.frames_.fetch_add(copied, std::memory_order_relaxed);
     player.listened_.fetch_add(copied, std::memory_order_relaxed);
-    const auto bass =
-        frameCount ? std::clamp(static_cast<float>(std::sqrt(energy / frameCount) * 4), 0.0F, 1.0F)
-                   : 0.0F;
-    player.bass_.store(bass, std::memory_order_relaxed);
 }
 Json Player::outputs() {
     ma_device_info* infos = nullptr;
@@ -152,8 +168,10 @@ void Player::stopDecoder() {
     eof_.store(false);
     failed_.store(false);
     failure_.clear();
-    bass_.store(0);
-    lowPass_ = 0;
+    // The device is stopped, so the producer side of the mono ring is idle.
+    if (monoRingReady_)
+        ma_pcm_rb_reset(&monoRing_);
+    pulse_.reset();
 }
 void Player::startDecoder(double position) {
     stopDecoder();
@@ -285,21 +303,25 @@ std::optional<Player::Outcome> Player::tick() {
         outcome = Outcome{"completed", {}};
     }
     if (reactive_.load()) {
-        const auto bass = bass_.load();
-        const bool onset = bass - lastBass_ > 0.08F;
-        if (onset)
-            ++onset_;
-        lastBass_ = bass;
-        const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                             std::chrono::system_clock::now().time_since_epoch())
-                             .count();
-        emit_("audio:low-frequency",
-              {{"generation", session_},
-               {"bass", bass},
-               {"onsets",
-                onset ? Json::array({Json{{"sequence", onset_}, {"strength", bass}, {"age_ms", 0}}})
-                      : Json::array()},
-               {"sent_at_ms", now}});
+        pulseReports_.clear();
+        while (true) {
+            ma_uint32 available = ma_pcm_rb_available_read(&monoRing_);
+            void* source = nullptr;
+            if (available == 0 ||
+                ma_pcm_rb_acquire_read(&monoRing_, &available, &source) != MA_SUCCESS ||
+                available == 0)
+                break;
+            pulse_.push({static_cast<const float*>(source), available}, pulseReports_);
+            if (ma_pcm_rb_commit_read(&monoRing_, available) != MA_SUCCESS)
+                break;
+        }
+        if (!pulseReports_.empty()) {
+            const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                 std::chrono::system_clock::now().time_since_epoch())
+                                 .count();
+            emit_("audio:pulse",
+                  {{"generation", session_}, {"reports", pulseReports_}, {"sent_at_ms", now}});
+        }
     }
     return outcome;
 }
@@ -345,7 +367,14 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         return nullptr;
     }
     if (method == "audio.setReactive") {
-        reactive_.store(args.at("enabled"));
+        const bool enabled = args.at("enabled");
+        if (enabled && !reactive_.load()) {
+            // Discard audio left from an earlier reactive period; only the consumer moves the
+            // read pointer, so this is safe while the callback runs.
+            ma_pcm_rb_seek_read(&monoRing_, ma_pcm_rb_available_read(&monoRing_));
+            pulse_.reset();
+        }
+        reactive_.store(enabled);
         return nullptr;
     }
     if (method == "audio.setVolume") {

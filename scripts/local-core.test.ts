@@ -298,8 +298,8 @@ await test('local player: all five codecs, pause/seek/volume/end, cancellation a
   assert.ok(
     events.some(
       (event) =>
-        event.name === 'audio:low-frequency' &&
-        Array.isArray((event.payload as { onsets: unknown[] }).onsets),
+        event.name === 'audio:pulse' &&
+        Array.isArray((event.payload as { reports: unknown[] }).reports),
     ),
   );
   await invoke('audio.seek', { position: 3.8 });

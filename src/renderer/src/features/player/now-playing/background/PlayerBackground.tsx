@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { memo, useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 
-import type { LowFrequencyFrame } from '@/features/player/now-playing/background/audioResponse';
+import type { PulseFrame } from '@/features/player/now-playing/background/audioResponse';
 import { FluidRenderer } from '@/features/player/now-playing/background/fluidRenderer';
 import { IsolationRenderer } from '@/features/player/now-playing/background/isolationRenderer';
 
@@ -12,12 +12,12 @@ function BackgroundCanvas({
   src,
   active,
   variant,
-  lowFrequencyRef,
+  pulseRef,
 }: {
   src: string;
   active: boolean;
   variant: 'fluid' | 'isolation';
-  lowFrequencyRef?: RefObject<LowFrequencyFrame>;
+  pulseRef?: RefObject<PulseFrame>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<BackgroundRenderer | null>(null);
@@ -28,9 +28,7 @@ function BackgroundCanvas({
     let renderer: BackgroundRenderer;
     try {
       renderer =
-        variant === 'fluid'
-          ? new FluidRenderer(canvas, lowFrequencyRef)
-          : new IsolationRenderer(canvas);
+        variant === 'fluid' ? new FluidRenderer(canvas, pulseRef) : new IsolationRenderer(canvas);
     } catch (error) {
       console.error(`${variant === 'fluid' ? '网格' : 'Isolation'}背景初始化失败`, error);
       return;
@@ -46,7 +44,7 @@ function BackgroundCanvas({
       renderer.dispose();
       rendererRef.current = null;
     };
-  }, [lowFrequencyRef, variant]);
+  }, [pulseRef, variant]);
 
   useEffect(() => {
     void rendererRef.current?.setArtwork(src);
@@ -66,12 +64,12 @@ export const PlayerBackground = memo(
     src,
     variant = 'fluid',
     active = true,
-    lowFrequencyRef,
+    pulseRef,
   }: {
     src: string | null;
     variant?: 'fluid' | 'isolation';
     active?: boolean;
-    lowFrequencyRef?: RefObject<LowFrequencyFrame>;
+    pulseRef?: RefObject<PulseFrame>;
   }) => (
     <div className="pointer-events-none absolute inset-0 z-0 select-none overflow-hidden bg-[#777a7c]">
       <AnimatePresence mode="popLayout">
@@ -84,12 +82,7 @@ export const PlayerBackground = memo(
             transition={{ duration: 1.2, ease: 'easeInOut' }}
             className="absolute inset-0"
           >
-            <BackgroundCanvas
-              src={src}
-              active={active}
-              variant={variant}
-              lowFrequencyRef={lowFrequencyRef}
-            />
+            <BackgroundCanvas src={src} active={active} variant={variant} pulseRef={pulseRef} />
           </motion.div>
         )}
       </AnimatePresence>

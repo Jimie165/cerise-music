@@ -2,18 +2,19 @@ import type { RefObject } from 'react';
 
 import {
   AudioResponse,
-  type LowFrequencyFrame,
+  SILENT_PULSE_FRAME,
+  type PulseFrame,
 } from '@/features/player/now-playing/background/audioResponse';
 import {
   ARTWORK_TEXTURE_SIZE,
   preprocessArtwork,
 } from '@/features/player/now-playing/background/artworkPreprocess';
 import {
-  catmullRomWeights,
-  DEFAULT_SPLINE_TENSION,
-  MeshSplineGenerator,
-  MORPH_SEGMENT_MS,
-} from '@/features/player/now-playing/background/meshGradient';
+  createPinchGeometry,
+  PINCH_VERTEX_FLOATS,
+  PinchWeightField,
+  selectPresetSlot,
+} from '@/features/player/now-playing/background/pinchMesh';
 
 const RENDER_SCALE = 0.75;
 const FLOW_SPEED = 0.2;
@@ -22,20 +23,27 @@ const MATERIAL_SIZE = 128;
 
 const MESH_VERTEX_SHADER = `
 precision highp float;
-attribute vec2 a_p0;
-attribute vec2 a_p1;
-attribute vec2 a_p2;
-attribute vec2 a_p3;
+attribute vec2 a_from;
+attribute vec2 a_to;
 attribute vec2 a_uv;
 varying vec2 v_uv;
 uniform float u_aspect;
-uniform vec4 u_splineWeights;
+uniform float u_textureScale;
+// Column k holds weight-node row k; nodes sit at grid coordinates 0, 1, 2.
+uniform mat3 u_weights;
+float field(vec3 nodes, float x) {
+    // Piecewise smoothstep interpolation: C1 at the nodes, no branching.
+    return mix(nodes.x, nodes.y, smoothstep(0.0, 1.0, x))
+        + mix(nodes.y, nodes.z, smoothstep(1.0, 2.0, x)) - nodes.y;
+}
 void main() {
-    v_uv = a_uv;
-    vec2 position = a_p0 * u_splineWeights.x
-        + a_p1 * u_splineWeights.y
-        + a_p2 * u_splineWeights.z
-        + a_p3 * u_splineWeights.w;
+    v_uv = a_uv * u_textureScale + (1.0 - u_textureScale) * 0.5;
+    vec2 grid = a_uv * 2.0;
+    float weight = field(vec3(
+        field(u_weights[0], grid.x),
+        field(u_weights[1], grid.x),
+        field(u_weights[2], grid.x)), grid.y);
+    vec2 position = mix(a_from, a_to, weight);
     if (u_aspect > 1.0) {
         position.y *= u_aspect;
     } else {
@@ -97,22 +105,19 @@ vec2 inverseRotate(vec2 p, vec2 rotation) {
     return vec2(rotation.x * p.x + rotation.y * p.y,
         -rotation.y * p.x + rotation.x * p.y);
 }
-vec3 layer(vec3 under, vec2 p, vec2 offset, float size, vec2 rotation, float pulseScale) {
-    // Scale after subtracting the layer's offset: its anchor must not move with the beat.
-    vec2 uv = inverseRotate((p - offset) / (size * pulseScale), rotation) * 0.5 + 0.5;
+vec3 layer(vec3 under, vec2 p, vec2 offset, float size, vec2 rotation) {
+    vec2 uv = inverseRotate((p - offset) / size, rotation) * 0.5 + 0.5;
     float coverage = step(0.0, uv.x) * step(uv.x, 1.0)
         * step(0.0, uv.y) * step(uv.y, 1.0);
     return mix(under, texture2D(u_texture, clamp(uv, 0.0, 1.0)).rgb, coverage);
 }
 void main() {
+    // The fill underneath stays fixed; the rotating layers expand together from the center.
     vec3 color = texture2D(u_texture, v_uv).rgb;
-    vec2 p = v_uv * 2.0 - 1.0;
-    // Let the offset layers carry the beat instead of enlarging the entire material.
-    float mainScale = 1.0 + (u_pulseScale - 1.0) * 0.35;
-    color = layer(color, p, vec2(0.0), 1.4, u_rotation01.xy, mainScale);
-    color = layer(color, p, vec2(-0.25, 0.15), 0.7, u_rotation01.zw, u_pulseScale);
-    color = layer(color, inverseRotate(p, u_rotation01.xy),
-        vec2(0.7), 0.7, u_rotation2, u_pulseScale);
+    vec2 p = (v_uv * 2.0 - 1.0) / u_pulseScale;
+    color = layer(color, p, vec2(0.0), 1.4, u_rotation01.xy);
+    color = layer(color, p, vec2(-0.25, 0.15), 0.7, u_rotation01.zw);
+    color = layer(color, inverseRotate(p, u_rotation01.xy), vec2(0.7), 0.7, u_rotation2);
     gl_FragColor = vec4(color, 1.0);
 }
 `;
@@ -175,9 +180,18 @@ interface RenderTarget {
   texture: WebGLTexture;
 }
 
+interface PinchBuffers {
+  vertexBuffer: WebGLBuffer;
+  indexBuffer: WebGLBuffer;
+  indexCount: number;
+  textureScale: number;
+}
+
 interface MeshState {
   texture: WebGLTexture;
   alpha: number;
+  presetSlot: number;
+  pinch: PinchBuffers;
 }
 
 const easeInOutSine = (value: number) => -(Math.cos(Math.PI * value) - 1) / 2;
@@ -229,21 +243,14 @@ function compileProgram(
 
 export class FluidRenderer {
   private readonly canvas: HTMLCanvasElement;
-  private readonly lowFrequencyRef?: RefObject<LowFrequencyFrame>;
+  private readonly pulseRef?: RefObject<PulseFrame>;
   private readonly gl: WebGLRenderingContext;
   private readonly meshProgram: ProgramInfo;
   private readonly materialProgram: ProgramInfo;
   private readonly blurProgram: ProgramInfo;
   private readonly quadBuffer: WebGLBuffer;
-  private readonly splineGenerator: MeshSplineGenerator;
-  private positionBuffers: [WebGLBuffer, WebGLBuffer, WebGLBuffer, WebGLBuffer];
-  private standbyBuffer: WebGLBuffer;
-  private readonly uvBuffer: WebGLBuffer;
-  private readonly indexBuffer: WebGLBuffer;
-  private readonly indexCount: number;
-  private standbyUploaded = false;
-  private splineTension: number;
-  private segmentElapsed = 0;
+  private readonly weightField = new PinchWeightField();
+  private vertical: boolean;
   private materialElapsed = 0;
   private meshStates: MeshState[] = [];
   private target: RenderTarget | null = null;
@@ -259,14 +266,10 @@ export class FluidRenderer {
   private disposed = false;
   private resizeTimer: number | null = null;
 
-  constructor(
-    canvas: HTMLCanvasElement,
-    lowFrequencyRef?: RefObject<LowFrequencyFrame>,
-    splineTension = DEFAULT_SPLINE_TENSION,
-  ) {
+  constructor(canvas: HTMLCanvasElement, pulseRef?: RefObject<PulseFrame>) {
     this.canvas = canvas;
-    this.lowFrequencyRef = lowFrequencyRef;
-    this.splineTension = splineTension;
+    this.pulseRef = pulseRef;
+    this.vertical = canvas.clientHeight > canvas.clientWidth;
     const gl = canvas.getContext('webgl', {
       alpha: false,
       antialias: true,
@@ -278,8 +281,8 @@ export class FluidRenderer {
       gl,
       MESH_VERTEX_SHADER,
       MESH_FRAGMENT_SHADER,
-      ['a_p0', 'a_p1', 'a_p2', 'a_p3', 'a_uv'],
-      ['u_texture', 'u_colorScale', 'u_aspect', 'u_splineWeights', 'u_alpha'],
+      ['a_from', 'a_to', 'a_uv'],
+      ['u_texture', 'u_colorScale', 'u_aspect', 'u_textureScale', 'u_weights', 'u_alpha'],
     );
     this.materialProgram = compileProgram(
       gl,
@@ -305,27 +308,13 @@ export class FluidRenderer {
     }
 
     const quadBuffer = gl.createBuffer();
-    const b0 = gl.createBuffer();
-    const b1 = gl.createBuffer();
-    const b2 = gl.createBuffer();
-    const b3 = gl.createBuffer();
-    const standbyBuffer = gl.createBuffer();
-    const uvBuffer = gl.createBuffer();
-    const indexBuffer = gl.createBuffer();
-    if (!quadBuffer || !b0 || !b1 || !b2 || !b3 || !standbyBuffer || !uvBuffer || !indexBuffer) {
-      for (const buffer of [quadBuffer, b0, b1, b2, b3, standbyBuffer, uvBuffer, indexBuffer]) {
-        if (buffer) gl.deleteBuffer(buffer);
-      }
+    if (!quadBuffer) {
       gl.deleteProgram(this.meshProgram.program);
       gl.deleteProgram(this.materialProgram.program);
       gl.deleteProgram(this.blurProgram.program);
       throw new Error('无法创建网格背景缓冲区');
     }
     this.quadBuffer = quadBuffer;
-    this.positionBuffers = [b0, b1, b2, b3];
-    this.standbyBuffer = standbyBuffer;
-    this.uvBuffer = uvBuffer;
-    this.indexBuffer = indexBuffer;
 
     gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
     gl.bufferData(
@@ -334,33 +323,36 @@ export class FluidRenderer {
       gl.STATIC_DRAW,
     );
 
-    this.splineGenerator = new MeshSplineGenerator(undefined, undefined, undefined, splineTension);
-    const keyframes = this.splineGenerator.getKeyframes();
-    for (let index = 0; index < 4; index += 1) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.positionBuffers[index]);
-      gl.bufferData(gl.ARRAY_BUFFER, keyframes[index], gl.DYNAMIC_DRAW);
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.standbyBuffer);
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      this.splineGenerator.getStandbyPositions().byteLength,
-      gl.DYNAMIC_DRAW,
-    );
-
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.uvBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, this.splineGenerator.createUvs(), gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.splineGenerator.indices, gl.STATIC_DRAW);
-    this.indexCount = this.splineGenerator.indices.length;
-
     this.meshStates.push(this.createMeshState());
     this.resizeNow();
     this.requestFrame();
   }
 
-  setSplineTension(tension: number) {
-    this.splineGenerator.setTension(tension);
-    this.splineTension = this.splineGenerator.getTension();
+  private createPinchBuffers(presetSlot: number): PinchBuffers {
+    const gl = this.gl;
+    const vertexBuffer = gl.createBuffer();
+    const indexBuffer = gl.createBuffer();
+    if (!vertexBuffer || !indexBuffer) {
+      if (vertexBuffer) gl.deleteBuffer(vertexBuffer);
+      if (indexBuffer) gl.deleteBuffer(indexBuffer);
+      throw new Error('无法创建网格背景缓冲区');
+    }
+    const geometry = createPinchGeometry(presetSlot, this.vertical);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, geometry.vertices, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, geometry.indices, gl.STATIC_DRAW);
+    return {
+      vertexBuffer,
+      indexBuffer,
+      indexCount: geometry.indices.length,
+      textureScale: geometry.textureScale,
+    };
+  }
+
+  private deletePinchBuffers(pinch: PinchBuffers) {
+    this.gl.deleteBuffer(pinch.vertexBuffer);
+    this.gl.deleteBuffer(pinch.indexBuffer);
   }
 
   private configureArtworkTexture() {
@@ -377,7 +369,10 @@ export class FluidRenderer {
     if (!texture) {
       throw new Error('无法创建网格背景状态');
     }
+    let pinch: PinchBuffers | null = null;
     try {
+      const presetSlot = selectPresetSlot();
+      pinch = this.createPinchBuffers(presetSlot);
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
       if (imageData) {
@@ -399,15 +394,19 @@ export class FluidRenderer {
       return {
         texture,
         alpha: 1,
+        presetSlot,
+        pinch,
       };
     } catch (error) {
       gl.deleteTexture(texture);
+      if (pinch) this.deletePinchBuffers(pinch);
       throw error;
     }
   }
 
   private deleteMeshState(state: MeshState) {
     this.gl.deleteTexture(state.texture);
+    this.deletePinchBuffers(state.pinch);
   }
 
   private createTarget(width: number, height: number): RenderTarget {
@@ -449,6 +448,16 @@ export class FluidRenderer {
     const width = Math.max(2, Math.ceil(this.canvas.clientWidth * pixelScale));
     const height = Math.max(2, Math.ceil(this.canvas.clientHeight * pixelScale));
     if (this.canvas.width === width && this.canvas.height === height && this.target) return;
+    const vertical = height > width;
+    if (vertical !== this.vertical) {
+      // Orientation picks between the portrait and landscape preset families for the same slot.
+      this.vertical = vertical;
+      for (const state of this.meshStates) {
+        const pinch = this.createPinchBuffers(state.presetSlot);
+        this.deletePinchBuffers(state.pinch);
+        state.pinch = pinch;
+      }
+    }
     if (!this.target) {
       const target = this.createTarget(MATERIAL_SIZE, MATERIAL_SIZE);
       try {
@@ -475,48 +484,11 @@ export class FluidRenderer {
     this.gl.bindTexture(this.gl.TEXTURE_2D, texture);
   }
 
-  private uploadStandbyBuffer() {
-    if (this.standbyUploaded) return;
-    const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.standbyBuffer);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.splineGenerator.getStandbyPositions());
-    this.standbyUploaded = true;
-  }
-
-  private stepSplinePreparation() {
-    if (this.standbyUploaded) return;
-    if (!this.splineGenerator.isStandbyReady()) {
-      this.splineGenerator.stepPreparation();
-      return;
-    }
-    this.uploadStandbyBuffer();
-  }
-
-  private advanceSplineTime(frameElapsed: number) {
-    this.segmentElapsed += frameElapsed;
-    this.materialElapsed += frameElapsed;
-    this.stepSplinePreparation();
-    while (this.segmentElapsed >= MORPH_SEGMENT_MS) {
-      this.segmentElapsed -= MORPH_SEGMENT_MS;
-      if (!this.standbyUploaded) {
-        this.splineGenerator.finishPreparationNow();
-        this.uploadStandbyBuffer();
-      }
-      this.splineGenerator.advanceSegment();
-      const [recycledBuffer, b1, b2, b3] = this.positionBuffers;
-      this.positionBuffers = [b1, b2, b3, this.standbyBuffer];
-      this.standbyBuffer = recycledBuffer;
-      this.standbyUploaded = false;
-    }
-  }
-
   private prepareMeshFrame() {
     const gl = this.gl;
     const program = this.meshProgram;
-    const progress = this.segmentElapsed / MORPH_SEGMENT_MS;
-    const [w0, w1, w2, w3] = catmullRomWeights(progress, this.splineTension);
     gl.useProgram(program.program);
-    gl.uniform4f(program.uniforms.u_splineWeights, w0, w1, w2, w3);
+    gl.uniformMatrix3fv(program.uniforms.u_weights, false, this.weightField.values);
     gl.uniform1f(program.uniforms.u_colorScale, 1);
   }
 
@@ -530,22 +502,27 @@ export class FluidRenderer {
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.uniform1f(program.uniforms.u_alpha, easeInOutSine(state.alpha));
+    gl.uniform1f(program.uniforms.u_textureScale, state.pinch.textureScale);
 
-    const pointAttributeNames = ['a_p0', 'a_p1', 'a_p2', 'a_p3'] as const;
-    for (let index = 0; index < 4; index += 1) {
-      const location = program.attributes[pointAttributeNames[index]];
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.positionBuffers[index]);
+    const stride = PINCH_VERTEX_FLOATS * Float32Array.BYTES_PER_ELEMENT;
+    gl.bindBuffer(gl.ARRAY_BUFFER, state.pinch.vertexBuffer);
+    const attributeNames = ['a_from', 'a_to', 'a_uv'] as const;
+    for (let index = 0; index < attributeNames.length; index += 1) {
+      const location = program.attributes[attributeNames[index]];
       gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, 2, gl.FLOAT, false, 0, 0);
+      gl.vertexAttribPointer(
+        location,
+        2,
+        gl.FLOAT,
+        false,
+        stride,
+        index * 2 * Float32Array.BYTES_PER_ELEMENT,
+      );
     }
 
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.uvBuffer);
-    gl.enableVertexAttribArray(program.attributes.a_uv);
-    gl.vertexAttribPointer(program.attributes.a_uv, 2, gl.FLOAT, false, 0, 0);
-
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, state.pinch.indexBuffer);
     this.bindTexture(this.target.texture);
-    gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
+    gl.drawElements(gl.TRIANGLES, state.pinch.indexCount, gl.UNSIGNED_SHORT, 0);
   }
 
   private renderMaterial(state: MeshState) {
@@ -557,10 +534,8 @@ export class FluidRenderer {
     gl.disable(gl.BLEND);
     gl.useProgram(program.program);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
-    gl.disableVertexAttribArray(this.meshProgram.attributes.a_p0);
-    gl.disableVertexAttribArray(this.meshProgram.attributes.a_p1);
-    gl.disableVertexAttribArray(this.meshProgram.attributes.a_p2);
-    gl.disableVertexAttribArray(this.meshProgram.attributes.a_p3);
+    gl.disableVertexAttribArray(this.meshProgram.attributes.a_from);
+    gl.disableVertexAttribArray(this.meshProgram.attributes.a_to);
     gl.disableVertexAttribArray(this.meshProgram.attributes.a_uv);
     gl.enableVertexAttribArray(program.attributes.a_position);
     gl.vertexAttribPointer(program.attributes.a_position, 2, gl.FLOAT, false, 0, 0);
@@ -645,8 +620,9 @@ export class FluidRenderer {
     this.lastFrame = time - (elapsed % frameInterval);
     const audioElapsed = this.lastAudioFrame === 0 ? frameInterval : time - this.lastAudioFrame;
     this.lastAudioFrame = time;
-    this.audioResponse.update(this.lowFrequencyRef?.current, audioElapsed, time);
-    this.advanceSplineTime(frameElapsed);
+    this.audioResponse.update(this.pulseRef?.current ?? SILENT_PULSE_FRAME, audioElapsed, time);
+    this.materialElapsed += frameElapsed;
+    this.weightField.update(frameElapsed);
     this.advanceArtworkTransition(frameElapsed);
     this.renderFrame();
     this.canvas.style.visibility = 'visible';
@@ -759,10 +735,6 @@ export class FluidRenderer {
     }
     for (const state of this.meshStates) this.deleteMeshState(state);
     this.meshStates = [];
-    for (const buffer of this.positionBuffers) this.gl.deleteBuffer(buffer);
-    this.gl.deleteBuffer(this.standbyBuffer);
-    this.gl.deleteBuffer(this.uvBuffer);
-    this.gl.deleteBuffer(this.indexBuffer);
     this.gl.deleteBuffer(this.quadBuffer);
     this.gl.deleteProgram(this.meshProgram.program);
     this.gl.deleteProgram(this.materialProgram.program);
