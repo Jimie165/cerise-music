@@ -8,6 +8,7 @@ import {
   IoCloudOutline,
   IoColorPaletteOutline,
   IoOptionsOutline,
+  IoSparklesOutline,
 } from 'react-icons/io5';
 import clsx from 'clsx';
 
@@ -21,13 +22,15 @@ import OnlineLyricsSection from '@/features/settings/components/OnlineLyricsSect
 import OnlineMusicSection from '@/features/settings/components/OnlineMusicSection';
 import IgnoredDirsSection from '@/features/settings/components/IgnoredDirsSection';
 import MusicFoldersSection from '@/features/settings/components/MusicFoldersSection';
+import PersonalizationSection from '@/features/settings/components/PersonalizationSection';
 
-type SettingsTab = 'general' | 'appearance' | 'files' | 'online' | 'about';
+type SettingsTab = 'general' | 'appearance' | 'files' | 'personalization' | 'online' | 'about';
 
 const TABS: { id: SettingsTab; label: string; icon: IconType }[] = [
   { id: 'general', label: '通用', icon: IoOptionsOutline },
   { id: 'appearance', label: '外观', icon: IoColorPaletteOutline },
   { id: 'files', label: '资料库', icon: IoFolder },
+  { id: 'personalization', label: '个性化', icon: IoSparklesOutline },
   { id: 'online', label: '在线', icon: IoCloudOutline },
   { id: 'about', label: '关于', icon: IoInformationCircleOutline },
 ];
@@ -105,6 +108,7 @@ export default function Settings() {
               </>
             )}
             {activeTab === 'appearance' && <AppearanceSection />}
+            {activeTab === 'personalization' && <PersonalizationSection />}
             {activeTab === 'files' && (
               <>
                 <MusicFoldersSection />

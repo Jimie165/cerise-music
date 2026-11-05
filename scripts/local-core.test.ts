@@ -103,7 +103,6 @@ interface Song {
   title: string;
   duration: number;
   is_favorite: boolean;
-  play_count: number;
   unique_id: number;
   cover_path: string | null;
   lyrics_offset_ms: number;
@@ -131,7 +130,6 @@ await test('local library: real scanning, identity, edits, duplicates and restar
   const song = result.songs.find((item) => item.path.endsWith('测试.flac'))!;
   const originalHash = hash(song.path);
   assert.equal(await invoke('library.toggleFavorite', { id: song.id }), true);
-  await invoke('library.incrementPlayCount', { id: song.id });
   await invoke('library.updateSongDetails', {
     request: {
       id: song.id,
@@ -147,7 +145,7 @@ await test('local library: real scanning, identity, edits, duplicates and restar
   await invoke('library.refreshLibrary');
   const edited = (await songs()).find((item) => item.id === song.id)!;
   assert.equal(edited.title, '覆盖后的标题');
-  assert.equal(edited.play_count, 1);
+  assert.equal(edited.is_favorite, true);
   assert.equal(edited.is_favorite, true);
   assert.ok(edited.cover_path?.startsWith(data));
   assert.equal(hash(song.path), originalHash);
@@ -574,4 +572,404 @@ await test('online favorites and playlist membership survive scans and registrat
   );
   await invoke('library.toggleFavorite', { id: saved.id });
   assert.equal((await invoke<Song[]>('library.getFavorites')).length, 0);
+});
+await test('listening history: v1 migration, end reasons, failures, feedback, switch, exit and crash', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const historyData = join(root, '收听历史数据库');
+  const databaseFile = join(historyData, 'library.sqlite3');
+  mkdirSync(historyData, { recursive: true });
+  const legacy = new DatabaseSync(databaseFile);
+  legacy.exec(`CREATE TABLE schema_version(version INTEGER NOT NULL);
+    INSERT INTO schema_version VALUES(1);
+    CREATE TABLE songs(id INTEGER PRIMARY KEY AUTOINCREMENT,path TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      data TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active');
+    CREATE TABLE playlists(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,description TEXT,
+      cover_path TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,last_played_at TEXT);
+    CREATE TABLE playlist_items(id INTEGER PRIMARY KEY AUTOINCREMENT,playlist_id INTEGER NOT NULL
+      REFERENCES playlists(id) ON DELETE CASCADE,song_id INTEGER NOT NULL REFERENCES songs(id)
+      ON DELETE CASCADE,position INTEGER NOT NULL);
+    INSERT INTO playlists(name,created_at,updated_at)
+      VALUES('旧列表','2024-01-01T00:00:00Z','2024-01-01T00:00:00Z');`);
+  legacy.close();
+  const open = () =>
+    new LocalCore(
+      executable,
+      historyData,
+      tools,
+      (name, payload) => events.push({ name, payload }),
+      true,
+    );
+  core = open();
+  t.after(async () => {
+    await core.close();
+  });
+
+  interface PlayEvent {
+    session_id: number;
+    song_id: number | null;
+    start_position_ms: number;
+    listened_ms: number;
+    seek_count: number;
+    pause_count: number;
+    end_reason: string | null;
+    trigger: string;
+    context_ref: string | null;
+  }
+  interface HistoryExport {
+    play_events: PlayEvent[];
+    playback_errors: { session_id: number }[];
+    feedback_events: { type: string; song_id: number | null; context_ref: string | null }[];
+    search_interactions: unknown[];
+    song_play_stats: unknown[];
+  }
+  const exported = () => invoke<HistoryExport>('history.export');
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const info = (trigger: string, endReason: string, expectedSession: number) => ({
+    trigger,
+    context_type: 'album',
+    context_ref: 'album:测试专辑',
+    user_queued: false,
+    shuffle: false,
+    repeat_mode: 'off',
+    end_reason: endReason,
+    expected_session: expectedSession,
+  });
+  const start = async (song: Song, history: object, method: LocalMethod = 'audio.play') => {
+    const session = await invoke<number>('audio.beginLoad');
+    await invoke(method, { path: song.path, session, duration: song.duration, history });
+    return session;
+  };
+
+  // v1 → v2 keeps existing rows and adds the history schema.
+  await invoke('library.addFolder', { folder: nested });
+  const library = await songs();
+  const byName = (name: string) => library.find((song) => song.path.endsWith(name))!;
+  const [wav, flac, ogg] = [byName('测试.wav'), byName('封面.flac'), byName('测试.ogg')];
+  const playlists = await invoke<{ id: number; name: string }[]>('library.getPlaylists');
+  assert.equal(playlists[0]?.name, '旧列表');
+  const inspect = new DatabaseSync(databaseFile, { readOnly: true });
+  assert.equal(
+    (inspect.prepare('SELECT version FROM schema_version').get() as { version: number }).version,
+    2,
+  );
+  assert.ok(
+    (inspect.prepare('PRAGMA table_info(playlist_items)').all() as { name: string }[]).some(
+      (column) => column.name === 'added_at',
+    ),
+  );
+  inspect.close();
+
+  // Normal playback, pause, seek and stale session-level commands.
+  const first = await start(wav, info('select', 'switch', 0));
+  await wait(300);
+  await invoke('audio.pause', { session: first });
+  await assert.rejects(invoke('audio.pause', { session: first + 100 }), /STALE_SESSION/);
+  await assert.rejects(invoke('audio.resume', { session: first + 100 }), /STALE_SESSION/);
+  await invoke('audio.seek', { position: 1, session: first });
+  await invoke('audio.resume', { session: first });
+  await wait(200);
+  // Next song: the previous listen ends as a skip.
+  const second = await start(flac, info('next', 'skip_next', first));
+  await wait(300);
+  // Rapid switching: the superseded load is never heard and leaves no record.
+  const superseded = await invoke<number>('audio.beginLoad');
+  const third = await invoke<number>('audio.beginLoad');
+  await assert.rejects(
+    invoke('audio.load', {
+      path: wav.path,
+      session: superseded,
+      duration: 4,
+      history: info('select', 'switch', second),
+    }),
+    /CANCELLED/,
+  );
+  await invoke('audio.play', {
+    path: ogg.path,
+    session: third,
+    duration: ogg.duration,
+    history: info('select', 'switch', second),
+  });
+  await wait(300);
+  // A command that did not target the open listen cannot assign its own reason.
+  const fourth = await start(wav, info('select', 'skip_next', 99999));
+  await wait(300);
+  await invoke('audio.seek', { position: 3.8, session: fourth });
+  await wait(700);
+  // Loaded but never played: no listen.
+  await start(flac, info('select', 'switch', fourth), 'audio.load');
+  await start(wav, info('select', 'switch', 0));
+  await wait(300);
+
+  let history = await exported();
+  const bySession = new Map(history.play_events.map((event) => [event.session_id, event]));
+  assert.deepEqual(
+    [first, second, third, fourth].map((session) => bySession.get(session)?.end_reason),
+    ['skip_next', 'switch', 'interrupted', 'completed'],
+  );
+  assert.ok(!bySession.has(superseded));
+  assert.equal(history.play_events.length, 5);
+  const firstEvent = bySession.get(first)!;
+  assert.equal(firstEvent.song_id, wav.id);
+  assert.equal(firstEvent.pause_count, 1);
+  assert.equal(firstEvent.seek_count, 1);
+  assert.ok(firstEvent.listened_ms >= 250 && firstEvent.listened_ms < 1500);
+  assert.equal(bySession.get(second)?.trigger, 'next');
+  assert.equal(firstEvent.context_ref, 'album:测试专辑');
+  assert.ok(Array.isArray(history.song_play_stats));
+  interface StatsSong {
+    id: number;
+    stats: {
+      play_count: number;
+      listen_count: number;
+      skip_count: number;
+      completed_count: number;
+    };
+  }
+  const statsFor = async (id: number) =>
+    (await invoke<StatsSong[]>('history.songStats')).find((song) => song.id === id)?.stats;
+  // Every listen is short of 2 s (half of these 4 s songs), so none is a counted play yet.
+  const { play_count, listen_count, skip_count, completed_count } = (await statsFor(wav.id))!;
+  assert.deepEqual(
+    { play_count, listen_count, skip_count, completed_count },
+    { play_count: 0, listen_count: 3, skip_count: 1, completed_count: 1 },
+  );
+  assert.equal((await statsFor(flac.id))?.skip_count, 1);
+  // Moving on to the same song is a replay, and leaving a repeat-one loop is not a skip.
+  const looped = await start(flac, info('repeat', 'switch', 0));
+  await wait(300);
+  const replayed = await start(flac, info('repeat', 'skip_next', looped));
+  await wait(300);
+  await start(wav, info('next', 'skip_next', replayed));
+  await wait(300);
+  const outcomes = new Map(
+    (await exported()).play_events.map((event) => [event.session_id, event]),
+  );
+  assert.equal(outcomes.get(looped)?.end_reason, 'replay');
+  assert.equal(outcomes.get(replayed)?.end_reason, 'skip_next');
+  assert.equal((await statsFor(flac.id))?.skip_count, 1);
+
+  // A failed load is recorded once per request, whichever layer reports it.
+  const failed = await invoke<number>('audio.beginLoad');
+  const failure = {
+    session: failed,
+    path: join(nested, '损坏.mp3'),
+    code: 'DECODE',
+    message: 'broken',
+    history: info('select', 'switch', 0),
+  };
+  await core.invoke('history.recordPlaybackError', failure);
+  await core.invoke('history.recordPlaybackError', failure);
+  assert.equal((await exported()).playback_errors.length, 1);
+
+  // Feedback events: only real state changes are recorded.
+  await invoke('history.recordQueue', { type: 'queue_add', paths: [wav.path] });
+  await invoke('history.recordQueue', { type: 'queue_remove', paths: [wav.path] });
+  assert.equal(await invoke('history.setDisliked', { id: flac.id, disliked: true }), true);
+  await invoke('history.setDisliked', { id: flac.id, disliked: true });
+  assert.equal(await invoke('library.toggleFavorite', { id: wav.id }), true);
+  await invoke('library.batchToggleFavorite', { ids: [wav.id], isFavorite: true });
+  await invoke('library.addToPlaylist', { playlistId: playlists[0].id, songId: ogg.id });
+  await invoke('library.removeFromPlaylist', { playlistId: playlists[0].id, songId: ogg.id });
+  await invoke('library.addToPlaylist', { playlistId: playlists[0].id, songId: ogg.id });
+  const searchId = await invoke<number | null>('history.recordSearch', {
+    query: '测试',
+    scope: 'local',
+    action: 'play',
+    target_ref: `song:${wav.id}`,
+    position: 0,
+    result_count: 3,
+  });
+  assert.equal(typeof searchId, 'number');
+  history = await exported();
+  assert.deepEqual(
+    history.feedback_events.map((event) => event.type),
+    [
+      'queue_add',
+      'queue_remove',
+      'dislike',
+      'favorite',
+      'playlist_add',
+      'playlist_remove',
+      'playlist_add',
+    ],
+  );
+  assert.equal(history.feedback_events[4]?.context_ref, `playlist:${playlists[0].id}`);
+  assert.equal(history.feedback_events[0]?.song_id, wav.id);
+  // Loved and "suggest less" exclude each other.
+  await assert.rejects(
+    invoke('history.setDisliked', { id: wav.id, disliked: true }),
+    /INVALID_INPUT/,
+  );
+  await invoke('history.setDisliked', { id: ogg.id, disliked: true });
+  await invoke('library.toggleFavorite', { id: ogg.id });
+  assert.deepEqual(await invoke('history.getDisliked'), [flac.path]);
+  assert.deepEqual(
+    (await invoke<Song[]>('history.dislikedSongs')).map((song) => song.id),
+    [flac.id],
+  );
+  await invoke('library.toggleFavorite', { id: ogg.id });
+
+  // Recording off: state still changes, no history is written.
+  // The listen still playing is ended right away and never written again.
+  const playing = (await exported()).play_events.find((event) => event.end_reason === null)!;
+  await invoke('history.setEnabled', { enabled: false });
+  assert.deepEqual(await invoke('history.getSettings'), { enabled: false });
+  await wait(100);
+  const before = await exported();
+  const stopped = before.play_events.find((event) => event.session_id === playing.session_id)!;
+  assert.equal(stopped.end_reason, 'history_off');
+  const unrecorded = await start(ogg, info('select', 'switch', 0));
+  await wait(300);
+  assert.equal(await invoke('library.toggleFavorite', { id: wav.id }), false);
+  assert.equal(
+    await invoke('history.recordSearch', {
+      query: 'x',
+      scope: 'online',
+      action: 'play',
+      target_ref: null,
+      position: null,
+      result_count: null,
+    }),
+    null,
+  );
+  const after = await exported();
+  assert.equal(after.play_events.length, before.play_events.length);
+  assert.deepEqual(
+    after.play_events.find((event) => event.session_id === playing.session_id),
+    stopped,
+  );
+  assert.equal(after.feedback_events.length, before.feedback_events.length);
+  await invoke('library.toggleFavorite', { id: wav.id });
+  // Turning recording back on starts a new listen for the song playing now, from where it is.
+  await invoke('history.setEnabled', { enabled: true });
+  await wait(150);
+  const resumedRecording = (await exported()).play_events.find(
+    (event) => event.session_id === unrecorded,
+  )!;
+  assert.equal(resumedRecording.end_reason, null);
+  assert.ok(resumedRecording.start_position_ms > 0);
+  assert.ok(resumedRecording.listened_ms < 300);
+
+  // Resuming at a saved position (load, seek, then play): the seek sets where the listen starts.
+  const restored = await start(wav, info('restore', 'switch', unrecorded), 'audio.load');
+  await invoke('audio.seek', { position: 2, session: restored });
+  await invoke('audio.resume', { session: restored });
+  await wait(300);
+  const restoredEvent = (await exported()).play_events.find(
+    (event) => event.session_id === restored,
+  )!;
+  assert.equal(restoredEvent.start_position_ms, 2000);
+  assert.equal(restoredEvent.seek_count, 0);
+
+  // Re-enabling while paused must wait for new output before adding a listen.
+  await invoke('audio.pause', { session: restored });
+  await wait(100);
+  const pausedPosition = (await invoke<{ position: number }>('audio.snapshot')).position;
+  const listensBeforeToggle = (await exported()).play_events.length;
+  await invoke('history.setEnabled', { enabled: false });
+  await wait(100);
+  await invoke('history.setEnabled', { enabled: true });
+  await wait(100);
+  assert.equal((await exported()).play_events.length, listensBeforeToggle);
+  await invoke('audio.resume', { session: restored });
+  await wait(200);
+  await invoke('audio.pause', { session: restored });
+  await wait(100);
+  const resumedAfterPause = (await exported()).play_events.at(-1)!;
+  assert.equal((await exported()).play_events.length, listensBeforeToggle + 1);
+  assert.ok(resumedAfterPause.listened_ms > 0 && resumedAfterPause.listened_ms < 500);
+  assert.equal(resumedAfterPause.start_position_ms, Math.trunc(pausedPosition * 1000));
+
+  // Clearing history keeps favourites, dislikes and playlists.
+  await invoke('history.clear');
+  history = await exported();
+  assert.equal(
+    history.play_events.length +
+      history.playback_errors.length +
+      history.feedback_events.length +
+      history.search_interactions.length,
+    0,
+  );
+  assert.deepEqual(await invoke('history.getDisliked'), [flac.path]);
+  assert.equal((await invoke<Song[]>('library.getFavorites')).length, 1);
+  assert.equal(
+    (await invoke<Song[]>('library.getPlaylistSongs', { id: playlists[0].id })).length,
+    1,
+  );
+
+  // Clearing while paused creates no empty row; further output uses a fresh row in this session.
+  await wait(100);
+  assert.equal((await exported()).play_events.length, 0);
+  await invoke('audio.resume', { session: restored });
+  await wait(200);
+  await invoke('audio.pause', { session: restored });
+  await wait(100);
+  const afterClear = (await exported()).play_events;
+  assert.equal(afterClear.length, 1);
+  const afterClearEvent = afterClear[0]!;
+  assert.equal(afterClearEvent.session_id, restored);
+  assert.ok(afterClearEvent.listened_ms > 0 && afterClearEvent.listened_ms < 500);
+  assert.ok(afterClearEvent.start_position_ms > resumedAfterPause.start_position_ms);
+
+  // Clearing during playback also continues recording only audio heard after the clear.
+  await invoke('audio.resume', { session: restored });
+  await invoke('history.clear');
+  await wait(200);
+  await invoke('audio.pause', { session: restored });
+  await wait(100);
+  const afterPlayingClear = (await exported()).play_events;
+  assert.equal(afterPlayingClear.length, 1);
+  const afterPlayingClearEvent = afterPlayingClear[0]!;
+  assert.equal(afterPlayingClearEvent.session_id, restored);
+  assert.ok(afterPlayingClearEvent.listened_ms > 0 && afterPlayingClearEvent.listened_ms < 500);
+
+  // History recorded before an online track is registered is attached to it on registration.
+  await invoke('history.recordQueue', { type: 'queue_add', paths: ['online://qq/historyMid'] });
+  assert.equal((await exported()).feedback_events[0]?.song_id, null);
+  // Online tracks can be suggested less once registered; restoring all clears every mark.
+  const online = await invoke<Song>('library.registerOnline', {
+    song: {
+      title: '在线歌曲',
+      artist: '在线艺人',
+      album: '在线专辑',
+      duration: 10,
+      path: 'online://qq/historyMid',
+      online: { provider: 'qq', id: 'historyMid' },
+    },
+  });
+  assert.equal((await exported()).feedback_events[0]?.song_id, online.id);
+  await invoke('history.setDisliked', { id: online.id, disliked: true });
+  assert.deepEqual(await invoke('history.getDisliked'), ['online://qq/historyMid', flac.path]);
+  await invoke('history.clearDisliked');
+  assert.deepEqual(await invoke('history.getDisliked'), []);
+  assert.deepEqual((await exported()).feedback_events.map((event) => event.type).sort(), [
+    'dislike',
+    'queue_add',
+    'undislike',
+    'undislike',
+  ]);
+
+  // A normal shutdown closes the open listen; past half of the song it counts as a play.
+  const exiting = await start(wav, info('select', 'switch', 0));
+  await wait(2300);
+  await core.close();
+  core = open();
+  history = await exported();
+  assert.equal(
+    history.play_events.find((event) => event.session_id === exiting)?.end_reason,
+    'app_exit',
+  );
+  assert.equal((await statsFor(wav.id))?.play_count, 1);
+
+  // A crash leaves the listen open; the next start marks it unknown at its last checkpoint.
+  await invoke('history.clear');
+  await start(flac, info('select', 'switch', 0));
+  await wait(300);
+  (core as unknown as { process: { kill: () => void } }).process.kill();
+  await wait(300);
+  core = open();
+  history = await exported();
+  assert.equal(history.play_events.length, 1);
+  assert.equal(history.play_events[0]?.end_reason, 'unknown');
+  assert.ok(history.play_events[0].listened_ms > 0);
 });

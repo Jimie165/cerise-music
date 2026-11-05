@@ -93,6 +93,33 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     streams.release(currentStream?.url);
     currentStream = null;
   };
+  const superseded = '音频加载请求已被替代';
+  // Loads fail before any audio is heard; the main process sees every such failure, including
+  // online source resolution that never reaches the native player.
+  const recordingLoadFailure = async <T>(
+    args: Record<string, unknown>,
+    path: string,
+    load: () => Promise<T>,
+  ): Promise<T> => {
+    try {
+      return await load();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (args['history'] && message !== superseded && !message.startsWith('CANCELLED:')) {
+        const native = /^([A-Z_]+): /.exec(message);
+        core
+          .invoke('history.recordPlaybackError', {
+            session: args['session'],
+            path,
+            code: native?.[1] ?? 'ONLINE_SOURCE',
+            message,
+            history: args['history'],
+          })
+          .catch(console.error);
+      }
+      throw error;
+    }
+  };
   const coverFile = async (url: string): Promise<string | null> => {
     const result = await cacheCover(data, url, false).catch(() => null);
     return result && 'path' in result ? join(data, result.path) : null;
@@ -132,7 +159,9 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       if (typeof args['path'] === 'string' && args['path'].includes('://'))
         throw new Error('Invalid local audio path');
       try {
-        return await core.invoke(method, args);
+        return await recordingLoadFailure(args, String(args['path']), () =>
+          core.invoke(method, args),
+        );
       } finally {
         // The native player no longer reads the previous online stream.
         releaseCurrent();
@@ -158,73 +187,77 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     }
     if (method === 'audio.online') {
       const track = args['track'] as OnlineTrack;
-      const quality = args['quality'] as OnlineQuality;
-      const session = args['session'];
-      const key = identity(track);
-      if (session !== loadingSession || !session) throw new Error('音频加载请求已被替代');
-      const cover = track.cover ? coverFile(track.cover) : Promise.resolve(null);
-      const cached = args['preserveState'] === true ? null : prefetched.take(`${key}:${quality}`);
-      let stream: AudioStream;
-      try {
-        stream = cached ?? (await openStream(track, quality));
-      } catch (error) {
-        if (session !== loadingSession) throw new Error('音频加载请求已被替代', { cause: error });
-        throw error;
-      }
-      if (session !== loadingSession) {
-        stream.close();
-        throw new Error('音频加载请求已被替代');
-      }
-      let position = 0;
-      let autoplay = args['autoplay'] === true;
-      if (args['preserveState'] === true) {
-        const snapshot = (await core.invoke('audio.snapshot')) as {
-          session_id: number;
-          path: string;
-          position: number;
-          status: string;
-        };
-        if (snapshot.session_id !== session || snapshot.path !== key) {
-          stream.close();
-          throw new Error('音频加载请求已被替代');
-        }
-        position = snapshot.position;
-        autoplay = snapshot.status === 'playing';
-      }
-      const metadata = args['metadata'] as Record<string, unknown> | undefined;
-      const coverPath = await cover;
-      const play = (url: string) =>
-        core.invoke(autoplay ? 'audio.play' : 'audio.load', {
-          path: url,
-          quality: streams.stream(url)!.quality,
-          position,
-          identity: key,
-          duration: track.duration,
-          metadata: metadata && { ...metadata, cover_path: coverPath },
-          session,
-        });
-      let url = streams.register(stream);
-      let snapshot: unknown;
-      try {
-        snapshot = await play(url);
-      } catch (error) {
-        streams.release(url);
-        // A prefetched address may have expired; resolve once more before reporting failure.
-        if (!cached || session !== loadingSession) throw error;
-        url = streams.register(await openStream(track, quality));
-        try {
-          snapshot = await play(url);
-        } catch (retryError) {
-          streams.release(url);
-          throw retryError;
-        }
-      }
-      releaseCurrent();
-      currentStream = { identity: key, url };
-      return snapshot;
+      return recordingLoadFailure(args, identity(track), () => loadOnline(track, args));
     }
     return core.invoke(method as LocalMethod, args);
   });
+  const loadOnline = async (track: OnlineTrack, args: Record<string, unknown>) => {
+    const quality = args['quality'] as OnlineQuality;
+    const session = args['session'];
+    const key = identity(track);
+    if (session !== loadingSession || !session) throw new Error('音频加载请求已被替代');
+    const cover = track.cover ? coverFile(track.cover) : Promise.resolve(null);
+    const cached = args['preserveState'] === true ? null : prefetched.take(`${key}:${quality}`);
+    let stream: AudioStream;
+    try {
+      stream = cached ?? (await openStream(track, quality));
+    } catch (error) {
+      if (session !== loadingSession) throw new Error('音频加载请求已被替代', { cause: error });
+      throw error;
+    }
+    if (session !== loadingSession) {
+      stream.close();
+      throw new Error('音频加载请求已被替代');
+    }
+    let position = 0;
+    let autoplay = args['autoplay'] === true;
+    if (args['preserveState'] === true) {
+      const snapshot = (await core.invoke('audio.snapshot')) as {
+        session_id: number;
+        path: string;
+        position: number;
+        status: string;
+      };
+      if (snapshot.session_id !== session || snapshot.path !== key) {
+        stream.close();
+        throw new Error('音频加载请求已被替代');
+      }
+      position = snapshot.position;
+      autoplay = snapshot.status === 'playing';
+    }
+    const metadata = args['metadata'] as Record<string, unknown> | undefined;
+    const coverPath = await cover;
+    const play = (url: string) =>
+      core.invoke(autoplay ? 'audio.play' : 'audio.load', {
+        path: url,
+        quality: streams.stream(url)!.quality,
+        position,
+        identity: key,
+        duration: track.duration,
+        metadata: metadata && { ...metadata, cover_path: coverPath },
+        session,
+        history: args['history'],
+      });
+    let url = streams.register(stream);
+    let snapshot: unknown;
+    try {
+      snapshot = await play(url);
+    } catch (error) {
+      streams.release(url);
+      // A prefetched address may have expired; resolve once more before reporting failure.
+      if (!cached || session !== loadingSession) throw error;
+      url = streams.register(await openStream(track, quality));
+      try {
+        snapshot = await play(url);
+      } catch (retryError) {
+        streams.release(url);
+        throw retryError;
+      }
+    }
+    releaseCurrent();
+    currentStream = { identity: key, url };
+    return snapshot;
+  };
   ipcMain.handle('local:dialog', async (event, options: FileDialogOptions = {}) => {
     const window = sender(event);
     if (typeof options !== 'object' || options === null) throw new Error('Invalid dialog options');

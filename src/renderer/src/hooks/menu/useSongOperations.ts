@@ -102,6 +102,15 @@ export function useSongOperations(options: UseSongOperationsOptions) {
   const isSingle = count === 1;
   const firstItem = items[0];
 
+  const isAllDisliked = useLibraryStore((state) => {
+    // Library songs (including recent-playback entries) and online tracks can be marked; a loose
+    // local file cannot.
+    const pathOf = (item: MusicItem) => (item as { path?: unknown }).path;
+    const markable = (item: MusicItem) =>
+      typeof pathOf(item) === 'string' && (hasLibraryIdentity(item) || 'online' in item);
+    if (items.length === 0 || !items.every(markable)) return undefined;
+    return items.every((item) => state.dislikedPaths.has(pathOf(item) as string));
+  });
   const isAllFavorited = useLibraryStore(
     (state) => items.length > 0 && items.every((item) => state.isFavorite(item as SongMetadata)),
   );
@@ -180,6 +189,19 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       }
     }
   }, [items, isFavorite, toggleFavorite]);
+
+  const handleDislike = useCallback(async () => {
+    // Recent-playback entries resolve to their library or online song first.
+    const songs = await resolveSongsFromItems(items);
+    // A mixed selection only marks the songs that are not loved.
+    await useLibraryStore
+      .getState()
+      .setDisliked(
+        isAllDisliked ? songs : songs.filter((song) => !isFavorite(song)),
+        !isAllDisliked,
+      );
+    clearSelection();
+  }, [items, isAllDisliked, isFavorite, clearSelection]);
 
   const handleDeleteFromLibrary = useCallback(() => {
     handleDeleteFromLibraryAction({
@@ -307,6 +329,10 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       onShowProperties,
       canAddToPlaylist,
       isAllFavorited,
+      isAllDisliked,
+      handleDislike: () => {
+        void handleDislike().catch(console.error);
+      },
       handlePlay: () => {
         void handlePlay().catch(console.error);
       },
@@ -349,6 +375,8 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     onEdit,
     isSingle,
     isAllFavorited,
+    isAllDisliked,
+    handleDislike,
     firstItem,
     context,
     hideSelect,

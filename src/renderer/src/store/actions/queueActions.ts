@@ -1,4 +1,5 @@
 import type { SongMetadata } from '@/types';
+import type { QueueContext } from '@/utils/historyContext';
 
 export interface QueueStateSlice {
   playlist: SongMetadata[];
@@ -180,9 +181,12 @@ export function addMultipleToNextFn(
   state: QueueStateSlice,
   songs: SongMetadata[],
   asQueueItem = false,
+  context: QueueContext | null = null,
 ): Partial<QueueStateSlice> {
   const { playlist, originalPlaylist, currentSongIndex } = state;
-  const songsToAdd = songs.map((song) => (asQueueItem ? { ...song, is_queue_item: true } : song));
+  const songsToAdd = songs.map((song) =>
+    asQueueItem ? { ...song, is_queue_item: true, queue_context: context } : song,
+  );
 
   if (playlist.length === 0) {
     return {

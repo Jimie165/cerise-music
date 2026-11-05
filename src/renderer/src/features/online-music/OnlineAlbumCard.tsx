@@ -39,7 +39,7 @@ export function OnlineAlbumCover({
       if (!songs.length) throw new Error('专辑暂无可用曲目');
       const context = { type: 'online_album', name: album.name, id: `${provider}/${album.id}` };
       if (action === 'queue') {
-        useLibraryStore.getState().addMultipleToNext(songs, true);
+        useLibraryStore.getState().addMultipleToNext(songs, true, context);
         toast.success('已加入播放队列');
       } else if (action === 'shuffle') {
         await shufflePlay({ songs, context });

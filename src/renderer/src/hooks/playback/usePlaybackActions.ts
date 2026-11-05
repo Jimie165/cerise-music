@@ -7,6 +7,8 @@ import type { RecentItem, SongMetadata } from '@/types';
 import toast from 'react-hot-toast';
 import { handleMissingSong } from '@/hooks/playback/handleMissingSong';
 import { onlineTrackItem } from '@/features/online-music/onlineMusicService';
+import { historyContext, type QueueContext } from '@/utils/historyContext';
+import type { PlaybackHistoryInfo, PlaybackTrigger } from '@shared/local-api';
 
 export interface PlayOptions {
   restartIfCurrent?: boolean;
@@ -21,7 +23,7 @@ interface PlaySongParams {
   index: number;
   playlist?: SongMetadata[];
   options?: PlayOptions;
-  context?: { type: string; name: string; id?: string };
+  context?: QueueContext;
 }
 
 interface PlayListParams {
@@ -29,13 +31,13 @@ interface PlayListParams {
   startIndex?: number;
   shuffle?: boolean;
   options?: PlayOptions;
-  context?: { type: string; name: string; id?: string };
+  context?: QueueContext;
 }
 
 interface ShufflePlayParams {
   songs: SongMetadata[];
   options?: PlayOptions;
-  context?: { type: string; name: string; id?: string };
+  context?: QueueContext;
 }
 
 interface PlayQueueParams {
@@ -80,6 +82,41 @@ const isSameSong = (a: SongMetadata | null, b: SongMetadata) => {
   );
 };
 
+const endReasons: Record<PlaybackTrigger, PlaybackHistoryInfo['end_reason']> = {
+  next: 'skip_next',
+  previous: 'skip_previous',
+  reload: 'reload',
+  select: 'switch',
+  auto: 'switch',
+  repeat: 'switch',
+  restore: 'switch',
+};
+
+/** Describes why `song` starts now; read when its load is issued, after the queue is updated. */
+function playbackHistory(
+  song: SongMetadata,
+  trigger: PlaybackTrigger,
+): Omit<PlaybackHistoryInfo, 'expected_session'> {
+  const { isShuffling, repeatMode } = usePlayerStore.getState();
+  const context = song.is_queue_item
+    ? (song.queue_context ?? null)
+    : useLibraryStore.getState().queueContext;
+  return {
+    trigger,
+    ...historyContext(context),
+    user_queued: song.is_queue_item === true,
+    shuffle: isShuffling,
+    repeat_mode: repeatMode,
+    end_reason: endReasons[trigger],
+  };
+}
+
+/** Reloading the loaded song: first load after launch, resuming mid-song, or starting over. */
+function reloadTrigger(state: ReturnType<typeof usePlayerStore.getState>): PlaybackTrigger {
+  if (state.playbackSessionId === 0) return 'restore';
+  return (state.audioRetryPosition ?? state.currentTime) > 0 ? 'reload' : 'select';
+}
+
 function reportPlaybackFailure(error: unknown, song: SongMetadata) {
   if (error instanceof Error && error.message === '音频加载请求已被替代') return;
   if (usePlayerStore.getState().metadata?.path !== song.path) return;
@@ -109,7 +146,13 @@ export function usePlaybackActions() {
   const requestLyricsForPath = usePlayerStore((state) => state.requestLyricsForPath);
 
   const loadAudio = useCallback(
-    async (path: string, song: SongMetadata, autoPlay = true, startPosition = 0) => {
+    async (
+      path: string,
+      song: SongMetadata,
+      trigger: PlaybackTrigger,
+      autoPlay = true,
+      startPosition = 0,
+    ) => {
       const requestId = ++audioLoadRequestId;
       const previous = usePlayerStore.getState();
       usePlayerStore.setState({
@@ -131,8 +174,9 @@ export function usePlaybackActions() {
       try {
         if (previous.mediaKind === 'audio' && previous.isPlaying) await audioService.pause();
         if (requestId !== audioLoadRequestId) throw new Error('音频加载请求已被替代');
-        let snapshot = await audioService.load(path, song);
+        let snapshot = await audioService.load(path, song, playbackHistory(song, trigger));
         if (requestId !== audioLoadRequestId) return snapshot;
+        const session = snapshot.session_id;
         while (
           requestId === audioLoadRequestId &&
           usePlayerStore.getState().metadata?.path === path
@@ -140,7 +184,7 @@ export function usePlaybackActions() {
           const target = usePlayerStore.getState().pendingAudioSeek;
           if (target !== null) {
             usePlayerStore.setState({ pendingAudioSeek: null });
-            const position = await audioService.seek(target);
+            const position = await audioService.seek(target, session);
             snapshot = { ...snapshot, position };
             if (requestId !== audioLoadRequestId) return snapshot;
             if (usePlayerStore.getState().pendingAudioSeek === null)
@@ -149,7 +193,9 @@ export function usePlaybackActions() {
           }
           const shouldPlay = usePlayerStore.getState().isPlaying;
           if ((snapshot.status === 'playing') === shouldPlay) break;
-          snapshot = shouldPlay ? await audioService.resume() : await audioService.pause();
+          snapshot = shouldPlay
+            ? await audioService.resume(session)
+            : await audioService.pause(session);
           const current = usePlayerStore.getState();
           if (
             requestId === audioLoadRequestId &&
@@ -185,6 +231,7 @@ export function usePlaybackActions() {
       song: SongMetadata,
       index: number,
       transitionId: number,
+      trigger: PlaybackTrigger,
       autoPlay = true,
       retainOnFailure = false,
     ) => {
@@ -193,7 +240,7 @@ export function usePlaybackActions() {
       const previousSessionId = usePlayerStore.getState().playbackSessionId;
       setCurrentSongIndex(index);
       try {
-        const snapshot = await loadAudio(song.path, song, autoPlay);
+        const snapshot = await loadAudio(song.path, song, trigger, autoPlay);
         if (!isActiveTransition(transitionId)) return;
 
         usePlayerStore.setState({ pendingQueuePlayback: null });
@@ -230,7 +277,7 @@ export function usePlaybackActions() {
       return false;
     }
     await runPlaybackTransition(async (transitionId) => {
-      await applyQueueItemPlayback(song, pending.index, transitionId, true, true);
+      await applyQueueItemPlayback(song, pending.index, transitionId, 'select', true, true);
     });
     return true;
   }, [applyQueueItemPlayback]);
@@ -247,12 +294,13 @@ export function usePlaybackActions() {
 
     try {
       const snapshot = state.isPlaying
-        ? await audioService.pause()
+        ? await audioService.pause(state.playbackSessionId)
         : state.isAudioLoaded
-          ? await audioService.resume()
+          ? await audioService.resume(state.playbackSessionId)
           : await loadAudio(
               metadata.path,
               metadata,
+              reloadTrigger(state),
               true,
               state.audioRetryPosition ?? state.currentTime,
             );
@@ -269,7 +317,7 @@ export function usePlaybackActions() {
       usePlayerStore.setState({ isPlaying: false });
       return;
     }
-    const snapshot = await audioService.pause();
+    const snapshot = await audioService.pause(usePlayerStore.getState().playbackSessionId);
     setPlaybackSnapshot(snapshot);
   }, [setPlaybackSnapshot]);
 
@@ -284,10 +332,11 @@ export function usePlaybackActions() {
 
     try {
       const snapshot = state.isAudioLoaded
-        ? await audioService.resume()
+        ? await audioService.resume(state.playbackSessionId)
         : await loadAudio(
             state.metadata.path,
             state.metadata,
+            reloadTrigger(state),
             true,
             state.audioRetryPosition ?? state.currentTime,
           );
@@ -305,7 +354,7 @@ export function usePlaybackActions() {
       await runPlaybackTransition(async (transitionId) => {
         usePlayerStore.setState({ pendingQueuePlayback: null });
         try {
-          const snapshot = await loadAudio(path, song);
+          const snapshot = await loadAudio(path, song, 'select');
           if (isActiveTransition(transitionId)) setPlaybackSnapshot(snapshot, song);
         } catch (error) {
           if (isActiveTransition(transitionId)) reportPlaybackFailure(error, song);
@@ -342,25 +391,25 @@ export function usePlaybackActions() {
       const previousSessionId = usePlayerStore.getState().playbackSessionId;
       try {
         if (isCurrent && options?.restartIfCurrent) {
-          const actualTime = await audioService.seek(0);
+          const actualTime = await audioService.seek(
+            0,
+            usePlayerStore.getState().playbackSessionId,
+          );
           if (!isActiveTransition(transitionId)) return;
           setPlaybackTime(actualTime);
         }
 
         if (playlist && playlist.length > 0) {
+          // A new queue without a context must not inherit the previous queue's source.
           if (options?.disableShuffle) {
             setShuffleState(false);
             setPlaylist(playlist);
-            if (context) {
-              setQueueContext(context);
-            }
+            setQueueContext(context ?? null);
             setCurrentSongIndex(index);
             toggleShuffleList(false);
           } else {
             setPlaylist(playlist);
-            if (context) {
-              setQueueContext(context);
-            }
+            setQueueContext(context ?? null);
             if (isShuffling) {
               setCurrentSongIndex(index);
               toggleShuffleList(true);
@@ -370,7 +419,7 @@ export function usePlaybackActions() {
           }
         }
 
-        const snapshot = await loadAudio(song.path, song);
+        const snapshot = await loadAudio(song.path, song, 'select');
         if (!isActiveTransition(transitionId)) return;
 
         setPlaybackSnapshot(snapshot, song);
@@ -437,9 +486,7 @@ export function usePlaybackActions() {
       }
 
       setPlaylist(songs);
-      if (context) {
-        setQueueContext(context);
-      }
+      setQueueContext(context ?? null);
       setCurrentSongIndex(randomIndex);
       toggleShuffleList(true);
       setShuffleState(true);
@@ -503,7 +550,7 @@ export function usePlaybackActions() {
           await togglePlayback();
           return;
         }
-        await applyQueueItemPlayback(song, index, transitionId);
+        await applyQueueItemPlayback(song, index, transitionId, 'select');
       }, !isSameSong(usePlayerStore.getState().metadata, song));
     },
     [applyQueueItemPlayback, togglePlayback],
@@ -527,7 +574,13 @@ export function usePlaybackActions() {
 
       if (!state.isAudioLoaded || state.audioBuffering) {
         try {
-          const snapshot = await loadAudio(metadata.path, metadata, state.isPlaying, target);
+          const snapshot = await loadAudio(
+            metadata.path,
+            metadata,
+            'reload',
+            state.isPlaying,
+            target,
+          );
           setPlaybackSnapshot(snapshot);
           return usePlayerStore.getState().currentTime;
         } catch (error) {
@@ -547,7 +600,7 @@ export function usePlaybackActions() {
           const next = usePlayerStore.getState().pendingAudioSeek;
           if (next === null) break;
           usePlayerStore.setState({ pendingAudioSeek: null });
-          const actualTime = await audioService.seek(next);
+          const actualTime = await audioService.seek(next, seekSession);
           if (!isCurrent()) break;
           if (usePlayerStore.getState().pendingAudioSeek === null) setPlaybackTime(actualTime);
         }
@@ -559,7 +612,7 @@ export function usePlaybackActions() {
             pendingAudioSeek: null,
           });
           try {
-            await audioService.pause();
+            await audioService.pause(seekSession);
           } catch (pauseError) {
             console.error('Failed to pause after seek failure', pauseError);
           }
@@ -590,7 +643,7 @@ export function usePlaybackActions() {
       if (nextIdx < 0) return;
       const song = playlist[nextIdx];
       if (song?.path) {
-        await applyQueueItemPlayback(song, nextIdx, transitionId);
+        await applyQueueItemPlayback(song, nextIdx, transitionId, 'next');
       }
     }, true);
   }, [applyQueueItemPlayback]);
@@ -628,7 +681,7 @@ export function usePlaybackActions() {
         }
         const song = playlist[prevIdx];
         if (song?.path) {
-          await applyQueueItemPlayback(song, prevIdx, transitionId);
+          await applyQueueItemPlayback(song, prevIdx, transitionId, 'previous');
         }
       }, true);
     },
@@ -645,7 +698,7 @@ export function usePlaybackActions() {
         const { repeatMode, metadata } = usePlayerStore.getState();
         if (playlist.length === 0 || currentSongIndex < 0 || currentSongIndex >= playlist.length) {
           if (metadata?.path) {
-            await applyQueueItemPlayback(metadata, currentSongIndex, transitionId, false);
+            await applyQueueItemPlayback(metadata, currentSongIndex, transitionId, 'select', false);
           }
           return;
         }
@@ -653,7 +706,14 @@ export function usePlaybackActions() {
         if (repeatMode === 'one') {
           const song = playlist[currentSongIndex];
           if (song?.path) {
-            await applyQueueItemPlayback(song, currentSongIndex, transitionId, true, true);
+            await applyQueueItemPlayback(
+              song,
+              currentSongIndex,
+              transitionId,
+              'repeat',
+              true,
+              true,
+            );
           }
           return;
         }
@@ -662,14 +722,14 @@ export function usePlaybackActions() {
         if (nextIdx === -1) {
           const song = playlist[currentSongIndex];
           if (song?.path) {
-            await applyQueueItemPlayback(song, currentSongIndex, transitionId, false);
+            await applyQueueItemPlayback(song, currentSongIndex, transitionId, 'select', false);
           }
           return;
         }
 
         const song = playlist[nextIdx];
         if (song?.path) {
-          await applyQueueItemPlayback(song, nextIdx, transitionId, true, true);
+          await applyQueueItemPlayback(song, nextIdx, transitionId, 'auto', true, true);
         }
       } finally {
         // Failed loads and invalid queues must leave both the UI and SMTC stopped.
@@ -678,7 +738,7 @@ export function usePlaybackActions() {
           usePlayerStore.getState().playbackSessionId === endedSessionId
         ) {
           try {
-            const snapshot = await audioService.pause();
+            const snapshot = await audioService.pause(endedSessionId);
             if (
               isActiveTransition(transitionId) &&
               usePlayerStore.getState().playbackSessionId === endedSessionId

@@ -3,7 +3,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 import { join } from 'node:path';
-import type { LocalMethod } from '@shared/local-api.js';
+import type { InternalLocalMethod, LocalMethod } from '@shared/local-api.js';
 
 interface Pending {
   resolve: (value: unknown) => void;
@@ -104,9 +104,8 @@ export class LocalCore {
     return child;
   }
 
-  /** `stream.details` probes loopback online streams and is reachable only from the main process. */
   invoke(
-    method: LocalMethod | 'stream.details',
+    method: LocalMethod | InternalLocalMethod,
     args: Record<string, unknown> = {},
   ): Promise<unknown> {
     let child: ChildProcessWithoutNullStreams;

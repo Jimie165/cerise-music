@@ -7,43 +7,62 @@ import type {
   SongMetadata,
 } from '@/types';
 import { parseLyrics } from '@/utils/lyrics/parseLyrics';
+import type { PlaybackHistoryInfo } from '@shared/local-api';
 import { invokeLocal } from '@/services/localService';
+import { libraryService } from '@/services/libraryService';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 
+// The last session the native player confirmed loading: the listen that a new load ends.
+let loadedSession = 0;
 async function loadLocal(
   path: string,
   autoplay: boolean,
-  song?: SongMetadata,
+  song: SongMetadata | undefined,
+  history: Omit<PlaybackHistoryInfo, 'expected_session'>,
 ): Promise<PlaybackSnapshot> {
   const session = await invokeLocal<number>('audio.beginLoad');
+  const info: PlaybackHistoryInfo = { ...history, expected_session: loadedSession };
+  let snapshot: PlaybackSnapshot;
   if (path.startsWith('online://')) {
     if (!song?.online || path !== 'online://' + song.online.provider + '/' + song.online.id)
       throw new Error('在线歌曲信息缺失，请重新选择歌曲');
-    return invokeLocal('audio.online', {
+    // A played track joins the library (hidden, like a loved one) so its listens have a song.
+    await libraryService.ensureSong(song);
+    snapshot = await invokeLocal('audio.online', {
       session,
       track: song.online,
       quality: useOnlineMusicSettings.getState().qualityFor(path),
       metadata: song,
       autoplay,
+      history: info,
+    });
+  } else {
+    const metadata = await invokeLocal<SongMetadata>('file.metadata', { path });
+    snapshot = await invokeLocal(autoplay ? 'audio.play' : 'audio.load', {
+      path,
+      session,
+      duration: metadata.duration,
+      metadata,
+      history: info,
     });
   }
-  const metadata = await invokeLocal<SongMetadata>('file.metadata', { path });
-  return invokeLocal(autoplay ? 'audio.play' : 'audio.load', {
-    path,
-    session,
-    duration: metadata.duration,
-    metadata,
-  });
+  loadedSession = snapshot.session_id;
+  return snapshot;
 }
 export const audioService = {
-  play: (path: string, metadata?: SongMetadata): Promise<PlaybackSnapshot> =>
-    loadLocal(path, true, metadata),
-  load: (path: string, metadata?: SongMetadata): Promise<PlaybackSnapshot> =>
-    loadLocal(path, false, metadata),
-  pause: (): Promise<PlaybackSnapshot> => invokeLocal('audio.pause'),
-  resume: (): Promise<PlaybackSnapshot> => invokeLocal('audio.resume'),
-  stop: (): Promise<PlaybackSnapshot> => invokeLocal('audio.stop'),
-  seek: (position: number): Promise<number> => invokeLocal('audio.seek', { position }),
+  load: (
+    path: string,
+    metadata: SongMetadata | undefined,
+    history: Omit<PlaybackHistoryInfo, 'expected_session'>,
+  ): Promise<PlaybackSnapshot> => loadLocal(path, false, metadata, history),
+  /**
+   * Session-level controls pass the session they act on so a stale call cannot affect newer
+   * audio. Omitting it targets whatever is loaded, as the pause before a song switch does.
+   */
+  pause: (session?: number): Promise<PlaybackSnapshot> => invokeLocal('audio.pause', { session }),
+  resume: (session: number): Promise<PlaybackSnapshot> => invokeLocal('audio.resume', { session }),
+  seek: (position: number, session: number): Promise<number> =>
+    invokeLocal('audio.seek', { position, session }),
   getPlaybackSnapshot: (): Promise<PlaybackSnapshot> => invokeLocal('audio.snapshot'),
   setVolume: (volume: number): Promise<void> => invokeLocal('audio.setVolume', { volume }),
   getCurrentTime: async (): Promise<number> => (await audioService.getPlaybackSnapshot()).position,

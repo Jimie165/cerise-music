@@ -105,8 +105,6 @@ export const libraryService = {
     invokeLocal('library.batchToggleFavorite', { ids, isFavorite }),
   getFavorites: (sortOrder: 'asc' | 'desc' = 'asc'): Promise<SongMetadata[]> =>
     invokeLocal<SongMetadata[]>('library.getFavorites', { sortOrder }).then(visibleSongs),
-  incrementPlayCount: (id: number): Promise<void> =>
-    invokeLocal('library.incrementPlayCount', { id }),
   getPlaylists: async (): Promise<Playlist[]> => {
     const playlists = await invokeLocal<Playlist[]>('library.getPlaylists', {});
     if (useOnlineMusicSettings.getState().enabled) return playlists;

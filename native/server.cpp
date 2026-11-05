@@ -74,6 +74,8 @@ int serve(int argc, char* argv[]) {
     Queue libraryQueue, audioQueue, scanQueue;
     Library libraryRepository(data, tools, emit);
     Library scanRepository(data, tools, emit);
+    // Close listens left open by a run that never shut down, before any request is served.
+    libraryRepository.dispatch("history.recoverListens", {}, stopping);
     std::jthread library([&](std::stop_token stop) {
         try {
             auto& repository = libraryRepository;
@@ -115,16 +117,117 @@ int serve(int argc, char* argv[]) {
     std::jthread audio([&](std::stop_token stop) {
         try {
             Player player(tools, emit, argc > 4 && std::string_view(argv[4]) == "--null-audio");
+            // The audio thread owns the listening history, since only it sees what was heard.
+            Library historyRepository(data, tools, emit);
+            const auto record = [&](std::string_view method, const Json& args) -> Json {
+                try {
+                    return historyRepository.dispatch(method, args, stopping);
+                } catch (const std::exception& error) {
+                    // History must never interrupt playback; report the failure instead.
+                    emit("history:error", {{"method", method}, {"message", error.what()}});
+                    return nullptr;
+                }
+            };
+            struct Listen {
+                std::uint64_t session;
+                Json info;
+                std::string path;
+                std::int64_t startMs, durationMs, maxMs;
+                bool begun = false;
+                Json row = nullptr;
+                int seeks = 0, pauses = 0;
+                // Audio already heard before recording was switched or cleared.
+                std::int64_t heardBase = 0;
+                std::chrono::steady_clock::time_point checkpoint{};
+            };
+            std::optional<Listen> listen;
+            auto seenRevision = Library::historyRevision();
+            const auto ms = [](double seconds) {
+                return static_cast<std::int64_t>(seconds * 1000);
+            };
+            const auto beginRow = [&] {
+                listen->row = record("history.beginListen",
+                                     {{"session", listen->session},
+                                      {"path", listen->path},
+                                      {"history", listen->info},
+                                      {"start_position_ms", listen->startMs},
+                                      {"listened_ms", player.listenedMs() - listen->heardBase},
+                                      {"duration_ms", listen->durationMs}});
+                listen->checkpoint = std::chrono::steady_clock::now();
+            };
+            const auto progress = [&] {
+                return Json{{"id", listen->row},
+                            {"listened_ms", player.listenedMs() - listen->heardBase},
+                            {"max_position_ms", listen->maxMs},
+                            {"seek_count", listen->seeks},
+                            {"pause_count", listen->pauses}};
+            };
+            const auto finish = [&](std::string_view reason) {
+                if (listen && !listen->row.is_null()) {
+                    auto values = progress();
+                    values["end_reason"] = reason;
+                    record("history.updateListen", values);
+                }
+                listen.reset();
+            };
+            const auto current = [&] { return listen && listen->session == player.session(); };
             while (!stop.stop_requested()) {
                 if (const auto request = audioQueue.pop(stop)) {
                     try {
                         if (request->session != 0 && request->session != latest.load())
                             throw Error("CANCELLED", "Superseded audio load");
+                        const auto& method = request->method;
+                        const bool load = method == "audio.load" || method == "audio.play";
+                        // The command that actually executes decides how the open listen ended.
+                        // Its reason is trusted only when it targeted that listen's session.
+                        if (listen && (method == "audio.stop" ||
+                                       (load && request->session != listen->session))) {
+                            const auto info = method == "audio.stop"
+                                                  ? request->args
+                                                  : request->args.value("history", Json::object());
+                            const auto expected = info.value("expected_session", std::uint64_t{});
+                            // The song a load is about to play, in the form Player::identity uses.
+                            const auto target = [&] {
+                                if (request->args.contains("identity"))
+                                    return request->args.at("identity").get<std::string>();
+                                std::error_code error;
+                                const auto file = fs::weakly_canonical(
+                                    path(request->args.at("path").get<std::string>()), error);
+                                return error ? std::string{} : utf8(file);
+                            };
+                            if (expected != listen->session)
+                                finish("interrupted");
+                            // Moving on to the same song again (a duplicate queue entry or a
+                            // restart) replays it; it is not leaving the song.
+                            else if (load && target() == listen->path)
+                                finish("replay");
+                            else
+                                finish(info.value(
+                                    "end_reason",
+                                    std::string(method == "audio.stop" ? "stop" : "switch")));
+                        }
+                        const bool wasPlaying = player.snapshot().at("status") == "playing";
                         const auto result =
-                            player.dispatch(request->method, request->args, request->session);
+                            player.dispatch(method, request->args, request->session);
                         if (request->session != 0 && request->session != latest.load()) {
                             player.dispatch("audio.stop", {}, 0);
                             throw Error("CANCELLED", "Superseded audio load");
+                        }
+                        if (load && !current() && request->args.contains("history"))
+                            listen = Listen{
+                                request->session,      request->args.at("history"),
+                                player.identity(),     ms(request->args.value("position", 0.0)),
+                                ms(player.duration()), ms(request->args.value("position", 0.0))};
+                        else if (current() && method == "audio.seek") {
+                            // A seek before any audio is heard (resuming at a saved position)
+                            // sets where the listen starts; it is not a seek within it.
+                            if (listen->begun)
+                                ++listen->seeks;
+                            else
+                                listen->startMs = listen->maxMs = ms(player.position());
+                        } else if (current() && method == "audio.pause" && wasPlaying) {
+                            ++listen->pauses;
+                            listen->checkpoint = {};
                         }
                         reply(*request, result);
                     } catch (const Error& error) {
@@ -133,8 +236,54 @@ int serve(int argc, char* argv[]) {
                         reply(*request, std::unexpected(Error("DECODE", error.what())));
                     }
                 }
-                player.tick();
+                const auto outcome = player.tick();
+                // Switching or clearing recording resets the row. Wait for new audio before
+                // beginning another listen, so a paused session cannot create an empty row.
+                if (const auto revision = Library::historyRevision(); revision != seenRevision) {
+                    seenRevision = revision;
+                    const auto settings = record("history.getSettings", {});
+                    const bool enabled = settings.is_object() && settings.at("enabled").get<bool>();
+                    if (current()) {
+                        if (!enabled && !listen->row.is_null()) {
+                            auto values = progress();
+                            values["end_reason"] = "history_off";
+                            record("history.updateListen", values);
+                        }
+                        listen->row = nullptr;
+                        listen->begun = false;
+                        listen->heardBase = player.listenedMs();
+                        listen->startMs = listen->maxMs = ms(player.position());
+                        listen->seeks = listen->pauses = 0;
+                    }
+                }
+                if (current()) {
+                    listen->maxMs = std::max(listen->maxMs, ms(player.position()));
+                    // A listen exists only once audio has actually reached the output.
+                    if (!listen->begun && player.listenedMs() > listen->heardBase) {
+                        listen->begun = true;
+                        beginRow();
+                    } else if (!listen->row.is_null() &&
+                               std::chrono::steady_clock::now() - listen->checkpoint >=
+                                   std::chrono::seconds(15)) {
+                        record("history.updateListen", progress());
+                        listen->checkpoint = std::chrono::steady_clock::now();
+                    }
+                }
+                if (outcome && current()) {
+                    if (outcome->reason == "completed" || listen->begun)
+                        finish(outcome->reason);
+                    else {
+                        // Failed before any audio was heard: a playback error, not a listen.
+                        record("history.recordPlaybackError", {{"session", listen->session},
+                                                               {"path", listen->path},
+                                                               {"history", listen->info},
+                                                               {"code", "DECODE"},
+                                                               {"message", outcome->message}});
+                        listen.reset();
+                    }
+                }
             }
+            finish("app_exit");
         } catch (const std::exception& error) {
             write({{"fatal", error.what()}});
             stopping.store(true);

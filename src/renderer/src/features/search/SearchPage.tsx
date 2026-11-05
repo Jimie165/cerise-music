@@ -18,6 +18,8 @@ import { buildAlbums } from '@/features/library/utils/grouping';
 import OnlineSearchResults from '@/features/online-music/OnlineSearchResults';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import SearchSourceSwitch from '@/features/search/SearchSourceSwitch';
+import { historyService, type SearchInteraction } from '@/services/historyService';
+import type { QueueContext } from '@/utils/historyContext';
 import '@/features/search/SearchResults.css';
 
 type TopSearchItem =
@@ -152,6 +154,28 @@ export default function SearchPage() {
     };
   }, [results, query]);
 
+  /** Records a click on a result and returns the queue context that links later plays to it. */
+  const searchContext = async (
+    action: SearchInteraction['action'],
+    targetRef: string,
+    position: number | null,
+  ): Promise<QueueContext> => {
+    const searchInteractionId = await historyService
+      .recordSearch({
+        query: query.trim(),
+        scope: 'local',
+        action,
+        target_ref: targetRef,
+        position,
+        result_count: results.length,
+      })
+      .catch((recordError: unknown) => {
+        console.error('Failed to record search interaction', recordError);
+        return null;
+      });
+    return { type: 'search', name: '搜索', searchInteractionId };
+  };
+
   const handlePlay = async (
     song: SongMetadata,
     index: number,
@@ -165,7 +189,27 @@ export default function SearchPage() {
         ...options,
         buildRecentItem: buildRecentForSong,
       },
+      context: await searchContext('play', `song:${song.id ?? song.path}`, index),
     });
+  };
+
+  const playGroup = async (kind: 'artist' | 'album', name: string, songs: SongMetadata[]) => {
+    if (songs.length === 0) return;
+    await playSong({
+      song: songs[0],
+      index: 0,
+      playlist: songs,
+      context: await searchContext('play', `${kind}:${name}`, null),
+    });
+  };
+
+  const openArtist = (artist: ArtistData): void => {
+    void searchContext('open_detail', `artist:${artist.name}`, null);
+    push({ type: 'artist_detail', data: artist });
+  };
+  const openAlbum = (album: AlbumData): void => {
+    void searchContext('open_detail', `album:${album.name}`, null);
+    push({ type: 'album_detail', data: album });
   };
 
   const hasAnyResults =
@@ -253,17 +297,15 @@ export default function SearchPage() {
                         );
                         return;
                       }
-                      const songs = item.kind === 'artist' ? item.artist.songs : item.album.songs;
-                      if (songs.length > 0)
-                        void playSong({ song: songs[0], index: 0, playlist: songs }).catch(
-                          console.error,
-                        );
+                      void (
+                        item.kind === 'artist'
+                          ? playGroup('artist', item.artist.name, item.artist.songs)
+                          : playGroup('album', item.album.name, item.album.songs)
+                      ).catch(console.error);
                     };
                     const open = (): void => {
-                      if (item.kind === 'artist')
-                        push({ type: 'artist_detail', data: item.artist });
-                      else if (item.kind === 'album')
-                        push({ type: 'album_detail', data: item.album });
+                      if (item.kind === 'artist') openArtist(item.artist);
+                      else if (item.kind === 'album') openAlbum(item.album);
                       else play();
                     };
                     const title =
@@ -356,7 +398,7 @@ export default function SearchPage() {
                 <h2>艺人</h2>
                 <HorizontalShelf label="艺人" className="search-artist-shelf" alignToCover>
                   {matchingArtists.map((artist) => {
-                    const open = (): void => push({ type: 'artist_detail', data: artist });
+                    const open = (): void => openArtist(artist);
                     return (
                       <article key={artist.name} className="search-artist">
                         <div data-shelf-cover className="search-portrait">
@@ -388,7 +430,7 @@ export default function SearchPage() {
                 <h2>专辑</h2>
                 <HorizontalShelf label="专辑" className="album-shelf" alignToCover>
                   {matchingAlbums.map((album) => {
-                    const open = (): void => push({ type: 'album_detail', data: album });
+                    const open = (): void => openAlbum(album);
                     return (
                       <article
                         key={`${album.name}-${album.artist}`}
@@ -416,11 +458,9 @@ export default function SearchPage() {
                             <CardPlayButton
                               variant="cover"
                               onClick={() => {
-                                void playSong({
-                                  song: album.songs[0],
-                                  index: 0,
-                                  playlist: album.songs,
-                                }).catch(console.error);
+                                void playGroup('album', album.name, album.songs).catch(
+                                  console.error,
+                                );
                               }}
                             />
                           </div>

@@ -29,6 +29,7 @@ export function filterMenuGroupsByContext(
       'album',
       'artist',
       'favorite',
+      'dislike',
       'add-to',
       'remove',
       'remove_queue',

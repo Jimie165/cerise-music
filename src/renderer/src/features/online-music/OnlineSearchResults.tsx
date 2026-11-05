@@ -31,6 +31,9 @@ import type {
 } from '@/features/online-music/types';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useNavigationStore } from '@/store/useNavigationStore';
+import { historyService } from '@/services/historyService';
+import type { QueueContext } from '@/utils/historyContext';
+import type { SongMetadata } from '@/types';
 import '@/features/online-music/OnlineDetailPage.css';
 import '@/features/search/SearchResults.css';
 
@@ -123,12 +126,29 @@ export default function OnlineSearchResults({
   const active = activeDetail ?? mainActive;
   const root = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
-  const context = { type: 'online-music', name: '在线搜索', id: provider };
+  /** Records the played result and returns the queue context that links its plays to it. */
+  const searchContext = async (song: SongMetadata, index: number): Promise<QueueContext> => {
+    const searchInteractionId = await historyService
+      .recordSearch({
+        query,
+        scope: 'online',
+        action: 'play',
+        target_ref: song.online ? `${song.online.provider}:song:${song.online.id}` : null,
+        position: index,
+        result_count: songs.length,
+      })
+      .catch((recordError: unknown) => {
+        console.error('Failed to record search interaction', recordError);
+        return null;
+      });
+    return { type: 'online-music', name: '在线搜索', id: provider, searchInteractionId };
+  };
   const play = (index: number) => {
-    if (!songs[index]) return;
-    void playSong({ song: songs[index], index, playlist: songs, context }).catch((error) =>
-      toast.error(String(error)),
-    );
+    const song = songs[index];
+    if (!song) return;
+    void searchContext(song, index)
+      .then((context) => playSong({ song, index, playlist: songs, context }))
+      .catch((error) => toast.error(String(error)));
   };
   const openSection = (next: Exclude<OnlineSearchSection, 'all'>) =>
     openOnlineSearchCollection(provider, query, next);
@@ -327,9 +347,11 @@ export default function OnlineSearchResults({
                   if (active) tracks.loadMore();
                 }}
                 onPlay={(song, index, options, orderedSongs) => {
-                  void playSong({ song, index, options, playlist: orderedSongs, context }).catch(
-                    (error) => toast.error(String(error)),
-                  );
+                  void searchContext(song, index)
+                    .then((context) =>
+                      playSong({ song, index, options, playlist: orderedSongs, context }),
+                    )
+                    .catch((error) => toast.error(String(error)));
                 }}
               />
             )}

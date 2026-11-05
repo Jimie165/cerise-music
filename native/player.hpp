@@ -21,6 +21,8 @@ class Player {
     std::unique_ptr<SystemMedia> systemMedia_;
     std::atomic_bool playing_{false}, eof_{false}, failed_{false}, unavailable_{false};
     std::atomic<std::uint64_t> frames_{0};
+    // Frames actually sent to the device in this session, across seeks and reloads.
+    std::atomic<std::uint64_t> listened_{0};
     std::atomic<float> volume_{1}, bass_{0};
     std::atomic_bool reactive_{false};
     std::string failure_;
@@ -43,12 +45,22 @@ class Player {
     Json outputs();
 
   public:
+    /// How the current session ended during a tick: "completed" or "error" with its message.
+    struct Outcome {
+        std::string reason;
+        std::string message;
+    };
     Player(fs::path tools, Emit emit, bool nullOutput);
     ~Player();
     Player(const Player&) = delete;
     Player& operator=(const Player&) = delete;
     Json snapshot();
-    void tick();
+    std::optional<Outcome> tick();
+    std::uint64_t session() const { return session_; }
+    const std::string& identity() const { return path_; }
+    double duration() const { return duration_; }
+    double position() const;
+    std::int64_t listenedMs() const;
     Json dispatch(std::string_view method, const Json& args, std::uint64_t loadSession);
 };
 } // namespace cerise

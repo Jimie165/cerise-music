@@ -44,7 +44,6 @@ export const LOCAL_METHODS = [
   'library.toggleFavorite',
   'library.batchToggleFavorite',
   'library.getFavorites',
-  'library.incrementPlayCount',
   'library.getPlaylists',
   'library.createPlaylist',
   'library.deletePlaylist',
@@ -63,8 +62,43 @@ export const LOCAL_METHODS = [
   'library.savePlayQueue',
   'library.getPlayQueue',
   'library.clearPlayQueue',
+  'history.getSettings',
+  'history.setEnabled',
+  'history.clear',
+  'history.export',
+  'history.songStats',
+  'history.getDisliked',
+  'history.setDisliked',
+  'history.dislikedSongs',
+  'history.clearDisliked',
+  'history.recordQueue',
+  'history.recordSearch',
 ] as const;
 export type LocalMethod = (typeof LOCAL_METHODS)[number];
+/** Reachable only from the main process; the renderer cannot invoke these. */
+export type InternalLocalMethod = 'stream.details' | 'history.recordPlaybackError';
+
+export type PlaybackTrigger =
+  | 'select'
+  | 'auto'
+  | 'next'
+  | 'previous'
+  | 'repeat'
+  | 'restore'
+  | 'reload';
+export type PlaybackEndReason = 'skip_next' | 'skip_previous' | 'switch' | 'reload';
+export type HistoryContextType = 'library' | 'album' | 'artist' | 'playlist' | 'search' | 'recent';
+/** Sent with every audio load: why this song starts, and how the previous listen ended. */
+export interface PlaybackHistoryInfo {
+  trigger: PlaybackTrigger;
+  context_type: HistoryContextType | null;
+  context_ref: string | null;
+  user_queued: boolean;
+  shuffle: boolean;
+  repeat_mode: 'off' | 'all' | 'one';
+  end_reason: PlaybackEndReason;
+  expected_session: number;
+}
 export interface FileDialogOptions {
   directory?: boolean;
   multiple?: boolean;

@@ -1,3 +1,4 @@
+import SuggestLessIcon, { FilledSuggestLessIcon } from '@/components/common/SuggestLessIcon';
 import { AddToQueueIcon, AddToPlaylistIcon } from '@/components/common/PlaylistActionIcons';
 import {
   IoPlay,
@@ -40,6 +41,9 @@ interface BuildSongMenuGroupsParams {
   onShowProperties?: () => void;
   canAddToPlaylist: boolean;
   isAllFavorited: boolean;
+  /** Undefined when some selected song is not in the library and cannot be marked. */
+  isAllDisliked?: boolean;
+  handleDislike: () => void;
   handlePlay: () => void;
   handleShufflePlay: () => void;
   handleAddToQueue: () => void;
@@ -66,6 +70,8 @@ export function buildSongMenuGroups({
   onShowProperties,
   canAddToPlaylist,
   isAllFavorited,
+  isAllDisliked,
+  handleDislike,
   handlePlay,
   handleShufflePlay,
   handleAddToQueue,
@@ -116,6 +122,15 @@ export function buildSongMenuGroups({
       label: isFav ? '取消喜爱' : '喜爱',
       icon: isFav ? IoStar : IoStarOutline,
       onClick: handleFavorite,
+    });
+  }
+  // Loved songs are never suggested less; the two marks exclude each other.
+  if (canFavorite && isAllDisliked !== undefined && !isAllFavorited) {
+    group1.push({
+      id: 'dislike',
+      label: isAllDisliked ? '取消减少推荐' : '减少推荐',
+      icon: isAllDisliked ? FilledSuggestLessIcon : SuggestLessIcon,
+      onClick: handleDislike,
     });
   }
   groups.push(group1);

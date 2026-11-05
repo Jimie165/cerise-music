@@ -26,10 +26,17 @@ class Library {
     Json scan(bool refresh, bool restore, const std::atomic_bool& stopping);
     Json upsert(Json item, std::optional<std::int64_t> folder);
     void validPlaylist(std::int64_t id);
+    bool historyEnabled();
+    void feedback(const std::string& mediaPath, std::string_view type,
+                  const Json& contextRef = nullptr);
+    Json history(std::string_view method, const Json& args);
+    void setDisliked(const Json& song, bool disliked);
 
   public:
     Library(const fs::path& data, const fs::path& tools, Emit emit);
     Json dispatch(std::string_view method, const Json& args, const std::atomic_bool& stopping);
     Media& media() { return media_; }
+    /// Changes each time listening history is switched on or off, or cleared.
+    static std::uint64_t historyRevision();
 };
 } // namespace cerise

@@ -295,7 +295,11 @@ function PlatformPanel({
         toast.error('歌单中暂无歌曲');
         return;
       }
-      useLibraryStore.getState().addMultipleToNext(tracks.map(onlineTrackMetadata), true);
+      useLibraryStore.getState().addMultipleToNext(tracks.map(onlineTrackMetadata), true, {
+        type: 'online_playlist',
+        name: playlist.name,
+        id: `${provider}/${playlist.id}`,
+      });
       toast.success(`已加入 ${tracks.length} 首歌曲`);
     } catch (error) {
       if (alive.current) toast.error(errorMessage(error));

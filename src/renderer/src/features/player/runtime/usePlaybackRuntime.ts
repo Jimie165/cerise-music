@@ -152,6 +152,10 @@ function usePlaybackRuntime() {
       });
       toast.error(`本地音乐服务不可用：${error.message}`);
     });
+    // Recording failures never interrupt playback; they are surfaced for diagnosis only.
+    void register<{ method: string; message: string }>('history:error', (error) =>
+      console.error(`Listening history failed (${error.method}): ${error.message}`),
+    );
     void register<PlaybackSnapshot>('audio:state-changed', (snapshot) => {
       const state = usePlayerStore.getState();
       if (

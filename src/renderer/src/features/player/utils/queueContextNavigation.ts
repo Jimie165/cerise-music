@@ -57,8 +57,16 @@ export function navigateFromQueueContext(
     return;
   }
 
+  // Opening a playlist or the library again restarts it (the sidebar relies on that), so a link
+  // to the page already on screen must only close the queue.
+  const showingPlaylist = (playlistId: number | 'favorites') =>
+    navigationStore.currentPage === 'playlists' &&
+    navigationStore.activePlaylistDetail?.id === playlistId &&
+    !navigationStore.hasOverlay;
+
   if (id === 'favorites' || id === 'playlist:favorites') {
-    navigationStore.openPlaylistDetail({ id: 'favorites', name: '喜爱歌曲' });
+    if (!showingPlaylist('favorites'))
+      navigationStore.openPlaylistDetail({ id: 'favorites', name: '喜爱歌曲' });
     onNavigate();
     return;
   }
@@ -66,7 +74,8 @@ export function navigateFromQueueContext(
   if (type === 'playlist' || type === 'playlist_detail') {
     const pid = parseInt(id || '0');
     if (pid) {
-      navigationStore.openPlaylistDetail({ id: pid, name: name || '播放列表' });
+      if (!showingPlaylist(pid))
+        navigationStore.openPlaylistDetail({ id: pid, name: name || '播放列表' });
       onNavigate();
     }
     return;
@@ -91,7 +100,11 @@ export function navigateFromQueueContext(
   }
 
   if (type === 'library') {
-    navigationStore.navigate('library');
+    const showingLibrary =
+      navigationStore.currentPage === 'library' &&
+      !navigationStore.hasOverlay &&
+      !navigationStore.activePlaylistDetail;
+    if (!showingLibrary) navigationStore.navigate('library');
     onNavigate();
   }
 }

@@ -17,6 +17,13 @@ import {
   toggleFavoriteFn,
 } from '@/store/actions/favoriteActions';
 import { libraryService } from '@/services/libraryService';
+import { historyService } from '@/services/historyService';
+import type { QueueContext } from '@/utils/historyContext';
+
+const recordQueue = (type: 'queue_add' | 'queue_remove', songs: SongMetadata[]) => {
+  const paths = songs.flatMap((song) => (song.path ? [song.path] : []));
+  if (paths.length) historyService.recordQueue(type, paths).catch(console.error);
+};
 
 type SortKey = 'manual' | 'title' | 'artist' | 'album' | 'duration';
 type SortOrder = 'asc' | 'desc';
@@ -58,7 +65,12 @@ interface LibraryState {
 
   addToPlaylist: (song: SongMetadata) => void;
   addToNext: (song: SongMetadata, asQueueItem?: boolean) => void;
-  addMultipleToNext: (songs: SongMetadata[], asQueueItem?: boolean) => void;
+  /** `asQueueItem` marks a user's "add to queue"; `context` is where it was added from. */
+  addMultipleToNext: (
+    songs: SongMetadata[],
+    asQueueItem?: boolean,
+    context?: QueueContext | null,
+  ) => void;
 
   clearUserQueue: () => void;
   removeQueueItem: (index: number) => void;
@@ -76,8 +88,14 @@ interface LibraryState {
   setPlaylistSettings: (id: string, settings: PlaylistSettings) => void;
   getPlaylistSettings: (id: string) => PlaylistSettings;
 
-  queueContext: { type: string; name: string; id?: string } | null;
-  setQueueContext: (context: { type: string; name: string; id?: string } | null) => void;
+  queueContext: QueueContext | null;
+  setQueueContext: (context: QueueContext | null) => void;
+
+  /** Paths of songs marked "suggest less", local or online. */
+  dislikedPaths: Set<string>;
+  refreshDisliked: () => Promise<void>;
+  setDisliked: (songs: SongMetadata[], disliked: boolean) => Promise<void>;
+  clearDisliked: () => Promise<void>;
 }
 
 const MAX_RECENT_ITEMS = 50;
@@ -334,12 +352,53 @@ export const useLibraryStore = create<LibraryState>()(
 
       addToNext: (song, asQueueItem = false) => get().addMultipleToNext([song], asQueueItem),
 
-      addMultipleToNext: (songs, asQueueItem = false) =>
-        set((state) => addMultipleToNextFn(state, songs, asQueueItem)),
+      addMultipleToNext: (songs, asQueueItem = false, context = null) => {
+        set((state) => addMultipleToNextFn(state, songs, asQueueItem, context));
+        if (asQueueItem) recordQueue('queue_add', songs);
+      },
 
-      clearUserQueue: () => set((state) => clearUserQueueFn(state)),
+      clearUserQueue: () => {
+        const { playlist, currentSongIndex } = get();
+        recordQueue(
+          'queue_remove',
+          playlist.filter((song, index) => song.is_queue_item && index !== currentSongIndex),
+        );
+        set((state) => clearUserQueueFn(state));
+      },
 
-      removeQueueItem: (index: number) => set((state) => removeQueueItemFn(state, index) ?? {}),
+      removeQueueItem: (index: number) => {
+        const next = removeQueueItemFn(get(), index);
+        if (!next) return;
+        recordQueue('queue_remove', [get().playlist[index]]);
+        set(next);
+      },
+
+      dislikedPaths: new Set<string>(),
+      refreshDisliked: async () => {
+        set({ dislikedPaths: new Set(await historyService.getDisliked()) });
+      },
+      setDisliked: async (songs, disliked) => {
+        const paths: string[] = [];
+        for (const song of songs) {
+          // Online tracks join the library on first mark, as they do when loved.
+          const stored = await libraryService.ensureSong(song);
+          if (typeof stored.id !== 'number' || !stored.path) continue;
+          await historyService.setDisliked(stored.id, disliked);
+          paths.push(stored.path);
+        }
+        set((state) => {
+          const next = new Set(state.dislikedPaths);
+          for (const path of paths) {
+            if (disliked) next.add(path);
+            else next.delete(path);
+          }
+          return { dislikedPaths: next };
+        });
+      },
+      clearDisliked: async () => {
+        await historyService.clearDisliked();
+        set({ dislikedPaths: new Set<string>() });
+      },
 
       recordPlaylistAddition: (playlistId) =>
         set((state) => ({
@@ -358,6 +417,8 @@ export const useLibraryStore = create<LibraryState>()(
       toggleFavorite: async (song) => {
         try {
           await toggleFavoriteFn(song, get, set);
+          // Loving a song clears its "suggest less" mark in the library.
+          if (song.path && get().dislikedPaths.has(song.path)) await get().refreshDisliked();
         } catch (error) {
           console.error('Failed to toggle favorite', error);
         }

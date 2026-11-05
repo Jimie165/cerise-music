@@ -70,6 +70,7 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
         copied += available;
     }
     player.frames_.fetch_add(copied, std::memory_order_relaxed);
+    player.listened_.fetch_add(copied, std::memory_order_relaxed);
     const auto bass =
         frameCount ? std::clamp(static_cast<float>(std::sqrt(energy / frameCount) * 4), 0.0F, 1.0F)
                    : 0.0F;
@@ -238,14 +239,19 @@ Json Player::snapshot() {
         {"session_id", session_},
         {"status", state_},
         {"path", path_.empty() ? Json{} : Json(path_)},
-        {"position", start_ + static_cast<double>(frames_.load()) / rate},
+        {"position", position()},
         {"duration", duration_ > 0 ? Json(duration_) : Json{}},
         {"quality", quality_.empty() ? Json{} : Json(quality_)},
         {"volume", volume_.load()},
         {"buffering", playing_.load() && !eof_.load() && ma_pcm_rb_available_read(&ring_) == 0},
         {"output_unavailable", unavailable_.load()}};
 }
-void Player::tick() {
+double Player::position() const { return start_ + static_cast<double>(frames_.load()) / rate; }
+std::int64_t Player::listenedMs() const {
+    return static_cast<std::int64_t>(listened_.load() * 1000 / rate);
+}
+std::optional<Player::Outcome> Player::tick() {
+    std::optional<Outcome> outcome;
     if (systemMedia_) {
         try {
             systemMedia_->update(snapshot());
@@ -258,6 +264,7 @@ void Player::tick() {
         playing_.store(false);
         state_ = "paused";
         emit_("audio:playback-error", {{"session_id", session_}, {"message", failure_}});
+        outcome = Outcome{"error", failure_};
         stopDecoder();
     }
     if (unavailable_.load() && !outputErrorReported_) {
@@ -275,6 +282,7 @@ void Player::tick() {
         state_ = "ended";
         emit_("audio:state-changed", snapshot());
         emit_("audio:ended", session_);
+        outcome = Outcome{"completed", {}};
     }
     if (reactive_.load()) {
         const auto bass = bass_.load();
@@ -293,6 +301,7 @@ void Player::tick() {
                       : Json::array()},
                {"sent_at_ms", now}});
     }
+    return outcome;
 }
 Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t loadSession) {
     if (method == "audio.snapshot")
@@ -368,6 +377,9 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             input = utf8(file);
         }
         stopDecoder();
+        // Reloading the same session (quality switch) continues the same listen.
+        if (loadSession != session_)
+            listened_.store(0);
         session_ = loadSession;
         inputPath_ = input;
         path_ = args.value("identity", inputPath_);
@@ -394,6 +406,9 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
     }
     if (path_.empty())
         throw Error("NOT_FOUND", "No local audio is loaded");
+    // Session-level controls name the session they target; a stale one must not touch newer audio.
+    if (args.contains("session") && args.at("session").get<std::uint64_t>() != session_)
+        throw Error("STALE_SESSION", "Playback session has changed");
     if (method == "audio.pause") {
         playing_.store(false);
         state_ = "paused";

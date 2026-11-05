@@ -1,4 +1,5 @@
 import type { OnlineTrack } from '@/features/online-music/types';
+import type { QueueContext } from '@/utils/historyContext';
 
 export interface SongMetadata {
   online?: OnlineTrack;
@@ -23,14 +24,13 @@ export interface SongMetadata {
   track_total?: number;
   disc_number?: number;
   disc_total?: number;
-  play_count?: number;
-  last_played_at?: string;
   is_favorite?: boolean;
-  rating?: number;
   lyrics_text?: string | null;
   lyrics_source_path?: string | null;
   lyrics_offset_ms?: number;
   is_queue_item?: boolean;
+  /** Where the user added this queue item from; its plays are attributed there. */
+  queue_context?: QueueContext | null;
   unique_id?: number;
   channels?: number;
 }

@@ -62,6 +62,7 @@ function App() {
 
   useEffect(() => {
     void useLibraryStore.getState().refreshFavorites().catch(console.error);
+    void useLibraryStore.getState().refreshDisliked().catch(console.error);
     void useLibraryStore.getState().refreshRecentHistory().catch(console.error);
   }, []);
 
