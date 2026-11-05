@@ -2,7 +2,6 @@ import ContentBackButton from '@/components/layout/ContentBackButton';
 import { pageMotion } from '@/utils/viewTransition';
 import { Activity, useState, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
-import clsx from 'clsx';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 import { usePageAppearance } from '@/hooks/usePageAppearance';
 import { listenDesktopEvent } from '@/services/eventService';
@@ -284,13 +283,10 @@ function App() {
           <SelectionMenuBar leftOffset={sidebarOffset} />
           <div className="app-shell-background absolute inset-0 flex">
             <ContentSurface hidePageBackground={hasOverlay}>
-              {isSidebarOverlay && (
+              {isSidebarOverlay && !sidebarCollapsed && (
                 <div
                   role="presentation"
-                  className={clsx(
-                    'absolute inset-0 z-96 bg-black/25 transition-opacity duration-250',
-                    sidebarCollapsed ? 'pointer-events-none opacity-0' : 'opacity-100',
-                  )}
+                  className="absolute inset-0 z-96"
                   onClick={() => setSidebarCollapsed(true)}
                 />
               )}

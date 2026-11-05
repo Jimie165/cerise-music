@@ -64,7 +64,7 @@ function SidebarEntry({ icon, label, isActive, collapsed, onClick }: SidebarEntr
       title={collapsed ? label : undefined}
       className={clsx(
         'group flex items-center w-full h-9 rounded-full transition-colors duration-150 select-none mb-1',
-        collapsed ? 'justify-center px-0' : 'px-2 gap-2',
+        'overflow-hidden px-2 gap-2',
         isActive
           ? 'bg-on-surface/8 text-primary font-semibold'
           : 'text-on-surface hover:bg-on-surface/5 font-normal',
@@ -73,10 +73,43 @@ function SidebarEntry({ icon, label, isActive, collapsed, onClick }: SidebarEntr
       <span className="flex size-6 shrink-0 items-center justify-center [&_svg]:size-[20px]">
         {icon}
       </span>
-      {!collapsed && (
-        <span className="truncate text-[14px] leading-[1.25] tracking-[-0.01em]">{label}</span>
-      )}
+      <span
+        className={clsx(
+          'truncate text-[14px] leading-[1.25] tracking-[-0.01em] motion-safe:transition-opacity motion-safe:duration-150',
+          collapsed && 'opacity-0',
+        )}
+      >
+        {label}
+      </span>
     </button>
+  );
+}
+
+function SidebarSectionLabel({ collapsed, children }: { collapsed: boolean; children: string }) {
+  return (
+    <div
+      aria-hidden={collapsed}
+      className={clsx(
+        'relative flex items-end overflow-hidden px-2 pb-1 motion-safe:transition-[height] motion-safe:duration-250 motion-safe:ease-[cubic-bezier(0.2,0,0,1)]',
+        collapsed ? 'h-4' : 'h-8',
+      )}
+    >
+      <span
+        className={clsx(
+          'whitespace-nowrap text-[12px] font-semibold text-on-surface-variant motion-safe:transition-opacity',
+          collapsed && 'opacity-0',
+        )}
+      >
+        {children}
+      </span>
+      <span
+        aria-hidden="true"
+        className={clsx(
+          'absolute inset-x-0 top-1/2 border-t border-black/[0.06] dark:border-white/[0.06] motion-safe:transition-opacity',
+          !collapsed && 'opacity-0',
+        )}
+      />
+    </div>
   );
 }
 
@@ -169,6 +202,7 @@ export default function Sidebar({
           data-tauri-drag-region
           className={clsx(
             'flex items-center shrink-0',
+            isOverlay && !collapsed && 'w-[200px]',
             collapsed
               ? 'justify-center px-2 pt-3 pb-2 flex-col gap-1.5'
               : 'justify-between h-12 mt-1 pl-3 pr-3',
@@ -185,7 +219,12 @@ export default function Sidebar({
                 <span className="flex size-6 shrink-0 items-center justify-center">
                   <AppLogo alt="" className="size-5 object-contain" />
                 </span>
-                <span className="truncate text-[14px] font-medium tracking-tight text-on-surface">
+                <span
+                  className={clsx(
+                    'truncate text-[14px] font-medium tracking-tight text-on-surface motion-safe:transition-opacity motion-safe:duration-150',
+                    collapsedTarget && 'opacity-0',
+                  )}
+                >
                   Cerise Music
                 </span>
               </button>
@@ -195,7 +234,8 @@ export default function Sidebar({
                     type="button"
                     onClick={onToggle}
                     aria-label="收起侧边栏"
-                    className="flex size-7 items-center justify-center rounded-full text-on-surface/70 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] hover:text-on-surface transition-colors"
+                    disabled={collapsedTarget}
+                    className="flex size-7 items-center justify-center rounded-full text-on-surface/70 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] hover:text-on-surface disabled:opacity-0 motion-safe:transition-[background-color,color,opacity] motion-safe:duration-150"
                   >
                     <IoMenu className="text-[18px]" />
                   </button>
@@ -208,34 +248,36 @@ export default function Sidebar({
                 type="button"
                 onClick={onToggle}
                 aria-label="展开侧边栏"
-                className="flex size-8 items-center justify-center rounded-[8px] text-on-surface/80 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors"
+                className="group grid size-8 place-items-center rounded-[8px] text-on-surface/80 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors"
               >
-                <IoMenu className="text-[20px]" />
+                <AppLogo
+                  alt=""
+                  className="col-start-1 row-start-1 size-5 object-contain group-hover:opacity-0 group-focus-visible:opacity-0 motion-safe:transition-opacity motion-safe:duration-150"
+                />
+                <IoMenu
+                  aria-hidden="true"
+                  className="col-start-1 row-start-1 text-[20px] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 motion-safe:transition-opacity motion-safe:duration-150"
+                />
               </button>
             </div>
           )}
         </div>
 
         {/* Navigation List (.navigation__scrollable-container) */}
-        <div
-          className={clsx(
-            'flex-1 min-h-0 overflow-y-auto overflow-x-hidden scrollbar-hidden pb-3',
-            collapsed ? 'px-2.5' : 'pl-3 pr-3',
-          )}
-        >
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scrollbar-hidden px-3 pb-3">
           <div className="flex flex-col">
             <SidebarEntry
               icon={<IoSearch />}
               label="搜索"
               isActive={activeId === 'search'}
-              collapsed={collapsed}
+              collapsed={collapsedTarget}
               onClick={() => handleNavigate('search')}
             />
             <SidebarEntry
               icon={<IoHomeOutline />}
               label="主页"
               isActive={activeId === 'home'}
-              collapsed={collapsed}
+              collapsed={collapsedTarget}
               onClick={() => handleNavigate('home')}
             />
             {onlineEnabled && (
@@ -243,99 +285,85 @@ export default function Sidebar({
                 icon={<IoCloudOutline />}
                 label="在线音乐"
                 isActive={activeId === 'online-music'}
-                collapsed={collapsed}
+                collapsed={collapsedTarget}
                 onClick={() => handleNavigate('online-music')}
               />
             )}
           </div>
 
           {/* Library Section (.navigation-items__header) */}
-          {!collapsed && (
-            <div className="flex h-8 items-end px-2 pb-1 text-[12px] font-semibold text-on-surface-variant">
-              资料库
-            </div>
-          )}
-          <div
-            className={clsx(
-              'flex flex-col',
-              collapsed && 'mt-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.06]',
-            )}
-          >
+          <SidebarSectionLabel collapsed={collapsedTarget}>资料库</SidebarSectionLabel>
+          <div className="flex flex-col">
             <SidebarEntry
               icon={<IoMusicalNoteOutline />}
               label="歌曲"
               isActive={activeId === 'library' && currentTab === 'songs'}
-              collapsed={collapsed}
+              collapsed={collapsedTarget}
               onClick={() => handleNavigate('library', 'songs')}
             />
             <SidebarEntry
               icon={<IoAlbumsOutline />}
               label="专辑"
               isActive={activeId === 'library' && currentTab === 'albums'}
-              collapsed={collapsed}
+              collapsed={collapsedTarget}
               onClick={() => handleNavigate('library', 'albums')}
             />
             <SidebarEntry
               icon={<IoMicOutline />}
               label="艺人"
               isActive={activeId === 'library' && currentTab === 'artists'}
-              collapsed={collapsed}
+              collapsed={collapsedTarget}
               onClick={() => handleNavigate('library', 'artists')}
             />
           </div>
 
           {/* Playlists Section (.navigation-items__header) */}
-          {!collapsed && (
-            <div className="flex h-8 items-end px-2 pb-1 text-[12px] font-semibold text-on-surface-variant">
-              播放列表
-            </div>
-          )}
-          <div
-            className={clsx(
-              'flex flex-col',
-              collapsed && 'mt-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.06]',
-            )}
-          >
+          <SidebarSectionLabel collapsed={collapsedTarget}>播放列表</SidebarSectionLabel>
+          <div className="flex flex-col">
             <SidebarEntry
               icon={<IoAppsOutline />}
               label="所有播放列表"
               isActive={activeId === 'playlists' && activePlaylistDetail === null}
-              collapsed={collapsed}
+              collapsed={collapsedTarget}
               onClick={() => handleNavigate('playlists')}
             />
             <SidebarEntry
               icon={<FavoritesIcon />}
               label="喜爱歌曲"
               isActive={activeId === 'playlists' && activePlaylistDetail?.id === 'favorites'}
-              collapsed={collapsed}
+              collapsed={collapsedTarget}
               onClick={() => handleOpenPlaylist('favorites', '喜爱歌曲')}
             />
-            {!collapsed &&
-              userPlaylists.map((playlist) => (
-                <SidebarEntry
-                  key={playlist.id}
-                  icon={<IoListOutline />}
-                  label={playlist.name}
-                  isActive={activeId === 'playlists' && activePlaylistDetail?.id === playlist.id}
-                  collapsed={collapsed}
-                  onClick={() => handleOpenPlaylist(playlist.id, playlist.name)}
-                />
-              ))}
+            {!collapsed && (
+              <div
+                inert={collapsedTarget}
+                className={clsx(
+                  'flex flex-col motion-safe:transition-opacity motion-safe:duration-150',
+                  collapsedTarget ? 'opacity-0' : 'opacity-100 motion-safe:starting:opacity-0',
+                )}
+              >
+                {userPlaylists.map((playlist) => (
+                  <SidebarEntry
+                    key={playlist.id}
+                    icon={<IoListOutline />}
+                    label={playlist.name}
+                    isActive={activeId === 'playlists' && activePlaylistDetail?.id === playlist.id}
+                    collapsed={collapsedTarget}
+                    onClick={() => handleOpenPlaylist(playlist.id, playlist.name)}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
         {/* Bottom Settings */}
-        <div
-          className={clsx(
-            'shrink-0 border-t border-black/[0.06] dark:border-white/[0.06] py-2',
-            collapsed ? 'px-2.5' : 'pl-3 pr-3',
-          )}
-        >
+        <div className="shrink-0 border-t border-black/[0.06] dark:border-white/[0.06] px-3 py-2">
           <SidebarEntry
             icon={<IoSettingsOutline />}
             label="设置"
             isActive={activeId === 'settings'}
-            collapsed={collapsed}
+            collapsed={collapsedTarget}
             onClick={() => handleNavigate('settings')}
           />
         </div>
