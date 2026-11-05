@@ -14,8 +14,8 @@ interface SongQualityFieldsProps {
 
 const qualityLabels = {
   standard: '标准音质',
-  high: '高品质优先',
-  lossless: '无损优先',
+  high: '高品质',
+  lossless: '无损',
   hires: '高解析度无损',
 };
 
@@ -37,19 +37,19 @@ export default function SongQualityFields({ value, changing, onChange }: SongQua
     {
       value: 'standard',
       label: '标准音质',
-      description: '更少流量，轻松聆听',
+      description: 'MP3 128 kbps',
       icon: <IoStatsChart className="text-xl" />,
     },
     {
       value: 'high',
-      label: '高品质优先',
-      description: '更高码率，呈现更多声音细节',
+      label: '高品质',
+      description: 'MP3 320 kbps',
       icon: <span className="text-[13px] font-bold tracking-tight">HQ</span>,
     },
     {
       value: 'lossless',
-      label: '无损优先',
-      description: '优先播放无损音源',
+      label: '无损',
+      description: 'FLAC（最高 16 位/44.1 kHz）',
       icon: (
         <span
           className="h-4 w-6 bg-current mask-contain mask-no-repeat mask-center"
@@ -60,7 +60,7 @@ export default function SongQualityFields({ value, changing, onChange }: SongQua
     {
       value: 'hires',
       label: '高解析度无损',
-      description: '优先播放 Hi-Res 音源',
+      description: 'FLAC（最高 24 位/192 kHz）',
       icon: (
         <span
           className="h-4 w-6 bg-current mask-contain mask-no-repeat mask-center"
@@ -164,7 +164,7 @@ export default function SongQualityFields({ value, changing, onChange }: SongQua
         </div>
       </fieldset>
       <p id="song-quality-help" className="px-1 text-xs leading-5 text-on-surface-variant">
-        选择后立即生效并自动保存，保留播放进度。实际音质取决于平台音源和账号权限，无法提供时会自动选择可用音质。
+        选择后立即生效并自动保存。实际音质取决于平台音源和账号权限，无法提供时会自动选择可用音质。
       </p>
     </div>
   );
