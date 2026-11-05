@@ -19,19 +19,16 @@ export class LocalCore {
   private stderr = '';
   private readonly executable: string;
   private readonly data: string;
-  private readonly tools: string;
   private readonly emit: (name: string, payload: unknown) => void;
   private readonly nullAudio: boolean;
   constructor(
     executable: string,
     data: string,
-    tools: string,
     emit: (name: string, payload: unknown) => void,
     nullAudio = false,
   ) {
     this.executable = executable;
     this.data = data;
-    this.tools = tools;
     this.emit = emit;
     this.nullAudio = nullAudio;
   }
@@ -42,7 +39,7 @@ export class LocalCore {
     if (this.process) return this.process;
     const child = spawn(
       this.executable,
-      ['--serve', this.data, this.tools, ...(this.nullAudio ? ['--null-audio'] : [])],
+      ['--serve', this.data, ...(this.nullAudio ? ['--null-audio'] : [])],
       { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
     );
     this.process = child;

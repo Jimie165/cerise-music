@@ -24,7 +24,9 @@ const root = mkdtempSync(resolve('build/local-backend-test-'));
 const music = join(root, '音乐目录');
 const nested = join(music, '重叠子目录');
 mkdirSync(nested, { recursive: true });
-const tools = resolve(process.env['CERISE_MEDIA_TEST_DIR'] ?? 'build/runtime');
+const tools = resolve(
+  process.env['CERISE_MEDIA_TEST_DIR'] ?? 'build/deps/ffmpeg-9.0.1-full_build-shared/bin',
+);
 const executable = resolve(
   process.env['CERISE_NATIVE_TEST_EXE'] ?? 'build/native/release/cerise-core.exe',
 );
@@ -90,13 +92,7 @@ writeFileSync(join(nested, '测试.lrc'), '[00:00.00]本地歌词\n[00:01.00]第
 writeFileSync(join(nested, '损坏.mp3'), 'broken-audio');
 const data = join(root, '数据库');
 const events: { name: string; payload: unknown }[] = [];
-let core = new LocalCore(
-  executable,
-  data,
-  tools,
-  (name, payload) => events.push({ name, payload }),
-  true,
-);
+let core = new LocalCore(executable, data, (name, payload) => events.push({ name, payload }), true);
 interface Song {
   id: number;
   path: string;
@@ -220,7 +216,7 @@ await test('local library: real scanning, identity, edits, duplicates and restar
   await invoke('library.restoreExcludedSongs', { ids: [song.id] });
   assert.equal((await songs()).length, 6);
   await core.close();
-  core = new LocalCore(executable, data, tools, () => undefined, true);
+  core = new LocalCore(executable, data, () => undefined, true);
   assert.equal((await invoke<Song[]>('library.getFavorites'))[0]?.id, song.id);
   assert.equal((await invoke<Song[]>('library.getPlayQueue')).length, 3);
   assert.equal((await invoke<{ name: string }[]>('library.getPlaylists'))[0]?.name, '重命名');
@@ -249,7 +245,6 @@ await test('local player: all five codecs, pause/seek/volume/end, cancellation a
   core = new LocalCore(
     executable,
     join(root, '播放数据库'),
-    tools,
     (name, payload) => events.push({ name, payload }),
     true,
   );
@@ -336,7 +331,7 @@ await test('local player: all five codecs, pause/seek/volume/end, cancellation a
   );
 });
 await test('local lyrics: sidecar precedence, UTF-16, embedded text and timed SYLT', async (t) => {
-  core = new LocalCore(executable, join(root, '歌词数据库'), tools, () => undefined, true);
+  core = new LocalCore(executable, join(root, '歌词数据库'), () => undefined, true);
   t.after(async () => {
     await core.close();
   });
@@ -384,7 +379,7 @@ await test('local lyrics: sidecar precedence, UTF-16, embedded text and timed SY
   await assert.rejects(invoke('audio.lyrics', { path: synced }), /Truncated ID3 frame/);
 });
 await test('automatic online lyrics only fill the matching active song without replacing lyrics', async (t) => {
-  core = new LocalCore(executable, join(root, '在线歌词保存'), tools, () => undefined, true);
+  core = new LocalCore(executable, join(root, '在线歌词保存'), () => undefined, true);
   t.after(async () => {
     await core.close();
   });
@@ -428,7 +423,7 @@ await test('automatic online lyrics only fill the matching active song without r
   );
 });
 await test('downloaded online audio retains identity across load, resume and seek', async (t) => {
-  core = new LocalCore(executable, join(root, '在线音频播放'), tools, () => undefined, true);
+  core = new LocalCore(executable, join(root, '在线音频播放'), () => undefined, true);
   t.after(async () => {
     await core.close();
   });
@@ -483,7 +478,7 @@ await test('online audio streams from the loopback proxy with seek and stream de
   const origin = `http://127.0.0.1:${(platform.address() as { port: number }).port}/audio.flac`;
   const spec = { url: origin, referer: '', quality: '无损 · FLAC' };
   const server = await StreamServer.start();
-  core = new LocalCore(executable, join(root, '在线流播放'), tools, () => undefined, true);
+  core = new LocalCore(executable, join(root, '在线流播放'), () => undefined, true);
   t.after(async () => {
     await core.close();
     await server.close();
@@ -515,7 +510,7 @@ await test('online audio streams from the loopback proxy with seek and stream de
   );
 });
 await test('online lyrics overrides persist and validate identities', async (t) => {
-  core = new LocalCore(executable, join(root, '在线歌词'), tools, () => undefined, true);
+  core = new LocalCore(executable, join(root, '在线歌词'), () => undefined, true);
   t.after(async () => {
     await core.close();
   });
@@ -536,7 +531,7 @@ await test('online lyrics overrides persist and validate identities', async (t) 
   await assert.rejects(invoke('onlineLyrics.save', { path, lyrics: '', offset_ms: 9000 }));
 });
 await test('online favorites and playlist membership survive scans and registration is idempotent', async (t) => {
-  core = new LocalCore(executable, join(root, '在线收藏数据库'), tools, () => undefined, true);
+  core = new LocalCore(executable, join(root, '在线收藏数据库'), () => undefined, true);
   t.after(async () => {
     await core.close();
   });
@@ -564,7 +559,7 @@ await test('online favorites and playlist membership survive scans and registrat
   await invoke('library.scanLibrary');
   await invoke('library.removeFolder', { folder: music });
   await core.close();
-  core = new LocalCore(executable, join(root, '在线收藏数据库'), tools, () => undefined, true);
+  core = new LocalCore(executable, join(root, '在线收藏数据库'), () => undefined, true);
   assert.equal((await invoke<Song[]>('library.getFavorites'))[0]?.path, song.path);
   assert.equal(
     (await invoke<Song[]>('library.getPlaylistSongs', { id: playlist.id }))[0]?.path,
@@ -592,13 +587,7 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
       VALUES('旧列表','2024-01-01T00:00:00Z','2024-01-01T00:00:00Z');`);
   legacy.close();
   const open = () =>
-    new LocalCore(
-      executable,
-      historyData,
-      tools,
-      (name, payload) => events.push({ name, payload }),
-      true,
-    );
+    new LocalCore(executable, historyData, (name, payload) => events.push({ name, payload }), true);
   core = open();
   t.after(async () => {
     await core.close();

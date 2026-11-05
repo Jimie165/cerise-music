@@ -41,14 +41,11 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   const native = app.isPackaged
     ? join(process.resourcesPath, 'native')
     : join(app.getAppPath(), 'build/native/release');
-  const tools = app.isPackaged
-    ? join(process.resourcesPath, 'media-tools')
-    : join(app.getAppPath(), 'build/runtime');
   const built = localExecutable(native);
   // In development the core runs from a copy, so the linker can replace the built binary.
   const executable = app.isPackaged ? built : join(native, 'cerise-core.dev.exe');
   const createCore = () =>
-    new LocalCore(executable, data, tools, (name, payload) => {
+    new LocalCore(executable, data, (name, payload) => {
       for (const window of BrowserWindow.getAllWindows())
         window.webContents.send('local:event', { name, payload });
     });

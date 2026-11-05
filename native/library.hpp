@@ -33,7 +33,7 @@ class Library {
     void setDisliked(const Json& song, bool disliked);
 
   public:
-    Library(const fs::path& data, const fs::path& tools, Emit emit);
+    Library(const fs::path& data, Emit emit);
     Json dispatch(std::string_view method, const Json& args, const std::atomic_bool& stopping);
     Media& media() { return media_; }
     /// Changes each time listening history is switched on or off, or cleared.

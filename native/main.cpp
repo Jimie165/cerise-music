@@ -24,8 +24,7 @@ auto wmain(int argc, wchar_t* wide[]) -> int try {
             std::println(stderr, "Cannot set the AppUserModelID");
         return cerise::serve(argc, argv);
     }
-    std::println(stderr,
-                 "Usage: cerise-core --serve data-directory tools-directory [--null-audio]");
+    std::println(stderr, "Usage: cerise-core --serve data-directory [--null-audio]");
     return 2;
 } catch (const std::exception& error) {
     // The fallback cannot throw while reporting a failed protocol write.

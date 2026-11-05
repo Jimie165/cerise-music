@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
@@ -63,29 +63,4 @@ writeFileSync(
   join(deps, 'miniaudio.c'),
   '#define MA_NO_DECODING\n#define MA_NO_ENCODING\n#define MA_NO_ENGINE\n#define MA_NO_RESOURCE_MANAGER\n#define MINIAUDIO_IMPLEMENTATION\n#include <miniaudio.h>\n',
 );
-const mediaIndex = process.argv.indexOf('--media-dir');
-if (mediaIndex >= 0) {
-  const source = process.argv[mediaIndex + 1];
-  if (!source) throw new Error('--media-dir requires a directory');
-  const runtime = join(root, 'build/runtime');
-  mkdirSync(runtime, { recursive: true });
-  for (const name of ['ffmpeg', 'ffprobe']) {
-    const input = join(source, `${name}.exe`);
-    if (!existsSync(input)) throw new Error(`Missing ${name}.exe in ${source}`);
-    copyFileSync(input, join(runtime, `${name}.exe`));
-  }
-  const version = execFileSync(join(runtime, 'ffmpeg.exe'), ['-version'], {
-    encoding: 'utf8',
-    windowsHide: true,
-  });
-  writeFileSync(join(runtime, 'BUILD.txt'), version);
-  const license = execFileSync(join(runtime, 'ffmpeg.exe'), ['-L'], {
-    encoding: 'utf8',
-    windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  writeFileSync(join(runtime, 'LICENSE.txt'), license);
-}
-console.log(
-  'Pinned native source dependencies ready. Media tools: build/runtime/ffmpeg.exe and ffprobe.exe.',
-);
+console.log('Pinned native source dependencies ready.');

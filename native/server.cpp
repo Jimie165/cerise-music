@@ -41,12 +41,11 @@ class Queue {
 };
 } // namespace
 int serve(int argc, char* argv[]) {
-    if (argc < 4)
-        throw Error("INVALID_INPUT",
-                    "Usage: cerise-core --serve data-directory tools-directory [--null-audio]");
-    const auto data = path(argv[2]), tools = path(argv[3]);
-    if (!data.is_absolute() || !tools.is_absolute())
-        throw Error("INVALID_INPUT", "Native directories must be absolute");
+    if (argc < 3)
+        throw Error("INVALID_INPUT", "Usage: cerise-core --serve data-directory [--null-audio]");
+    const auto data = path(argv[2]);
+    if (!data.is_absolute())
+        throw Error("INVALID_INPUT", "Data directory must be absolute");
     std::mutex output;
     const auto write = [&](const Json& value) {
         const std::lock_guard lock(output);
@@ -72,8 +71,8 @@ int serve(int argc, char* argv[]) {
                    {"error", {{"code", value.error().code}, {"message", value.error().what()}}}});
     };
     Queue libraryQueue, audioQueue, scanQueue;
-    Library libraryRepository(data, tools, emit);
-    Library scanRepository(data, tools, emit);
+    Library libraryRepository(data, emit);
+    Library scanRepository(data, emit);
     // Close listens left open by a run that never shut down, before any request is served.
     libraryRepository.dispatch("history.recoverListens", {}, stopping);
     std::jthread library([&](std::stop_token stop) {
@@ -116,9 +115,9 @@ int serve(int argc, char* argv[]) {
     });
     std::jthread audio([&](std::stop_token stop) {
         try {
-            Player player(emit, argc > 4 && std::string_view(argv[4]) == "--null-audio");
+            Player player(emit, argc > 3 && std::string_view(argv[3]) == "--null-audio");
             // The audio thread owns the listening history, since only it sees what was heard.
-            Library historyRepository(data, tools, emit);
+            Library historyRepository(data, emit);
             const auto record = [&](std::string_view method, const Json& args) -> Json {
                 try {
                     return historyRepository.dispatch(method, args, stopping);

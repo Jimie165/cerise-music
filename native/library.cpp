@@ -63,8 +63,7 @@ std::string normal(const fs::path& value) {
     return result;
 }
 } // namespace
-Library::Library(const fs::path& data, const fs::path& tools, Emit emit)
-    : media_(tools, data), emit_(std::move(emit)) {
+Library::Library(const fs::path& data, Emit emit) : media_(data), emit_(std::move(emit)) {
     fs::create_directories(data);
     sqlite3* connection = nullptr;
     const auto code = sqlite3_open_v2(utf8(data / "library.sqlite3").c_str(), &connection,

@@ -1,7 +1,12 @@
 #include "media.hpp"
-#include "process.hpp"
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include "artwork.hpp"
+#include "ffmpeg.hpp"
+extern "C" {
+#include <libavcodec/avcodec.h>
+}
 #include <algorithm>
-#include <atomic>
 #include <cctype>
 #include <format>
 #include <fstream>
@@ -9,34 +14,17 @@
 #include <ranges>
 #include <string>
 #include <vector>
+#include <windows.h>
 
 namespace cerise {
 namespace {
-void writeImage(const fs::path& tool, std::vector<std::string> args, const fs::path& target) {
-    static std::atomic_uint64_t sequence{0};
-    const auto temporary = target.parent_path() /
-                           (utf8(target.stem()) + "-tmp-" + std::to_string(GetCurrentProcessId()) +
-                            "-" + std::to_string(++sequence) + ".jpg");
-    struct Cleanup {
-        fs::path file;
-        ~Cleanup() {
-            std::error_code error;
-            fs::remove(file, error);
-        }
-    };
-    const Cleanup cleanup{temporary};
-    args.push_back(utf8(temporary));
-    capture(tool, args);
-    if (!MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING))
-        throw Error("IO", "Cannot publish cached artwork");
-}
 std::string lower(std::string value) {
     std::ranges::transform(value, value.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return value;
 }
-// ffprobe joins repeated tag fields with ';'. Some taggers append a field again on every save, so
-// a file can hold the same ARTIST or GENRE dozens of times; keep each distinct value once.
+// libavformat joins repeated tag fields with ';'. Some taggers append a field again on every save,
+// so a file can hold the same ARTIST or GENRE dozens of times; keep each distinct value once.
 std::string distinctValues(const std::string& value) {
     std::string result;
     std::vector<std::string> seen;
@@ -77,70 +65,47 @@ std::string fromCodePage(std::string_view text, UINT codePage) {
                         static_cast<int>(result.size()), nullptr, nullptr);
     return result;
 }
-std::string unescapeJson(std::string_view text) {
-    std::string result;
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        if (text[i] != '\\' || i + 1 == text.size()) {
-            result += text[i];
-            continue;
-        }
-        switch (const char escaped = text[++i]) {
-        case 'b':
-            result += '\b';
-            break;
-        case 'f':
-            result += '\f';
-            break;
-        case 'n':
-            result += '\n';
-            break;
-        case 'r':
-            result += '\r';
-            break;
-        case 't':
-            result += '\t';
-            break;
-        case 'u': {
-            const auto point = std::stoul(std::string(text.substr(i + 1, 4)), nullptr, 16);
-            i += 4;
-            if (point < 0x80) {
-                result += static_cast<char>(point);
-            } else if (point < 0x800) {
-                result += static_cast<char>(0xC0 | (point >> 6));
-                result += static_cast<char>(0x80 | (point & 0x3F));
-            } else {
-                result += static_cast<char>(0xE0 | (point >> 12));
-                result += static_cast<char>(0x80 | ((point >> 6) & 0x3F));
-                result += static_cast<char>(0x80 | (point & 0x3F));
-            }
-            break;
-        }
-        default:
-            result += escaped;
-        }
-    }
-    return result;
-}
-// ffprobe 按原样输出标签字节。WAV 的 RIFF INFO 等标签没有编码声明，写入工具通常使用系统 ANSI
+// 标签字节按原样保存。WAV 的 RIFF INFO 等标签没有编码声明，写入工具通常使用系统 ANSI
 // 代码页，因此非 UTF-8 的字符串按该代码页解码，避免显示成替换字符或覆盖同名的 UTF-8 标签。
-std::string decodeLegacyStrings(const std::string& raw) {
-    std::string result;
-    result.reserve(raw.size());
-    for (std::size_t i = 0; i < raw.size(); ++i) {
-        if (raw[i] != '"') {
-            result += raw[i];
-            continue;
+std::string legacyText(std::string_view text) {
+    return validUtf8(text) ? std::string(text) : fromCodePage(text, CP_ACP);
+}
+struct Probe {
+    Json tags = Json::object();
+    double duration = 0, size = 0, bitrate = 0;
+    int sampleRate = 0, channels = 0, bitDepth = 0;
+    // Encoded bytes of the attached cover, empty when there is none.
+    std::vector<std::uint8_t> picture;
+};
+Probe probe(const std::string& input) {
+    const auto format = openMedia(input);
+    const int index = av_find_best_stream(format.get(), AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+    if (index < 0)
+        throw Error("DECODE", "Media has no audio stream");
+    const auto* stream = format->streams[index];
+    const auto* parameters = stream->codecpar;
+    Probe result;
+    // Stream tags override container tags of the same name.
+    for (const auto* dictionary : {format->metadata, stream->metadata})
+        for (const AVDictionaryEntry* entry = nullptr;
+             (entry = av_dict_iterate(dictionary, entry)) != nullptr;)
+            result.tags[lower(legacyText(entry->key))] = legacyText(entry->value);
+    if (format->duration != AV_NOPTS_VALUE)
+        result.duration = static_cast<double>(format->duration) / AV_TIME_BASE;
+    if (format->pb)
+        result.size = static_cast<double>(std::max<std::int64_t>(avio_size(format->pb), 0));
+    result.bitrate = static_cast<double>(std::max<std::int64_t>(format->bit_rate, 0)) / 1000;
+    result.sampleRate = parameters->sample_rate;
+    result.channels = parameters->ch_layout.nb_channels;
+    result.bitDepth = parameters->bits_per_raw_sample > 0
+                          ? parameters->bits_per_raw_sample
+                          : av_get_bits_per_sample(parameters->codec_id);
+    for (const auto* candidate : std::span(format->streams, format->nb_streams))
+        if ((candidate->disposition & AV_DISPOSITION_ATTACHED_PIC) != 0) {
+            const auto& packet = candidate->attached_pic;
+            result.picture.assign(packet.data, packet.data + packet.size);
+            break;
         }
-        auto end = i + 1;
-        while (end < raw.size() && raw[end] != '"')
-            end += raw[end] == '\\' ? 2 : 1;
-        const std::string_view literal(raw.data() + i + 1, std::min(end, raw.size()) - i - 1);
-        if (validUtf8(literal))
-            result.append(raw, i, end - i + 1);
-        else
-            result += Json(fromCodePage(unescapeJson(literal), CP_ACP)).dump();
-        i = end;
-    }
     return result;
 }
 std::string key(const fs::path& file) {
@@ -162,34 +127,18 @@ bool Media::audioFile(const fs::path& file) {
 }
 Json Media::metadata(const fs::path& file, bool cover) const {
     localFile(file);
-    const auto raw =
-        capture(tools_ / L"ffprobe.exe",
-                {"-v", "error", "-protocol_whitelist", "file,pipe", "-show_format", "-show_streams",
-                 "-of", "json=string_validation=ignore", "-i", utf8(file)});
-    const auto probe = Json::parse(decodeLegacyStrings(raw));
-    const auto streams = probe.value("streams", Json::array());
-    const auto stream = std::ranges::find_if(
-        streams, [](const Json& item) { return item.value("codec_type", "") == "audio"; });
-    if (stream == streams.end())
-        throw Error("DECODE", "File has no audio stream");
-    auto tags = Json::object();
-    for (const auto& source : {probe.value("format", Json::object()).value("tags", Json::object()),
-                               stream->value("tags", Json::object())}) {
-        for (const auto& [name, value] : source.items())
-            tags[lower(name)] = value;
-    }
-    const auto format = probe.value("format", Json::object());
+    const auto media = probe(utf8(file));
+    const auto& tags = media.tags;
     Json result{{"path", utf8(file)},
                 {"title", tags.value("title", utf8(file.stem()))},
                 {"artist", distinctValues(tags.value("artist", "Unknown Artist"))},
                 {"album", tags.value("album", "Unknown Album")},
-                {"duration", number(format.value("duration", Json{}))},
+                {"duration", media.duration},
                 {"size", fs::file_size(file)},
-                {"sample_rate", number(stream->value("sample_rate", Json{}))},
-                {"channels", stream->value("channels", 0)},
-                {"bitrate", number(format.value("bit_rate", Json{})) / 1000},
-                {"bit_depth", number(stream->value("bits_per_raw_sample",
-                                                   stream->value("bits_per_sample", Json{})))},
+                {"sample_rate", media.sampleRate},
+                {"channels", media.channels},
+                {"bitrate", media.bitrate},
+                {"bit_depth", media.bitDepth},
                 {"album_artist", distinctValues(tags.value("album_artist", ""))},
                 {"genre", distinctValues(tags.value("genre", ""))},
                 {"year", number(tags.value("date", Json{}))},
@@ -210,34 +159,23 @@ Json Media::metadata(const fs::path& file, bool cover) const {
     }
     for (const auto& name : {"lyrics", "unsyncedlyrics", "lyrics-eng"})
         if (tags.contains(name)) {
-            result["embedded_lyrics"] = tags[name];
+            result["embedded_lyrics"] = tags.at(name);
             break;
         }
-    if (cover) {
-        const auto image = std::ranges::find_if(streams, [](const Json& item) {
-            return item.value("disposition", Json::object()).value("attached_pic", 0) == 1;
-        });
-        if (image != streams.end()) {
-            const auto target = data_ / "cache/covers" / (key(file) + ".jpg");
-            fs::create_directories(target.parent_path());
-            if (!fs::exists(target)) {
-                try {
-                    writeImage(tools_ / L"ffmpeg.exe",
-                               {"-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-i",
-                                utf8(file), "-map",
-                                "0:" + std::to_string(image->at("index").get<int>()), "-frames:v",
-                                "1", "-vf", "scale=1024:1024:force_original_aspect_ratio=decrease",
-                                "-y"},
-                               target);
-                } catch (const std::exception& error) {
-                    std::println(stderr, "Artwork extraction failed for {}: {}", utf8(file),
-                                 error.what());
-                }
+    if (cover && !media.picture.empty()) {
+        const auto target = data_ / "cache/covers" / (key(file) + ".jpg");
+        fs::create_directories(target.parent_path());
+        if (!fs::exists(target)) {
+            try {
+                writeArtwork(media.picture, 1024, target);
+            } catch (const std::exception& error) {
+                std::println(stderr, "Artwork extraction failed for {}: {}", utf8(file),
+                             error.what());
             }
-            if (fs::exists(target) && fs::file_size(target) > 0) {
-                result["cover_path"] = utf8(target);
-                result["embedded_cover_path"] = utf8(target);
-            }
+        }
+        if (fs::exists(target) && fs::file_size(target) > 0) {
+            result["cover_path"] = utf8(target);
+            result["embedded_cover_path"] = utf8(target);
         }
     }
     return result;
@@ -245,33 +183,22 @@ Json Media::metadata(const fs::path& file, bool cover) const {
 Json Media::streamDetails(const std::string& url) const {
     if (!loopbackStream(url))
         throw Error("INVALID_INPUT", "Stream details require a loopback audio stream");
-    const auto probe =
-        Json::parse(capture(tools_ / L"ffprobe.exe",
-                            {"-v", "error", "-protocol_whitelist", "http,tcp", "-show_format",
-                             "-show_streams", "-of", "json=string_validation=ignore", "-i", url}));
-    const auto streams = probe.value("streams", Json::array());
-    const auto stream = std::ranges::find_if(
-        streams, [](const Json& item) { return item.value("codec_type", "") == "audio"; });
-    if (stream == streams.end())
-        throw Error("DECODE", "Stream has no audio");
-    const auto format = probe.value("format", Json::object());
-    return {{"duration", number(format.value("duration", Json{}))},
-            {"size", number(format.value("size", Json{}))},
-            {"sample_rate", number(stream->value("sample_rate", Json{}))},
-            {"channels", stream->value("channels", 0)},
-            {"bitrate", number(format.value("bit_rate", Json{})) / 1000},
-            {"bit_depth", number(stream->value("bits_per_raw_sample",
-                                               stream->value("bits_per_sample", Json{})))}};
+    const auto media = probe(url);
+    return {{"duration", media.duration},      {"size", media.size},
+            {"sample_rate", media.sampleRate}, {"channels", media.channels},
+            {"bitrate", media.bitrate},        {"bit_depth", media.bitDepth}};
 }
 fs::path Media::coverCopy(const fs::path& source) const {
     localFile(source);
+    if (fs::file_size(source) > 64 * 1024 * 1024)
+        throw Error("INVALID_INPUT", "Artwork file exceeds 64 MiB");
+    std::ifstream input(source, std::ios::binary);
+    if (!input)
+        throw Error("IO", "Cannot read artwork file");
+    const std::vector<std::uint8_t> image((std::istreambuf_iterator<char>(input)), {});
     const auto target = data_ / "artwork" / (key(source) + ".jpg");
     fs::create_directories(target.parent_path());
-    writeImage(tools_ / L"ffmpeg.exe",
-               {"-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-i", utf8(source),
-                "-frames:v", "1", "-vf", "scale=2048:2048:force_original_aspect_ratio=decrease",
-                "-y"},
-               target);
+    writeArtwork(image, 2048, target);
     return target;
 }
 std::string Media::text(const fs::path& file) {

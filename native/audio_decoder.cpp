@@ -1,42 +1,34 @@
 #include "audio_decoder.hpp"
 #include "common.hpp"
+#include "ffmpeg.hpp"
 #include <atomic>
 #include <cmath>
 #include <limits>
 #include <vector>
 extern "C" {
 #include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
 #include <libswresample/swresample.h>
 }
 namespace cerise {
 namespace {
-void checked(int result) {
-    if (result < 0) {
-        char message[AV_ERROR_MAX_STRING_SIZE]{};
-        av_strerror(result, message, sizeof(message));
-        throw Error("DECODE", message);
-    }
-}
+constexpr auto checked = avChecked;
 } // namespace
 struct AudioDecoder::State {
-    AVFormatContext* format = avformat_alloc_context();
+    // Declared first so the demuxer outlives the codec state released below.
+    Format format;
     AVCodecContext* codec{};
     SwrContext* converter{};
     AVFrame* frame = av_frame_alloc();
     AVPacket* packet = av_packet_alloc();
-    AVDictionary* options{};
     AVStream* stream{};
     std::atomic_bool interrupted{false};
     std::int64_t target = AV_NOPTS_VALUE;
     std::vector<float> pcm;
     ~State() {
-        av_dict_free(&options);
         av_packet_free(&packet);
         av_frame_free(&frame);
         swr_free(&converter);
         avcodec_free_context(&codec);
-        avformat_close_input(&format);
     }
     std::span<const float> convert(int skip, bool drain) {
         const int samples = drain ? 0 : frame->nb_samples;
@@ -54,18 +46,14 @@ struct AudioDecoder::State {
 };
 AudioDecoder::AudioDecoder(const std::string& input) : state_(std::make_unique<State>()) {
     auto& s = *state_;
-    if (!s.format || !s.frame || !s.packet)
+    if (!s.frame || !s.packet)
         throw std::bad_alloc();
-    s.format->interrupt_callback = {
-        [](void* opaque) -> int { return static_cast<State*>(opaque)->interrupted.load() ? 1 : 0; },
-        &s};
-    checked(av_dict_set(&s.options, "protocol_whitelist",
-                        loopbackStream(input) ? "http,tcp" : "file", 0));
-    checked(av_dict_set(&s.options, "rw_timeout", "10000000", 0));
-    checked(avformat_open_input(&s.format, input.c_str(), nullptr, &s.options));
-    checked(avformat_find_stream_info(s.format, nullptr));
+    s.format = openMedia(input, {[](void* opaque) -> int {
+                                     return static_cast<State*>(opaque)->interrupted.load() ? 1 : 0;
+                                 },
+                                 &s});
     const AVCodec* decoder{};
-    const int index = av_find_best_stream(s.format, AVMEDIA_TYPE_AUDIO, -1, -1, &decoder, 0);
+    const int index = av_find_best_stream(s.format.get(), AVMEDIA_TYPE_AUDIO, -1, -1, &decoder, 0);
     checked(index);
     s.stream = s.format->streams[index];
     s.codec = avcodec_alloc_context3(decoder);
@@ -91,7 +79,7 @@ void AudioDecoder::seek(double seconds) {
     // An interrupted read leaves AVERROR_EXIT in the I/O context, which avio_seek keeps.
     if (s.format->pb)
         s.format->pb->error = 0;
-    checked(avformat_seek_file(s.format, s.stream->index, INT64_MIN, first, first, 0));
+    checked(avformat_seek_file(s.format.get(), s.stream->index, INT64_MIN, first, first, 0));
     avcodec_flush_buffers(s.codec);
     av_packet_unref(s.packet);
     av_frame_unref(s.frame);
@@ -108,7 +96,7 @@ std::span<const float> AudioDecoder::read() {
             int status{};
             do {
                 av_packet_unref(s.packet);
-                status = av_read_frame(s.format, s.packet);
+                status = av_read_frame(s.format.get(), s.packet);
             } while (status >= 0 && s.packet->stream_index != s.stream->index);
             if (status != AVERROR_EOF)
                 checked(status);

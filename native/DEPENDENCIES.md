@@ -10,15 +10,7 @@
 
 ## FFmpeg
 
-Playback uses the FFmpeg 9.0.1 shared libraries (avformat, avcodec, avutil and swresample). `pnpm native:deps` verifies and extracts the Windows x64 SDK. The build copies the four runtime DLLs beside cerise-core.exe. [Shared build](https://github.com/GyanD/codexffmpeg/releases/tag/9.0.1) · [Corresponding FFmpeg source](https://github.com/FFmpeg/FFmpeg/commit/bf1b838f2a)
-
-Metadata, library operations and test fixtures also use the FFmpeg command-line tools. Provide a Windows x64 `ffmpeg.exe` and `ffprobe.exe` pair, then run:
-
-```bash
-pnpm native:deps --media-dir <directory>
-```
-
-The script copies them to `build/runtime` and writes `BUILD.txt` (build configuration) and `LICENSE.txt`, both of which ship with the installer. When distributing a GPL build of FFmpeg, make sure its corresponding source code is available to users.
+Playback and metadata reading use the FFmpeg 9.0.1 shared libraries (avformat, avcodec, avutil and swresample); embedded and custom artwork is processed with the Windows Imaging Component. `pnpm native:deps` verifies and extracts the Windows x64 shared build. The build copies the four runtime DLLs beside cerise-core.exe, and the installer ships them with the FFmpeg license. The native tests generate fixtures with the `ffmpeg.exe` from the same build (override the directory with `CERISE_MEDIA_TEST_DIR`). When distributing a GPL build of FFmpeg, make sure its corresponding source code is available to users. [Shared build](https://github.com/GyanD/codexffmpeg/releases/tag/9.0.1) · [Corresponding FFmpeg source](https://github.com/FFmpeg/FFmpeg/commit/bf1b838f2a)
 
 ## nlohmann/json license
 
