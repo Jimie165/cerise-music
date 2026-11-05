@@ -437,6 +437,9 @@ export default function NowPlayingQueue({
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
       modifiers={[restrictToVerticalAxis, restrictToQueueViewport]}
+      // Only auto-scroll the queue itself; otherwise dnd-kit also scrolls the document and
+      // shifts the whole app up.
+      autoScroll={{ canScroll: (element) => element === scrollParent }}
     >
       <SortableContext items={allSortableItems} strategy={verticalListSortingStrategy}>
         {scrollParent ? (

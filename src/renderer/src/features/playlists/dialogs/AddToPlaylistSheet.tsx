@@ -1,7 +1,8 @@
 import { DialogBackdrop, DialogPanel } from '@/components/common/DialogSurface';
 import { Fragment, useState, useEffect, useCallback } from 'react';
 import { Dialog, Transition, TransitionChild, DialogTitle } from '@headlessui/react';
-import { IoAddCircleOutline, IoAdd } from 'react-icons/io5';
+import { IoAdd } from 'react-icons/io5';
+import { AddToPlaylistIcon } from '@/components/common/PlaylistActionIcons';
 
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
@@ -299,7 +300,7 @@ export default function AddToPlaylistSheet() {
                     as="h3"
                     className="text-lg font-medium leading-6 text-neutral-900 dark:text-neutral-100 mb-4 flex items-center gap-2"
                   >
-                    <IoAddCircleOutline className="text-xl" />
+                    <AddToPlaylistIcon className="text-lg" />
                     添加到播放列表
                   </DialogTitle>
 

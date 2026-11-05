@@ -402,7 +402,8 @@ export default function SortableSongList({
 
         {typeof document !== 'undefined' &&
           createPortal(
-            <DragOverlay adjustScale={true}>
+            // Let wheel events reach the scroll viewport under the cursor while dragging.
+            <DragOverlay adjustScale={true} className="pointer-events-none">
               {activeId
                 ? (() => {
                     const activeSong = songs.find((s, i) => getSongId(s, i) === activeId);
