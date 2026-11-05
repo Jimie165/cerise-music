@@ -259,7 +259,7 @@ export class FluidRenderer {
   private lastFrame = 0;
   private lastAudioFrame = 0;
   private artworkRequest = 0;
-  private hasArtwork = false;
+  private currentArtwork: ImageData | null = null;
   private readonly audioResponse = new AudioResponse();
   private active = true;
   private visible = !document.hidden;
@@ -363,7 +363,7 @@ export class FluidRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
 
-  private createMeshState(imageData?: ImageData): MeshState {
+  private createMeshState(imageData?: ImageData, presetSlot = selectPresetSlot()): MeshState {
     const gl = this.gl;
     const texture = gl.createTexture();
     if (!texture) {
@@ -371,7 +371,6 @@ export class FluidRenderer {
     }
     let pinch: PinchBuffers | null = null;
     try {
-      const presetSlot = selectPresetSlot();
       pinch = this.createPinchBuffers(presetSlot);
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
@@ -452,11 +451,8 @@ export class FluidRenderer {
     if (vertical !== this.vertical) {
       // Orientation picks between the portrait and landscape preset families for the same slot.
       this.vertical = vertical;
-      for (const state of this.meshStates) {
-        const pinch = this.createPinchBuffers(state.presetSlot);
-        this.deletePinchBuffers(state.pinch);
-        state.pinch = pinch;
-      }
+      if (this.currentArtwork)
+        this.addArtworkState(this.currentArtwork, this.meshStates.at(-1)!.presetSlot);
     }
     if (!this.target) {
       const target = this.createTarget(MATERIAL_SIZE, MATERIAL_SIZE);
@@ -666,17 +662,17 @@ export class FluidRenderer {
     }
   }
 
-  private addArtworkState(imageData: ImageData) {
-    const nextState = this.createMeshState(imageData);
-    if (!this.hasArtwork || !this.active || !this.visible) {
+  private addArtworkState(imageData: ImageData, presetSlot?: number) {
+    const nextState = this.createMeshState(imageData, presetSlot);
+    if (!this.currentArtwork || !this.active || !this.visible) {
       for (const state of this.meshStates) this.deleteMeshState(state);
       nextState.alpha = 1;
       this.meshStates = [nextState];
-      this.hasArtwork = true;
     } else {
       nextState.alpha = 0;
       this.meshStates.push(nextState);
     }
+    this.currentArtwork = imageData;
     this.requestFrame();
   }
 
@@ -735,6 +731,7 @@ export class FluidRenderer {
     }
     for (const state of this.meshStates) this.deleteMeshState(state);
     this.meshStates = [];
+    this.currentArtwork = null;
     this.gl.deleteBuffer(this.quadBuffer);
     this.gl.deleteProgram(this.meshProgram.program);
     this.gl.deleteProgram(this.materialProgram.program);
