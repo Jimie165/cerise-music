@@ -52,9 +52,17 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
     auto& player = *static_cast<Player*>(device->pUserData);
     auto* samples = static_cast<float*>(output);
     std::fill_n(samples, static_cast<std::size_t>(frameCount) * channels, 0.0F);
-    if (!player.playing_.load(std::memory_order_relaxed))
+    // The epoch is odd while this callback may touch the buffers; it turns odd before
+    // playing_ is read, so a waitForCallback after clearing playing_ cannot miss a reader.
+    struct Epoch {
+        std::atomic<std::uint64_t>& value;
+        explicit Epoch(std::atomic<std::uint64_t>& epoch) : value(epoch) { value.fetch_add(1); }
+        ~Epoch() { value.fetch_add(1); }
+        Epoch(const Epoch&) = delete;
+        Epoch& operator=(const Epoch&) = delete;
+    } const epoch(player.callbackEpoch_);
+    if (!player.playing_.load())
         return;
-    player.callbackEpoch_.fetch_add(1);
     auto& buffer = *player.active_.load();
     ma_uint32 copied = 0;
     const bool reactive = player.reactive_.load(std::memory_order_relaxed);
@@ -86,7 +94,6 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
         copied += available;
     }
     buffer.frames.fetch_add(copied, std::memory_order_relaxed);
-    player.callbackEpoch_.fetch_add(1);
     player.listened_.fetch_add(copied, std::memory_order_relaxed);
 }
 Json Player::outputs() {
@@ -150,9 +157,9 @@ void Player::createDevice() {
 }
 void Player::stopDecoder() {
     playing_.store(false);
-    // Stop the device callback before resetting the SPSC buffer or its consumer state.
-    if (deviceReady_)
-        ma_device_stop(&device_);
+    // With playing_ cleared and no callback in flight, the callback leaves the SPSC buffers
+    // alone, so they can be reset without stopping the device.
+    waitForCallback();
     stopReader();
     decoder_.reset();
     ma_pcm_rb_reset(&active_.load()->ring);
@@ -179,6 +186,13 @@ void Player::stopReader() {
         decoder_->interrupt(false);
     }
 }
+void Player::waitForCallback() const {
+    const auto epoch = callbackEpoch_.load();
+    if (epoch % 2 != 0) {
+        while (callbackEpoch_.load() == epoch)
+            std::this_thread::yield();
+    }
+}
 void Player::seekDecoder(double position) {
     const bool alreadyReading = reader_.joinable();
     stopReader();
@@ -192,11 +206,20 @@ void Player::seekDecoder(double position) {
         if (alreadyReading || position > 0)
             decoder_->seek(position);
         reader_ = std::jthread([this, &next](std::stop_token stop) {
+            // Locking before notifying keeps a waiter from missing progress between its check
+            // and its wait.
+            const auto signal = [this] {
+                {
+                    const std::lock_guard lock(progressMutex_);
+                }
+                progress_.notify_all();
+            };
             try {
                 while (!stop.stop_requested()) {
                     auto samples = decoder_->read();
                     if (samples.empty()) {
                         eof_.store(true);
+                        signal();
                         return;
                     }
                     while (!samples.empty() && !stop.stop_requested()) {
@@ -204,30 +227,37 @@ void Player::seekDecoder(double position) {
                         void* destination = nullptr;
                         maChecked(ma_pcm_rb_acquire_write(&next.ring, &count, &destination));
                         if (count == 0) {
-                            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                            // The callback frees space without signalling, so poll; a stop
+                            // request still wakes this wait at once.
+                            std::unique_lock lock(progressMutex_);
+                            progress_.wait_for(lock, stop, std::chrono::milliseconds(5),
+                                               [] { return false; });
                             continue;
                         }
                         const auto copied = static_cast<std::size_t>(count) * channels;
                         std::memcpy(destination, samples.data(), copied * sizeof(float));
                         maChecked(ma_pcm_rb_commit_write(&next.ring, count));
                         samples = samples.subspan(copied);
+                        signal();
                     }
                 }
             } catch (const std::exception& error) {
                 if (!stop.stop_requested()) {
                     failure_ = error.what();
                     failed_.store(true);
+                    signal();
                 }
             }
         });
         // Keep serving old PCM until at least one output period of the target is ready.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (ma_pcm_rb_available_read(&next.ring) < device_.playback.internalPeriodSizeInFrames &&
-               !eof_.load() && !failed_.load()) {
-            if (std::chrono::steady_clock::now() >= deadline)
-                throw Error("DECODE", "Timed out waiting for decoded audio");
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
+        std::unique_lock lock(progressMutex_);
+        if (!progress_.wait_for(lock, std::chrono::seconds(10), [&] {
+                return ma_pcm_rb_available_read(&next.ring) >=
+                           device_.playback.internalPeriodSizeInFrames ||
+                       eof_.load() || failed_.load();
+            }))
+            throw Error("DECODE", "Timed out waiting for decoded audio");
+        lock.unlock();
         if (failed_.load())
             throw Error("DECODE", failure_);
     } catch (...) {
@@ -238,11 +268,7 @@ void Player::seekDecoder(double position) {
     start_ = position;
     active_.store(&next);
     // A callback that borrowed the old buffer must finish before the next seek reuses it.
-    const auto epoch = callbackEpoch_.load();
-    if (epoch % 2 != 0) {
-        while (callbackEpoch_.load() == epoch)
-            std::this_thread::yield();
-    }
+    waitForCallback();
     ma_pcm_rb_seek_read(&monoRing_, ma_pcm_rb_available_read(&monoRing_));
     pulse_.reset();
 }
@@ -383,6 +409,9 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
     }
     if (method == "audio.stop") {
         stopDecoder();
+        // Release the output while nothing is loaded; the next load starts it again.
+        if (deviceReady_)
+            ma_device_stop(&device_);
         path_.clear();
         inputPath_.clear();
         quality_.clear();

@@ -301,6 +301,26 @@ await test('local player: all five codecs, pause/seek/volume/end, cancellation a
   await new Promise((resolve) => setTimeout(resolve, 500));
   assert.equal((await snapshot()).status, 'ended');
   assert.ok(events.some((event) => event.name === 'audio:ended'));
+  // A damaged frame is dropped, as ffmpeg does, instead of stopping playback.
+  const damaged = join(root, '损坏帧.flac');
+  ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=220:duration=4', '-c:a', 'flac', '-y', damaged]);
+  const flac = readFileSync(damaged);
+  const damageAt = Math.floor(flac.length * 0.7);
+  flac.fill(0x55, damageAt, damageAt + 4096);
+  writeFileSync(damaged, flac);
+  const damagedSession = await invoke<number>('audio.beginLoad');
+  await invoke('audio.play', { path: damaged, session: damagedSession, duration: 4 });
+  await invoke('audio.seek', { position: 2.5, session: damagedSession });
+  for (let waited = 0; (await snapshot()).status !== 'ended' && waited < 4000; waited += 50)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal((await snapshot()).status, 'ended');
+  assert.ok(
+    !events.some(
+      (event) =>
+        event.name === 'audio:playback-error' &&
+        (event.payload as { session_id: number }).session_id === damagedSession,
+    ),
+  );
   await assert.rejects(invoke('audio.seek', { position: -1 }));
   await assert.rejects(invoke('audio.setVolume', { volume: 2 }));
   const old = await invoke<number>('audio.beginLoad');

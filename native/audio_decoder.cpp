@@ -23,7 +23,15 @@ struct AudioDecoder::State {
     AVStream* stream{};
     std::atomic_bool interrupted{false};
     std::int64_t target = AV_NOPTS_VALUE;
+    // Consecutive packets the decoder rejected.
+    int invalid = 0;
     std::vector<float> pcm;
+    // Like ffmpeg, drop a damaged packet (or the partial frame a seek can land on) and continue;
+    // only a long run of them means the stream itself is unusable.
+    void rejected() {
+        if (++invalid > 100)
+            throw Error("DECODE", "Audio stream is corrupt");
+    }
     ~State() {
         av_packet_free(&packet);
         av_frame_free(&frame);
@@ -76,15 +84,26 @@ void AudioDecoder::seek(double seconds) {
     // Compressed frames may depend on preceding packets (e.g. the MP3 bit reservoir).
     const auto preroll = av_rescale_q(1, AVRational{1, 10}, s.stream->time_base);
     const auto first = std::max(origin, target - preroll);
-    // An interrupted read leaves AVERROR_EXIT in the I/O context, which avio_seek keeps.
-    if (s.format->pb)
-        s.format->pb->error = 0;
-    checked(avformat_seek_file(s.format.get(), s.stream->index, INT64_MIN, first, first, 0));
+    // Demuxers that locate frames by scanning (FLAC near its end, for one) can fail for a target
+    // they cannot bracket. Starting earlier is always correct, as read() skips up to target.
+    int result = -1;
+    for (const int back : {0, 1, 10}) {
+        const auto start =
+            std::max(origin, first - av_rescale_q(back, AVRational{1, 1}, s.stream->time_base));
+        // An interrupted or failed read leaves an error in the I/O context, which avio_seek keeps.
+        if (s.format->pb)
+            s.format->pb->error = 0;
+        result = avformat_seek_file(s.format.get(), s.stream->index, INT64_MIN, start, start, 0);
+        if (result >= 0 || start == origin)
+            break;
+    }
+    checked(result);
     avcodec_flush_buffers(s.codec);
     av_packet_unref(s.packet);
     av_frame_unref(s.frame);
     swr_free(&s.converter);
     s.target = target;
+    s.invalid = 0;
 }
 std::span<const float> AudioDecoder::read() {
     auto& s = *state_;
@@ -100,10 +119,20 @@ std::span<const float> AudioDecoder::read() {
             } while (status >= 0 && s.packet->stream_index != s.stream->index);
             if (status != AVERROR_EOF)
                 checked(status);
-            checked(avcodec_send_packet(s.codec, status == AVERROR_EOF ? nullptr : s.packet));
+            const int sent =
+                avcodec_send_packet(s.codec, status == AVERROR_EOF ? nullptr : s.packet);
+            if (sent != AVERROR_INVALIDDATA)
+                checked(sent);
+            else
+                s.rejected();
+            continue;
+        }
+        if (result == AVERROR_INVALIDDATA) {
+            s.rejected();
             continue;
         }
         checked(result);
+        s.invalid = 0;
         if (!s.converter) {
             const AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
             checked(swr_alloc_set_opts2(

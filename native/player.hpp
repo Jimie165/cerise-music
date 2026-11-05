@@ -5,7 +5,9 @@
 #include "system_media.hpp"
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <miniaudio.h>
+#include <mutex>
 #include <thread>
 namespace cerise {
 class Player {
@@ -28,6 +30,9 @@ class Player {
     bool outputErrorReported_ = false;
     std::unique_ptr<AudioDecoder> decoder_;
     std::jthread reader_;
+    // Signalled by the reader whenever it writes PCM, reaches the end or fails.
+    std::mutex progressMutex_;
+    std::condition_variable_any progress_;
     std::unique_ptr<SystemMedia> systemMedia_;
     std::atomic_bool playing_{false}, eof_{false}, failed_{false}, unavailable_{false};
     // Frames actually sent to the device in this session, across seeks and reloads.
@@ -51,6 +56,9 @@ class Player {
     void startDecoder(double position);
     void seekDecoder(double position);
     void stopReader();
+    // Returns once no device callback is still using a buffer pointer or playing_ value it read
+    // before the caller's last change.
+    void waitForCallback() const;
     Json outputs();
 
   public:
