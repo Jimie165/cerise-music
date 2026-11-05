@@ -154,7 +154,10 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     const loading = toast.loading('正在读取歌曲…');
     try {
       const songs = await resolveSongsFromItems(items);
-      if (songs.length) openAddToPlaylist(songs);
+      if (songs.length)
+        openAddToPlaylist(songs, {
+          fromPlaylist: items.some((item) => getMusicItemType(item) === 'playlist'),
+        });
       else toast.error('没有可添加的歌曲');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '歌单读取失败');

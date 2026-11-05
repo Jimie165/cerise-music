@@ -57,7 +57,7 @@ export default function OnlinePlaylistDetail({
         toast.error('歌单中暂无歌曲');
         return;
       }
-      useAddToPlaylistStore.getState().open(all.map(onlineTrackMetadata));
+      useAddToPlaylistStore.getState().open(all.map(onlineTrackMetadata), { fromPlaylist: true });
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {

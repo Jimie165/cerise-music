@@ -14,13 +14,15 @@ import CoverImage from '@/components/common/CoverImage';
 import { sortSongs } from '@/utils/songSort';
 import DuplicateSongConfirmDialog from '@/features/playlists/dialogs/DuplicateSongConfirmDialog';
 import CreatePlaylistDialog from '@/features/playlists/dialogs/CreatePlaylistDialog';
+import { SettingsSegmented } from '@/features/settings/components/SettingsControls';
 import {
   resolveSongsWithLibraryIds,
   splitDuplicateSongs,
 } from '@/features/playlists/dialogs/playlistDuplicateUtils';
 
 export default function AddToPlaylistSheet() {
-  const { isOpen, close, songsToAdd } = useAddToPlaylistStore();
+  const { isOpen, close, songsToAdd, fromPlaylist, reversed, setReversed } =
+    useAddToPlaylistStore();
   const { clearSelection } = useSelectionStore();
   const { lastAddedToPlaylists, recordPlaylistAddition } = useLibraryStore();
   const libraryVersion = useLibraryStore((s) => s.libraryVersion);
@@ -33,11 +35,13 @@ export default function AddToPlaylistSheet() {
   const [duplicateDialogState, setDuplicateDialogState] = useState<{
     isOpen: boolean;
     playlistId: number | null;
+    songs: SongMetadata[];
     duplicates: SongMetadata[];
     newSongs: SongMetadata[];
   }>({
     isOpen: false,
     playlistId: null,
+    songs: [],
     duplicates: [],
     newSongs: [],
   });
@@ -148,8 +152,9 @@ export default function AddToPlaylistSheet() {
 
     try {
       const librarySongs = await libraryService.getLibrarySongs();
+      const orderedSongs = reversed ? songsToAdd.toReversed() : songsToAdd;
       const inputSongs = await Promise.all(
-        songsToAdd.map((song) => libraryService.ensureSong(song)),
+        orderedSongs.map((song) => libraryService.ensureSong(song)),
       );
       const resolvedSongs = resolveSongsWithLibraryIds(inputSongs, librarySongs);
 
@@ -175,6 +180,7 @@ export default function AddToPlaylistSheet() {
         setDuplicateDialogState({
           isOpen: true,
           playlistId,
+          songs: resolvedSongs,
           duplicates,
           newSongs,
         });
@@ -197,24 +203,14 @@ export default function AddToPlaylistSheet() {
   };
 
   const confirmAddDuplicates = async (includeDuplicates: boolean) => {
-    const { playlistId, duplicates, newSongs } = duplicateDialogState;
+    const { playlistId, songs, newSongs } = duplicateDialogState;
     if (playlistId === null) return;
 
     try {
-      let idsToAdd: number[] = [];
-
-      if (includeDuplicates) {
-        // Add ALL (new + duplicates)
-        // Note: We reconstruct the list from original selection or combine.
-        // Using `songsToAdd` logic: duplicates + newSongs should cover it, but order might change?
-        // Does user care about order here? Usually "Add to playlist" appends.
-        // Let's combine duplicates + newSongs.
-        const all = [...duplicates, ...newSongs];
-        idsToAdd = all.map((s) => s.id).filter((id): id is number => id !== undefined);
-      } else {
-        // Add ONLY new
-        idsToAdd = newSongs.map((s) => s.id).filter((id): id is number => id !== undefined);
-      }
+      // Both lists keep the chosen order of the songs being added.
+      const idsToAdd = (includeDuplicates ? songs : newSongs)
+        .map((s) => s.id)
+        .filter((id): id is number => id !== undefined);
 
       if (idsToAdd.length > 0) {
         await libraryService.batchAddToPlaylist(playlistId, idsToAdd);
@@ -296,13 +292,26 @@ export default function AddToPlaylistSheet() {
                 leaveTo="opacity-0 scale-95"
               >
                 <DialogPanel className="w-[min(28rem,calc(100vw-1.5rem))] max-h-[calc(100vh-1.5rem)] transform overflow-hidden rounded-2xl bg-surface p-6 text-left align-middle shadow-xl transition-all border border-(--dialog-outline-color) sm:w-full sm:max-w-md sm:max-h-[calc(100vh-2rem)]">
-                  <DialogTitle
-                    as="h3"
-                    className="text-lg font-medium leading-6 text-neutral-900 dark:text-neutral-100 mb-4 flex items-center gap-2"
-                  >
-                    <AddToPlaylistIcon className="text-lg" />
-                    添加到播放列表
-                  </DialogTitle>
+                  <div className="mb-4 flex items-center justify-between gap-3">
+                    <DialogTitle
+                      as="h3"
+                      className="text-lg font-medium leading-6 text-neutral-900 dark:text-neutral-100 flex items-center gap-2"
+                    >
+                      <AddToPlaylistIcon className="text-lg" />
+                      添加到播放列表
+                    </DialogTitle>
+                    {fromPlaylist && (
+                      <SettingsSegmented
+                        label="加入顺序"
+                        value={reversed ? 'reversed' : 'original'}
+                        onChange={(value) => setReversed(value === 'reversed')}
+                        options={[
+                          { value: 'original', label: '原顺序' },
+                          { value: 'reversed', label: '倒序' },
+                        ]}
+                      />
+                    )}
+                  </div>
 
                   <div className="mt-2 flex flex-col gap-2 max-h-[min(60vh,24rem)] overflow-y-auto">
                     <button
