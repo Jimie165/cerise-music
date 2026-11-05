@@ -63,7 +63,7 @@ export function NowPlayingNarrowHeader({
                 linkClassName="hover:underline hover:opacity-75 active:opacity-50"
               />
             ) : (
-              metadata?.artist || 'Simple Player'
+              metadata?.artist || '未知艺人'
             )}
           </span>
           {metadata?.album && (

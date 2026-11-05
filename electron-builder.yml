@@ -1,5 +1,4 @@
 appId: io.github.jimie165.cerise-music
-productName: Cerise Music
 asar: true
 directories:
   output: dist
@@ -16,7 +15,7 @@ extraResources:
     to: media-tools
     filter: ['ffmpeg.exe', 'ffprobe.exe', 'LICENSE.txt', 'BUILD.txt']
   - from: native/DEPENDENCIES.md
-    to: media-tools/DEPENDENCIES.md
+    to: native/DEPENDENCIES.md
 win:
   icon: resources/icon.ico
   target:

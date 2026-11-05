@@ -63,9 +63,7 @@ if (mediaIndex >= 0) {
   const runtime = join(root, 'build/runtime');
   mkdirSync(runtime, { recursive: true });
   for (const name of ['ffmpeg', 'ffprobe']) {
-    const direct = join(source, `${name}.exe`);
-    const legacy = join(source, `${name}-x86_64-pc-windows-msvc.exe`);
-    const input = existsSync(direct) ? direct : legacy;
+    const input = join(source, `${name}.exe`);
     if (!existsSync(input)) throw new Error(`Missing ${name}.exe in ${source}`);
     copyFileSync(input, join(runtime, `${name}.exe`));
   }

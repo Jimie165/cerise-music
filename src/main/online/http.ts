@@ -1,4 +1,3 @@
-// Platform protocol adapters migrated from Simple Player (GPL-3.0-only).
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export function field(value: Json, ...keys: string[]): Json {
   let current = value;

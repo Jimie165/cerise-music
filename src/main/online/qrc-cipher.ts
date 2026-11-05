@@ -1,5 +1,5 @@
 // QQ QRC tables/word order: WXRIW/Lyricify-Lyrics-Helper, Apache-2.0.
-// Ported from Simple Player; see qrc-cipher.LICENSE.
+// See qrc-cipher.LICENSE.
 const S = [
   [
     14, 4, 13, 1, 2, 15, 11, 8, 3, 10, 6, 12, 5, 9, 0, 7, 0, 15, 7, 4, 14, 2, 13, 1, 10, 6, 12, 11,

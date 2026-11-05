@@ -1,14 +1,22 @@
-# Local audio dependencies
+# Native dependencies
 
-- SQLite 3.50.4, public domain: https://sqlite.org/copyright.html
-- nlohmann/json 3.12.0, MIT: https://github.com/nlohmann/json/tree/v3.12.0
-- miniaudio 0.11.23, MIT-0 / public domain: https://github.com/mackron/miniaudio/tree/0.11.23
+| Dependency                                                     | Version | License               |
+| -------------------------------------------------------------- | ------- | --------------------- |
+| [SQLite](https://sqlite.org/copyright.html)                    | 3.50.4  | Public domain         |
+| [nlohmann/json](https://github.com/nlohmann/json/tree/v3.12.0) | 3.12.0  | MIT (full text below) |
+| [miniaudio](https://github.com/mackron/miniaudio/tree/0.11.23) | 0.11.23 | MIT-0 / public domain |
 
-`pnpm native:deps` downloads source dependencies to ignored `build/deps`, verifies pinned SHA-256 values and generates the miniaudio implementation translation unit. Source headers carry their original licenses. Third-party targets are compiled separately from Cerise's warning policy.
+`pnpm native:deps` downloads these sources to `build/deps` and verifies their SHA-256 hashes.
 
-FFmpeg and ffprobe are external media tools; their binaries are not committed. Supply a matching Windows x64 pair using `pnpm native:deps --media-dir <directory>`. Both standard executable names and the legacy Simple Player sidecar names are accepted. The preparation command records the supplied FFmpeg build configuration and license in `build/runtime`; these records accompany packaged tools. FFmpeg source/build information is provided by the distributor identified in that build configuration; retain the matching source and license material when distributing a release. The build used for local validation was the existing Simple Player FFmpeg 9.0.1 GPLv3 build from gyan.dev, not a newly downloaded executable.
+## FFmpeg
 
-This core invokes only local file/pipe protocols for decode and metadata. No video library, video playback surface, transcoding settings or online music protocols are exposed.
+FFmpeg binaries are not included in the repository. Provide a Windows x64 `ffmpeg.exe` and `ffprobe.exe` pair, then run:
+
+```bash
+pnpm native:deps --media-dir <directory>
+```
+
+The script copies them to `build/runtime` and writes `BUILD.txt` (build configuration) and `LICENSE.txt`, both of which ship with the installer. When distributing a GPL build of FFmpeg, make sure its corresponding source code is available to users.
 
 ## nlohmann/json license
 
