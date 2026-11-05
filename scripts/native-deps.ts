@@ -18,6 +18,11 @@ const files = [
     '7e4f3f13c8fe66df2080ac3dd12a89193e3c2463cb7f067c798abd7331cd8ee6',
   ],
   [
+    'https://github.com/GyanD/codexffmpeg/releases/download/9.0.1/ffmpeg-9.0.1-full_build-shared.7z',
+    'ffmpeg-shared.7z',
+    'cb4d5e8db6a3353bffdb2100d3eb4b76733457fa443215e236f57c99f9ffdca4',
+  ],
+  [
     'https://sqlite.org/2025/sqlite-amalgamation-3500400.zip',
     'sqlite.zip',
     '1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032',
@@ -37,6 +42,8 @@ for (const [url, name, hash] of files) {
     throw new Error(`Dependency hash mismatch: ${name}`);
   writeFileSync(destination, bytes);
 }
+if (!existsSync(join(deps, 'ffmpeg-9.0.1-full_build-shared/lib/avformat.lib')))
+  execFileSync('tar', ['-xf', join(deps, 'ffmpeg-shared.7z'), '-C', deps]);
 if (!existsSync(join(deps, 'sqlite/sqlite-amalgamation-3500400/sqlite3.c'))) {
   if (process.platform !== 'win32')
     throw new Error('Local native backend currently targets Windows x64');

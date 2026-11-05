@@ -116,7 +116,7 @@ int serve(int argc, char* argv[]) {
     });
     std::jthread audio([&](std::stop_token stop) {
         try {
-            Player player(tools, emit, argc > 4 && std::string_view(argv[4]) == "--null-audio");
+            Player player(emit, argc > 4 && std::string_view(argv[4]) == "--null-audio");
             // The audio thread owns the listening history, since only it sees what was heard.
             Library historyRepository(data, tools, emit);
             const auto record = [&](std::string_view method, const Json& args) -> Json {

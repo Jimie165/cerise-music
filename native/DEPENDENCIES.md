@@ -10,7 +10,9 @@
 
 ## FFmpeg
 
-FFmpeg binaries are not included in the repository. Provide a Windows x64 `ffmpeg.exe` and `ffprobe.exe` pair, then run:
+Playback uses the FFmpeg 9.0.1 shared libraries (avformat, avcodec, avutil and swresample). `pnpm native:deps` verifies and extracts the Windows x64 SDK. The build copies the four runtime DLLs beside cerise-core.exe. [Shared build](https://github.com/GyanD/codexffmpeg/releases/tag/9.0.1) · [Corresponding FFmpeg source](https://github.com/FFmpeg/FFmpeg/commit/bf1b838f2a)
+
+Metadata, library operations and test fixtures also use the FFmpeg command-line tools. Provide a Windows x64 `ffmpeg.exe` and `ffprobe.exe` pair, then run:
 
 ```bash
 pnpm native:deps --media-dir <directory>

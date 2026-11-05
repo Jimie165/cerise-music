@@ -1,6 +1,6 @@
 #pragma once
+#include "audio_decoder.hpp"
 #include "common.hpp"
-#include "process.hpp"
 #include "pulse_analysis.hpp"
 #include "system_media.hpp"
 #include <array>
@@ -9,21 +9,27 @@
 #include <thread>
 namespace cerise {
 class Player {
-    fs::path tools_;
+    struct Buffer {
+        ma_pcm_rb ring{};
+        std::atomic<std::uint64_t> frames{0};
+        Buffer();
+        ~Buffer();
+    };
+    std::array<Buffer, 2> buffers_;
+    std::atomic<Buffer*> active_{&buffers_[0]};
+    std::atomic<std::uint64_t> callbackEpoch_{0};
     Emit emit_;
     ma_context context_{};
     ma_device device_{};
-    ma_pcm_rb ring_{};
     // Mono copy of the decoded output, produced by the device callback while reactive.
     ma_pcm_rb monoRing_{};
-    bool contextReady_ = false, deviceReady_ = false, ringReady_ = false, monoRingReady_ = false;
+    bool contextReady_ = false, deviceReady_ = false, monoRingReady_ = false;
     bool nullOutput_;
     bool outputErrorReported_ = false;
-    std::unique_ptr<Child> decoder_;
+    std::unique_ptr<AudioDecoder> decoder_;
     std::jthread reader_;
     std::unique_ptr<SystemMedia> systemMedia_;
     std::atomic_bool playing_{false}, eof_{false}, failed_{false}, unavailable_{false};
-    std::atomic<std::uint64_t> frames_{0};
     // Frames actually sent to the device in this session, across seeks and reloads.
     std::atomic<std::uint64_t> listened_{0};
     std::atomic<float> volume_{1};
@@ -43,7 +49,8 @@ class Player {
     void stopDecoder();
     void createDevice();
     void startDecoder(double position);
-    void waitForInitialBuffer();
+    void seekDecoder(double position);
+    void stopReader();
     Json outputs();
 
   public:
@@ -52,7 +59,7 @@ class Player {
         std::string reason;
         std::string message;
     };
-    Player(fs::path tools, Emit emit, bool nullOutput);
+    Player(Emit emit, bool nullOutput);
     ~Player();
     Player(const Player&) = delete;
     Player& operator=(const Player&) = delete;

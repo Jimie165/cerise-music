@@ -569,10 +569,9 @@ export function usePlaybackActions() {
         isSeeking: true,
         ...(state.audioLoadingCount > 0 ? { audioRetryPosition: target } : {}),
       });
-      if (state.audioLoadingCount > 0 || (state.audioSeekInFlight && !state.audioBuffering))
-        return target;
+      if (state.audioLoadingCount > 0 || state.audioSeekInFlight) return target;
 
-      if (!state.isAudioLoaded || state.audioBuffering) {
+      if (!state.isAudioLoaded) {
         try {
           const snapshot = await loadAudio(
             metadata.path,

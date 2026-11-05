@@ -8,6 +8,9 @@ const nativeRoot = join(root, 'native');
 const command = process.argv[2];
 const preset = process.argv[3] ?? 'debug';
 const environment = { ...process.env };
+const depsReady = () =>
+  existsSync(join(root, 'build/deps/nlohmann/json.hpp')) &&
+  existsSync(join(root, 'build/deps/ffmpeg-9.0.1-full_build-shared/lib/avformat.lib'));
 
 function visualStudioPath(): string {
   const installer = join(
@@ -108,7 +111,7 @@ if (command === 'format' || command === 'format-check') {
     run(executable, [command === 'format' ? '-i' : '--dry-run', '--Werror', ...files]);
   else console.log('clang-format configuration valid; no C++ source files yet.');
 } else if (command === 'lint') {
-  if (!existsSync(join(root, 'build/deps/nlohmann/json.hpp')))
+  if (!depsReady())
     execFileSync(process.execPath, [join(root, 'scripts/native-deps.ts')], {
       cwd: root,
       stdio: 'inherit',
@@ -131,7 +134,7 @@ if (command === 'format' || command === 'format-check') {
     console.log('clang-tidy configuration valid; no C++ translation units yet.');
   }
 } else if (command === 'configure' || command === 'build') {
-  if (!existsSync(join(root, 'build/deps/nlohmann/json.hpp')))
+  if (!depsReady())
     execFileSync(process.execPath, [join(root, 'scripts/native-deps.ts')], {
       cwd: root,
       stdio: 'inherit',

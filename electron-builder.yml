@@ -10,7 +10,9 @@ files:
 extraResources:
   - from: build/native/release
     to: native
-    filter: ['cerise-core.exe']
+    filter: ['cerise-core.exe', 'av*.dll', 'swresample-*.dll']
+  - from: build/deps/ffmpeg-9.0.1-full_build-shared/LICENSE
+    to: native/FFmpeg-LICENSE.txt
   - from: build/runtime
     to: media-tools
     filter: ['ffmpeg.exe', 'ffprobe.exe', 'LICENSE.txt', 'BUILD.txt']
