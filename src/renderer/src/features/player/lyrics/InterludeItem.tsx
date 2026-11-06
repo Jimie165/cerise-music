@@ -13,8 +13,6 @@ const BREATH_SCALE_CENTER = 0.93;
 const BREATH_SCALE_AMPLITUDE = 0.15;
 const EXIT_GROWTH_DURATION_MS = 1000;
 const EXIT_OPACITY_WINDOW_MS = 250;
-const EXIT_PHASE_MIN = 0.02;
-const EXIT_PHASE_MAX = 0.08;
 const EXIT_SCALE_MAX = BREATH_SCALE_CENTER + BREATH_SCALE_AMPLITUDE;
 const FORCED_EXIT_DURATION_MS = 250;
 const ENTER_FADE_MS = 180;
@@ -27,16 +25,9 @@ const clamp01 = (value: number) => clamp(value, 0, 1);
 
 const enterFadeEasing = cubicBezier(0.59, 0.02, 0.07, 1);
 
-const easeOutCubic = (value: number) => 1 - (1 - clamp01(value)) ** 3;
+// 短加速、长减速：极值处速度连续归零，长尾自然形成停顿感。
+const breathEasing = cubicBezier(0.1, 0, 0.35, 1);
 const easeInCubic = (value: number) => value ** 3;
-
-const getBreathProgress = (cycleProgress: number) => {
-  // time warping keeps the dots nearly still at each extremum.
-  const angle = 4 * Math.PI * cycleProgress;
-  const sine = Math.sin(angle);
-  const cosine = Math.cos(angle);
-  return cycleProgress - 0.084 * sine + 0.008 * (1 - cosine) + 0.0046 * sine * (cosine - sine);
-};
 
 interface InterludeItemProps {
   isActive: boolean;
@@ -106,32 +97,15 @@ export default function InterludeItem({
     const exitPeakDurationMs = Math.max(0, interludeDurationMs - EXIT_OPACITY_WINDOW_MS);
     const exitStartDurationMs = Math.max(0, exitPeakDurationMs - EXIT_GROWTH_DURATION_MS);
     const nominalCyclePosition = exitStartDurationMs / (Math.PI * nominalBreatheDurationMs);
-    let breatheDurationMs = nominalBreatheDurationMs;
-    let closestBreatheDurationDistance = Number.POSITIVE_INFINITY;
-
-    for (let cycleIndex = 0; cycleIndex <= Math.ceil(nominalCyclePosition) + 1; cycleIndex++) {
-      const exitPhase = clamp(nominalCyclePosition - cycleIndex, EXIT_PHASE_MIN, EXIT_PHASE_MAX);
-      const alignedCyclePosition = cycleIndex + exitPhase;
-      if (alignedCyclePosition <= 0) continue;
-
-      const candidateBreatheDurationMs = exitStartDurationMs / (Math.PI * alignedCyclePosition);
-      const durationDistance = Math.abs(
-        Math.log(candidateBreatheDurationMs / nominalBreatheDurationMs),
-      );
-      if (durationDistance >= closestBreatheDurationDistance) continue;
-
-      closestBreatheDurationDistance = durationDistance;
-      breatheDurationMs = candidateBreatheDurationMs;
-    }
+    // 退场放大从最小值处开始，因此退场起点对齐到整周期。
+    const breatheDurationMs =
+      exitStartDurationMs / (Math.PI * Math.max(1, Math.round(nominalCyclePosition)));
 
     const getBreathScale = (durationMs: number) => {
       const cycleProgress = (durationMs / (Math.PI * breatheDurationMs)) % 1;
-      const halfProgress = (cycleProgress * 2) % 1;
-      const acceleratedHalfProgress = halfProgress + 0.5 * halfProgress * (1 - halfProgress) ** 2;
-      const acceleratedCycleProgress =
-        Math.floor(cycleProgress * 2) / 2 + acceleratedHalfProgress / 2;
-      const progress = getBreathProgress(acceleratedCycleProgress);
-      const signedProgress = progress <= 0.5 ? 4 * progress - 1 : 3 - 4 * progress;
+      const easedHalfProgress = breathEasing((cycleProgress * 2) % 1);
+      const signedProgress =
+        cycleProgress < 0.5 ? 2 * easedHalfProgress - 1 : 1 - 2 * easedHalfProgress;
 
       return BREATH_SCALE_CENTER + BREATH_SCALE_AMPLITUDE * signedProgress;
     };
@@ -154,7 +128,7 @@ export default function InterludeItem({
         const exitElapsedMs = currentDurationMs - exitStartDurationMs;
 
         const exitProgress = clamp01(exitElapsedMs / exitMotionDurationMs);
-        const easedExitProgress = easeOutCubic(exitProgress);
+        const easedExitProgress = breathEasing(exitProgress);
 
         scale = exitStartScale + exitScaleDistance * easedExitProgress;
       }
