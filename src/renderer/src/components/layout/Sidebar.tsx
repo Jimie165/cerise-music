@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { usePageAppearance } from '@/hooks/usePageAppearance';
+import { pageGlassTone } from '@/utils/liquidGlass';
 import type { ReactNode } from 'react';
 import clsx from 'clsx';
 import AppLogo from '@/components/common/AppLogo';
@@ -196,7 +197,7 @@ export default function Sidebar({
           isOverlay && !collapsedTarget ? 'w-[200px]' : 'w-full',
         )}
       >
-        <LiquidGlassSurface lens={false} blur={10} appearance={appearance} />
+        <LiquidGlassSurface lens={false} blur={10} tone={pageGlassTone(appearance)} />
         {/* 应用标识与窗口导航 */}
         <div
           data-tauri-drag-region

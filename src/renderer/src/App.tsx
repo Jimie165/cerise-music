@@ -1,5 +1,6 @@
 import ContentBackButton from '@/components/layout/ContentBackButton';
 import { pageMotion } from '@/utils/viewTransition';
+import { pageGlassTone } from '@/utils/liquidGlass';
 import { Activity, useState, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
@@ -324,7 +325,11 @@ function App() {
                     transition={{ duration: 0.3, ease: [0.2, 0, 0, 1] }}
                     className="content-queue-shell absolute right-0 inset-y-0 z-80 isolate w-75 min-h-0 overflow-hidden border-l border-on-surface/10"
                   >
-                    <LiquidGlassSurface lens={false} blur={10} appearance={pageAppearance} />
+                    <LiquidGlassSurface
+                      lens={false}
+                      blur={10}
+                      tone={pageGlassTone(pageAppearance)}
+                    />
                     <div className="relative h-full w-full overflow-hidden">
                       <div className="absolute inset-y-0 left-0 flex flex-col w-75 pt-10">
                         <div

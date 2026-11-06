@@ -5,28 +5,25 @@ import {
   glassTone,
   glassToneFilter,
   type CreateGlassOptions,
-  type GlassAppearance,
   type GlassTone,
   type LiquidGlassController,
 } from '@/utils/liquidGlass';
 import { GlassBackdropContext, type GlassBackdrop } from '@/hooks/useBackdropLuminance';
 
 function toneFor(
+  fixed: GlassTone | undefined,
   backdrop: GlassBackdrop | null,
-  appearance: GlassAppearance | undefined,
   blur: number,
 ): GlassTone | null {
-  const tone = backdrop
-    ? glassTone(backdrop.luminance, backdrop.appearance)
-    : appearance && glassTone(appearance === 'light' ? 1 : 0, appearance);
+  const tone = fixed ?? (backdrop && glassTone(backdrop.luminance, backdrop.appearance));
   return tone ? { ...tone, blur: Math.max(tone.blur, blur) } : null;
 }
 
 export interface LiquidGlassSurfaceProps extends CreateGlassOptions {
   className?: string;
   visible?: boolean;
-  /** Fixed tone for glass outside a sampled backdrop, such as menus following the app theme. */
-  appearance?: GlassAppearance;
+  /** Fixed tone for glass outside a sampled backdrop, e.g. pageGlassTone or menuGlassTone. */
+  tone?: GlassTone;
   /**
    * Refract through the SVG lens. Large panels pass false: their lens rim costs a full-size SVG
    * pass every scrolled frame, so they keep only the native CSS frost with the same tone.
@@ -37,7 +34,7 @@ export interface LiquidGlassSurfaceProps extends CreateGlassOptions {
 export default function LiquidGlassSurface({
   className,
   visible = true,
-  appearance,
+  tone: fixedTone,
   lens = true,
   radius = Infinity,
   refraction = 24,
@@ -57,7 +54,7 @@ export default function LiquidGlassSurface({
   const glassRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<LiquidGlassController | null>(null);
   const backdrop = useContext(GlassBackdropContext);
-  const tone = toneFor(backdrop, appearance, blur);
+  const tone = toneFor(fixedTone, backdrop, blur);
   const toned = tone !== null;
 
   // Created before paint with the current tone, so the glass is frosted on the first frame.
@@ -129,9 +126,9 @@ export default function LiquidGlassSurface({
   ]);
 
   useLayoutEffect(() => {
-    const target = toneFor(backdrop, appearance, blur);
+    const target = toneFor(fixedTone, backdrop, blur);
     if (target) controllerRef.current?.update(target);
-  }, [backdrop, appearance, blur]);
+  }, [fixedTone, backdrop, blur]);
 
   return (
     <div

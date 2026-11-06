@@ -4,7 +4,7 @@ import { MenuItem } from '@headlessui/react';
 import type { MenuItemData } from '@/hooks/menu/useSongOperations';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 import { useThemeStore } from '@/store/useThemeStore';
-import type { GlassAppearance } from '@/utils/liquidGlass';
+import { menuGlassTone, type GlassAppearance } from '@/utils/liquidGlass';
 
 export const dropdownPanelClassName =
   'glass-panel isolate z-9999 origin-top-right rounded-xl p-1 text-on-surface [--anchor-gap:8px] data-closed:-translate-y-1 data-closed:scale-95 focus:outline-none';
@@ -28,7 +28,7 @@ export function MenuGlass({
       refraction={14}
       maxBezel={16}
       blur={8}
-      appearance={appearance ?? (isDark ? 'dark' : 'light')}
+      tone={menuGlassTone(appearance ?? (isDark ? 'dark' : 'light'))}
     />
   );
 }

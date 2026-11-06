@@ -522,8 +522,9 @@ export type GlassTone = Pick<LiquidGlassOptics, 'brightness' | 'contrast' | 'sat
  * Backdrop tone for adaptive glass, as Apple's Liquid Glass does for small floating controls:
  * the appearance follows the content beneath, and the whole surface lifts (light) or deepens (dark)
  * the backdrop just enough that labels stay legible over local extremes, such as a black cover
- * under light glass, while the refracted detail stays visible. Brighter or darker averages push
- * further toward frosted white / clear dark, after Kyant.
+ * under light glass, while the refracted detail stays visible. Brighter averages push further
+ * toward frosted white, after Kyant. Darker ones hold less bright content for white labels to
+ * fight, so dark glass caps the backdrop less and keeps its colour instead of turning black.
  */
 export function glassTone(luminance: number, appearance: GlassAppearance): GlassTone {
   if (appearance === 'light') {
@@ -532,7 +533,7 @@ export function glassTone(luminance: number, appearance: GlassAppearance): Glass
     return { contrast: 1 - floor, brightness: floor / 2, saturation: 1.6, blur: lerp(1.5, 2.5, k) };
   }
   const k = Math.max(0, 1 - luminance * 2) ** 2;
-  const ceiling = lerp(0.55, 0.38, k);
+  const ceiling = lerp(0.55, 0.8, k);
   return {
     contrast: ceiling,
     brightness: ceiling / 2 - 0.5,
@@ -541,10 +542,31 @@ export function glassTone(luminance: number, appearance: GlassAppearance): Glass
   };
 }
 
+// Fixed tones, as constants so their identities stay stable across renders.
+// Window chrome following the page theme (sidebars, back button) sits over the page itself.
+const PAGE_GLASS_TONES: Record<GlassAppearance, GlassTone> = {
+  light: glassTone(1, 'light'),
+  dark: glassTone(0, 'dark'),
+};
+// Menus are dense text over arbitrary content, so dark menus keep the strong 0.38 cap.
+const MENU_GLASS_TONES: Record<GlassAppearance, GlassTone> = {
+  light: glassTone(1, 'light'),
+  dark: { contrast: 0.38, brightness: 0.19 - 0.5, saturation: 1.6, blur: 1 },
+};
+
+export function pageGlassTone(appearance: GlassAppearance): GlassTone {
+  return PAGE_GLASS_TONES[appearance];
+}
+
+export function menuGlassTone(appearance: GlassAppearance): GlassTone {
+  return MENU_GLASS_TONES[appearance];
+}
+
 /**
  * The same tone as a native CSS filter chain, for surfaces without the SVG lens: contrast c with
  * additive brightness b equals contrast(c / k) brightness(k) for k = 1 + 2b.
  */
+
 export function glassToneFilter({ brightness, contrast, saturation, blur }: GlassTone): string {
   const k = 1 + 2 * brightness;
   return `blur(${blur}px) saturate(${saturation}) contrast(${contrast / k}) brightness(${k})`;
