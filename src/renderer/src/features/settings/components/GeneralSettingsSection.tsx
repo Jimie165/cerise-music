@@ -10,8 +10,11 @@ import {
 import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useThemeStore } from '@/store/useThemeStore';
+import { usePlayerStore } from '@/store/usePlayerStore';
 
 export default function GeneralSettingsSection() {
+  const skipUnavailableAudio = usePlayerStore((s) => s.skipUnavailableAudio);
+  const setSkipUnavailableAudio = usePlayerStore((s) => s.setSkipUnavailableAudio);
   const keepScrollPosition = useThemeStore((s) => s.keepScrollPosition);
   const setKeepScrollPosition = useThemeStore((s) => s.setKeepScrollPosition);
   const triggerLibraryUpdate = useLibraryStore((s) => s.triggerLibraryUpdate);
@@ -43,6 +46,18 @@ export default function GeneralSettingsSection() {
 
   return (
     <>
+      <SettingsGroup title="播放">
+        <SettingsRow
+          label="获取音频失败时自动跳过"
+          description="确认音频无法获取时播放下一首，缓冲时不会跳过"
+        >
+          <SettingsSwitch
+            label="获取音频失败时自动跳过"
+            checked={skipUnavailableAudio}
+            onChange={setSkipUnavailableAudio}
+          />
+        </SettingsRow>
+      </SettingsGroup>
       <SettingsGroup title="浏览">
         <SettingsRow label="保留滚动位置" description="通过侧栏切换页面时，回到上次浏览的位置">
           <SettingsSwitch

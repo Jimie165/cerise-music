@@ -87,12 +87,15 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     const credentials = await accounts.catalogCredentials(track.provider);
     signal?.throwIfAborted();
     const resolve = () => resolveAudio(track, quality, credentials, signal);
-    const stream = new AudioStream(await resolve(), resolve, signal);
+    let stream: AudioStream | undefined;
     try {
+      stream = new AudioStream(await resolve(), resolve, signal);
       return await stream.open();
     } catch (error) {
-      stream.close();
-      throw error;
+      stream?.close();
+      signal?.throwIfAborted();
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`AUDIO_UNAVAILABLE: ${message}`, { cause: error });
     }
   };
   const releaseCurrent = () => {

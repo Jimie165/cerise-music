@@ -49,6 +49,9 @@ interface PlayQueueParams {
 let playbackTransitionRunning = false;
 let playbackTransitionId = 0;
 let audioLoadRequestId = 0;
+const failedAudioPaths = new Set<string>();
+
+class AudioAcquisitionError extends Error {}
 
 async function runPlaybackTransition(
   task: (transitionId: number) => Promise<void>,
@@ -124,7 +127,9 @@ function reportPlaybackFailure(error: unknown, song: SongMetadata) {
   if (handleMissingSong(error, song)) return;
   const reason =
     song.online && error instanceof Error
-      ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '')
+      ? error.message
+          .replace(/^Error invoking remote method '[^']+': Error: /, '')
+          .replace(/^AUDIO_UNAVAILABLE: /, '')
       : song.online && typeof error === 'string'
         ? error
         : '歌曲加载失败';
@@ -153,6 +158,7 @@ export function usePlaybackActions() {
       autoPlay = true,
       startPosition = 0,
     ) => {
+      if (trigger !== 'auto') failedAudioPaths.clear();
       const requestId = ++audioLoadRequestId;
       const previous = usePlayerStore.getState();
       usePlayerStore.setState({
@@ -174,7 +180,21 @@ export function usePlaybackActions() {
       try {
         if (previous.mediaKind === 'audio' && previous.isPlaying) await audioService.pause();
         if (requestId !== audioLoadRequestId) throw new Error('音频加载请求已被替代');
-        let snapshot = await audioService.load(path, song, playbackHistory(song, trigger));
+        let snapshot;
+        try {
+          snapshot = await audioService.load(path, song, playbackHistory(song, trigger));
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          // Only confirmed source/decoder failures qualify. IPC, service, database and
+          // output-device failures must not walk through the queue.
+          if (
+            !usePlayerStore.getState().isPlaying ||
+            (!/(?:^|: )(?:AUDIO_UNAVAILABLE|DECODE): /.test(message) &&
+              !message.includes('NOT_FOUND: Local audio file does not exist'))
+          )
+            throw error;
+          throw new AudioAcquisitionError(message, { cause: error });
+        }
         if (requestId !== audioLoadRequestId) return snapshot;
         const session = snapshot.session_id;
         while (
@@ -226,6 +246,66 @@ export function usePlaybackActions() {
     [requestLyricsForPath],
   );
 
+  const handlePlaybackFailure = useCallback(
+    async (
+      error: unknown,
+      song: SongMetadata,
+      acquisitionFailed = error instanceof AudioAcquisitionError,
+    ) => {
+      if (error instanceof Error && error.message === '音频加载请求已被替代') return;
+      const state = usePlayerStore.getState();
+      if (!song.path || state.metadata?.path !== song.path) return;
+      if (!acquisitionFailed || !state.skipUnavailableAudio) {
+        reportPlaybackFailure(error, song);
+        return;
+      }
+      console.error('Audio unavailable', error);
+      usePlayerStore.setState({
+        isPlaying: false,
+        isAudioLoaded: false,
+        audioBuffering: false,
+        audioRetryPosition: state.currentTime,
+        pendingQueuePlayback: null,
+      });
+      failedAudioPaths.add(song.path);
+      await runPlaybackTransition(async (transitionId) => {
+        let searchIndex = useLibraryStore.getState().currentSongIndex;
+        const visitedIndices = new Set([searchIndex]);
+        while (isActiveTransition(transitionId) && usePlayerStore.getState().skipUnavailableAudio) {
+          const queue = useLibraryStore.getState();
+          const nextIndex = getManualNextIndexFn(
+            { ...queue, currentSongIndex: searchIndex },
+            usePlayerStore.getState().repeatMode,
+          );
+          const next = queue.playlist[nextIndex];
+          if (!next?.path || visitedIndices.has(nextIndex)) {
+            toast.error('没有可继续播放的歌曲，请稍后重试', { id: 'audio-playback-failure' });
+            return;
+          }
+          visitedIndices.add(nextIndex);
+          searchIndex = nextIndex;
+          if (failedAudioPaths.has(next.path)) continue;
+          toast.error('音频获取失败，已跳过', { id: 'audio-playback-failure' });
+          setCurrentSongIndex(nextIndex);
+          try {
+            const snapshot = await loadAudio(next.path, next, 'auto');
+            if (isActiveTransition(transitionId)) setPlaybackSnapshot(snapshot, next);
+            return;
+          } catch (nextError) {
+            if (!isActiveTransition(transitionId)) return;
+            console.error('Queue audio unavailable', nextError);
+            if (!(nextError instanceof AudioAcquisitionError)) {
+              reportPlaybackFailure(nextError, next);
+              return;
+            }
+            failedAudioPaths.add(next.path);
+          }
+        }
+      }, true);
+    },
+    [loadAudio, setCurrentSongIndex, setPlaybackSnapshot],
+  );
+
   const applyQueueItemPlayback = useCallback(
     async (
       song: SongMetadata,
@@ -257,10 +337,10 @@ export function usePlaybackActions() {
           });
         }
         console.error('Queue play failed', error);
-        reportPlaybackFailure(error, song);
+        await handlePlaybackFailure(error, song);
       }
     },
-    [loadAudio, setCurrentSongIndex, setPlaybackSnapshot],
+    [handlePlaybackFailure, loadAudio, setCurrentSongIndex, setPlaybackSnapshot],
   );
 
   const retryPendingPlayback = useCallback(async () => {
@@ -308,9 +388,9 @@ export function usePlaybackActions() {
       setPlaybackSnapshot(snapshot);
     } catch (error) {
       console.error('Toggle play failed', error);
-      reportPlaybackFailure(error, metadata);
+      await handlePlaybackFailure(error, metadata);
     }
-  }, [loadAudio, retryPendingPlayback, setMediaKind, setPlaybackSnapshot]);
+  }, [handlePlaybackFailure, loadAudio, retryPendingPlayback, setMediaKind, setPlaybackSnapshot]);
 
   const pausePlayback = useCallback(async () => {
     if (usePlayerStore.getState().audioLoadingCount > 0) {
@@ -343,9 +423,9 @@ export function usePlaybackActions() {
       setMediaKind('audio');
       setPlaybackSnapshot(snapshot);
     } catch (error) {
-      reportPlaybackFailure(error, state.metadata);
+      await handlePlaybackFailure(error, state.metadata);
     }
-  }, [loadAudio, retryPendingPlayback, setMediaKind, setPlaybackSnapshot]);
+  }, [handlePlaybackFailure, loadAudio, retryPendingPlayback, setMediaKind, setPlaybackSnapshot]);
 
   const restartCurrent = useCallback(
     async (song: SongMetadata) => {
@@ -357,11 +437,11 @@ export function usePlaybackActions() {
           const snapshot = await loadAudio(path, song, 'select');
           if (isActiveTransition(transitionId)) setPlaybackSnapshot(snapshot, song);
         } catch (error) {
-          if (isActiveTransition(transitionId)) reportPlaybackFailure(error, song);
+          if (isActiveTransition(transitionId)) await handlePlaybackFailure(error, song);
         }
       });
     },
-    [loadAudio, setPlaybackSnapshot],
+    [handlePlaybackFailure, loadAudio, setPlaybackSnapshot],
   );
 
   const toggleShuffle = useCallback(() => {
@@ -447,11 +527,12 @@ export function usePlaybackActions() {
         )
           return;
         console.error('Play failed', error);
-        reportPlaybackFailure(error, song);
+        await handlePlaybackFailure(error, song);
       }
     },
     [
       loadAudio,
+      handlePlaybackFailure,
       addToRecent,
       setCurrentSongIndex,
       setPlaybackSnapshot,
@@ -583,7 +664,7 @@ export function usePlaybackActions() {
           setPlaybackSnapshot(snapshot);
           return usePlayerStore.getState().currentTime;
         } catch (error) {
-          reportPlaybackFailure(error, metadata);
+          await handlePlaybackFailure(error, metadata);
           return usePlayerStore.getState().currentTime;
         }
       }
@@ -615,14 +696,14 @@ export function usePlaybackActions() {
           } catch (pauseError) {
             console.error('Failed to pause after seek failure', pauseError);
           }
-          if (isCurrent()) reportPlaybackFailure(error, metadata);
+          if (isCurrent()) await handlePlaybackFailure(error, metadata);
         }
         return usePlayerStore.getState().currentTime;
       } finally {
         if (isCurrent()) usePlayerStore.setState({ audioSeekInFlight: false, isSeeking: false });
       }
     },
-    [loadAudio, setPlaybackSnapshot, setPlaybackTime],
+    [handlePlaybackFailure, loadAudio, setPlaybackSnapshot, setPlaybackTime],
   );
 
   const setVolume = useCallback(async (volume: number) => {
@@ -689,6 +770,7 @@ export function usePlaybackActions() {
 
   const handlePlaybackEnded = useCallback(async () => {
     if (playbackTransitionRunning) return;
+    failedAudioPaths.clear();
 
     await runPlaybackTransition(async (transitionId) => {
       const endedSessionId = usePlayerStore.getState().playbackSessionId;
@@ -770,6 +852,7 @@ export function usePlaybackActions() {
   }, [applyQueueItemPlayback, setPlaybackSnapshot]);
 
   return {
+    handlePlaybackFailure,
     playSong,
     playList,
     shufflePlay,

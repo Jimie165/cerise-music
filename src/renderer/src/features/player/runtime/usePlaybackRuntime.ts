@@ -22,13 +22,21 @@ function usePlaybackRuntime() {
   const setPlaybackSnapshot = usePlayerStore((state) => state.setPlaybackSnapshot);
   const setPlaybackTime = usePlayerStore((state) => state.setPlaybackTime);
   const resetPlaybackClock = usePlayerStore((state) => state.resetPlaybackClock);
-  const { handlePlaybackEnded, pausePlayback, playNext, playPrev, resumePlayback, seek } =
-    usePlaybackActions();
+  const {
+    handlePlaybackEnded,
+    handlePlaybackFailure,
+    pausePlayback,
+    playNext,
+    playPrev,
+    resumePlayback,
+    seek,
+  } = usePlaybackActions();
 
   const currentTimeRef = useRef(currentTime);
   const isSeekingRef = useRef(isSeeking);
   const callbacksRef = useRef({
     handlePlaybackEnded,
+    handlePlaybackFailure,
     pausePlayback,
     playNext,
     playPrev,
@@ -48,13 +56,22 @@ function usePlaybackRuntime() {
   useEffect(() => {
     callbacksRef.current = {
       handlePlaybackEnded,
+      handlePlaybackFailure,
       pausePlayback,
       playNext,
       playPrev,
       resumePlayback,
       seek,
     };
-  }, [handlePlaybackEnded, pausePlayback, playNext, playPrev, resumePlayback, seek]);
+  }, [
+    handlePlaybackEnded,
+    handlePlaybackFailure,
+    pausePlayback,
+    playNext,
+    playPrev,
+    resumePlayback,
+    seek,
+  ]);
 
   useEffect(() => {
     let disposed = false;
@@ -132,14 +149,25 @@ function usePlaybackRuntime() {
     });
     void register<{ session_id: number; message: string }>('audio:playback-error', (error) => {
       const state = usePlayerStore.getState();
-      if (state.audioLoadingCount > 0 || state.playbackSessionId !== error.session_id) return;
+      if (
+        state.audioLoadingCount > 0 ||
+        !state.isAudioLoaded ||
+        state.playbackSessionId !== error.session_id
+      )
+        return;
       usePlayerStore.setState({
         isPlaying: false,
         isAudioLoaded: false,
         audioBuffering: false,
         audioRetryPosition: state.currentTime,
       });
-      toast.error(error.message);
+      if (state.metadata) {
+        void callbacksRef.current.handlePlaybackFailure(
+          new Error(error.message),
+          state.metadata,
+          state.isPlaying,
+        );
+      }
     });
     void register<AudioOutputError>('audio:output-error', handleAudioOutputError);
     void register<{ message: string; restarting: boolean }>('local:unavailable', (error) => {

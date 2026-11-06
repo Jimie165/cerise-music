@@ -30,6 +30,8 @@ interface PlayerState {
 
   isShuffling: boolean;
   repeatMode: RepeatMode;
+  skipUnavailableAudio: boolean;
+  setSkipUnavailableAudio: (enabled: boolean) => void;
 
   setVolume: (volume: number) => void;
   setMetadata: (metadata: SongMetadata | null) => void;
@@ -85,6 +87,8 @@ export const usePlayerStore = create<PlayerState>()(
       mediaKind: null,
       isShuffling: false,
       repeatMode: 'off',
+      skipUnavailableAudio: true,
+      setSkipUnavailableAudio: (skipUnavailableAudio) => set({ skipUnavailableAudio }),
       isQueueOpen: false,
       isLyricsOpen: false,
       lyricsStatus: 'idle',
@@ -254,6 +258,7 @@ export const usePlayerStore = create<PlayerState>()(
         volume: state.volume,
         isShuffling: state.isShuffling,
         repeatMode: state.repeatMode,
+        skipUnavailableAudio: state.skipUnavailableAudio,
       }),
       merge: (persisted, current) => ({
         ...current,
