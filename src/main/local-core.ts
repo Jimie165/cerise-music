@@ -10,13 +10,19 @@ interface Pending {
   reject: (reason: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 }
+// A core that fails this often in this window keeps failing (e.g. on its database), so it is
+// left down instead of being restarted again.
+const crashLimit = 3;
+const crashWindowMs = 60_000;
 export class LocalCore {
   private process: ChildProcessWithoutNullStreams | null = null;
   private nextId = 0;
   private readonly pending = new Map<number, Pending>();
   private failure: Error | null = null;
+  private crashes: number[] = [];
   private stopping = false;
   private stderr = '';
+  private readonly audioSettings = new Map<LocalMethod, Record<string, unknown>>();
   private readonly executable: string;
   private readonly data: string;
   private readonly emit: (name: string, payload: unknown) => void;
@@ -43,21 +49,34 @@ export class LocalCore {
       { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
     );
     this.process = child;
+    this.stderr = '';
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    // One failure can surface several ways (a fatal message, then the exit); handle it once.
+    let failed = false;
     const fail = (error: Error) => {
-      if (!this.stopping) this.failure = error;
+      if (failed) return;
+      failed = true;
+      // The next request starts a fresh core, so a crash costs the requests in flight only.
+      if (this.process === child) this.process = null;
       for (const entry of this.pending.values()) {
         clearTimeout(entry.timer);
         entry.reject(error);
       }
       this.pending.clear();
-      if (!this.stopping) this.emit('local:unavailable', { message: error.message });
+      if (this.stopping) return;
+      const now = Date.now();
+      this.crashes = [...this.crashes.filter((time) => now - time < crashWindowMs), now];
+      const restarting = this.crashes.length < crashLimit;
+      if (!restarting) this.failure = error;
+      console.error(`[local-core] ${restarting ? 'restarting after' : 'giving up after'}`, error);
+      this.emit('local:unavailable', { message: error.message, restarting });
     };
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (text: string) => {
       this.stderr = (this.stderr + text).slice(-16384);
     });
     lines.on('line', (line: string) => {
+      if (failed) return;
       try {
         const message = JSON.parse(line) as Record<string, unknown>;
         if (typeof message['fatal'] === 'string') {
@@ -95,9 +114,13 @@ export class LocalCore {
     });
     child.on('close', (code) => {
       lines.close();
-      this.process = null;
+      if (this.process === child) this.process = null;
       if (!this.stopping) fail(new Error(`Native core exited (${code}): ${this.stderr}`));
     });
+    for (const [method, args] of this.audioSettings)
+      void this.invoke(method, args).catch((error: unknown) =>
+        console.error('Failed to restore audio settings', error),
+      );
     return child;
   }
 
@@ -119,7 +142,19 @@ export class LocalCore {
         this.pending.delete(id);
         reject(new Error(`Native operation timed out: ${method}`));
       }, timeout);
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(id, {
+        resolve: (value) => {
+          if (
+            method === 'audio.setVolume' ||
+            method === 'audio.setOutput' ||
+            method === 'audio.setReactive'
+          )
+            this.audioSettings.set(method, { ...args });
+          resolve(value);
+        },
+        reject,
+        timer,
+      });
       child.stdin.write(`${JSON.stringify({ id, method, args })}\n`, (error) => {
         if (error) {
           clearTimeout(timer);

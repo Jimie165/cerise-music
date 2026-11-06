@@ -142,15 +142,18 @@ function usePlaybackRuntime() {
       toast.error(error.message);
     });
     void register<AudioOutputError>('audio:output-error', handleAudioOutputError);
-    void register<{ message: string }>('local:unavailable', (error) => {
+    void register<{ message: string; restarting: boolean }>('local:unavailable', (error) => {
       const state = usePlayerStore.getState();
       usePlayerStore.setState({
         isPlaying: false,
         isAudioLoaded: false,
         audioBuffering: false,
         audioRetryPosition: state.currentTime,
+        // A restarted core numbers its sessions afresh; drop the old one so its events apply.
+        playbackSessionId: 0,
       });
-      toast.error(`本地音乐服务不可用：${error.message}`);
+      if (error.restarting) toast.error('播放服务意外中断，请重新播放');
+      else toast.error(`本地音乐服务不可用：${error.message}`);
     });
     // Recording failures never interrupt playback; they are surfaced for diagnosis only.
     void register<{ method: string; message: string }>('history:error', (error) =>

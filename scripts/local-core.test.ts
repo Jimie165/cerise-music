@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { execFileSync } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
@@ -301,6 +302,21 @@ await test('local player: all five codecs, pause/seek/volume/end, cancellation a
   await new Promise((resolve) => setTimeout(resolve, 500));
   assert.equal((await snapshot()).status, 'ended');
   assert.ok(events.some((event) => event.name === 'audio:ended'));
+  const playsToEnd = async (file: string, from: number) => {
+    const session = await invoke<number>('audio.beginLoad');
+    await invoke('audio.play', { path: file, session, duration: 4 });
+    await invoke('audio.seek', { position: from, session });
+    for (let waited = 0; (await snapshot()).status !== 'ended' && waited < 4000; waited += 50)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal((await snapshot()).status, 'ended');
+    assert.ok(
+      !events.some(
+        (event) =>
+          event.name === 'audio:playback-error' &&
+          (event.payload as { session_id: number }).session_id === session,
+      ),
+    );
+  };
   // A damaged frame is dropped, as ffmpeg does, instead of stopping playback.
   const damaged = join(root, '损坏帧.flac');
   ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=220:duration=4', '-c:a', 'flac', '-y', damaged]);
@@ -308,19 +324,34 @@ await test('local player: all five codecs, pause/seek/volume/end, cancellation a
   const damageAt = Math.floor(flac.length * 0.7);
   flac.fill(0x55, damageAt, damageAt + 4096);
   writeFileSync(damaged, flac);
-  const damagedSession = await invoke<number>('audio.beginLoad');
-  await invoke('audio.play', { path: damaged, session: damagedSession, duration: 4 });
-  await invoke('audio.seek', { position: 2.5, session: damagedSession });
-  for (let waited = 0; (await snapshot()).status !== 'ended' && waited < 4000; waited += 50)
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal((await snapshot()).status, 'ended');
-  assert.ok(
-    !events.some(
-      (event) =>
-        event.name === 'audio:playback-error' &&
-        (event.payload as { session_id: number }).session_id === damagedSession,
-    ),
-  );
+  await playsToEnd(damaged, 2.5);
+  // Joined MP3s switch from stereo 44.1 kHz to mono 22.05 kHz midway.
+  const halves = [
+    ['2', '44100'],
+    ['1', '22050'],
+  ].map(([channels, rate]) => {
+    const file = join(root, `半段-${channels}.mp3`);
+    ffmpeg([
+      '-f',
+      'lavfi',
+      '-i',
+      `sine=frequency=220:sample_rate=${rate}:duration=2`,
+      '-ac',
+      channels!,
+      '-c:a',
+      'libmp3lame',
+      '-write_xing',
+      '0',
+      '-id3v2_version',
+      '0',
+      '-y',
+      file,
+    ]);
+    return readFileSync(file);
+  });
+  const changing = join(root, '格式变化.mp3');
+  writeFileSync(changing, Buffer.concat(halves));
+  await playsToEnd(changing, 1.5);
   await assert.rejects(invoke('audio.seek', { position: -1 }));
   await assert.rejects(invoke('audio.setVolume', { volume: 2 }));
   const old = await invoke<number>('audio.beginLoad');
@@ -981,4 +1012,35 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   assert.equal(history.play_events.length, 1);
   assert.equal(history.play_events[0]?.end_reason, 'unknown');
   assert.ok(history.play_events[0].listened_ms > 0);
+});
+await test('a crashed core restarts on the next request until it keeps crashing', async (t) => {
+  const notices: { restarting: boolean }[] = [];
+  core = new LocalCore(
+    executable,
+    join(root, '崩溃恢复'),
+    (name, payload) => {
+      if (name === 'local:unavailable') notices.push(payload as { restarting: boolean });
+    },
+    true,
+  );
+  t.after(async () => {
+    await core.close();
+  });
+  const crash = async () => {
+    const child = (core as unknown as { process: ChildProcess }).process;
+    const exited = once(child, 'close');
+    child.kill();
+    await exited;
+  };
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    assert.equal((await invoke<{ status: string }>('audio.snapshot')).status, 'idle');
+    if (attempt === 1) await invoke('audio.setVolume', { volume: 0 });
+    assert.equal((await invoke<{ volume: number }>('audio.snapshot')).volume, 0);
+    await crash();
+    assert.deepEqual(
+      notices.map((notice) => notice.restarting),
+      [true, true, false].slice(0, attempt),
+    );
+  }
+  await assert.rejects(invoke('audio.snapshot'), /Native core exited/);
 });

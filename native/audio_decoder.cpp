@@ -18,6 +18,9 @@ struct AudioDecoder::State {
     Format format;
     AVCodecContext* codec{};
     SwrContext* converter{};
+    // The input format the converter was built for.
+    AVChannelLayout layout{};
+    int sampleFormat = AV_SAMPLE_FMT_NONE, sampleRate = 0;
     AVFrame* frame = av_frame_alloc();
     AVPacket* packet = av_packet_alloc();
     AVStream* stream{};
@@ -36,7 +39,26 @@ struct AudioDecoder::State {
         av_packet_free(&packet);
         av_frame_free(&frame);
         swr_free(&converter);
+        av_channel_layout_uninit(&layout);
         avcodec_free_context(&codec);
+    }
+    // Streams may change layout or rate mid-way (HE-AAC, chained Ogg, joined MP3s); converting a
+    // frame with a converter built for another format reads past its planes. Resampler delay
+    // left in the old converter (well under a millisecond) is dropped.
+    void prepareConverter() {
+        if (converter && frame->format == sampleFormat && frame->sample_rate == sampleRate &&
+            av_channel_layout_compare(&frame->ch_layout, &layout) == 0)
+            return;
+        swr_free(&converter);
+        av_channel_layout_uninit(&layout);
+        checked(av_channel_layout_copy(&layout, &frame->ch_layout));
+        sampleFormat = frame->format;
+        sampleRate = frame->sample_rate;
+        const AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
+        checked(swr_alloc_set_opts2(&converter, &stereo, AV_SAMPLE_FMT_FLT, rate, &layout,
+                                    static_cast<AVSampleFormat>(sampleFormat), sampleRate, 0,
+                                    nullptr));
+        checked(swr_init(converter));
     }
     std::span<const float> convert(int skip, bool drain) {
         const int samples = drain ? 0 : frame->nb_samples;
@@ -133,13 +155,7 @@ std::span<const float> AudioDecoder::read() {
         }
         checked(result);
         s.invalid = 0;
-        if (!s.converter) {
-            const AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
-            checked(swr_alloc_set_opts2(
-                &s.converter, &stereo, AV_SAMPLE_FMT_FLT, rate, &s.frame->ch_layout,
-                static_cast<AVSampleFormat>(s.frame->format), s.frame->sample_rate, 0, nullptr));
-            checked(swr_init(s.converter));
-        }
+        s.prepareConverter();
         int skip = 0;
         if (s.target != AV_NOPTS_VALUE && s.frame->best_effort_timestamp != AV_NOPTS_VALUE) {
             const auto delta = std::max<int64_t>(0, s.target - s.frame->best_effort_timestamp);
