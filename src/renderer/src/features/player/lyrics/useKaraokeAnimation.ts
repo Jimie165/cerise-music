@@ -1,15 +1,10 @@
 import { useInsertionEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { LyricsWord } from '@/types';
-import type { LyricFillMode } from '@/store/useThemeStore';
 import { parseLyricsWordsToChars } from '@/features/player/lyrics/lyricCharSplitting';
 import type { FlatCharItem } from '@/features/player/lyrics/lyricCharSplitting';
 import { useLyricsFrameTaskRegistry } from '@/features/player/lyrics/lyricsFrameScheduler';
 import { getLyricsDebugSink } from '@/features/player/lyrics/lyricsDebug';
-import {
-  applyCharacterFillStyles,
-  getCharacterFillStop,
-} from '@/features/player/lyrics/karaokeCharacterFill';
 import { createLineFill } from '@/features/player/lyrics/karaokeLineFill';
 import {
   groupKaraokeWords,
@@ -50,7 +45,6 @@ interface KaraokeAnimationOptions {
   playbackSyncKey?: number;
   glowDisabled: boolean;
   wordFloat: boolean;
-  lyricFillMode: LyricFillMode;
 }
 
 type KaraokeRuntimeState = {
@@ -93,9 +87,7 @@ export function useKaraokeAnimation({
   playbackSyncKey,
   glowDisabled,
   wordFloat,
-  lyricFillMode,
 }: KaraokeAnimationOptions) {
-  const wordFill = wordFloat && lyricFillMode === 'line';
   const wordRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const dimWordRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const frameRegistry = useLyricsFrameTaskRegistry();
@@ -104,7 +96,6 @@ export function useKaraokeAnimation({
   const contentRef = useRef<HTMLSpanElement | null>(null);
   const wasFocusedRef = useRef(visualFocused);
   const runtimeRef = useRef<KaraokeRuntimeState | null>(null);
-  const previousFillModeRef = useRef(lyricFillMode);
   const isActiveRef = useRef(isActive);
   const isFocusedRef = useRef(visualFocused);
   const isSeekExitingRef = useRef(isSeekExiting);
@@ -172,12 +163,7 @@ export function useKaraokeAnimation({
   const wordMotionWindows = useMemo(
     () =>
       wordGroups.map((group, wordIndex) => {
-        const window = getWordMotionWindow(
-          group,
-          wordIndex === wordGroups.length - 1,
-          wordFloat,
-          wordFill,
-        );
+        const window = getWordMotionWindow(group, wordIndex === wordGroups.length - 1, wordFloat);
         if (wordFloat) {
           const startMs = group[0].item.time_ms;
           const endMs = Math.max(...group.map(({ item }) => item.nextStart));
@@ -189,7 +175,7 @@ export function useKaraokeAnimation({
         }
         return window;
       }),
-    [wordGroups, wordFloat, wordFill],
+    [wordGroups, wordFloat],
   );
 
   // All values that only depend on the parsed lyric item are prepared once
@@ -200,17 +186,11 @@ export function useKaraokeAnimation({
     wordGroups.forEach((group, wordIndex) => {
       const isLastWord = wordIndex === wordGroups.length - 1;
       group?.forEach(({ item, flatIndex }) => {
-        runtimes[flatIndex] = prepareKaraokeCharRuntime(
-          item,
-          isLastWord,
-          wordFloat,
-          group[0].item,
-          wordFill,
-        );
+        runtimes[flatIndex] = prepareKaraokeCharRuntime(item, isLastWord, wordFloat, group[0].item);
       });
     });
     return runtimes;
-  }, [wordGroups, wordFloat, wordFill]);
+  }, [wordGroups, wordFloat]);
 
   const wordRuntimes = useMemo(
     () =>
@@ -308,28 +288,14 @@ export function useKaraokeAnimation({
         element?.style.setProperty('animation', 'none');
       });
     }
-    if (previousFillModeRef.current !== lyricFillMode) {
-      previousFillModeRef.current = lyricFillMode;
-      runtime.previousFillStops.fill(undefined);
-      runtime.needsVisualSync = true;
-    }
-
-    if (!wordFloat && lyricFillMode === 'character') {
-      applyCharacterFillStyles(charElements, charRuntimes);
-    }
-
-    const lineFill =
-      lyricFillMode === 'line' || wordFloat
-        ? createLineFill(
-            wordGroups,
-            charElements,
-            charRuntimes,
-            words,
-            lineEndMs,
-            wordFloat,
-            wordFill,
-          )
-        : null;
+    const lineFill = createLineFill(
+      wordGroups,
+      charElements,
+      charRuntimes,
+      words,
+      lineEndMs,
+      wordFloat,
+    );
 
     const runtimeState = runtime;
     let debugWrites: { transform: number; fill: number; glow: number } | null = null;
@@ -381,8 +347,8 @@ export function useKaraokeAnimation({
       const changedWords = runtimeState.changedWordIndices;
       changedWords.length = 0;
       let evaluatedWordCount = 0;
-      lineFill?.update(timeMs);
-      if (wordFloat && lineFill) {
+      lineFill.update(timeMs);
+      if (wordFloat) {
         // The line-wide gradient spills across word boundaries, so group fills
         // change outside their own motion windows. Clamped values keep groups
         // away from the head from being rewritten.
@@ -429,10 +395,7 @@ export function useKaraokeAnimation({
             (wordFloat && !charRuntime.isLongTone && !wordCharacterLift[wordIndex])
           )
             return;
-          const fillStop = wordFloat
-            ? 0
-            : (lineFill?.getFillStop(wordIndex, charRuntime) ??
-              getCharacterFillStop(charRuntime.item, charRuntime.fillEdgeWidth, timeMs));
+          const fillStop = wordFloat ? 0 : (lineFill.getFillStop(wordIndex, charRuntime) ?? -100);
           const style = getKaraokeCharStyle(
             charRuntime,
             timeMs,
@@ -574,9 +537,7 @@ export function useKaraokeAnimation({
     wordGroups,
     wordMotionWindows,
     charRuntimes,
-    lyricFillMode,
     wordFloat,
-    wordFill,
     wordRuntimes,
     wordCharacterLift,
   ]);
@@ -613,7 +574,6 @@ export function useKaraokeAnimation({
     isActive,
     isPlaying,
     isSeekExiting,
-    lyricFillMode,
     preciseMsRef,
     wordGroups,
     wordMotionWindows,

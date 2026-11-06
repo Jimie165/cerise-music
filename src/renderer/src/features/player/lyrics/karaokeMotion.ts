@@ -114,7 +114,6 @@ export function prepareKaraokeCharRuntime(
   isLastWord: boolean,
   wordFloat = false,
   wordMotionItem = charItem,
-  wordFill = false,
 ): KaraokeCharRuntime {
   // Tail compression belongs to filling. Word-mode emphasis uses one shared
   // timing basis so trailing glyphs cannot lose their scale or peak early.
@@ -157,7 +156,7 @@ export function prepareKaraokeCharRuntime(
     wordEmphasisAttackMs: wordTiming.attackMs,
     wordEmphasisReleaseMs: wordTiming.releaseMs,
     wordLiftDelayMs:
-      (wordFill ? wordFillLiftDelayMs : 0) + (motionDurationMs / 2.5 / charCount) * charIndex,
+      (wordFloat ? wordFillLiftDelayMs : 0) + (motionDurationMs / 2.5 / charCount) * charIndex,
     wordLiftAttackMs: getWordLiftAttackMs(motionDurationMs, charCount, emphasisDurationMs),
     charDelayMs,
     motionAmount: Math.min(1.2, getDurationEmphasisAmount(emphasisDurationMs, 2000) * 0.6),
@@ -236,7 +235,6 @@ export function getWordMotionWindow(
   group: IndexedCharItem[],
   isLastWord: boolean,
   wordFloat = false,
-  wordFill = false,
 ): WordMotionWindow {
   let startMs = Number.POSITIVE_INFINITY;
   let endMs = Number.NEGATIVE_INFINITY;
@@ -263,7 +261,7 @@ export function getWordMotionWindow(
     const wordLiftEndMs =
       wordFloat && charCount > 1
         ? motionItem.groupStartMs +
-          (wordFill ? wordFillLiftDelayMs : 0) +
+          wordFillLiftDelayMs +
           (wordLiftDurationMs / 2.5 / charCount) * charIndex +
           getWordLiftAttackMs(wordLiftDurationMs, charCount, emphasisDurationMs)
         : liftEndMs;

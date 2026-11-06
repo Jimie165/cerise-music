@@ -39,7 +39,6 @@ function KaraokeTextBase({
 }: KaraokeTextProps) {
   const lyricFloatMode = useThemeStore((state) => state.lyricFloatMode);
   const wordFloat = lyricFloatMode === 'word';
-  const lyricFillMode = useThemeStore((state) => state.lyricFillMode);
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
   const visualFocused = isFocused && !isSeekExiting;
   // The active bright mask supplies its own dim tail; the resting copy fades out.
@@ -70,7 +69,6 @@ function KaraokeTextBase({
     playbackSyncKey,
     glowDisabled,
     wordFloat,
-    lyricFillMode,
   });
 
   const renderGroup = (group: IndexedCharItem[], dim: boolean) => {
@@ -141,7 +139,6 @@ function KaraokeTextBase({
     <span
       ref={contentRef}
       className={[
-        lyricFillMode === 'character' ? 'karaoke-text-character' : '',
         wordFloat ? 'karaoke-text-word-float' : '',
         lyricLineBlendEnabled ? 'karaoke-text-background-blend' : '',
       ]

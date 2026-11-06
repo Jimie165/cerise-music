@@ -21,8 +21,6 @@ export function useTheme() {
 
   const playerEffectMode = useThemeStore((state) => state.playerEffectMode);
   const setPlayerEffectMode = useThemeStore((state) => state.setPlayerEffectMode);
-  const lyricFillMode = useThemeStore((state) => state.lyricFillMode);
-  const setLyricFillMode = useThemeStore((state) => state.setLyricFillMode);
   const lyricFloatMode = useThemeStore((state) => state.lyricFloatMode);
   const setLyricFloatMode = useThemeStore((state) => state.setLyricFloatMode);
   const fullScreenMode = useThemeStore((state) => state.fullScreenMode);
@@ -51,8 +49,6 @@ export function useTheme() {
 
     playerEffectMode,
     setPlayerEffectMode,
-    lyricFillMode,
-    setLyricFillMode,
     lyricFloatMode,
     setLyricFloatMode,
     fullScreenMode,

@@ -811,25 +811,6 @@ body {
   );
 }
 
-.karaoke-text-character .karaoke-char::before {
-  -webkit-mask-image: linear-gradient(
-    to right,
-    black 0%,
-    black max(0%, calc(var(--kf, 100) * 1% - var(--kfe, 13) * 1%)),
-    rgba(0, 0, 0, var(--kfem, 0.6)) calc(var(--kf, 100) * 1%),
-    rgba(0, 0, 0, var(--kfd, 0)) min(125%, calc(var(--kf, 100) * 1% + var(--kfe, 13) * 1%)),
-    rgba(0, 0, 0, var(--kfd, 0)) 100%
-  );
-  mask-image: linear-gradient(
-    to right,
-    black 0%,
-    black max(0%, calc(var(--kf, 100) * 1% - var(--kfe, 13) * 1%)),
-    rgba(0, 0, 0, var(--kfem, 0.6)) calc(var(--kf, 100) * 1%),
-    rgba(0, 0, 0, var(--kfd, 0)) min(125%, calc(var(--kf, 100) * 1% + var(--kfe, 13) * 1%)),
-    rgba(0, 0, 0, var(--kfd, 0)) 100%
-  );
-}
-
 .karaoke-text-background-blend .karaoke-char {
   text-shadow: none;
 }
@@ -975,11 +956,13 @@ body {
 }
 
 .karaoke-text-word-float .karaoke-word-motion {
-  padding: 0.3em;
-  margin: -0.3em;
+  /* Room for long-tone glow and scaling inside the mask box; the padding is
+     mirrored in karaokeLineFill.ts. */
+  padding: 0.5em;
+  margin: -0.5em;
   /* 0.5em wide smoothstep (S-curve) centred on the fill head, sampled at
      sixths, so both ends round off without a visible vertical edge. */
-  --kw-head: calc(0.3em + (100% - 0.6em) * var(--kf, -100) / 100);
+  --kw-head: calc(0.5em + (100% - 1em) * var(--kf, -100) / 100);
   mask-image: linear-gradient(
     to right,
     black calc(var(--kw-head) - 0.25em),

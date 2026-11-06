@@ -16,8 +16,6 @@ export default function AppearanceSection() {
     setTheme,
     playerEffectMode,
     setPlayerEffectMode,
-    lyricFillMode,
-    setLyricFillMode,
     lyricFloatMode,
     setLyricFloatMode,
     reactiveBackgroundEnabled,
@@ -122,17 +120,6 @@ export default function AppearanceSection() {
             options={[
               { value: 'character', label: '逐字符上浮' },
               { value: 'word', label: '逐词组上浮' },
-            ]}
-          />
-        </SettingsRow>
-        <SettingsRow label="逐字歌词刷白方式">
-          <SettingsPopup
-            label="逐字歌词刷白方式"
-            value={lyricFillMode}
-            onChange={setLyricFillMode}
-            options={[
-              { value: 'line', label: '整行连续推进' },
-              { value: 'character', label: '逐字符推进' },
             ]}
           />
         </SettingsRow>
