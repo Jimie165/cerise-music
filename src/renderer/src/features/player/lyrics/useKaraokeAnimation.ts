@@ -320,7 +320,15 @@ export function useKaraokeAnimation({
 
     const lineFill =
       lyricFillMode === 'line' || wordFloat
-        ? createLineFill(wordGroups, charElements, charRuntimes, words, lineEndMs, wordFill)
+        ? createLineFill(
+            wordGroups,
+            charElements,
+            charRuntimes,
+            words,
+            lineEndMs,
+            wordFloat,
+            wordFill,
+          )
         : null;
 
     const runtimeState = runtime;
@@ -357,11 +365,14 @@ export function useKaraokeAnimation({
         }
       }
 
-      if ((!wordFloat || motionOnly) && style.fillStop !== runtime.previousFillStops[flatIndex]) {
-        el.style.setProperty('--kf', String(style.fillStop));
-        runtime.previousFillStops[flatIndex] = style.fillStop;
-        if (debugWrites) debugWrites.fill++;
-      }
+      if (!wordFloat) writeFillStop(el, flatIndex, style.fillStop);
+    };
+
+    const writeFillStop = (el: HTMLSpanElement, flatIndex: number, fillStop: number) => {
+      if (fillStop === runtime.previousFillStops[flatIndex]) return;
+      el.style.setProperty('--kf', String(fillStop));
+      runtime.previousFillStops[flatIndex] = fillStop;
+      if (debugWrites) debugWrites.fill++;
     };
 
     const updateWordStyles = (timeMs: number, forceAll = false, reason = 'normal') => {
@@ -371,6 +382,17 @@ export function useKaraokeAnimation({
       changedWords.length = 0;
       let evaluatedWordCount = 0;
       lineFill?.update(timeMs);
+      if (wordFloat && lineFill) {
+        // The line-wide gradient spills across word boundaries, so group fills
+        // change outside their own motion windows. Clamped values keep groups
+        // away from the head from being rewritten.
+        wordGroups.forEach((group, wordIndex) => {
+          const el = group?.length ? wordRefs.current[group[0].flatIndex] : null;
+          if (el) {
+            writeFillStop(el, group[0].flatIndex, lineFill.getWordFillStop(wordIndex) ?? -100);
+          }
+        });
+      }
 
       const markChanged = (wordIndex: number) => {
         if (runtimeState.wordPhaseChanges[wordIndex] !== 0) return;
@@ -398,7 +420,6 @@ export function useKaraokeAnimation({
           style.transform = wordCharacterLift[wordIndex]
             ? restingCharTransform
             : `translateY(${(-Math.sin((progress * Math.PI) / 2) * syllableLiftEm).toFixed(6)}em)`;
-          style.fillStop = lineFill?.getWordFillStop(wordIndex) ?? -100;
           updateCharStyles(group[0].flatIndex, style, true);
         }
         group?.forEach(({ flatIndex }) => {

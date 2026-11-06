@@ -21,6 +21,8 @@ type WordFillPlan = {
   bridgeFromPrevious: boolean;
   bridgeToNext: boolean;
   chainIndex: number;
+  collapsedStartPx: number;
+  fontSizePx: number;
   voiced: IndexedCharItem[];
 };
 
@@ -37,15 +39,20 @@ export function createLineFill(
   charRuntimes: Array<LineFillCharRuntime | undefined>,
   words: LyricsWord[],
   lineEndMs: number | null,
+  wordFloat = false,
   wordFill = false,
 ) {
   let lineWidth = 0;
+  // Word-group masks share one line-wide gradient; keep in sync with the
+  // 0.5em gradient width in `.karaoke-text-word-float .karaoke-word-motion`.
+  let wordFeatherPx = 0;
   const plans: Array<WordFillPlan | null> = wordGroups.map((group, wordIndex) => {
     const voiced = group.filter(({ item }) => !/^\s+$/.test(item.char));
     const firstElement = charElements[group[0].flatIndex];
     if (!firstElement) return null;
     const fontSize = parseFloat(getComputedStyle(firstElement).fontSize);
     if (!Number.isFinite(fontSize) || fontSize <= 0) return null;
+    if (wordFeatherPx === 0) wordFeatherPx = fontSize * 0.5;
     let width = 0;
     group.forEach(({ flatIndex }) => {
       const element = charElements[flatIndex];
@@ -102,6 +109,8 @@ export function createLineFill(
       bridgeFromPrevious: false,
       bridgeToNext: false,
       chainIndex: -1,
+      collapsedStartPx: 0,
+      fontSizePx: fontSize,
       voiced,
     };
   });
@@ -117,27 +126,71 @@ export function createLineFill(
   }
   let chainIndex = -1;
   const timeline: FillTimelineSegment[] = [];
-  plans.forEach((plan) => {
-    if (!plan) return;
-    if (!plan.bridgeFromPrevious) chainIndex++;
-    plan.chainIndex = chainIndex;
-    const segments = wordFill ? [plan.voiced[0]] : plan.voiced;
-    const segmentDurationMs = plan.durationMs / segments.length;
-    segments.forEach(({ flatIndex }, index) => {
-      const runtime = charRuntimes[flatIndex];
-      if (!runtime) return;
-      const startPx = runtime.fillLeftPx;
-      const endPx =
-        (wordFill ? plan.endPx : runtime.fillLeftPx + runtime.fillWidthPx) +
-        (index === segments.length - 1 && !plan.bridgeToNext ? plan.featherPx : 0);
-      timeline.push({
-        startMs: plan.startMs + index * segmentDurationMs,
-        endMs: plan.startMs + (index + 1) * segmentDurationMs,
-        startPx,
-        endPx,
+  if (wordFloat) {
+    // One head travels across the line in coordinates without inter-word
+    // spaces and leaves half a feather after it, so the gradient spills
+    // across word boundaries and holds still during gaps instead of
+    // restarting at every word. Every word starts with the head on its left
+    // edge; the first word gets that position from a short pre-roll.
+    const voicedPlans = plans.filter((plan): plan is WordFillPlan => plan !== null);
+    let collapsedPx = 0;
+    voicedPlans.forEach((plan, planIndex) => {
+      plan.collapsedStartPx = collapsedPx;
+      collapsedPx += plan.endPx - plan.startPx;
+      const toCollapsedPx = plan.collapsedStartPx - plan.startPx;
+      const segments = wordFill ? [plan.voiced[0]] : plan.voiced;
+      const segmentDurationMs = plan.durationMs / segments.length;
+      segments.forEach(({ flatIndex }, index) => {
+        const runtime = charRuntimes[flatIndex];
+        if (!runtime) return;
+        const isLast = planIndex === voicedPlans.length - 1 && index === segments.length - 1;
+        timeline.push({
+          startMs: plan.startMs + index * segmentDurationMs,
+          endMs: plan.startMs + (index + 1) * segmentDurationMs,
+          startPx: runtime.fillLeftPx + toCollapsedPx,
+          endPx:
+            (wordFill ? plan.endPx : runtime.fillLeftPx + runtime.fillWidthPx) +
+            toCollapsedPx +
+            (isLast ? wordFeatherPx * 0.5 : 0),
+        });
       });
     });
-  });
+    // Pre-roll: bring the gradient's leading half in before the first word at
+    // that word's own speed (at most 150ms early), so the first word starts
+    // filling like the others instead of waiting for the head to arrive.
+    const first = timeline[0];
+    if (first) {
+      const leadPx = wordFeatherPx / 2 + 1;
+      const speedPxPerMs = (first.endPx - first.startPx) / Math.max(1, first.endMs - first.startMs);
+      const preRollMs = Math.min(150, leadPx / Math.max(speedPxPerMs, 1e-3));
+      timeline.unshift({
+        startMs: first.startMs - preRollMs,
+        endMs: first.startMs,
+        startPx: first.startPx - leadPx,
+        endPx: first.startPx,
+      });
+    }
+  } else {
+    plans.forEach((plan) => {
+      if (!plan) return;
+      if (!plan.bridgeFromPrevious) chainIndex++;
+      plan.chainIndex = chainIndex;
+      const segmentDurationMs = plan.durationMs / plan.voiced.length;
+      plan.voiced.forEach(({ flatIndex }, index) => {
+        const runtime = charRuntimes[flatIndex];
+        if (!runtime) return;
+        timeline.push({
+          startMs: plan.startMs + index * segmentDurationMs,
+          endMs: plan.startMs + (index + 1) * segmentDurationMs,
+          startPx: runtime.fillLeftPx,
+          endPx:
+            runtime.fillLeftPx +
+            runtime.fillWidthPx +
+            (index === plan.voiced.length - 1 && !plan.bridgeToNext ? plan.featherPx : 0),
+        });
+      });
+    });
+  }
 
   let currentWordIndex = -1;
   let currentTimeMs = -Infinity;
@@ -161,16 +214,21 @@ export function createLineFill(
     },
     getWordFillStop(wordIndex: number): number | null {
       const group = wordGroups[wordIndex];
-      if (!group?.length) return null;
+      const plan = plans[wordIndex];
+      if (!group?.length || !plan) return null;
       const first = charRuntimes[group[0].flatIndex];
       const last = charRuntimes[group[group.length - 1].flatIndex];
       if (!first || !last) return null;
       const width = last.fillLeftPx + last.fillWidthPx - first.fillLeftPx;
-      return this.getFillStop(wordIndex, {
-        ...first,
-        fillPaddingPx: 0,
-        fillMaskWidthPx: Math.max(1, width),
-      });
+      // Gradient centre relative to the group's content box. Clamp once the
+      // gradient has fully left the mask box (0.3em padding) so groups away
+      // from the head keep a stable value and are not rewritten every frame.
+      const reachPx = wordFeatherPx / 2 + plan.fontSizePx * 0.3 + 1;
+      const localPx = Math.min(
+        width + reachPx,
+        Math.max(-reachPx, currentHeadPx - plan.collapsedStartPx + plan.startPx - first.fillLeftPx),
+      );
+      return (localPx / Math.max(1, width)) * 100;
     },
     getFillStop(wordIndex: number, runtime: LineFillCharRuntime): number | null {
       const plan = plans[wordIndex];

@@ -977,10 +977,22 @@ body {
 .karaoke-text-word-float .karaoke-word-motion {
   padding: 0.3em;
   margin: -0.3em;
+  /* 0.5em wide smoothstep (S-curve) centred on the fill head, sampled at
+     sixths, so both ends round off without a visible vertical edge. */
+  --kw-head: calc(0.3em + (100% - 0.6em) * var(--kf, -100) / 100);
   mask-image: linear-gradient(
     to right,
-    black calc(0.3em + (100% - 0.6em) * var(--kf, -100) / 100 - 0.16em),
-    rgba(0, 0, 0, var(--kw-tail, 1)) calc(0.3em + (100% - 0.6em) * var(--kf, -100) / 100 + 0.16em)
+    black calc(var(--kw-head) - 0.25em),
+    rgba(0, 0, 0, calc(var(--kw-tail, 1) + (1 - var(--kw-tail, 1)) * 0.926))
+      calc(var(--kw-head) - 0.1667em),
+    rgba(0, 0, 0, calc(var(--kw-tail, 1) + (1 - var(--kw-tail, 1)) * 0.741))
+      calc(var(--kw-head) - 0.0833em),
+    rgba(0, 0, 0, calc(var(--kw-tail, 1) + (1 - var(--kw-tail, 1)) * 0.5)) var(--kw-head),
+    rgba(0, 0, 0, calc(var(--kw-tail, 1) + (1 - var(--kw-tail, 1)) * 0.259))
+      calc(var(--kw-head) + 0.0833em),
+    rgba(0, 0, 0, calc(var(--kw-tail, 1) + (1 - var(--kw-tail, 1)) * 0.074))
+      calc(var(--kw-head) + 0.1667em),
+    rgba(0, 0, 0, var(--kw-tail, 1)) calc(var(--kw-head) + 0.25em)
   );
 }
 
