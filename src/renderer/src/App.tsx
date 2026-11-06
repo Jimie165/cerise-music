@@ -52,6 +52,12 @@ const CONTENT_QUEUE_WIDTH = 300;
 
 function App() {
   const { init: initTheme } = useThemeStore();
+  const backgroundPlaybackSync = useThemeStore((state) => state.backgroundPlaybackSync);
+  useEffect(() => {
+    void window.cerise.windowControls
+      .setBackgroundPlaybackSync(backgroundPlaybackSync)
+      .catch(console.error);
+  }, [backgroundPlaybackSync]);
   const pageAppearance = usePageAppearance();
   const playlist = useLibraryStore((state) => state.playlist);
   const currentSongIndex = useLibraryStore((state) => state.currentSongIndex);

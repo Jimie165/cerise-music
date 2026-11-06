@@ -1,3 +1,4 @@
+import { useThemeStore } from '@/store/useThemeStore';
 import { createContext, useContext } from 'react';
 import { getLyricsDebugSink } from '@/features/player/lyrics/lyricsDebug';
 
@@ -14,6 +15,8 @@ export class LyricsFrameScheduler {
   };
   private taskCount = 0;
   private frame: number | null = null;
+  private timer: number | null = null;
+  private unsubscribeSettings: (() => void) | null = null;
   private lastTime = 0;
   private running = false;
   private dispatching = false;
@@ -76,13 +79,34 @@ export class LyricsFrameScheduler {
     // next delta and makes spring motion visibly pause for one frame.
     if (this.running) return;
     this.running = true;
+    this.unsubscribeSettings = useThemeStore.subscribe((state, previous) => {
+      if (state.backgroundPlaybackSync === previous.backgroundPlaybackSync) return;
+      if (this.timer !== null) window.clearTimeout(this.timer);
+      this.timer = null;
+      this.scheduleBackgroundUpdate();
+    });
     this.lastTime = performance.now();
+    this.schedule();
+  }
+
+  private schedule() {
     this.frame = requestAnimationFrame(this.update);
+    this.scheduleBackgroundUpdate();
+  }
+
+  private scheduleBackgroundUpdate() {
+    if (!useThemeStore.getState().backgroundPlaybackSync) return;
+    // Minimized Windows windows can stop rAF even with Electron throttling disabled.
+    this.timer = window.setTimeout(() => this.update(performance.now()), 100);
   }
 
   private stop() {
+    this.unsubscribeSettings?.();
+    this.unsubscribeSettings = null;
     if (this.frame !== null) cancelAnimationFrame(this.frame);
+    if (this.timer !== null) window.clearTimeout(this.timer);
     this.frame = null;
+    this.timer = null;
     this.running = false;
     this.dispatching = false;
     this.lastTime = 0;
@@ -127,7 +151,10 @@ export class LyricsFrameScheduler {
   }
 
   private readonly update = (now: number) => {
+    if (this.frame !== null) cancelAnimationFrame(this.frame);
+    if (this.timer !== null) window.clearTimeout(this.timer);
     this.frame = null;
+    this.timer = null;
     if (!this.running || this.taskCount === 0) {
       this.stop();
       return;
@@ -149,7 +176,7 @@ export class LyricsFrameScheduler {
     if (this.taskCount > 0) {
       // `running` remains true while subscribers are replaced, so this
       // is the only place that schedules the next frame.
-      this.frame = requestAnimationFrame(this.update);
+      this.schedule();
     } else {
       this.stop();
     }

@@ -21,6 +21,7 @@ interface ThemeState {
   lyricsScrollbarEnabled: boolean;
   artworkBackgroundEnabled: boolean;
   moreTransitionsEnabled: boolean;
+  backgroundPlaybackSync: boolean;
   /** Sidebar destinations reopen where they were last scrolled. */
   keepScrollPosition: boolean;
   /** Playlist rows show the song source in place of the artist column (artist under the title). */
@@ -35,6 +36,7 @@ interface ThemeState {
   setLyricsScrollbarEnabled: (enabled: boolean) => void;
   setLyricLineBlendEnabled: (enabled: boolean) => void;
   setArtworkBackgroundEnabled: (enabled: boolean) => void;
+  setBackgroundPlaybackSync: (enabled: boolean) => void;
   setMoreTransitionsEnabled: (enabled: boolean) => void;
   setKeepScrollPosition: (enabled: boolean) => void;
   setPlaylistSourceColumn: (enabled: boolean) => void;
@@ -60,6 +62,7 @@ export const useThemeStore = create<ThemeState>()(
       lyricsScrollbarEnabled: true,
       artworkBackgroundEnabled: false,
       moreTransitionsEnabled: false,
+      backgroundPlaybackSync: false,
       keepScrollPosition: true,
       playlistSourceColumn: false,
 
@@ -84,6 +87,7 @@ export const useThemeStore = create<ThemeState>()(
       setLyricsScrollbarEnabled: (enabled) => set({ lyricsScrollbarEnabled: enabled }),
       setLyricLineBlendEnabled: (enabled) => set({ lyricLineBlendEnabled: enabled }),
       setArtworkBackgroundEnabled: (enabled) => set({ artworkBackgroundEnabled: enabled }),
+      setBackgroundPlaybackSync: (enabled) => set({ backgroundPlaybackSync: enabled }),
       setMoreTransitionsEnabled: (enabled) => set({ moreTransitionsEnabled: enabled }),
       setKeepScrollPosition: (enabled) => set({ keepScrollPosition: enabled }),
       setPlaylistSourceColumn: (enabled) => set({ playlistSourceColumn: enabled }),
@@ -154,6 +158,7 @@ export const useThemeStore = create<ThemeState>()(
         lyricsScrollbarEnabled: state.lyricsScrollbarEnabled,
         artworkBackgroundEnabled: state.artworkBackgroundEnabled,
         moreTransitionsEnabled: state.moreTransitionsEnabled,
+        backgroundPlaybackSync: state.backgroundPlaybackSync,
         keepScrollPosition: state.keepScrollPosition,
         playlistSourceColumn: state.playlistSourceColumn,
       }),
@@ -176,6 +181,7 @@ export const useThemeStore = create<ThemeState>()(
           lyricsScrollbarEnabled: persistedState?.lyricsScrollbarEnabled !== false,
           artworkBackgroundEnabled: persistedState?.artworkBackgroundEnabled === true,
           moreTransitionsEnabled: persistedState?.moreTransitionsEnabled === true,
+          backgroundPlaybackSync: persistedState?.backgroundPlaybackSync === true,
           keepScrollPosition: persistedState?.keepScrollPosition !== false,
           playlistSourceColumn: persistedState?.playlistSourceColumn === true,
         };

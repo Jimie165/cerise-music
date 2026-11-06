@@ -228,7 +228,15 @@ export class StreamServer {
       position += slice.byteLength;
       if (!response.write(slice) && !response.destroyed) {
         // FFmpeg stops reading while the decoded buffer is full; wait instead of downloading on.
-        await Promise.race([once(response, 'drain'), once(response, 'close')]);
+        const pending = new AbortController();
+        try {
+          await Promise.race([
+            once(response, 'drain', { signal: pending.signal }),
+            once(response, 'close', { signal: pending.signal }),
+          ]);
+        } finally {
+          pending.abort();
+        }
       }
     }
     response.end();

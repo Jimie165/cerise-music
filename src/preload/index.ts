@@ -35,6 +35,8 @@ const api = {
     },
   },
   windowControls: {
+    setBackgroundPlaybackSync: (enabled: boolean) =>
+      ipcRenderer.invoke('window:background-playback-sync', enabled),
     minimize: () => ipcRenderer.invoke('window:minimize'),
     toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
     close: () => ipcRenderer.invoke('window:close'),

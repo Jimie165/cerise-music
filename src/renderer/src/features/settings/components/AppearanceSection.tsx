@@ -33,6 +33,9 @@ export default function AppearanceSection() {
   const lyricsScrollbarEnabled = useThemeStore((state) => state.lyricsScrollbarEnabled);
   const setLyricsScrollbarEnabled = useThemeStore((state) => state.setLyricsScrollbarEnabled);
 
+  const backgroundPlaybackSync = useThemeStore((state) => state.backgroundPlaybackSync);
+  const setBackgroundPlaybackSync = useThemeStore((state) => state.setBackgroundPlaybackSync);
+
   return (
     <>
       <SettingsGroup title="应用外观">
@@ -69,6 +72,16 @@ export default function AppearanceSection() {
       </SettingsGroup>
 
       <SettingsGroup title="播放页">
+        <SettingsRow
+          label="后台保持播放页同步"
+          description="最小化时持续更新歌词和进度，会增加后台资源占用"
+        >
+          <SettingsSwitch
+            label="后台保持播放页同步"
+            checked={backgroundPlaybackSync}
+            onChange={setBackgroundPlaybackSync}
+          />
+        </SettingsRow>
         {/* Player Effect Selection */}
         <SettingsRow label="播放页效果">
           <SettingsPopup

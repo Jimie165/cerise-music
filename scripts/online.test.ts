@@ -475,7 +475,14 @@ await test('QQ skips a 404 high-quality URL and reports the readable bitrate', a
   assert.equal(spec.quality, 'MP3 · 128 kbps');
 });
 await test('audio stream refreshes expired URLs and serves arbitrary ranges over loopback', async (t) => {
-  const bytes = Buffer.alloc(512 * 1024 * 3 + 17);
+  const listenerWarnings: Error[] = [];
+  const onWarning = (warning: Error) => {
+    if (warning.name === 'MaxListenersExceededWarning') listenerWarnings.push(warning);
+  };
+  process.on('warning', onWarning);
+  t.after(() => process.off('warning', onWarning));
+  // Enough chunks to expose listeners left behind by repeated backpressure waits.
+  const bytes = Buffer.alloc(512 * 1024 * 24 + 17);
   for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
   rangedPlatform(t, bytes);
   let resolves = 0;
@@ -499,6 +506,8 @@ await test('audio stream refreshes expired URLs and serves arbitrary ranges over
   const full = await loopback(url);
   assert.equal(full.status, 200);
   assert.deepEqual(full.body, bytes);
+  await new Promise<void>((done) => setImmediate(done));
+  assert.deepEqual(listenerWarnings, []);
   const tail = await loopback(url, `bytes=${bytes.length - 40}-`);
   assert.equal(tail.status, 206);
   assert.equal(

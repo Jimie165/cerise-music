@@ -82,6 +82,10 @@ app.setAppUserModelId('io.github.jimie165.cerise-music');
 app
   .whenReady()
   .then(async () => {
+    ipcMain.handle('window:background-playback-sync', (event, enabled: unknown) => {
+      if (typeof enabled !== 'boolean') throw new Error('Invalid background playback setting');
+      senderWindow(event).webContents.setBackgroundThrottling(!enabled);
+    });
     ipcMain.handle('window:minimize', (event) => senderWindow(event).minimize());
     ipcMain.handle('window:toggle-maximize', (event) => {
       const window = senderWindow(event);

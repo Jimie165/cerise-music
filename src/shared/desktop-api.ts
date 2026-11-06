@@ -18,6 +18,7 @@ export interface DesktopApi {
     onEvent: (callback: (event: LocalEvent) => void) => () => void;
   };
   readonly windowControls: {
+    setBackgroundPlaybackSync: (enabled: boolean) => Promise<void>;
     minimize: () => Promise<void>;
     toggleMaximize: () => Promise<void>;
     close: () => Promise<void>;
