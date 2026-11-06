@@ -144,6 +144,7 @@ export async function neRequest(
   c: Credentials,
   path: string,
   data: Record<string, Json>,
+  signal?: AbortSignal,
 ): Promise<Json> {
   const payload = JSON.stringify({
     ...data,
@@ -165,6 +166,7 @@ export async function neRequest(
     .toString('hex')
     .toUpperCase();
   const v = await json(`https://interface.music.163.com${path.replace('/api/', '/eapi/')}`, {
+    signal: signal ?? null,
     method: 'POST',
     headers: {
       Referer: 'https://music.163.com/',
@@ -183,6 +185,7 @@ export async function qqRequest(
   method: string,
   param: Json,
   mobile = false,
+  signal?: AbortSignal,
 ): Promise<Json> {
   const key =
     ['qm_keyst', 'qqmusic_key', 'music_key', 'wxskey']
@@ -191,6 +194,7 @@ export async function qqRequest(
   let gtk = 5381;
   for (const byte of Buffer.from(key)) gtk = (gtk * 33 + byte) >>> 0;
   const v = await json('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+    signal: signal ?? null,
     method: 'POST',
     headers: { Referer: 'https://y.qq.com/', Cookie: c.cookie, 'Content-Type': 'application/json' },
     body: JSON.stringify({

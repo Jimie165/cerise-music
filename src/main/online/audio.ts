@@ -13,7 +13,9 @@ export async function resolveAudio(
   track: OnlineTrack,
   quality: OnlineQuality,
   c: Credentials,
+  signal?: AbortSignal,
 ): Promise<OnlineStream> {
+  signal?.throwIfAborted();
   if (
     !track ||
     !['qq', 'netease', 'kugou'].includes(track.provider) ||
@@ -34,12 +36,18 @@ export async function resolveAudio(
     for (const level of levels) {
       let v: Json;
       try {
-        v = await neRequest(c, '/api/song/enhance/player/url/v1', {
-          ids: `[${track.id}]`,
-          level,
-          encodeType: 'flac',
-        });
+        v = await neRequest(
+          c,
+          '/api/song/enhance/player/url/v1',
+          {
+            ids: `[${track.id}]`,
+            level,
+            encodeType: 'flac',
+          },
+          signal,
+        );
       } catch (error) {
+        signal?.throwIfAborted();
         // Accounts without Hi-Res access may reject the level outright.
         if (level === 'hires') continue;
         throw error;
@@ -65,9 +73,19 @@ export async function resolveAudio(
     let media = track.media_id;
     if (!media) {
       // The detail lookup only adds candidate file names; the song id itself is still tried.
-      const detail = await qqRequest(c, 'music.pf_song_detail_svr', 'get_song_detail_yqq', {
-        song_mid: track.id,
-      }).catch(() => null);
+      const detail = await qqRequest(
+        c,
+        'music.pf_song_detail_svr',
+        'get_song_detail_yqq',
+        {
+          song_mid: track.id,
+        },
+        false,
+        signal,
+      ).catch(() => {
+        signal?.throwIfAborted();
+        return null;
+      });
       media = detail ? normalizeTrack('qq', f(detail, 'track_info')).media_id : '';
     }
     if (media && !/^[a-z\d_-]+$/i.test(media)) throw new Error('无效 QQ 音频标识');
@@ -87,15 +105,22 @@ export async function resolveAudio(
         }),
       ),
     ];
-    const v = await qqRequest(c, 'vkey.GetVkeyServer', 'CgiGetVkey', {
-      guid: String(Date.now()),
-      songmid: filenames.map(() => track.id),
-      songtype: filenames.map(() => 0),
-      uin: c.user_id || '0',
-      loginflag: 1,
-      platform: '20',
-      filename: filenames,
-    });
+    const v = await qqRequest(
+      c,
+      'vkey.GetVkeyServer',
+      'CgiGetVkey',
+      {
+        guid: String(Date.now()),
+        songmid: filenames.map(() => track.id),
+        songtype: filenames.map(() => 0),
+        uin: c.user_id || '0',
+        loginflag: 1,
+        platform: '20',
+        filename: filenames,
+      },
+      false,
+      signal,
+    );
     const rejected: number[] = [];
     for (const info of list(f(v, 'midurlinfo'))) {
       const purl = str(f(info, 'purl'));
@@ -111,7 +136,9 @@ export async function resolveAudio(
             Range: 'bytes=0-0',
             'Accept-Encoding': 'identity',
           },
-          signal: AbortSignal.timeout(8000),
+          signal: signal
+            ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
+            : AbortSignal.timeout(8000),
         });
         await response.body?.cancel();
         if (response.ok) {
@@ -172,7 +199,11 @@ export async function resolveAudio(
         },
         false,
         'media.store.kugou.com',
-      ).catch(() => null);
+        signal,
+      ).catch(() => {
+        signal?.throwIfAborted();
+        return null;
+      });
       hiresHash = str(
         f(
           list(f(list(f(details, 'data'))[0] ?? null, 'relate_goods')).find(
@@ -218,7 +249,11 @@ export async function resolveAudio(
         undefined,
         false,
         'trackercdn.kugou.com',
-      ).catch(() => null);
+        signal,
+      ).catch(() => {
+        signal?.throwIfAborted();
+        return null;
+      });
       // A rejected quality falls through to the next lower one.
       if (v === null) continue;
       const data = f(v, 'data') ?? v;

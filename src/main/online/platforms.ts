@@ -89,6 +89,7 @@ export async function kugou(
   body?: Json,
   web = true,
   router = 'cloudlist.service.kugou.com',
+  signal?: AbortSignal,
 ): Promise<Json> {
   const timestamp = String(Math.floor(Date.now() / 1000));
   const query: Record<string, string> = {
@@ -118,6 +119,7 @@ export async function kugou(
   return json(
     url(`${web ? 'https://login-user.kugou.com' : 'https://gateway.kugou.com'}${path}`, query),
     {
+      signal: signal ?? null,
       method: content ? 'POST' : 'GET',
       headers: {
         'User-Agent': 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi',

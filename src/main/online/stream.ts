@@ -19,15 +19,23 @@ export class AudioStream {
   private spec: OnlineStream;
   private length: number | undefined;
   private position = 0;
+  private readonly defaultReader = Symbol('reader');
+  private readonly readers = new Map<symbol, number>();
+  private readonly completedPositions = new Set<number>();
   private refreshing: Promise<void> | null = null;
   private readonly chunks = new Map<number, Buffer>();
-  private readonly pending = new Map<number, Promise<Buffer>>();
+  private readonly pending = new Map<
+    number,
+    { promise: Promise<Buffer>; controller: AbortController; foreground: boolean }
+  >();
   private readonly controller = new AbortController();
   private readonly refresh: () => Promise<OnlineStream>;
-  constructor(spec: OnlineStream, refresh: () => Promise<OnlineStream>) {
+  constructor(spec: OnlineStream, refresh: () => Promise<OnlineStream>, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     this.spec = spec;
     this.refresh = refresh;
     this.quality = spec.quality ?? '';
+    signal?.addEventListener('abort', () => this.close(), { once: true });
   }
   get size(): number {
     if (this.length === undefined) throw new Error('音频流尚未打开');
@@ -41,34 +49,75 @@ export class AudioStream {
   close(): void {
     this.controller.abort();
     this.chunks.clear();
+    this.readers.clear();
+    this.completedPositions.clear();
   }
-  chunk(index: number): Promise<Buffer> {
+  chunk(index: number, foreground = true): Promise<Buffer> {
     const cached = this.chunks.get(index);
     if (cached) return Promise.resolve(cached);
     let pending = this.pending.get(index);
     if (!pending) {
-      pending = this.fetchWithRetry(index).finally(() => this.pending.delete(index));
+      const controller = new AbortController();
+      const entry = { controller, foreground, promise: Promise.resolve<Buffer>(Buffer.alloc(0)) };
+      entry.promise = this.fetchWithRetry(index, controller.signal).finally(() => {
+        if (this.pending.get(index) === entry) this.pending.delete(index);
+      });
+      pending = entry;
       this.pending.set(index, pending);
     }
-    return pending;
+    if (foreground) pending.foreground = true;
+    return pending.promise;
   }
   /** Serves `index` and keeps the following chunks loading in the background. */
-  async read(index: number): Promise<Buffer> {
+  async read(index: number, reader = this.defaultReader): Promise<Buffer> {
     this.position = index;
-    for (let ahead = 1; ahead <= READ_AHEAD; ahead++) {
+    this.readers.set(reader, index);
+    // Consume only a matching continuation window; unrelated probes retain theirs.
+    for (const position of this.completedPositions)
+      if (index >= position && index <= position + READ_AHEAD)
+        this.completedPositions.delete(position);
+    this.cancelUnusedReadAhead();
+    // Reader-owned requests remain cancellable when their last reader goes away.
+    const result = await this.chunk(index, false);
+    for (let ahead = 1; this.readers.get(reader) === index && ahead <= READ_AHEAD; ahead++) {
       const next = index + ahead;
       if (this.length !== undefined && next * CHUNK_SIZE < this.length)
-        this.chunk(next).catch(() => {});
+        this.chunk(next, false).catch(() => {});
     }
-    return this.chunk(index);
+    return result;
   }
-  private async fetchWithRetry(index: number): Promise<Buffer> {
+  releaseReader(reader: symbol, completed = false): void {
+    const position = this.readers.get(reader);
+    if (completed && position !== undefined) {
+      this.completedPositions.delete(position);
+      this.completedPositions.add(position);
+      // Retain bounded head/tail windows without accumulating every past range.
+      while (this.completedPositions.size > 2)
+        this.completedPositions.delete(this.completedPositions.values().next().value!);
+    }
+    this.readers.delete(reader);
+    this.cancelUnusedReadAhead();
+  }
+  private cancelUnusedReadAhead(): void {
+    for (const [key, task] of this.pending) {
+      const needed =
+        [...this.completedPositions].some(
+          (position) => key > position && key <= position + READ_AHEAD,
+        ) || [...this.readers.values()].some((index) => key >= index && key <= index + READ_AHEAD);
+      if (!task.foreground && !needed) {
+        task.controller.abort();
+        this.pending.delete(key);
+      }
+    }
+  }
+  private async fetchWithRetry(index: number, signal: AbortSignal): Promise<Buffer> {
     try {
-      return await this.fetchChunk(index);
+      return await this.fetchChunk(index, signal);
     } catch (error) {
-      if (this.controller.signal.aborted || !(error instanceof TypeError)) throw error;
+      if (this.controller.signal.aborted || signal.aborted || !(error instanceof TypeError))
+        throw error;
       // fetch() rejects with TypeError on transient network failures; retry once.
-      return this.fetchChunk(index);
+      return this.fetchChunk(index, signal);
     }
   }
   private async renew(): Promise<void> {
@@ -81,9 +130,13 @@ export class AudioStream {
       });
     return this.refreshing;
   }
-  private async fetchChunk(index: number): Promise<Buffer> {
+  private async fetchChunk(index: number, requestSignal: AbortSignal): Promise<Buffer> {
     const start = index * CHUNK_SIZE;
-    const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(20000)]);
+    const signal = AbortSignal.any([
+      this.controller.signal,
+      requestSignal,
+      AbortSignal.timeout(20000),
+    ]);
     let response: Response | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
       const endpoint = new URL(this.spec.url);
@@ -134,7 +187,8 @@ export class AudioStream {
     const bytes = Buffer.from(await response.arrayBuffer());
     if (bytes.byteLength !== Math.min(CHUNK_SIZE, total - start))
       throw new Error('音频传输中断，数据不完整，请重新播放');
-    if (!this.controller.signal.aborted) this.keep(index, bytes);
+    signal.throwIfAborted();
+    this.keep(index, bytes);
     return bytes;
   }
   private keep(index: number, bytes: Buffer): void {
@@ -220,9 +274,12 @@ export class StreamServer {
       return;
     }
     let position = start;
+    const reader = Symbol('http reader');
+    response.once('close', () => stream.releaseReader(reader, response.writableFinished));
     while (position <= end && !response.destroyed) {
       const index = Math.floor(position / CHUNK_SIZE);
-      const bytes = await stream.read(index);
+      const bytes = await stream.read(index, reader);
+      if (response.destroyed) break;
       const offset = position - index * CHUNK_SIZE;
       const slice = bytes.subarray(offset, Math.min(bytes.byteLength, offset + end - position + 1));
       position += slice.byteLength;
@@ -243,30 +300,53 @@ export class StreamServer {
   }
 }
 
-/** One next-track stream prepared ahead of time; any newer request invalidates older work. */
+/** Bounded nearby-track tasks; playback can adopt an unfinished task. */
 export class PrefetchSlot {
-  private revision = 0;
-  private target: string | null = null;
-  private ready: { at: number; stream: AudioStream } | null = null;
-  begin(target: string | null): number {
-    this.ready?.stream.close();
-    this.ready = null;
-    this.target = target;
-    return ++this.revision;
+  private readonly tasks = new Map<
+    string,
+    { at: number; promise: Promise<AudioStream>; controller: AbortController }
+  >();
+  private discard(target: string): void {
+    const task = this.tasks.get(target);
+    this.tasks.delete(target);
+    task?.controller.abort();
+    if (task)
+      void task.promise.then(
+        (stream) => stream.close(),
+        () => {},
+      );
   }
-  finish(revision: number, stream: AudioStream): void {
-    if (revision === this.revision && this.target) this.ready = { at: Date.now(), stream };
-    else stream.close();
+  clear(): void {
+    for (const target of this.tasks.keys()) this.discard(target);
   }
-  /** Consumption also invalidates unfinished work, so late results cannot repopulate the slot. */
-  take(target: string): AudioStream | null {
-    const ready = this.ready;
-    const matches = this.target === target;
-    this.ready = null;
-    this.target = null;
-    this.revision++;
-    if (ready && matches && Date.now() - ready.at <= PREFETCH_MAX_AGE) return ready.stream;
-    ready?.stream.close();
-    return null;
+  prepare(target: string, open: (signal: AbortSignal) => Promise<AudioStream>): Promise<void> {
+    const existing = this.tasks.get(target);
+    if (existing && Date.now() - existing.at <= PREFETCH_MAX_AGE) {
+      this.tasks.delete(target);
+      this.tasks.set(target, existing);
+      return existing.promise.then(() => {});
+    }
+    this.discard(target);
+    while (this.tasks.size >= 2) this.discard(this.tasks.keys().next().value!);
+    const controller = new AbortController();
+    const task = { at: Date.now(), promise: open(controller.signal), controller };
+    this.tasks.set(target, task);
+    return task.promise.then(
+      () => {},
+      (error) => {
+        if (this.tasks.get(target) === task) this.tasks.delete(target);
+        throw error;
+      },
+    );
+  }
+  take(target: string): Promise<AudioStream> | null {
+    const task = this.tasks.get(target);
+    if (!task) return null;
+    if (Date.now() - task.at > PREFETCH_MAX_AGE) {
+      this.discard(target);
+      return null;
+    }
+    this.tasks.delete(target);
+    return task.promise;
   }
 }

@@ -1,4 +1,5 @@
 import type { OnlineAccounts } from '@main/online/accounts.js';
+import { SeekQueue } from '@main/online/seek.js';
 import { AudioStream, PrefetchSlot, StreamServer } from '@main/online/stream.js';
 import { cacheCover } from '@main/online/artwork.js';
 import type { OnlineTrack, OnlineQuality, OnlineAudioDetails } from '@shared/music-catalog.js';
@@ -81,15 +82,26 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   let currentStream: { identity: string; url: string } | null = null;
   let loadingSession = 0;
   const identity = (track: OnlineTrack) => `online://${track.provider}/${track.id}`;
-  const openStream = async (track: OnlineTrack, quality: OnlineQuality) => {
+  const openStream = async (track: OnlineTrack, quality: OnlineQuality, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
     const credentials = await accounts.catalogCredentials(track.provider);
-    const resolve = () => resolveAudio(track, quality, credentials);
-    return new AudioStream(await resolve(), resolve).open();
+    signal?.throwIfAborted();
+    const resolve = () => resolveAudio(track, quality, credentials, signal);
+    const stream = new AudioStream(await resolve(), resolve, signal);
+    try {
+      return await stream.open();
+    } catch (error) {
+      stream.close();
+      throw error;
+    }
   };
   const releaseCurrent = () => {
     streams.release(currentStream?.url);
     currentStream = null;
   };
+  const seeks = new SeekQueue(
+    (position, session) => core.invoke('audio.seek', { position, session }) as Promise<number>,
+  );
   const superseded = '音频加载请求已被替代';
   // Loads fail before any audio is heard; the main process sees every such failure, including
   // online source resolution that never reaches the native player.
@@ -117,8 +129,8 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       throw error;
     }
   };
-  const coverFile = async (url: string): Promise<string | null> => {
-    const result = await cacheCover(data, url, false).catch(() => null);
+  const coverFile = async (url: string, cacheOnly = false): Promise<string | null> => {
+    const result = await cacheCover(data, url, cacheOnly).catch(() => null);
     return result && 'path' in result ? join(data, result.path) : null;
   };
   const allowed = new Set<string>(LOCAL_METHODS);
@@ -130,9 +142,10 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   };
   ipcMain.handle('online:prefetch', async (event, track: OnlineTrack | null, quality: unknown) => {
     sender(event);
-    const revision = prefetched.begin(track ? `${identity(track)}:${String(quality)}` : null);
-    if (!track) return;
-    prefetched.finish(revision, await openStream(track, quality as OnlineQuality));
+    if (!track) return prefetched.clear();
+    await prefetched.prepare(`${identity(track)}:${String(quality)}`, (signal) =>
+      openStream(track, quality as OnlineQuality, signal),
+    );
   });
   ipcMain.handle('online:cover', (event, url: unknown, cacheOnly: unknown) => {
     sender(event);
@@ -149,20 +162,17 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     }
     if (method === 'audio.beginLoad') {
       loadingSession = (await core.invoke(method, args)) as number;
+      seeks.setSession(loadingSession);
       return loadingSession;
     }
+    if (method === 'audio.seek')
+      return seeks.request(args['position'] as number, args['session'] as number);
     if (method === 'audio.stop' || method === 'audio.load' || method === 'audio.play') {
       // Loopback stream addresses are issued only by audio.online below.
       if (typeof args['path'] === 'string' && args['path'].includes('://'))
         throw new Error('Invalid local audio path');
-      try {
-        return await recordingLoadFailure(args, String(args['path']), () =>
-          core.invoke(method, args),
-        );
-      } finally {
-        // The native player no longer reads the previous online stream.
-        releaseCurrent();
-      }
+      if (method === 'audio.stop' || args['session'] === loadingSession) releaseCurrent();
+      return recordingLoadFailure(args, String(args['path']), () => core.invoke(method, args));
     }
     if (method === 'audio.details') {
       const track = args['track'] as OnlineTrack;
@@ -193,11 +203,23 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     const session = args['session'];
     const key = identity(track);
     if (session !== loadingSession || !session) throw new Error('音频加载请求已被替代');
-    const cover = track.cover ? coverFile(track.cover) : Promise.resolve(null);
+    const artwork = { path: track.cover ? await coverFile(track.cover, true) : null };
+    const cover =
+      artwork.path || !track.cover
+        ? Promise.resolve(artwork.path)
+        : coverFile(track.cover).then((path) => {
+            artwork.path = path;
+            return path;
+          });
     const cached = args['preserveState'] === true ? null : prefetched.take(`${key}:${quality}`);
+    let usingPrefetchedStream = cached !== null;
     let stream: AudioStream;
     try {
-      stream = cached ?? (await openStream(track, quality));
+      stream = await (cached?.catch((error: unknown) => {
+        usingPrefetchedStream = false;
+        if (session !== loadingSession) throw error;
+        return openStream(track, quality);
+      }) ?? openStream(track, quality));
     } catch (error) {
       if (session !== loadingSession) throw new Error('音频加载请求已被替代', { cause: error });
       throw error;
@@ -223,18 +245,24 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       autoplay = snapshot.status === 'playing';
     }
     const metadata = args['metadata'] as Record<string, unknown> | undefined;
-    const coverPath = await cover;
-    const play = (url: string) =>
-      core.invoke(autoplay ? 'audio.play' : 'audio.load', {
+    let loadedCoverPath: string | null = null;
+    const play = (url: string) => {
+      if (session !== loadingSession) throw new Error(superseded);
+      // Resolution and opening succeeded. Only now abandon the old decoder's input;
+      // same-session quality changes still need it until their replacement has loaded.
+      if (args['preserveState'] !== true) releaseCurrent();
+      loadedCoverPath = artwork.path;
+      return core.invoke(autoplay ? 'audio.play' : 'audio.load', {
         path: url,
         quality: streams.stream(url)!.quality,
         position,
         identity: key,
         duration: track.duration,
-        metadata: metadata && { ...metadata, cover_path: coverPath },
+        metadata: metadata && { ...metadata, cover_path: loadedCoverPath },
         session,
         history: args['history'],
       });
+    };
     let url = streams.register(stream);
     let snapshot: unknown;
     try {
@@ -242,7 +270,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     } catch (error) {
       streams.release(url);
       // A prefetched address may have expired; resolve once more before reporting failure.
-      if (!cached || session !== loadingSession) throw error;
+      if (!usingPrefetchedStream || session !== loadingSession) throw error;
       url = streams.register(await openStream(track, quality));
       try {
         snapshot = await play(url);
@@ -253,6 +281,22 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     }
     releaseCurrent();
     currentStream = { identity: key, url };
+    void cover
+      .then(async (path) => {
+        if (
+          !path ||
+          path === loadedCoverPath ||
+          !metadata ||
+          session !== loadingSession ||
+          currentStream?.url !== url
+        )
+          return;
+        await core.invoke('audio.metadata', {
+          session,
+          metadata: { ...metadata, cover_path: path },
+        });
+      })
+      .catch(console.error);
     return snapshot;
   };
   ipcMain.handle('local:dialog', async (event, options: FileDialogOptions = {}) => {
@@ -307,6 +351,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       watcher?.close();
       await restart;
       await core.close();
+      prefetched.clear();
       await streams.close();
     },
   };

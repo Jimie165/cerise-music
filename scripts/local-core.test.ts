@@ -551,6 +551,19 @@ await test('online audio streams from the loopback proxy with seek and stream de
   });
   assert.equal(loaded.path, identity);
   assert.equal(loaded.quality, '无损 · FLAC');
+  await invoke('audio.metadata', { session, metadata: { title: '延迟封面' } });
+  await assert.rejects(
+    invoke('audio.metadata', { metadata: { title: '缺少会话' } }),
+    /INVALID_INPUT/,
+  );
+  await assert.rejects(
+    invoke('audio.metadata', {
+      session: Number(session) + 1,
+      metadata: { title: '旧歌曲' },
+    }),
+    /STALE_SESSION/,
+  );
+  assert.equal((await invoke<{ path: string }>('audio.snapshot')).path, identity);
   assert.ok((await invoke<number>('audio.seek', { position: 3.5 })) >= 3.5);
   await invoke('audio.stop');
   await assert.rejects(

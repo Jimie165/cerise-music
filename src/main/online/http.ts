@@ -24,7 +24,9 @@ export async function request(endpoint: string, init: RequestInit = {}): Promise
   const response = await fetch(endpoint, {
     ...init,
     headers,
-    signal: init.signal ?? AbortSignal.timeout(18000),
+    signal: init.signal
+      ? AbortSignal.any([init.signal, AbortSignal.timeout(18000)])
+      : AbortSignal.timeout(18000),
   });
   if (!response.ok) throw new Error(`平台请求失败（HTTP ${response.status}）`);
   return response;

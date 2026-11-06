@@ -462,6 +462,18 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
     // Session-level controls name the session they target; a stale one must not touch newer audio.
     if (args.contains("session") && args.at("session").get<std::uint64_t>() != session_)
         throw Error("STALE_SESSION", "Playback session has changed");
+    if (method == "audio.metadata") {
+        if (!args.contains("session"))
+            throw Error("INVALID_INPUT", "Metadata update requires a playback session");
+        if (systemMedia_) {
+            try {
+                systemMedia_->metadata(args.at("metadata"));
+            } catch (const std::exception& error) {
+                emit_("smtc:error", {{"message", error.what()}});
+            }
+        }
+        return nullptr;
+    }
     if (method == "audio.pause") {
         playing_.store(false);
         state_ = "paused";

@@ -521,6 +521,234 @@ await test('audio stream refreshes expired URLs and serves arbitrary ranges over
   server.release(url);
   assert.equal((await loopback(url)).status, 404);
 });
+await test('seeking cancels obsolete read-ahead and fetches the target before new read-ahead', async (t) => {
+  const size = 512 * 1024;
+  const requests: number[] = [];
+  const signals = new Map<number, AbortSignal>();
+  t.mock.method(globalThis, 'fetch', (_url: unknown, init: RequestInit) => {
+    const range = new Headers(init.headers).get('Range')!;
+    const index = Number(/^bytes=(\d+)-/.exec(range)![1]) / size;
+    requests.push(index);
+    const signal = init.signal!;
+    signals.set(index, signal);
+    if (index === 1 || index === 2) {
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+    }
+    return Promise.resolve(
+      new Response(Buffer.alloc(size), {
+        status: 206,
+        headers: { 'Content-Range': `bytes ${index * size}-${(index + 1) * size - 1}/${size * 8}` },
+      }),
+    );
+  });
+  const spec = { url: 'https://test/audio', referer: '' };
+  const stream = await new streamModule.AudioStream(spec, () => Promise.resolve(spec)).open();
+  t.after(() => stream.close());
+  await stream.read(0);
+  await stream.read(5);
+  assert.equal(signals.get(1)?.aborted, true);
+  assert.equal(signals.get(2)?.aborted, true);
+  assert.deepEqual(requests, [0, 1, 2, 5, 6, 7]);
+  assert.equal((await stream.read(5)).length, size);
+  assert.equal(requests.filter((index) => index === 5).length, 1);
+});
+await test('concurrent range readers keep independent read-ahead windows and release only their own', async (t) => {
+  const size = 512 * 1024;
+  const signals = new Map<number, AbortSignal>();
+  t.mock.method(globalThis, 'fetch', (_url: unknown, init: RequestInit) => {
+    const index = Number(/^bytes=(\d+)-/.exec(new Headers(init.headers).get('Range')!)![1]) / size;
+    const signal = init.signal!;
+    signals.set(index, signal);
+    if ([1, 2, 6, 7].includes(index)) {
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+    }
+    return Promise.resolve(
+      new Response(Buffer.alloc(size), {
+        status: 206,
+        headers: {
+          'Content-Range': `bytes ${index * size}-${(index + 1) * size - 1}/${size * 10}`,
+        },
+      }),
+    );
+  });
+  const spec = { url: 'https://test/audio', referer: '' };
+  const stream = await new streamModule.AudioStream(spec, () => Promise.resolve(spec)).open();
+  t.after(() => stream.close());
+  const head = Symbol('head');
+  const tail = Symbol('tail');
+  await Promise.all([stream.read(0, head), stream.read(5, tail)]);
+  for (const index of [1, 2, 6, 7]) assert.equal(signals.get(index)?.aborted, false);
+  stream.releaseReader(tail);
+  for (const index of [6, 7]) assert.equal(signals.get(index)?.aborted, true);
+  for (const index of [1, 2]) assert.equal(signals.get(index)?.aborted, false);
+  stream.releaseReader(head);
+  for (const index of [1, 2]) assert.equal(signals.get(index)?.aborted, true);
+});
+await test('tail probes preserve completed head read-ahead until the next bounded head read', async (t) => {
+  const size = 524288;
+  const headNext = Promise.withResolvers<Response>();
+  const signals = new Map<number, AbortSignal>();
+  const requests: number[] = [];
+  const response = (index: number) =>
+    new Response(Buffer.alloc(size), {
+      status: 206,
+      headers: { 'Content-Range': `bytes ${index * size}-${(index + 1) * size - 1}/${size * 10}` },
+    });
+  t.mock.method(globalThis, 'fetch', (_url: unknown, init: RequestInit) => {
+    const index = Number(/^bytes=(\d+)-/.exec(new Headers(init.headers).get('Range')!)![1]) / size;
+    requests.push(index);
+    signals.set(index, init.signal!);
+    return index === 1 ? headNext.promise : Promise.resolve(response(index));
+  });
+  const spec = { url: 'https://test/audio', referer: '' };
+  const stream = await new streamModule.AudioStream(spec, () => Promise.resolve(spec)).open();
+  t.after(() => stream.close());
+  const head = Symbol('head');
+  await stream.read(0, head);
+  stream.releaseReader(head, true);
+  const tail = Symbol('tail');
+  await stream.read(8, tail);
+  stream.releaseReader(tail, true);
+  assert.equal(signals.get(1)?.aborted, false);
+  const following = stream.read(1, Symbol('continuation'));
+  headNext.resolve(response(1));
+  assert.equal((await following).length, size);
+  assert.equal(signals.get(1)?.aborted, false);
+  assert.equal(requests.filter((index) => index === 1).length, 1);
+});
+await test('closing the last reader aborts a foreground download but preserves shared readers', async (t) => {
+  const signals = new Map<number, AbortSignal>();
+  t.mock.method(globalThis, 'fetch', (_url: unknown, init: RequestInit) => {
+    const start = Number(/^bytes=(\d+)-/.exec(new Headers(init.headers).get('Range')!)![1]);
+    if (start === 0)
+      return Promise.resolve(
+        new Response(Buffer.alloc(524288), {
+          status: 206,
+          headers: { 'Content-Range': 'bytes 0-524287/4194304' },
+        }),
+      );
+    const signal = init.signal!;
+    signals.set(start, signal);
+    return new Promise<Response>((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+    });
+  });
+  const spec = { url: 'https://test/audio', referer: '' };
+  const stream = await new streamModule.AudioStream(spec, () => Promise.resolve(spec)).open();
+  t.after(() => stream.close());
+  const a = Symbol('a'),
+    b = Symbol('b');
+  const first = stream.read(5, a);
+  const second = stream.read(5, b);
+  const failures = Promise.all([
+    assert.rejects(first, /aborted/),
+    assert.rejects(second, /aborted/),
+  ]);
+  stream.releaseReader(a);
+  assert.equal(signals.get(5 * 524288)?.aborted, false);
+  stream.releaseReader(b);
+  assert.equal(signals.get(5 * 524288)?.aborted, true);
+  await failures;
+});
+await test('prefetch eviction and clearing abort unfinished downloads without cancelling adopted work', async (t) => {
+  const signals: AbortSignal[] = [];
+  t.mock.method(globalThis, 'fetch', (_url: unknown, init: RequestInit) => {
+    const signal = init.signal!;
+    signals.push(signal);
+    return new Promise<Response>((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+    });
+  });
+  const slot = new streamModule.PrefetchSlot();
+  const spec = { url: 'https://test/audio', referer: '' };
+  const open = (signal: AbortSignal) =>
+    new streamModule.AudioStream(spec, () => Promise.resolve(spec), signal).open();
+  const jobs = ['a', 'b', 'c'].map((id) => slot.prepare(id, open));
+  const done = Promise.allSettled(jobs);
+  assert.equal(signals[0]?.aborted, true);
+  assert.equal(signals[1]?.aborted, false);
+  slot.clear();
+  assert.ok(signals.every((signal) => signal.aborted));
+  await done;
+  let adoptedSignal: AbortSignal | undefined;
+  const deferred = Promise.withResolvers<StreamModule.AudioStream>();
+  const ready = slot.prepare('adopted', (signal) => {
+    adoptedSignal = signal;
+    return deferred.promise;
+  });
+  const adopted = slot.take('adopted');
+  slot.clear();
+  assert.equal(adoptedSignal?.aborted, false);
+  const stream = new streamModule.AudioStream(spec, () => Promise.resolve(spec));
+  deferred.resolve(stream);
+  assert.equal(await adopted, stream);
+  await ready;
+  stream.close();
+});
+await test('audio resolution cancellation stops quality fallback for all providers', async (t) => {
+  for (const provider of ['qq', 'netease', 'kugou'] as const) {
+    const controller = new AbortController();
+    let requests = 0;
+    t.mock.method(globalThis, 'fetch', (_url: unknown, init: RequestInit) => {
+      requests++;
+      const signal = init.signal!;
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+    });
+    const track = {
+      provider,
+      id: provider === 'kugou' ? '1234567890abcdef1234567890abcdef' : '123',
+    } as OnlineTrack;
+    const resolving = audioModule.resolveAudio(
+      track,
+      'hires',
+      { cookie: '', user_id: '', device_id: '', nickname: '' },
+      controller.signal,
+    );
+    controller.abort();
+    await assert.rejects(resolving);
+    assert.equal(requests, 1);
+    t.mock.restoreAll();
+  }
+});
+await test('consecutive bounded HTTP ranges reuse unfinished read-ahead', async (t) => {
+  const size = 524288;
+  const next = Promise.withResolvers<Response>();
+  const signals: AbortSignal[] = [];
+  let requests = 0;
+  const response = (index: number) =>
+    new Response(Buffer.alloc(size), {
+      status: 206,
+      headers: { 'Content-Range': `bytes ${index * size}-${(index + 1) * size - 1}/${size * 3}` },
+    });
+  t.mock.method(globalThis, 'fetch', (_url: unknown, init: RequestInit) => {
+    const index = Number(/^bytes=(\d+)-/.exec(new Headers(init.headers).get('Range')!)![1]) / size;
+    if (index === 1) {
+      requests++;
+      signals.push(init.signal!);
+      return next.promise;
+    }
+    return Promise.resolve(response(index));
+  });
+  const spec = { url: 'https://test/audio', referer: '' };
+  const stream = await new streamModule.AudioStream(spec, () => Promise.resolve(spec)).open();
+  const server = await streamModule.StreamServer.start();
+  t.after(() => server.close());
+  const url = server.register(stream);
+  assert.equal((await loopback(url, `bytes=0-${size - 1}`)).status, 206);
+  assert.equal(signals[0]?.aborted, false);
+  const following = loopback(url, `bytes=${size}-${size * 2 - 1}`);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  next.resolve(response(1));
+  assert.equal((await following).body.length, size);
+  assert.equal(requests, 1);
+  assert.equal(signals[0]?.aborted, false);
+});
 await test('audio stream rejects truncated or resized resources', async (t) => {
   t.mock.method(globalThis, 'fetch', () =>
     Promise.resolve(
@@ -536,22 +764,92 @@ await test('audio stream rejects truncated or resized resources', async (t) => {
     /不完整/,
   );
 });
-await test('prefetched streams are consumed once and discarded after invalidation', () => {
-  const stream = () =>
-    new streamModule.AudioStream({ url: 'https://test/a', referer: '' }, () =>
-      Promise.resolve({ url: 'https://test/a', referer: '' }),
-    );
+await test('unfinished prefetch transfers to playback once and invalidated work closes', async () => {
+  const spec = { url: 'https://test/a', referer: '' };
+  const stream = new streamModule.AudioStream(spec, () => Promise.resolve(spec));
   const slot = new streamModule.PrefetchSlot();
-  const old = slot.begin('song:high');
-  const current = slot.begin('song:hires');
-  slot.finish(old, stream());
+  const deferred = Promise.withResolvers<StreamModule.AudioStream>();
+  let opens = 0;
+  const open = () => {
+    opens++;
+    return deferred.promise;
+  };
+  const prepare = slot.prepare('song:high', open);
+  const duplicate = slot.prepare('song:high', open);
+  const taken = slot.take('song:high');
   assert.equal(slot.take('song:high'), null);
-  const revision = slot.begin('song:high');
-  slot.finish(revision, stream());
-  assert.ok(slot.take('song:high'));
+  deferred.resolve(stream);
+  assert.equal(await taken, stream);
+  await Promise.all([prepare, duplicate]);
+  assert.equal(opens, 1);
+  let closed = false;
+  stream.close = () => {
+    closed = true;
+  };
+  const other = slot.prepare('song:hires', () => Promise.resolve(stream));
   assert.equal(slot.take('song:high'), null);
-  slot.finish(current, stream());
-  assert.equal(slot.take('song:hires'), null);
+  slot.clear();
+  await other;
+  assert.equal(closed, true);
+});
+await test('nearby cache is bounded and evicts the least recently used task', async () => {
+  const slot = new streamModule.PrefetchSlot();
+  const closed: number[] = [];
+  const open = (id: number) => () => {
+    const spec = { url: 'https://test/audio', referer: '' };
+    const stream = new streamModule.AudioStream(spec, () => Promise.resolve(spec));
+    stream.close = () => {
+      closed.push(id);
+    };
+    return Promise.resolve(stream);
+  };
+  await slot.prepare('next', open(1));
+  await slot.prepare('previous', open(2));
+  await slot.prepare('next', open(99));
+  await slot.prepare('new', open(3));
+  assert.deepEqual(closed, [2]);
+  assert.equal(slot.take('previous'), null);
+  const adopted = await slot.take('next');
+  assert.ok(adopted);
+  slot.clear();
+  await Promise.resolve();
+  assert.deepEqual(closed, [2, 3]);
+  adopted.close();
+  assert.deepEqual(closed, [2, 3, 1]);
+});
+await test('seeks coalesce within a session', async () => {
+  const { SeekQueue } = await import('@main/online/seek.js');
+  const first = Promise.withResolvers<number>();
+  const calls: number[] = [];
+  const queue = new SeekQueue((position) => {
+    calls.push(position);
+    return calls.length === 1 ? first.promise : Promise.resolve(position);
+  });
+  const results = [queue.request(10, 1), queue.request(20, 1), queue.request(30, 1)];
+  first.resolve(10);
+  assert.deepEqual(await Promise.all(results), [10, 30, 30]);
+  assert.deepEqual(calls, [10, 30]);
+});
+await test('new session rejects obsolete seeks and proceeds without waiting for old native response', async () => {
+  const { SeekQueue } = await import('@main/online/seek.js');
+  const old = Promise.withResolvers<number>();
+  const calls: number[][] = [];
+  const queue = new SeekQueue((position, session) => {
+    calls.push([position, session]);
+    return session === 1 ? old.promise : Promise.resolve(position);
+  });
+  const first = assert.rejects(queue.request(10, 1), /STALE_SESSION/);
+  const waiting = assert.rejects(queue.request(20, 1), /STALE_SESSION/);
+  queue.setSession(2);
+  assert.equal(await queue.request(40, 2), 40);
+  await Promise.all([first, waiting]);
+  await assert.rejects(queue.request(30, 1), /STALE_SESSION/);
+  old.resolve(10);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [
+    [10, 1],
+    [40, 2],
+  ]);
 });
 await test('cover sources only accept platform CDNs and pick their referer', () => {
   const qq = artworkModule.coverSource('//y.gtimg.cn/cover.jpg');
