@@ -31,6 +31,7 @@ async function loadLocal(
     snapshot = await invokeLocal('audio.online', {
       session,
       track: song.online,
+      autoSwitchSource: useOnlineMusicSettings.getState().autoSwitchSource,
       quality: useOnlineMusicSettings.getState().qualityFor(path),
       metadata: song,
       autoplay,

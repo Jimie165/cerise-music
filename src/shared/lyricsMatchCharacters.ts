@@ -14,7 +14,7 @@ const oldForms =
 
 function characterMap(from: string, to: string): ReadonlyMap<string, string> {
   const targets = Array.from(to);
-  return new Map(Array.from(from, (char, index) => [char, targets[index]]));
+  return new Map(Array.from(from, (char, index) => [char, targets[index]!]));
 }
 
 const toSimplified = characterMap(traditional, simplified);

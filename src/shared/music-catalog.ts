@@ -17,6 +17,8 @@ export interface OnlineTrack {
 }
 
 export interface OnlineAudioDetails {
+  source_provider: MusicProvider;
+  source_path: string;
   size: number;
   duration: number;
   bitrate: number;

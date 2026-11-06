@@ -15,8 +15,14 @@ import { deflateSync } from 'node:zlib';
 import type * as Lyrics from '@main/online/lyrics.js';
 import type * as Http from '@main/online/http.js';
 import type * as Platforms from '@main/online/platforms.js';
+import type * as Fallback from '@main/online/fallback.js';
 registerHooks({
   resolve(specifier, context, next) {
+    if (specifier.startsWith('@shared/'))
+      return {
+        url: pathToFileURL(resolve('src/shared', specifier.slice(8).replace(/\.js$/, '.ts'))).href,
+        shortCircuit: true,
+      };
     if (specifier.startsWith('@main/'))
       return {
         url: pathToFileURL(resolve('src/main', specifier.slice(6).replace(/\.js$/, '.ts'))).href,
@@ -33,6 +39,244 @@ const platforms = (await import(
   pathToFileURL(resolve('src/main/online/platforms.ts')).href
 )) as typeof Platforms;
 const reply = (data: unknown): Promise<Response> => Promise.resolve(Response.json(data));
+const fallback = (await import(
+  pathToFileURL(resolve('src/main/online/fallback.ts')).href
+)) as typeof Fallback;
+const fallbackTrack: OnlineTrack = {
+  provider: 'netease',
+  id: 'original',
+  media_id: '',
+  album_id: '',
+  title: 'Song',
+  artist: 'Artist',
+  album: 'Album',
+  duration: 200,
+  cover: '',
+};
+
+await test('fallback matches recording conservatively and deduplicates candidates', () => {
+  const same = { ...fallbackTrack, provider: 'qq' as const, id: 'same' };
+  assert.deepEqual(
+    fallback.fallbackCandidates(fallbackTrack, [
+      { ...same, id: 'live', title: 'Song (Live)' },
+      { ...same, id: 'cover', artist: 'Other' },
+      { ...same, id: 'long', duration: 210 },
+      { ...same, id: 'unknown', duration: 0 },
+      fallbackTrack,
+      same,
+      same,
+    ]),
+    [same],
+  );
+});
+
+await test('QQ CJK artist aliases match the same Netease recording without accepting other performers', () => {
+  const original = {
+    ...fallbackTrack,
+    provider: 'qq' as const,
+    id: '002JX5MK2mbFHY',
+    title: '君こそ僕の世界だった',
+    artist: '爱美 (愛美)',
+    artists: [{ id: '000ZV5p63eAQ1W', name: '爱美 (愛美)' }],
+    duration: 257,
+  };
+  const candidate = {
+    ...original,
+    provider: 'netease' as const,
+    id: '2032473510',
+    artist: '愛美',
+    artists: [{ id: '725478', name: '愛美' }],
+    duration: 257.805,
+  };
+  assert.deepEqual(fallback.fallbackCandidates(original, [candidate]), [candidate]);
+  assert.deepEqual(fallback.fallbackCandidates(candidate, [original]), [original]);
+  assert.deepEqual(
+    fallback.fallbackCandidates(original, [
+      { ...candidate, title: `${candidate.title} (Live)` },
+      { ...candidate, artists: [{ id: 'other', name: '其他歌手' }] },
+      { ...candidate, artists: [...candidate.artists, { id: 'other', name: '其他歌手' }] },
+    ]),
+    [],
+  );
+});
+
+await test('fallback folds script variants, ignores soundtrack descriptions, and ranks metadata agreement', () => {
+  const original = {
+    ...fallbackTrack,
+    title: '夢の聲',
+    artist: '前島亜美',
+    album: '專輯',
+    duration: 260,
+  };
+  const exact = {
+    ...original,
+    provider: 'qq' as const,
+    id: 'exact',
+    title: '梦の声',
+    artist: '前島亜美 (まえしまあみ)',
+  };
+  const offset = { ...exact, id: 'offset', duration: 265 };
+  const soundtrack = { ...exact, id: 'soundtrack', title: '梦の声（动画片尾曲）', album: 'Other' };
+  assert.deepEqual(fallback.fallbackCandidates(original, [soundtrack, offset, exact]), [
+    exact,
+    soundtrack,
+    offset,
+  ]);
+  for (const version of [
+    'Live',
+    'Instrumental',
+    'Remix',
+    'Cover',
+    'TV Size',
+    'Remastered',
+    'Acoustic',
+    'Radio Edit',
+    'Sped Up',
+  ]) {
+    assert.deepEqual(
+      fallback.fallbackCandidates(original, [{ ...exact, title: `${exact.title} (${version})` }]),
+      [],
+    );
+  }
+  assert.deepEqual(fallback.fallbackCandidates(original, [{ ...exact, duration: 271 }]), []);
+  assert.deepEqual(
+    fallback.fallbackCandidates({ ...original, duration: 30 }, [{ ...exact, duration: 34 }]),
+    [],
+  );
+});
+
+await test('title-only retry finds a recording when the combined artist query misses it', async () => {
+  const keywords: string[] = [];
+  const candidate = { ...fallbackTrack, provider: 'qq' as const, id: 'candidate' };
+  assert.equal(
+    await fallback.loadWithFallback(fallbackTrack, {
+      enabled: true,
+      check: () => {},
+      providers: () => Promise.resolve(['qq']),
+      search: (_provider, keyword) => {
+        keywords.push(keyword);
+        return Promise.resolve(keyword === fallbackTrack.title ? [candidate] : []);
+      },
+      load: (track) =>
+        track === candidate
+          ? Promise.resolve('played')
+          : Promise.reject(new Error('AUDIO_UNAVAILABLE: original')),
+    }),
+    'played',
+  );
+  assert.deepEqual(keywords, ['Song Artist', 'Song']);
+});
+
+await test('fallback explains when no other platform is logged in', async () => {
+  await assert.rejects(
+    fallback.loadWithFallback(fallbackTrack, {
+      enabled: true,
+      check: () => {},
+      providers: () => Promise.resolve(['netease']),
+      search: () => Promise.resolve([]),
+      load: () => Promise.reject(new Error('AUDIO_UNAVAILABLE: original')),
+    }),
+    /没有其他已登录且可用的平台/,
+  );
+});
+
+await test('fallback respects switch, original success, and non-source errors', async () => {
+  let searches = 0;
+  const sourceError = new Error('AUDIO_UNAVAILABLE: unavailable');
+  const options = {
+    enabled: false,
+    check: () => {},
+    providers: () => Promise.resolve(['qq' as const]),
+    search: () => {
+      searches++;
+      return Promise.resolve([]);
+    },
+    load: () => Promise.reject(sourceError),
+  };
+  await assert.rejects(fallback.loadWithFallback(fallbackTrack, options), sourceError);
+  const outputError = new Error('Output unavailable');
+  await assert.rejects(
+    fallback.loadWithFallback(fallbackTrack, {
+      ...options,
+      enabled: true,
+      load: () => Promise.reject(outputError),
+    }),
+    outputError,
+  );
+  assert.equal(
+    await fallback.loadWithFallback(fallbackTrack, {
+      ...options,
+      enabled: true,
+      load: () => Promise.resolve('original'),
+    }),
+    'original',
+  );
+  assert.equal(searches, 0);
+});
+
+await test('fallback tries other providers and stops on first playable recording', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const attempts: string[] = [];
+  const result = await fallback.loadWithFallback(fallbackTrack, {
+    enabled: true,
+    check: () => {},
+    providers: () => Promise.resolve(['netease', 'qq', 'kugou']),
+    search: (provider) => Promise.resolve([{ ...fallbackTrack, provider, id: provider }]),
+    load: (track) => {
+      attempts.push(track.provider);
+      return track.provider === 'kugou'
+        ? Promise.resolve('played')
+        : Promise.reject(new Error('AUDIO_UNAVAILABLE: unavailable'));
+    },
+  });
+  assert.equal(result, 'played');
+  assert.deepEqual(attempts, ['netease', 'qq', 'kugou']);
+});
+
+await test('fallback preserves original failure after all candidates fail', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const originalError = new Error('AUDIO_UNAVAILABLE: original');
+  await assert.rejects(
+    fallback.loadWithFallback(fallbackTrack, {
+      enabled: true,
+      check: () => {},
+      providers: () => Promise.resolve(['qq', 'kugou']),
+      search: (provider) =>
+        provider === 'qq' ? Promise.reject(new Error('offline')) : Promise.resolve([]),
+      load: () => Promise.reject(originalError),
+    }),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.cause === originalError &&
+      error.message.includes('QQ 音乐：搜索失败') &&
+      error.message.includes('酷狗音乐：未找到匹配版本'),
+  );
+});
+
+await test('switching tracks while searching prevents a stale candidate load', async () => {
+  let stale = false;
+  let attempts = 0;
+  const superseded = new Error('superseded');
+  await assert.rejects(
+    fallback.loadWithFallback(fallbackTrack, {
+      enabled: true,
+      check: () => {
+        if (stale) throw superseded;
+      },
+      providers: () => Promise.resolve(['qq']),
+      search: () => {
+        stale = true;
+        return Promise.resolve([{ ...fallbackTrack, provider: 'qq' }]);
+      },
+      load: () => {
+        attempts++;
+        return Promise.reject(new Error('DECODE: invalid'));
+      },
+    }),
+    superseded,
+  );
+  assert.equal(attempts, 1);
+});
 const textReply = (data: string, init?: ResponseInit): Promise<Response> =>
   Promise.resolve(new Response(data, init));
 const candidate = {
@@ -170,6 +414,56 @@ await test('incomplete Netease account responses are not treated as expired sess
 const catalogModule = (await import(
   pathToFileURL(resolve('src/main/online/catalog.ts')).href
 )) as typeof CatalogModule;
+await test('cancelled QQ search never requests the legacy endpoint', async (t) => {
+  const controller = new AbortController();
+  const reason = new Error('cancelled search');
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', () => {
+    requests++;
+    controller.abort(reason);
+    return Promise.reject(reason);
+  });
+  await assert.rejects(
+    catalogModule.catalog(
+      'search',
+      'qq',
+      'Song',
+      1,
+      { cookie: '', user_id: '', nickname: '', device_id: 'device' },
+      controller.signal,
+    ),
+    reason,
+  );
+  assert.equal(requests, 1);
+});
+
+await test('QQ legacy search receives cancellation after modern search fails', async (t) => {
+  const controller = new AbortController();
+  const reason = new Error('cancelled legacy search');
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', (_input: unknown, init?: RequestInit) => {
+    requests++;
+    if (requests === 1) return Promise.reject(new Error('modern endpoint failed'));
+    assert.ok(init?.signal);
+    return new Promise<Response>((_resolve, reject) => {
+      init.signal!.addEventListener('abort', () => reject(reason), { once: true });
+      controller.abort(reason);
+    });
+  });
+  await assert.rejects(
+    catalogModule.catalog(
+      'search',
+      'qq',
+      'Song',
+      1,
+      { cookie: '', user_id: '', nickname: '', device_id: 'device' },
+      controller.signal,
+    ),
+    reason,
+  );
+  assert.equal(requests, 2);
+});
+
 await test('catalog searches send requests and normalize results for all three providers', async (t) => {
   const c = { cookie: '', user_id: '', nickname: '', device_id: 'device' };
   t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
@@ -474,6 +768,95 @@ await test('QQ skips a 404 high-quality URL and reports the readable bitrate', a
   assert.equal(spec.url, 'https://stream.test/available.mp3');
   assert.equal(spec.quality, 'MP3 · 128 kbps');
 });
+await test(
+  'opened streams remain cancellable during pending native reads until adoption',
+  { timeout: 1000 },
+  async (t) => {
+    for (const prefetched of [false, true]) {
+      const reason = new Error('native load cancelled');
+      let pendingSignal: AbortSignal | undefined;
+      t.mock.method(globalThis, 'fetch', (_input: unknown, init?: RequestInit) => {
+        const range = new Headers(init?.headers).get('Range');
+        if (range === 'bytes=0-524287')
+          return Promise.resolve(
+            new Response(new Uint8Array(524288), {
+              status: 206,
+              headers: { 'Content-Range': 'bytes 0-524287/1048576' },
+            }),
+          );
+        pendingSignal = init!.signal!;
+        return new Promise<Response>((_resolve, reject) => {
+          pendingSignal!.addEventListener('abort', () => reject(reason), { once: true });
+        });
+      });
+      const loading = new AbortController();
+      const spec = { url: 'https://test/audio', referer: '' };
+      const open = (signal: AbortSignal) =>
+        new streamModule.AudioStream(spec, () => Promise.resolve(spec), signal).open();
+      let stream: StreamModule.AudioStream;
+      if (prefetched) {
+        const slot = new streamModule.PrefetchSlot();
+        await slot.prepare('track', open);
+        stream = await slot.take('track', loading.signal)!;
+      } else stream = await open(loading.signal);
+      // Opening the first range is complete, but the native decoder is still reading.
+      const read = stream.chunk(1);
+      const cancelled = assert.rejects(read, reason);
+      assert.equal(pendingSignal?.aborted, false);
+      loading.abort();
+      assert.equal(pendingSignal?.aborted, true);
+      await cancelled;
+      stream.close();
+    }
+  },
+);
+
+await test('decoder-owned streams survive cancellation of the next load, including URL refresh', async (t) => {
+  for (const prefetched of [false, true]) {
+    let expired = false;
+    let refreshSignal: AbortSignal | undefined;
+    const bytes = Buffer.alloc(512 * 1024 * 2, 42);
+    t.mock.method(globalThis, 'fetch', (input: unknown, init?: RequestInit) => {
+      init?.signal?.throwIfAborted();
+      if (expired && String(input).endsWith('/original'))
+        return Promise.resolve(new Response(null, { status: 403 }));
+      const start = Number(/^bytes=(\d+)-/.exec(new Headers(init?.headers).get('Range')!)![1]);
+      const end = Math.min(start + 512 * 1024, bytes.length);
+      return Promise.resolve(
+        new Response(new Uint8Array(bytes.subarray(start, end)), {
+          status: 206,
+          headers: { 'Content-Range': `bytes ${start}-${end - 1}/${bytes.length}` },
+        }),
+      );
+    });
+    const loading = new AbortController();
+    const open = (signal: AbortSignal) =>
+      new streamModule.AudioStream(
+        { url: 'https://test/original', referer: '' },
+        (signal) => {
+          signal.throwIfAborted();
+          refreshSignal = signal;
+          return Promise.resolve({ url: 'https://test/refreshed', referer: '' });
+        },
+        signal,
+      ).open();
+    let stream: StreamModule.AudioStream;
+    if (prefetched) {
+      const slot = new streamModule.PrefetchSlot();
+      await slot.prepare('track', open);
+      stream = await slot.take('track', loading.signal)!;
+    } else stream = await open(loading.signal);
+    stream.adopt();
+    loading.abort();
+    expired = true;
+    // Reading an uncached chunk proves cancellation did not just leave cached bytes readable.
+    assert.deepEqual(await stream.chunk(1), bytes.subarray(512 * 1024));
+    assert.equal(refreshSignal?.aborted, false);
+    stream.close();
+    assert.equal(refreshSignal?.aborted, true);
+  }
+});
+
 await test('audio stream refreshes expired URLs and serves arbitrary ranges over loopback', async (t) => {
   const listenerWarnings: Error[] = [];
   const onWarning = (warning: Error) => {
@@ -689,6 +1072,29 @@ await test('prefetch eviction and clearing abort unfinished downloads without ca
   await ready;
   stream.close();
 });
+await test('cancelling a playback load aborts its adopted unfinished prefetch', async (t) => {
+  let requestSignal: AbortSignal | undefined;
+  t.mock.method(globalThis, 'fetch', (_url: unknown, init: RequestInit) => {
+    requestSignal = init.signal!;
+    return new Promise<Response>((_resolve, reject) => {
+      requestSignal!.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+    });
+  });
+  const slot = new streamModule.PrefetchSlot();
+  const spec = { url: 'https://test/audio', referer: '' };
+  const ready = slot.prepare('track', (signal) =>
+    new streamModule.AudioStream(spec, () => Promise.resolve(spec), signal).open(),
+  );
+  const controller = new AbortController();
+  const adopted = slot.take('track', controller.signal)!;
+  const failures = Promise.allSettled([ready, adopted]);
+  slot.clear();
+  assert.equal(requestSignal?.aborted, false);
+  controller.abort();
+  assert.equal(requestSignal?.aborted, true);
+  assert.ok((await failures).every((result) => result.status === 'rejected'));
+});
+
 await test('audio resolution cancellation stops quality fallback for all providers', async (t) => {
   for (const provider of ['qq', 'netease', 'kugou'] as const) {
     const controller = new AbortController();

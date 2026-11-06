@@ -22,6 +22,8 @@ const qualityOptions: { value: OnlineQuality; label: string }[] = [
 
 export default function OnlineMusicSection() {
   const enabled = useOnlineMusicSettings((state) => state.enabled);
+  const autoSwitchSource = useOnlineMusicSettings((state) => state.autoSwitchSource);
+  const setAutoSwitchSource = useOnlineMusicSettings((state) => state.setAutoSwitchSource);
   const setEnabled = useOnlineMusicSettings((state) => state.setEnabled);
   const quality = useOnlineMusicSettings((state) => state.quality);
   const setQuality = useOnlineMusicSettings((state) => state.setQuality);
@@ -68,6 +70,16 @@ export default function OnlineMusicSection() {
       </SettingsRow>
       {enabled && (
         <>
+          <SettingsRow
+            label="自动切换音源"
+            description="开始播放失败时，尝试其他已登录平台的同版本歌曲"
+          >
+            <SettingsSwitch
+              label="自动切换音源"
+              checked={autoSwitchSource}
+              onChange={setAutoSwitchSource}
+            />
+          </SettingsRow>
           <SettingsRow label="默认音质" description="单曲可在歌曲信息中单独设置音质">
             <SettingsPopup
               label="默认音质"

@@ -4,6 +4,8 @@ import { AudioStream, PrefetchSlot, StreamServer } from '@main/online/stream.js'
 import { cacheCover } from '@main/online/artwork.js';
 import type { OnlineTrack, OnlineQuality, OnlineAudioDetails } from '@shared/music-catalog.js';
 import { resolveAudio } from '@main/online/audio.js';
+import { catalog } from '@main/online/catalog.js';
+import { loadWithFallback } from '@main/online/fallback.js';
 import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron';
 import { watch } from 'node:fs';
 import type { FSWatcher } from 'node:fs';
@@ -79,17 +81,19 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   const streams = await StreamServer.start();
   const prefetched = new PrefetchSlot();
   // The loopback address the native player currently reads; released once playback moves on.
-  let currentStream: { identity: string; url: string } | null = null;
+  let currentStream: { identity: string; url: string; source: OnlineTrack } | null = null;
   let loadingSession = 0;
+  let fallbackSearch = new AbortController();
   const identity = (track: OnlineTrack) => `online://${track.provider}/${track.id}`;
   const openStream = async (track: OnlineTrack, quality: OnlineQuality, signal?: AbortSignal) => {
     signal?.throwIfAborted();
     const credentials = await accounts.catalogCredentials(track.provider);
     signal?.throwIfAborted();
-    const resolve = () => resolveAudio(track, quality, credentials, signal);
+    const resolve = (requestSignal?: AbortSignal) =>
+      resolveAudio(track, quality, credentials, requestSignal);
     let stream: AudioStream | undefined;
     try {
-      stream = new AudioStream(await resolve(), resolve, signal);
+      stream = new AudioStream(await resolve(signal), resolve, signal);
       return await stream.open();
     } catch (error) {
       stream?.close();
@@ -164,6 +168,8 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
         throw new Error('Choose this file using the file dialog first');
     }
     if (method === 'audio.beginLoad') {
+      fallbackSearch.abort();
+      fallbackSearch = new AbortController();
       loadingSession = (await core.invoke(method, args)) as number;
       seeks.setSession(loadingSession);
       return loadingSession;
@@ -171,6 +177,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     if (method === 'audio.seek')
       return seeks.request(args['position'] as number, args['session'] as number);
     if (method === 'audio.stop' || method === 'audio.load' || method === 'audio.play') {
+      if (method === 'audio.stop') fallbackSearch.abort();
       // Loopback stream addresses are issued only by audio.online below.
       if (typeof args['path'] === 'string' && args['path'].includes('://'))
         throw new Error('Invalid local audio path');
@@ -179,13 +186,15 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     }
     if (method === 'audio.details') {
       const track = args['track'] as OnlineTrack;
-      const current = currentStream?.identity === identity(track) ? currentStream.url : null;
+      const current = currentStream?.identity === identity(track) ? currentStream : null;
       const url =
-        current ?? streams.register(await openStream(track, args['quality'] as OnlineQuality));
+        current?.url ?? streams.register(await openStream(track, args['quality'] as OnlineQuality));
       try {
         const info = (await core.invoke('stream.details', { url })) as OnlineAudioDetails;
         return {
           ...info,
+          source_provider: current?.source.provider ?? track.provider,
+          source_path: identity(current?.source ?? track),
           size: info.size || streams.stream(url)!.size,
           duration: info.duration || track.duration,
           quality: streams.stream(url)!.quality,
@@ -197,15 +206,49 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     }
     if (method === 'audio.online') {
       const track = args['track'] as OnlineTrack;
-      return recordingLoadFailure(args, identity(track), () => loadOnline(track, args));
+      const signal = fallbackSearch.signal;
+      const source =
+        args['preserveState'] === true && currentStream?.identity === identity(track)
+          ? currentStream.source
+          : track;
+      return recordingLoadFailure(args, identity(track), () =>
+        loadWithFallback(track, {
+          enabled: args['autoSwitchSource'] === true && args['preserveState'] !== true,
+          check: () => {
+            if (args['session'] !== loadingSession || signal.aborted) throw new Error(superseded);
+          },
+          providers: async () =>
+            (await accounts.accounts())
+              .filter((account) => account.connected && !account.expired)
+              .map((account) => account.provider),
+          search: async (provider, keyword) => {
+            const result = await catalog(
+              'search',
+              provider,
+              keyword.slice(0, 500),
+              1,
+              await accounts.catalogCredentials(provider),
+              signal,
+            );
+            return (result as { items: OnlineTrack[] }).items;
+          },
+          load: (candidate) =>
+            loadOnline(track, args, candidate === track ? source : candidate, signal),
+        }),
+      );
     }
     return core.invoke(method as LocalMethod, args);
   });
-  const loadOnline = async (track: OnlineTrack, args: Record<string, unknown>) => {
+  const loadOnline = async (
+    track: OnlineTrack,
+    args: Record<string, unknown>,
+    source = track,
+    signal?: AbortSignal,
+  ) => {
     const quality = args['quality'] as OnlineQuality;
     const session = args['session'];
     const key = identity(track);
-    if (session !== loadingSession || !session) throw new Error('音频加载请求已被替代');
+    if (session !== loadingSession || !session || signal?.aborted) throw new Error(superseded);
     const artwork = { path: track.cover ? await coverFile(track.cover, true) : null };
     const cover =
       artwork.path || !track.cover
@@ -214,20 +257,24 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
             artwork.path = path;
             return path;
           });
-    const cached = args['preserveState'] === true ? null : prefetched.take(`${key}:${quality}`);
+    const cached =
+      args['preserveState'] === true || source !== track
+        ? null
+        : prefetched.take(`${key}:${quality}`, signal);
     let usingPrefetchedStream = cached !== null;
     let stream: AudioStream;
     try {
       stream = await (cached?.catch((error: unknown) => {
         usingPrefetchedStream = false;
-        if (session !== loadingSession) throw error;
-        return openStream(track, quality);
-      }) ?? openStream(track, quality));
+        if (session !== loadingSession || signal?.aborted) throw error;
+        return openStream(source, quality, signal);
+      }) ?? openStream(source, quality, signal));
     } catch (error) {
-      if (session !== loadingSession) throw new Error('音频加载请求已被替代', { cause: error });
+      if (session !== loadingSession || signal?.aborted)
+        throw new Error(superseded, { cause: error });
       throw error;
     }
-    if (session !== loadingSession) {
+    if (session !== loadingSession || signal?.aborted) {
       stream.close();
       throw new Error('音频加载请求已被替代');
     }
@@ -249,22 +296,24 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     }
     const metadata = args['metadata'] as Record<string, unknown> | undefined;
     let loadedCoverPath: string | null = null;
-    const play = (url: string) => {
-      if (session !== loadingSession) throw new Error(superseded);
-      // Resolution and opening succeeded. Only now abandon the old decoder's input;
-      // same-session quality changes still need it until their replacement has loaded.
-      if (args['preserveState'] !== true) releaseCurrent();
+    const play = async (url: string) => {
+      if (session !== loadingSession || signal?.aborted) throw new Error(superseded);
       loadedCoverPath = artwork.path;
-      return core.invoke(autoplay ? 'audio.play' : 'audio.load', {
+      // Keep cancellation bound while the native decoder is still opening the input.
+      // The previous stream remains alive until the switch and history settlement finish.
+      const snapshot = await core.invoke(autoplay ? 'audio.play' : 'audio.load', {
         path: url,
         quality: streams.stream(url)!.quality,
         position,
         identity: key,
-        duration: track.duration,
+        duration: source.duration,
         metadata: metadata && { ...metadata, cover_path: loadedCoverPath },
         session,
         history: args['history'],
       });
+      if (session !== loadingSession || signal?.aborted) throw new Error(superseded);
+      streams.stream(url)!.adopt();
+      return snapshot;
     };
     let url = streams.register(stream);
     let snapshot: unknown;
@@ -273,8 +322,8 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     } catch (error) {
       streams.release(url);
       // A prefetched address may have expired; resolve once more before reporting failure.
-      if (!usingPrefetchedStream || session !== loadingSession) throw error;
-      url = streams.register(await openStream(track, quality));
+      if (!usingPrefetchedStream || session !== loadingSession || signal?.aborted) throw error;
+      url = streams.register(await openStream(source, quality, signal));
       try {
         snapshot = await play(url);
       } catch (retryError) {
@@ -283,7 +332,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       }
     }
     releaseCurrent();
-    currentStream = { identity: key, url };
+    currentStream = { identity: key, url, source };
     void cover
       .then(async (path) => {
         if (

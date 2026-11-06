@@ -4,6 +4,8 @@ import type { MusicProvider, OnlineQuality } from '@/features/online-music/types
 
 interface OnlineMusicSettings {
   enabled: boolean;
+  autoSwitchSource: boolean;
+  setAutoSwitchSource: (enabled: boolean) => void;
   provider: MusicProvider;
   quality: OnlineQuality;
   trackQualities: Record<string, OnlineQuality>;
@@ -18,6 +20,8 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
   persist(
     (set, get) => ({
       enabled: false,
+      autoSwitchSource: false,
+      setAutoSwitchSource: (autoSwitchSource) => set({ autoSwitchSource }),
       provider: 'netease',
       quality: 'high',
       trackQualities: {},
@@ -35,8 +39,9 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
     }),
     {
       name: 'online-music-settings',
-      partialize: ({ enabled, provider, quality, trackQualities }) => ({
+      partialize: ({ enabled, autoSwitchSource, provider, quality, trackQualities }) => ({
         enabled,
+        autoSwitchSource,
         provider,
         quality,
         trackQualities,

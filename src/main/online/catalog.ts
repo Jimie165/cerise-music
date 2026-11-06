@@ -217,9 +217,12 @@ async function qqGet(
   c: Credentials,
   endpoint: string,
   params: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<Json> {
+  signal?.throwIfAborted();
   const v = await json(url(endpoint, { ...params, format: 'json', loginUin: c.user_id }), {
     headers: { Referer: 'https://y.qq.com/', Cookie: c.cookie },
+    signal: signal ?? null,
   });
   if (f(v, 'code') !== 0) throw new Error(`QQ 歌单读取失败（${str(f(v, 'code'))}）`);
   return v;
@@ -320,6 +323,7 @@ export async function catalog(
   value: string,
   page: number,
   c: Credentials,
+  signal?: AbortSignal,
 ): Promise<CatalogResults[keyof CatalogResults]> {
   if (
     !Number.isInteger(page) ||
@@ -332,16 +336,16 @@ export async function catalog(
   const search = method === 'search' || method === 'searchArtists' || method === 'searchAlbums';
   if (method !== 'playlists' && !value.trim()) throw new Error('请输入有效查询条件');
   const offset = (page - 1) * 30;
-  const ne = (path: string, data: Record<string, Json>) => neRequest(c, path, data);
+  const ne = (path: string, data: Record<string, Json>) => neRequest(c, path, data, signal);
   const qq = (module: string, action: string, param: Json, mobile = false) =>
-    qqRequest(c, module, action, param, mobile);
+    qqRequest(c, module, action, param, mobile, signal);
   const kg = async (
     path: string,
     router: string,
     params: Record<string, string>,
     body?: Json,
   ): Promise<Json> => {
-    const v = await kugou(c, path, params, body, false, router);
+    const v = await kugou(c, path, params, body, false, router, signal);
     if (f(v, 'status') === 0 || num(v, 'error_code') !== 0)
       throw new Error(`酷狗请求失败（${str(f(v, 'error_code'))}）`);
     return v;
@@ -383,12 +387,18 @@ export async function catalog(
           kind !== 0,
         );
       } catch (error) {
+        signal?.throwIfAborted();
         if (kind !== 0) throw error;
-        const legacy = await qqGet(c, 'https://c.y.qq.com/soso/fcgi-bin/client_search_cp', {
-          w: value,
-          p: String(page),
-          n: '30',
-        });
+        const legacy = await qqGet(
+          c,
+          'https://c.y.qq.com/soso/fcgi-bin/client_search_cp',
+          {
+            w: value,
+            p: String(page),
+            n: '30',
+          },
+          signal,
+        );
         v = {
           body: {
             song: {

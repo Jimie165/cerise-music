@@ -29,13 +29,27 @@ export class AudioStream {
     { promise: Promise<Buffer>; controller: AbortController; foreground: boolean }
   >();
   private readonly controller = new AbortController();
-  private readonly refresh: () => Promise<OnlineStream>;
-  constructor(spec: OnlineStream, refresh: () => Promise<OnlineStream>, signal?: AbortSignal) {
+  private readonly refresh: (signal: AbortSignal) => Promise<OnlineStream>;
+  private detachLoadCancellation: (() => void) | undefined;
+  constructor(
+    spec: OnlineStream,
+    refresh: (signal: AbortSignal) => Promise<OnlineStream>,
+    signal?: AbortSignal,
+  ) {
     signal?.throwIfAborted();
     this.spec = spec;
     this.refresh = refresh;
     this.quality = spec.quality ?? '';
-    signal?.addEventListener('abort', () => this.close(), { once: true });
+    if (signal) {
+      const cancel = () => this.close();
+      signal.addEventListener('abort', cancel, { once: true });
+      this.detachLoadCancellation = () => signal.removeEventListener('abort', cancel);
+    }
+  }
+  /** The decoder now owns this stream; future load cancellation must not interrupt it. */
+  adopt(): void {
+    this.detachLoadCancellation?.();
+    this.detachLoadCancellation = undefined;
   }
   get size(): number {
     if (this.length === undefined) throw new Error('音频流尚未打开');
@@ -47,6 +61,7 @@ export class AudioStream {
     return this;
   }
   close(): void {
+    this.adopt();
     this.controller.abort();
     this.chunks.clear();
     this.readers.clear();
@@ -121,7 +136,7 @@ export class AudioStream {
     }
   }
   private async renew(): Promise<void> {
-    this.refreshing ??= this.refresh()
+    this.refreshing ??= this.refresh(this.controller.signal)
       .then((spec) => {
         this.spec = spec;
       })
@@ -339,7 +354,8 @@ export class PrefetchSlot {
       },
     );
   }
-  take(target: string): Promise<AudioStream> | null {
+  take(target: string, signal?: AbortSignal): Promise<AudioStream> | null {
+    signal?.throwIfAborted();
     const task = this.tasks.get(target);
     if (!task) return null;
     if (Date.now() - task.at > PREFETCH_MAX_AGE) {
@@ -347,6 +363,7 @@ export class PrefetchSlot {
       return null;
     }
     this.tasks.delete(target);
+    signal?.addEventListener('abort', () => task.controller.abort(), { once: true });
     return task.promise;
   }
 }

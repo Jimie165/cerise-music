@@ -9,7 +9,7 @@ import type { SongMetadata } from '@/types';
 import CoverImage from '@/components/common/CoverImage';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
-import { musicProviders } from '@/features/online-music/types';
+import { musicProviders, type MusicProvider } from '@/features/online-music/types';
 
 interface InfoDialogProps {
   isOpen: boolean;
@@ -29,15 +29,19 @@ export default function InfoDialog({
   const storeMetadata = usePlayerStore((state) => state.metadata);
   const initialMetadata = song || storeMetadata;
 
-  const [fullMetadata, setFullMetadata] = useState<(SongMetadata & { quality?: string }) | null>(
-    null,
-  );
+  const [fullMetadata, setFullMetadata] = useState<
+    | (SongMetadata & { quality?: string; source_provider?: MusicProvider; source_path?: string })
+    | null
+  >(null);
   const [metadataError, setMetadataError] = useState('');
   const requestedQuality = useOnlineMusicSettings((state) =>
     initialMetadata?.path ? state.qualityFor(initialMetadata.path) : state.quality,
   );
   const playingQuality = usePlayerStore((state) =>
     state.metadata?.path === initialMetadata?.path ? state.audioQuality : null,
+  );
+  const playbackSessionId = usePlayerStore((state) =>
+    state.metadata?.path === initialMetadata?.path ? state.playbackSessionId : 0,
   );
 
   useEffect(() => {
@@ -71,10 +75,14 @@ export default function InfoDialog({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, initialMetadata, requestedQuality, playingQuality, description]);
+  }, [isOpen, initialMetadata, requestedQuality, playingQuality, playbackSessionId, description]);
 
   const displayMeta = fullMetadata?.path === initialMetadata?.path ? fullMetadata : initialMetadata;
   const onlineQuality = fullMetadata?.path === initialMetadata?.path ? fullMetadata?.quality : null;
+  const sourceProvider =
+    fullMetadata?.path === initialMetadata?.path ? fullMetadata?.source_provider : undefined;
+  const sourcePath =
+    fullMetadata?.path === initialMetadata?.path ? fullMetadata?.source_path : undefined;
 
   const formatSize = (bytes?: number): string => {
     if (!bytes) return '未知';
@@ -186,11 +194,8 @@ export default function InfoDialog({
                         来源
                       </div>
                       <div className="text-on-surface select-text">
-                        {
-                          musicProviders.find(
-                            (provider) => provider.id === displayMeta.online?.provider,
-                          )?.name
-                        }
+                        {musicProviders.find((provider) => provider.id === sourceProvider)?.name ??
+                          (metadataError ? '未知' : '正在读取')}
                       </div>
                       <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
                         音质
@@ -239,7 +244,9 @@ export default function InfoDialog({
                     路径
                   </div>
                   <div className="text-on-surface font-mono select-text break-all">
-                    {displayMeta?.path || '未知'}
+                    {displayMeta?.online
+                      ? (sourcePath ?? (metadataError ? '未知' : '正在读取'))
+                      : displayMeta?.path || '未知'}
                   </div>
                 </div>
               </div>

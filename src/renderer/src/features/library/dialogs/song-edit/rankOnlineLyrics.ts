@@ -1,5 +1,5 @@
 import type { OnlineLyricsCandidate } from '@/services/onlineLyricsService';
-import { foldLyricsMatchText } from '@/features/library/dialogs/song-edit/lyricsMatchCharacters';
+import { foldLyricsMatchText } from '@shared/lyricsMatchCharacters';
 
 const normalize = (text: string) =>
   foldLyricsMatchText(text)
