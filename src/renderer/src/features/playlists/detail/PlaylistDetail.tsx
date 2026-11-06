@@ -559,11 +559,11 @@ export default function PlaylistDetail({
 
             {/* Edit Button Overlay */}
             {!isFavorites && entered && isPresent && isActive && (
-              <div className="absolute inset-0 bg-[#333333]/35 opacity-0 group-hover:opacity-100 transition-opacity duration-100 ease-in flex items-center justify-center rounded-[10px]">
+              <div className="cover-reveal absolute inset-0 flex items-center justify-center rounded-[10px] [--cover-reveal-dim:rgb(51_51_51/0.35)] group-hover:[--cover-reveal:1]">
                 <CustomTooltip text="编辑信息" placement="top">
                   <button
                     onClick={() => setIsEditOpen(true)}
-                    className="p-3 rounded-full bg-[#3c3c43]/60 backdrop-blur-xl text-white hover:bg-primary transition-all transform hover:scale-105"
+                    className="p-3 rounded-full opacity-(--cover-reveal) bg-[#787880]/60 backdrop-blur-xl backdrop-saturate-180 text-white hover:bg-[#8e8e95]/70 transition-[background-color,scale] hover:scale-105"
                   >
                     <IoPencil className="text-xl" />
                   </button>

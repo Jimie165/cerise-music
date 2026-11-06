@@ -913,8 +913,46 @@ body {
   );
 }
 
+/*
+ * Cover hover overlays reveal through --cover-reveal instead of their own opacity: a translucent
+ * ancestor would cut the buttons' backdrop blur off from the cover until the fade finished.
+ * Only the dim layer and the blurred buttons themselves fade.
+ */
+@property --cover-reveal {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
+/* Layered, so the hover utilities (group-hover:[--cover-reveal:1]) can override it. */
+@layer components {
+  .cover-reveal {
+    --cover-reveal: 0;
+    transition: --cover-reveal 100ms ease-in;
+  }
+}
+
+.cover-reveal::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--cover-reveal-dim, rgb(51 51 51 / 0.3));
+  opacity: var(--cover-reveal);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @layer components {
+    .cover-reveal {
+      transition: none;
+    }
+  }
+}
+
 .cover-card-button {
-  @apply flex size-7 shrink-0 items-center justify-center rounded-full border-0 bg-[#3c3c43]/60 backdrop-blur-xl backdrop-saturate-180 text-white transition-all duration-150 hover:bg-primary hover:scale-105 active:scale-95;
+  opacity: var(--cover-reveal);
+  @apply flex size-7 shrink-0 items-center justify-center rounded-full border-0 bg-[#787880]/60 backdrop-blur-xl backdrop-saturate-180 text-white transition-[background-color,scale] duration-150 hover:bg-[#8e8e95]/70 hover:scale-105 active:scale-95;
 }
 
 .cover-card-button > svg {

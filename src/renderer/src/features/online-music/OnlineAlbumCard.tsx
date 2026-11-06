@@ -76,7 +76,7 @@ export function OnlineAlbumCover({
       />
       <div className="absolute inset-0 pointer-events-none bg-black/20 opacity-0 group-hover/cover:opacity-100 group-focus-within/cover:opacity-100 transition-opacity" />
       <div
-        className="opacity-0 group-hover/cover:opacity-100 group-focus-within/cover:opacity-100 transition-opacity"
+        className="cover-reveal [--cover-reveal-dim:transparent] group-hover/cover:[--cover-reveal:1] group-focus-within/cover:[--cover-reveal:1]"
         aria-busy={busy}
       >
         <CardPlayButton

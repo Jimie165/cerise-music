@@ -188,7 +188,7 @@ export default function ArtistDetailView({
                   <IoPerson className="text-6xl" />
                 </div>
               )}
-              <div className="absolute inset-0 bg-[#333333]/30 opacity-0 group-hover:opacity-100 transition-opacity duration-100 ease-in flex items-center justify-center">
+              <div className="cover-reveal absolute inset-0 group-hover:[--cover-reveal:1] flex items-center justify-center">
                 <CardPlayButton
                   variant="cover"
                   onClick={(e) => {

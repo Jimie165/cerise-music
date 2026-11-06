@@ -95,7 +95,7 @@ function OnlinePlaylistCard({
             </span>
           </>
         ) : (
-          <div className="absolute inset-0 bg-linear-to-t from-black/40 via-transparent to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none">
+          <div className="cover-reveal absolute inset-0 [--cover-reveal-dim:linear-gradient(to_top,rgb(0_0_0/0.4),transparent)] group-hover:[--cover-reveal:1] group-focus-within:[--cover-reveal:1]">
             {!busy && <CardPlayButton variant="cover" onClick={() => onPlay(playlist)} />}
             {!busy && (
               <MusicContextMenu
