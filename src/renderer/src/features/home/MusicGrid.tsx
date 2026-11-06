@@ -135,7 +135,7 @@ export default function MusicGrid() {
           <VirtualizedGrid
             data={recentHistory}
             itemKey={(_index, item) => item.id}
-            listClassName="grid content-grid-large pt-3 pb-8"
+            listClassName="grid content-grid-large pt-3"
             listStyle={getSparseGridStyle(contentWidth, recentHistory.length, 24, 'large')}
             itemContent={(_index, item) => {
               const isSelected = selectedIds.has(item.id);

@@ -206,7 +206,7 @@ export default function OnlinePlaylistDetail({
         </CustomTooltip>
       </div>
 
-      <section className="page-content-inset pt-16 pb-24">
+      <section className="page-content-inset pt-16">
         <div className="mb-8 flex flex-col gap-6 sm:flex-row sm:items-stretch sm:gap-7">
           <SharedCover
             source={transitionSource}
@@ -302,6 +302,7 @@ export default function OnlinePlaylistDetail({
             enableDelete={false}
             disableSort
             showFavorites
+            footerSpacerClassName="h-0"
             sortControl={{ value: { key: 'manual', order: 'asc' }, onChange: () => {} }}
             onPlay={(song, index, options, orderedSongs) => {
               if (song.path) void play(index, orderedSongs, options);

@@ -62,7 +62,7 @@ export default function PlaylistCardsGrid({
     <VirtualizedGrid
       data={filteredPlaylists}
       itemKey={(_index, playlist) => getMusicItemId(playlist)}
-      listClassName="grid content-grid-cover pb-8"
+      listClassName="grid content-grid-cover"
       listStyle={getSparseGridStyle(mainContentWidth, filteredPlaylists.length, 20, 'cover')}
       itemContent={(_index, pl) => {
         if (pl.id === 'favorites' || pl.id === 'playlist:favorites') {

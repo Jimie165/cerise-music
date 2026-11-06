@@ -525,7 +525,7 @@ function PlatformPanel({
       </AnimatePresence>
 
       <motion.div
-        className="pt-4 pb-20"
+        className="pt-4"
         initial={animateContent && !reducedMotion ? pageMotion.initial : false}
         animate={pageMotion.animate}
         transition={pageMotion.transition}

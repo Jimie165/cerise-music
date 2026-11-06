@@ -29,7 +29,7 @@ export default function PageContainer({
   const { isScrolled, topSentinelRef } = useScrollBlur({ enabled: compactHeader });
 
   return (
-    <div className={clsx('page-content-inset flex flex-col h-full w-full min-h-0 pb-8', className)}>
+    <div className={clsx('page-content-inset flex flex-col h-full w-full min-h-0', className)}>
       {!hideHeader &&
         (compactHeader ? (
           <>

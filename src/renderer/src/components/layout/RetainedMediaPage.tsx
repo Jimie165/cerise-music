@@ -51,7 +51,7 @@ export default function RetainedMediaPage({
         >
           <div className="relative">
             <DetailScrollHeader className="-mb-8" />
-            <div className="pt-6 min-h-full pb-24 transition-colors duration-300">{children}</div>
+            <div className="pt-6 min-h-full transition-colors duration-300">{children}</div>
           </div>
         </ScrollArea>
       </Activity>

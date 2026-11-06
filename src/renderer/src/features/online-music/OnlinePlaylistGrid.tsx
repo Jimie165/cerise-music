@@ -151,7 +151,7 @@ export default function OnlinePlaylistGrid({
     <VirtualizedGrid
       data={playlists}
       itemKey={(_index, playlist) => `${provider}/${playlist.id}`}
-      listClassName="grid content-grid-cover pb-8"
+      listClassName="grid content-grid-cover"
       listStyle={getSparseGridStyle(width, playlists.length, 20, 'cover')}
       itemContent={(_index, playlist) => (
         <OnlinePlaylistCard

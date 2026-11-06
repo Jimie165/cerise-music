@@ -631,7 +631,7 @@ export default function PlaylistDetail({
           <div className="animate-spin rounded-full size-7 border-2 border-on-surface/15 border-t-primary"></div>
         </div>
       ) : (
-        <div className="page-content-inset pb-32 relative z-10">
+        <div className="page-content-inset relative z-10">
           <SortableSongList
             songs={filteredSongs}
             onPlay={(song, index, options) => {

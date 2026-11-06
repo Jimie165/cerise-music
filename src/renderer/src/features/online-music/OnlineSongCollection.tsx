@@ -27,7 +27,7 @@ export default function OnlineSongCollection({
   return (
     <>
       <OnlineCollectionHeader name={name} title={title} />
-      <SongListView {...listProps} enableDelete={false} disableSort footerSpacerClassName="h-4" />
+      <SongListView {...listProps} enableDelete={false} disableSort footerSpacerClassName="h-0" />
       {loading && (
         <p aria-live="polite" className="detail-secondary">
           正在加载…

@@ -8,6 +8,8 @@
 .main-content-query [data-scroll-viewport] > .relative {
   padding-left: var(--navigation-inset, 0px);
   padding-right: var(--queue-inset, 0px);
+  /* Floating player: 16px bottom inset + 56px height + 24px content gap. */
+  padding-bottom: 96px;
   container-type: inline-size;
 }
 

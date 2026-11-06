@@ -370,7 +370,7 @@ export default function ArtistDetailView({
       </div>
 
       {/* Content Area */}
-      <div className="grid flex-1 min-h-[clamp(28rem,60vh,52rem)] pb-20">
+      <div className="grid flex-1 min-h-[clamp(28rem,60vh,52rem)]">
         <AnimatePresence mode="wait" initial={false}>
           {activeTab === 'albums' ? (
             <motion.div
@@ -405,7 +405,6 @@ export default function ArtistDetailView({
                     )}
                   />
                 )}
-                <div className="h-20 w-full" />
               </div>
             </motion.div>
           )}

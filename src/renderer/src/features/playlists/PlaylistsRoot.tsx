@@ -112,7 +112,7 @@ export function PlaylistDetailOverlay({ isVisible }: { isVisible: boolean }) {
             navigationScrollKey={detail.scrollKey}
             navigationActive={isVisible}
           >
-            <div className="min-h-full pb-24">
+            <div className="min-h-full">
               <PlaylistDetail
                 id={detail.id}
                 name={detail.name}

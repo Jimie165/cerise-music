@@ -270,7 +270,7 @@ export default function SearchPage() {
         </div>
       ) : online ? (
         onlineQuery && (
-          <div className="pt-4 pb-12">
+          <div className="pt-4">
             <OnlineSearchResults provider={provider} query={onlineQuery} />
           </div>
         )
@@ -283,7 +283,7 @@ export default function SearchPage() {
           <p className="text-[15px] font-medium">{error}</p>
         </div>
       ) : hasAnyResults ? (
-        <div className="search-results pt-4 pb-12">
+        <div className="search-results pt-4">
           <div className="search-sections">
             {topResults.length > 0 && (
               <section>

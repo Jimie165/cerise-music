@@ -118,7 +118,7 @@ export default function AlbumDetailView({
       />
 
       {/* Song List */}
-      <div className="flex-1 pb-20">
+      <div className="flex-1">
         <SongListView
           songs={album.songs}
           onPlay={onPlay}

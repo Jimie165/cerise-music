@@ -48,7 +48,7 @@ export default function Settings() {
       <ContentBackground>
         <div className="absolute inset-0 bg-surface-container dark:bg-transparent" />
       </ContentBackground>
-      <div className="w-full pb-20">
+      <div className="w-full">
         <div className="@container/settings-tabs mb-7 flex justify-center">
           <div
             role="tablist"

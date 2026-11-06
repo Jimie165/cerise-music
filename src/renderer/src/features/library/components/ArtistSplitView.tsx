@@ -94,9 +94,7 @@ export default function ArtistSplitView({
             paneStates.set(paneKey, { selectedName, listTop: e.currentTarget.scrollTop });
           }}
           className={clsx(
-            isNarrow
-              ? 'pb-28'
-              : 'h-full overflow-y-auto overscroll-contain pr-2 pb-28 scrollbar-hidden',
+            !isNarrow && 'h-full overflow-y-auto overscroll-contain pr-2 pb-24 scrollbar-hidden',
           )}
         >
           {artists.map((artist) => {
