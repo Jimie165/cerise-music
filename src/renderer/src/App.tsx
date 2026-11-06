@@ -380,7 +380,8 @@ function App() {
       />
       {!isFullScreen && <TitleBar />}
       <Toaster
-        position="top-center"
+        position="bottom-center"
+        containerStyle={{ bottom: isFullScreen ? 16 : 96 }}
         toastOptions={{
           style: {
             background: 'var(--md-sys-color-surface-container-high)',
