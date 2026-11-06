@@ -8,3 +8,5 @@ export const interludeNextLineFocusLeadMs = 600;
 export const interludeExitCollapseDelayMs = 250;
 export const nonInterludeNextLineFocusThresholdMs = 600;
 export const nonInterludeNextLineFocusLeadMs = 800;
+/** 动画模式换行最早提前量：慢弹簧需要约 1s 才能在下一行开唱前停稳。 */
+export const tightHandoffLeadMs = 1050;

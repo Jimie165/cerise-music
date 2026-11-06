@@ -1,8 +1,10 @@
 import type { LyricsWord } from '@/types';
+import { tightHandoffLeadMs } from '@/features/player/lyrics/constants';
 
-const targetHandoffLeadMs = 600;
+// 换行点取 max(行尾 - 400ms, 下一行起点 - 1050ms)，行尾填充压缩到该点结束。
+const maxHandoffCutMs = 400;
 const tailMinDurationRatio = 0.5;
-const tailMaxWindowMs = 700;
+const tailMaxWindowMs = 1000;
 const tailMaxChars = 8;
 const tailMinUsefulCutMs = 50;
 
@@ -172,7 +174,10 @@ function getTightHandoffCompressionPlan(
   // 重叠演唱不是换行交接，不能为了另一声部的起点压缩当前长音。
   if (nextLineStartMs < lineEndMs) return null;
 
-  const requiredCutMs = lineEndMs - (nextLineStartMs - targetHandoffLeadMs);
+  const requiredCutMs = Math.min(
+    maxHandoffCutMs,
+    lineEndMs - (nextLineStartMs - tightHandoffLeadMs),
+  );
   if (requiredCutMs <= 0) return null;
 
   const tailIndices = getTightHandoffTailIndices(chars, lineEndMs, requiredCutMs);

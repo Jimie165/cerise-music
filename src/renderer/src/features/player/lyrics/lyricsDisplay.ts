@@ -176,6 +176,7 @@ export function getTtmlLineWindows(
   if (cached) return cached;
 
   const leadMs = timingStrategy?.nextLineFocusLeadMs ?? nonInterludeNextLineFocusLeadMs;
+  const handoffLeadMs = timingStrategy?.nextLineHandoffLeadMs ?? leadMs;
   const compressTail = timingStrategy?.compressTightHandoffTail ?? false;
   const backgroundEndByParentId = new Map<string, number>();
   for (const line of lines) {
@@ -268,7 +269,10 @@ export function getTtmlLineWindows(
         windowEnd = visualEndMs;
       } else {
         const gapMs = Math.max(0, next.start - end);
-        windowEnd = gapMs > nonInterludeNextLineFocusThresholdMs ? next.start - leadMs : end;
+        windowEnd =
+          gapMs > nonInterludeNextLineFocusThresholdMs
+            ? Math.max(end, next.start - handoffLeadMs)
+            : end;
       }
     }
     windowEndMs[i] = windowEnd;
@@ -411,6 +415,7 @@ function getLrcActiveState(
 ): ActiveLyricsState {
   const focusNextLineByVisualEnd = timingStrategy?.focusNextLineByVisualEnd ?? false;
   const leadMs = timingStrategy?.nextLineFocusLeadMs ?? nonInterludeNextLineFocusLeadMs;
+  const handoffLeadMs = timingStrategy?.nextLineHandoffLeadMs ?? leadMs;
   const enableLineLyricsEarlyFocus = timingStrategy?.enableLineLyricsEarlyFocus ?? false;
   const activeLineDisplayIndex =
     findEntryAtOrBefore(timelineIndex.timedLines, currentMs)?.displayIndex ?? -1;
@@ -471,7 +476,7 @@ function getLrcActiveState(
           const gapMs = Math.max(0, nextLineStartMs - lineEndForFocusMs);
           const focusNextLineAtMs =
             gapMs > nonInterludeNextLineFocusThresholdMs
-              ? nextLineStartMs - leadMs
+              ? nextLineStartMs - handoffLeadMs
               : lineEndForFocusMs;
           if (currentMs >= focusNextLineAtMs) {
             return {
@@ -542,6 +547,7 @@ export function buildAnimatedLyricsRenderBoundaries(
   const boundaries = new Set<number>();
   const focusNextLineByVisualEnd = timingStrategy?.focusNextLineByVisualEnd ?? false;
   const leadMs = timingStrategy?.nextLineFocusLeadMs ?? nonInterludeNextLineFocusLeadMs;
+  const handoffLeadMs = timingStrategy?.nextLineHandoffLeadMs ?? leadMs;
   const enableLineLyricsEarlyFocus = timingStrategy?.enableLineLyricsEarlyFocus ?? false;
   const addBoundary = (timeMs: number | null | undefined) => {
     if (typeof timeMs === 'number' && Number.isFinite(timeMs) && timeMs >= 0) {
@@ -588,7 +594,9 @@ export function buildAnimatedLyricsRenderBoundaries(
     if (hasVisualEndMs || typeof naturalLineEndMs !== 'number') return;
     const gapMs = Math.max(0, nextLineStartMs - naturalLineEndMs);
     addBoundary(
-      gapMs > nonInterludeNextLineFocusThresholdMs ? nextLineStartMs - leadMs : naturalLineEndMs,
+      gapMs > nonInterludeNextLineFocusThresholdMs
+        ? Math.max(naturalLineEndMs, nextLineStartMs - handoffLeadMs)
+        : naturalLineEndMs,
     );
   });
 
