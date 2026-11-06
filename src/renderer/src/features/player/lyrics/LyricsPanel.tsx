@@ -221,6 +221,22 @@ export default function LyricsPanel({
     if (isPlaying) pausedScrollRef.current = false;
   }, [isPlaying]);
 
+  useEffect(
+    () =>
+      usePlayerStore.subscribe((state, previous) => {
+        if (!state.isSeeking || previous.isSeeking) return;
+        if (userScrollTimeoutRef.current) {
+          clearTimeout(userScrollTimeoutRef.current);
+          userScrollTimeoutRef.current = null;
+        }
+        pausedScrollRef.current = false;
+        userScrollingRef.current = false;
+        setIsUserScrolling(false);
+        lastAutoScrollIndexRef.current = null;
+      }),
+    [],
+  );
+
   const hasLyrics = status === 'ready' && lines.length > 0;
 
   const enableTightHandoffTailCompression = timingStrategy.compressTightHandoffTail;
@@ -441,7 +457,6 @@ export default function LyricsPanel({
 
   useEffect(() => {
     if (!isOpen || !hasTimestamps || lines.length === 0) return;
-    if (!isPlaying) return;
     if (activeDisplayIndex < 0) {
       autoScroll.cancel();
       lastAutoScrollIndexRef.current = null;
