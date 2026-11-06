@@ -1,3 +1,31 @@
+.search-page {
+  container: search-page / inline-size;
+}
+@container search-page (max-width: 860px) {
+  .search-page [data-compact-page-header] {
+    height: auto;
+    min-height: 44px;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+    padding-block: 6px;
+  }
+  .search-page [data-compact-page-header] > div:nth-child(2),
+  .search-page [data-compact-page-header] > div:last-child:empty {
+    display: none;
+  }
+  .search-page .search-input {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: center;
+    width: min(360px, 100%);
+  }
+  .search-page [data-compact-page-header] > div:last-child {
+    grid-column: 1;
+    grid-row: 2;
+    justify-content: center;
+  }
+}
+
 .search-results {
   container: content-width / inline-size;
   position: relative;

@@ -232,8 +232,9 @@ export default function SearchPage() {
   return (
     <PageContainer
       compactHeader
+      className="search-page"
       headerCenter={
-        <div className="flex h-8 w-[min(360px,50vw)] items-center gap-1.5 rounded-full bg-surface-container-lowest pr-1 pl-2.5 shadow-[0_1px_3px_rgba(0,0,0,0.12),0_0_0_0.5px_rgba(0,0,0,0.06)] dark:bg-white/[0.1] dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.1)] focus-within:outline-2 focus-within:outline-primary">
+        <div className="search-input flex h-8 w-[min(360px,50vw)] items-center gap-1.5 rounded-full bg-surface-container-lowest pr-1 pl-2.5 shadow-[0_1px_3px_rgba(0,0,0,0.12),0_0_0_0.5px_rgba(0,0,0,0.06)] dark:bg-white/[0.1] dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.1)] focus-within:outline-2 focus-within:outline-primary">
           <IoSearch aria-hidden="true" className="shrink-0 text-[15px] text-on-surface-variant" />
           <input
             ref={inputRef}

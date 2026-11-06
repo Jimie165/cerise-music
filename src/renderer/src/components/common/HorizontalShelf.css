@@ -16,7 +16,7 @@
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
   padding: 4px var(--shelf-bleed-end) 12px var(--shelf-bleed);
-  scroll-padding-left: var(--shelf-bleed);
+  scroll-padding-inline: var(--shelf-bleed) var(--shelf-bleed-end);
 }
 .horizontal-shelf-viewport::-webkit-scrollbar {
   display: none;
