@@ -12,6 +12,9 @@ import { registerHooks } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type * as Lyrics from '@main/online/lyrics.js';
 import type * as Http from '@main/online/http.js';
 import type * as Platforms from '@main/online/platforms.js';
@@ -1271,6 +1274,124 @@ await test('cover sources only accept platform CDNs and pick their referer', () 
   );
   assert.throws(() => artworkModule.coverSource('https://y.qq.com.evil.example/x'));
   assert.throws(() => artworkModule.coverSource('file:///x.jpg'));
+});
+await test('QQ artwork uses pmid independently of the navigable album ID', () => {
+  const song = catalogModule.track('qq', {
+    mid: '000sJhK10Lgvkd',
+    album: { mid: '', pmid: '0030lak94GN5Ad_0' },
+  });
+  assert.equal(song.album_id, '');
+  assert.equal(
+    song.cover,
+    'https://y.gtimg.cn/music/photo_new/T002R800x800M0000030lak94GN5Ad_0.jpg',
+  );
+  assert.equal(
+    catalogModule.track('qq', { mid: 'song', album: { mid: 'album' } }).cover,
+    'https://y.gtimg.cn/music/photo_new/T002R800x800M000album.jpg',
+  );
+});
+await test('track refresh resolves exact identities and rejects missing platform metadata', async (t) => {
+  const credentials = { cookie: '', user_id: '', nickname: '', device_id: '' };
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const endpoint = input instanceof Request ? input.url : String(input);
+    if (endpoint.includes('163.com'))
+      return reply({
+        code: 200,
+        songs: [
+          {
+            id: 185790,
+            name: 'New title',
+            al: { id: 1, picUrl: 'https://p3.music.126.net/new.jpg' },
+          },
+        ],
+      });
+    return reply({
+      code: 0,
+      req_0: {
+        code: 0,
+        data: {
+          track_info: {
+            mid: 'song',
+            title: 'QQ title',
+            album: { mid: '', pmid: 'picture' },
+          },
+        },
+      },
+    });
+  });
+  const netease = await catalogModule.refreshTrack({ ...fallbackTrack, id: '185790' }, credentials);
+  assert.equal(netease.title, 'New title');
+  assert.equal(netease.cover, 'https://p3.music.126.net/new.jpg');
+  const qq = await catalogModule.refreshTrack(
+    { ...fallbackTrack, provider: 'qq', id: 'song' },
+    credentials,
+  );
+  assert.equal(qq.cover, 'https://y.gtimg.cn/music/photo_new/T002R800x800M000picture.jpg');
+  await assert.rejects(
+    catalogModule.refreshTrack({ ...fallbackTrack, provider: 'qq', id: 'missing' }, credentials),
+    /有效信息/,
+  );
+  await assert.rejects(
+    catalogModule.refreshTrack({ ...fallbackTrack, id: 'missing' }, credentials),
+    /有效信息/,
+  );
+});
+await test('oversized Netease artwork shrinks to the byte limit and caches by original URL', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'cerise-artwork-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const limit = 5 * 1024 * 1024;
+  const image = Buffer.alloc(limit);
+  image.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const endpoint = new URL(input instanceof Request ? input.url : String(input));
+    requests.push(endpoint.href);
+    if (requests.length === 1)
+      return Promise.resolve(
+        new Response(null, { headers: { 'Content-Length': String(limit + 1) } }),
+      );
+    if (requests.length === 2) return Promise.resolve(new Response(Buffer.alloc(limit + 1)));
+    return Promise.resolve(new Response(image));
+  });
+  const url = 'https://p3.music.126.net/cover.jpg?token=preserved';
+  const result = await artworkModule.cacheCover(directory, url, false);
+  assert.ok('path' in result);
+  assert.deepEqual(await readFile(join(directory, result.path)), image);
+  assert.equal(requests.length, 3);
+  const firstSize = Number(new URL(requests[1]!).searchParams.get('param')!.split('y')[0]);
+  const secondSize = Number(new URL(requests[2]!).searchParams.get('param')!.split('y')[0]);
+  assert.ok(secondSize < firstSize);
+  assert.equal(new URL(requests[2]!).searchParams.get('token'), 'preserved');
+  assert.deepEqual(await artworkModule.cacheCover(directory, url, true), result);
+  assert.equal(requests.length, 3);
+});
+await test('artwork within the limit keeps its original bytes and failed resizing stays retryable', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'cerise-artwork-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const image = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', () => {
+    calls++;
+    if (calls === 1) return Promise.resolve(new Response(image));
+    if (calls === 2)
+      return Promise.resolve(new Response(null, { headers: { 'Content-Length': '6000000' } }));
+    return Promise.resolve(new Response(null, { status: 503 }));
+  });
+  const original = await artworkModule.cacheCover(
+    directory,
+    'https://p3.music.126.net/small.jpg',
+    false,
+  );
+  assert.ok('path' in original);
+  assert.deepEqual(await readFile(join(directory, original.path)), image);
+  assert.equal(calls, 1);
+  assert.deepEqual(
+    await artworkModule.cacheCover(directory, 'https://p3.music.126.net/large.jpg', false),
+    {
+      error: '无法读取封面（HTTP 503）',
+      retryable: true,
+    },
+  );
 });
 await test('playlist pages load in bounded parallel batches without partial results', async () => {
   let active = 0;

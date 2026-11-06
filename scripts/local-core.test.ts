@@ -610,7 +610,13 @@ await test('online favorites and playlist membership survive scans and registrat
     duration: 10,
     cover: '',
   };
-  const song = { ...online, path: 'online://qq/songMid', online };
+  const song = {
+    ...online,
+    path: 'online://qq/songMid',
+    online,
+    lyrics_text: 'saved lyrics',
+    lyrics_offset_ms: 125,
+  };
   const saved = await invoke<Song>('library.registerOnline', { song });
   const again = await invoke<Song>('library.registerOnline', { song });
   assert.equal(saved.id, again.id);
@@ -620,6 +626,28 @@ await test('online favorites and playlist membership survive scans and registrat
   await invoke('library.toggleFavorite', { id: saved.id });
   const playlist = await invoke<{ id: number }>('library.createPlaylist', { name: 'Mixed' });
   await invoke('library.addToPlaylist', { playlistId: playlist.id, songId: saved.id });
+  const fresh = {
+    ...song,
+    title: 'Updated Song',
+    cover_path: 'https://y.gtimg.cn/new.jpg',
+    online: { ...online, title: 'Updated Song', cover: 'https://y.gtimg.cn/new.jpg' },
+  };
+  assert.equal((await invoke<Song>('library.registerOnline', { song: fresh })).title, song.title);
+  const updated = await invoke<Record<string, unknown>>('library.registerOnline', {
+    song: fresh,
+    refresh: true,
+  });
+  assert.equal(updated.id, saved.id);
+  assert.equal(updated.is_favorite, true);
+  assert.equal(updated.title, 'Updated Song');
+  assert.equal(updated.cover_path, fresh.cover_path);
+  assert.equal(updated.lyrics_text, 'saved lyrics');
+  assert.equal(updated.lyrics_offset_ms, 125);
+  assert.deepEqual(updated.online, fresh.online);
+  const refreshedItems = await invoke<Song[]>('library.getPlaylistSongs', { id: playlist.id });
+  assert.equal(refreshedItems.length, 1);
+  assert.equal(refreshedItems[0]?.id, saved.id);
+  assert.equal(refreshedItems[0]?.title, 'Updated Song');
   await invoke('library.scanLibrary');
   await invoke('library.removeFolder', { folder: music });
   await core.close();

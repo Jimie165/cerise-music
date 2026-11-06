@@ -43,6 +43,46 @@ function imageExtension(bytes: Buffer): (typeof EXTENSIONS)[number] | null {
   return null;
 }
 
+async function downloadCover(
+  source: ReturnType<typeof coverSource>,
+): Promise<Buffer | number | OnlineCoverResult> {
+  let response: Response;
+  try {
+    response = await fetch(source.url, {
+      headers: { Referer: source.referer },
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch {
+    return { error: '无法连接封面服务器', retryable: true };
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    return {
+      error: `无法读取封面（HTTP ${response.status}）`,
+      retryable: response.status >= 500 || response.status === 408 || response.status === 429,
+    };
+  }
+  const length = Number(response.headers.get('Content-Length'));
+  if (length > MAX_SIZE) {
+    await response.body?.cancel();
+    return length;
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    if (response.body) {
+      for await (const chunk of response.body) {
+        size += chunk.byteLength;
+        if (size > MAX_SIZE) return size;
+        chunks.push(chunk);
+      }
+    }
+  } catch {
+    return { error: '封面读取中断', retryable: true };
+  }
+  return Buffer.concat(chunks, size);
+}
+
 /**
  * Online artwork is cached under the data directory, so the renderer can read its pixels through
  * cerise-resource (platform CDNs such as QQ and Kugou send no CORS headers) and SMTC gets a file.
@@ -69,33 +109,24 @@ export async function cacheCover(
     }
   }
   if (cacheOnly) return { error: '封面尚未缓存', retryable: true };
-  let response: Response;
-  try {
-    response = await fetch(source.url, {
-      headers: { Referer: source.referer },
-      signal: AbortSignal.timeout(15000),
-    });
-  } catch {
-    return { error: '无法连接封面服务器', retryable: true };
+  let result = await downloadCover(source);
+  // Preserve originals within the byte limit; only oversized Netease images need CDN resizing.
+  const netease =
+    source.url.hostname === 'music.126.net' || source.url.hostname.endsWith('.music.126.net');
+  let size = Math.min(
+    2048,
+    Number(source.url.searchParams.get('param')?.match(/^(\d+)y\d+$/)?.[1]) || 2048,
+  );
+  while (typeof result === 'number' && netease) {
+    source.url.searchParams.set('param', `${size}y${size}`);
+    result = await downloadCover(source);
+    if (size === 1) break;
+    if (typeof result === 'number')
+      size = Math.max(1, Math.floor(size * Math.min(0.9, Math.sqrt(MAX_SIZE / result) * 0.95)));
   }
-  if (!response.ok) {
-    await response.body?.cancel();
-    return {
-      error: `无法读取封面（HTTP ${response.status}）`,
-      retryable: response.status >= 500 || response.status === 408 || response.status === 429,
-    };
-  }
-  if (Number(response.headers.get('Content-Length')) > MAX_SIZE) {
-    await response.body?.cancel();
-    return { error: '封面过大', retryable: false };
-  }
-  let bytes: Buffer;
-  try {
-    bytes = Buffer.from(await response.arrayBuffer());
-  } catch {
-    return { error: '封面读取中断', retryable: true };
-  }
-  if (bytes.byteLength > MAX_SIZE) return { error: '封面过大', retryable: false };
+  if (typeof result === 'number') return { error: '封面过大', retryable: false };
+  if (!Buffer.isBuffer(result)) return result;
+  const bytes = result;
   const extension = imageExtension(bytes);
   if (!extension) return { error: '不支持的封面格式', retryable: false };
   const path = `cache/online-covers/${hash}.${extension}`;

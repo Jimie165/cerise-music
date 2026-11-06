@@ -708,8 +708,20 @@ Json Library::dispatch(std::string_view method, const Json& a, const std::atomic
         const auto identity = "online://" + provider + "/" + onlineId;
         return transaction([&] {
             auto old = songs("SELECT id,path,data,status FROM songs WHERE path=?", {identity});
-            if (!old.empty())
+            if (!old.empty()) {
+                if (a.value("refresh", false)) {
+                    auto updated = old[0];
+                    for (const auto* key : {"title", "artist", "album", "duration", "online",
+                                            "track_number", "disc_number"})
+                        if (item.contains(key))
+                            updated[key] = item[key];
+                    if (updated.value("artwork_path", Json{}).is_null())
+                        updated["cover_path"] = item.value("cover_path", Json{});
+                    save(updated);
+                    return updated;
+                }
                 return old[0];
+            }
             item.erase("id");
             item["path"] = identity;
             item["is_favorite"] = false;

@@ -48,6 +48,7 @@ export function track(provider: MusicProvider, input: Json): OnlineTrack {
     : qq
       ? str(f(album, 'mid')) || str(f(v, 'albummid'))
       : first(v, 'album_id', 'AlbumID', 'albumid');
+  const coverId = qq ? str(f(album, 'pmid')) || albumId : '';
   let title = first(
     v,
     ...(ne
@@ -93,8 +94,8 @@ export function track(provider: MusicProvider, input: Json): OnlineTrack {
     cover: ne
       ? str(f(album, 'picUrl'))
       : qq
-        ? albumId
-          ? `https://y.gtimg.cn/music/photo_new/T002R800x800M000${albumId}.jpg`
+        ? coverId
+          ? `https://y.gtimg.cn/music/photo_new/T002R800x800M000${coverId}.jpg`
           : ''
         : (
             first(v, 'cover', 'img', 'imgurl', 'Image') || str(f(v, 'trans_param', 'union_cover'))
@@ -296,6 +297,37 @@ export async function collectPlaylistPages(
     page += count;
   }
   throw new Error('歌单分页超出支持范围');
+}
+export async function refreshTrack(previous: OnlineTrack, c: Credentials): Promise<OnlineTrack> {
+  const { provider, id } = previous;
+  if (!id || id.length > 160 || !/^[a-zA-Z0-9_:-]+$/.test(id))
+    throw new Error('无效的在线歌曲标识');
+  let result: OnlineTrack | undefined;
+  if (provider === 'netease') {
+    const response = await neRequest(c, '/api/v3/song/detail', {
+      c: JSON.stringify([{ id: Number(id) }]),
+    });
+    result = list(f(response, 'songs'))
+      .map((song) => track(provider, song))
+      .find((song) => song.id === id);
+  } else if (provider === 'qq') {
+    const response = await qqRequest(c, 'music.pf_song_detail_svr', 'get_song_detail_yqq', {
+      song_mid: id,
+    });
+    result = track(provider, response);
+  } else {
+    const response = (await catalog(
+      'search',
+      provider,
+      previous.title,
+      1,
+      c,
+    )) as CatalogResults['search'];
+    result = response.items.find((song) => song.id.toLowerCase() === id.toLowerCase());
+    if (result) result.id = id;
+  }
+  if (!result || result.id !== id || !result.title) throw new Error('平台未返回这首歌曲的有效信息');
+  return result;
 }
 export async function allTracks(
   p: MusicProvider,

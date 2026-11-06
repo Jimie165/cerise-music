@@ -4,7 +4,8 @@ import { AudioStream, PrefetchSlot, StreamServer } from '@main/online/stream.js'
 import { cacheCover } from '@main/online/artwork.js';
 import type { OnlineTrack, OnlineQuality, OnlineAudioDetails } from '@shared/music-catalog.js';
 import { resolveAudio } from '@main/online/audio.js';
-import { catalog } from '@main/online/catalog.js';
+import { catalog, refreshTrack } from '@main/online/catalog.js';
+import { musicProvider } from '@main/online/accounts.js';
 import { loadWithFallback } from '@main/online/fallback.js';
 import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron';
 import { watch } from 'node:fs';
@@ -173,6 +174,25 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       loadingSession = (await core.invoke(method, args)) as number;
       seeks.setSession(loadingSession);
       return loadingSession;
+    }
+    if (method === 'library.refreshOnlineSong') {
+      const previous = args['track'] as OnlineTrack;
+      const provider = musicProvider(previous.provider);
+      const track = await refreshTrack(previous, await accounts.catalogCredentials(provider));
+      return core.invoke('library.registerOnline', {
+        refresh: true,
+        song: {
+          path: identity(track),
+          online: track,
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          duration: track.duration,
+          cover_path: track.cover || null,
+          track_number: track.track_number,
+          disc_number: track.disc_number,
+        },
+      });
     }
     if (method === 'audio.seek')
       return seeks.request(args['position'] as number, args['session'] as number);

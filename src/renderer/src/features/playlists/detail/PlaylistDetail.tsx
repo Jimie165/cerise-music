@@ -2,7 +2,7 @@ import SharedCover from '@/components/common/SharedCover';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useIsPresent } from 'framer-motion';
-import { IoPlay, IoShuffle, IoPencil } from 'react-icons/io5';
+import { IoPlay, IoShuffle, IoPencil, IoRefresh } from 'react-icons/io5';
 import favoritesCover from '@/assets/favorites-cover.svg';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -27,6 +27,7 @@ import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import type { RecentItem, SongMetadata, Playlist } from '@/types';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
+import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 
 interface PlaylistDetailProps {
   id: number | 'favorites';
@@ -87,6 +88,7 @@ export default function PlaylistDetail({
   const entered = useNavigationStore((state) => state.playlistDetailEntered);
   const [songs, setSongs] = useState<SongMetadata[]>(() => songsCache.get(id) ?? []);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [playlistInfo, setPlaylistInfo] = useState<Playlist | null>(null);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [dataRefreshVersion, setDataRefreshVersion] = useState(0);
@@ -206,7 +208,68 @@ export default function PlaylistDetail({
     };
   }, [dataVersion, isVisible, loadData]);
 
+  const incompleteOnlineSongs = useMemo(
+    () => [
+      ...new Map(
+        songs
+          .filter(
+            (song) =>
+              song.online &&
+              (!song.title?.trim() ||
+                !song.artist?.trim() ||
+                !song.album?.trim() ||
+                !(song.duration > 0) ||
+                !song.cover_path),
+          )
+          .map((song) => [song.path, song]),
+      ).values(),
+    ],
+    [songs],
+  );
+
   // Actions
+  const handleRefreshOnlineSongs = async () => {
+    if (refreshing) return;
+    const tracks = incompleteOnlineSongs;
+    refreshFailedOnlineCovers();
+    if (!tracks.length) {
+      toast.success('歌曲信息已完整');
+      return;
+    }
+    setRefreshing(true);
+    const notification = toast.loading(`正在补全 ${tracks.length} 首歌曲的信息…`);
+    let completed = 0;
+    const failures: string[] = [];
+    try {
+      for (let index = 0; index < tracks.length; index += 3) {
+        const results = await Promise.allSettled(
+          tracks.slice(index, index + 3).map(async (song) => {
+            const updated = await libraryService.refreshOnlineSong(song);
+            useLibraryStore.getState().updateSongInQueues(updated);
+          }),
+        );
+        for (const result of results) {
+          if (result.status === 'fulfilled') completed++;
+          else {
+            console.error('Failed to refresh online song', result.reason);
+            failures.push(
+              result.reason instanceof Error ? result.reason.message : String(result.reason),
+            );
+          }
+        }
+      }
+      triggerLibraryUpdate();
+      triggerPlaylistUpdate();
+      if (failures.length)
+        toast.error(`已刷新 ${completed} 首，${failures.length} 首失败：${failures[0]}`, {
+          id: notification,
+        });
+      else toast.success(`已刷新 ${completed} 首歌曲`, { id: notification });
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const buildRecentForSong = (song: SongMetadata): RecentItem => ({
     id: song.path || '',
     type: 'file',
@@ -425,6 +488,19 @@ export default function PlaylistDetail({
       {/* Header Section */}
       <div className="relative w-full z-20 -mt-10">
         <div className="absolute top-12 right-6 z-50 flex items-center gap-1">
+          {incompleteOnlineSongs.length > 0 && (
+            <CustomTooltip text="补全歌曲信息" placement="bottom">
+              <button
+                type="button"
+                aria-label="补全歌曲信息"
+                disabled={loading || refreshing}
+                onClick={() => void handleRefreshOnlineSongs()}
+                className="grid size-8 place-items-center rounded-full text-on-surface-variant hover:bg-menu-hover hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40"
+              >
+                <IoRefresh className={clsx('text-[18px]', refreshing && 'animate-spin')} />
+              </button>
+            </CustomTooltip>
+          )}
           {isSearchOpen && (
             <span
               className="mr-2 whitespace-nowrap text-sm tabular-nums text-on-surface-variant"
