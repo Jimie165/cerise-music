@@ -101,6 +101,7 @@ export default function ArtistSplitView({
             const isActive = !isNarrow && artist.name === selected.name;
             return (
               <button
+                data-history-target={`artist:${artist.name}`}
                 key={artist.name}
                 type="button"
                 aria-current={isActive ? 'true' : undefined}

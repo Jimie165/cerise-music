@@ -27,6 +27,7 @@ export default function SongShelf({
             return (
               <div
                 role="presentation"
+                data-history-target={song.path}
                 data-music-context-target
                 className="shelf-song group"
                 key={`${song.path}:${index}`}

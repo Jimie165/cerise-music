@@ -99,18 +99,21 @@ export default function OnlineSearchResults({
   const artists = useOnlineSearchPage(
     provider,
     query,
+    'artists',
     onlineMusicService.searchArtists,
     ['all', 'top', 'artists'].includes(section),
   );
   const albums = useOnlineSearchPage(
     provider,
     query,
+    'albums',
     onlineMusicService.searchAlbums,
     ['all', 'top', 'albums'].includes(section),
   );
   const tracks = useOnlineSearchPage(
     provider,
     query,
+    'songs',
     onlineMusicService.search,
     ['all', 'top', 'songs'].includes(section),
   );
@@ -191,7 +194,11 @@ export default function OnlineSearchResults({
     </h2>
   );
   const artistCard = (artist: OnlineArtist) => (
-    <article key={artist.id} className="search-artist">
+    <article
+      data-history-target={`${provider}:artist:${artist.id}`}
+      key={artist.id}
+      className="search-artist"
+    >
       <ArtistArtwork artist={artist} provider={provider} />
       <button
         type="button"
@@ -213,6 +220,11 @@ export default function OnlineSearchResults({
       <article
         key={`${result.kind}:${result.item.id}`}
         data-music-context-target
+        data-history-target={
+          result.kind === 'song'
+            ? `online://${provider}/${result.item.id}`
+            : `${provider}:${result.kind}:${result.item.id}`
+        }
         className="search-top-card"
       >
         <div className="search-top-artwork">

@@ -112,6 +112,12 @@ export default function NowPlayingQueue({
   narrowControlsVisible = true,
   onClose,
 }: NowPlayingQueueProps) {
+  useEffect(() => {
+    window.dispatchEvent(new Event('cerise:history-roots'));
+    return () => {
+      window.dispatchEvent(new Event('cerise:history-roots'));
+    };
+  }, [isOpen]);
   const isContent = variant === 'content';
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const virtuosoRef = useRef<VirtuosoHandle | null>(null);
@@ -541,6 +547,7 @@ export default function NowPlayingQueue({
   );
   return (
     <div
+      data-history-root
       className={clsx(
         'h-full min-h-0 flex flex-col bg-transparent relative overflow-hidden',
         isContent && 'px-3',

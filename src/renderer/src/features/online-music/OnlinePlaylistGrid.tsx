@@ -60,6 +60,7 @@ function OnlinePlaylistCard({
   };
   return (
     <div
+      data-history-target={`${provider}:playlist:${playlist.id}`}
       data-music-context-target
       role="presentation"
       onClick={(event) => open(event.currentTarget)}

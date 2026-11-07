@@ -135,9 +135,13 @@ int serve(int argc, char* argv[]) {
                 bool begun = false;
                 Json row = nullptr;
                 int seeks = 0, pauses = 0;
+                int controlSequence = 0, segmentSequence = 0, droppedControls = 0,
+                    droppedSegments = 0;
                 // Audio already heard before recording was switched or cleared.
                 std::int64_t heardBase = 0;
                 std::chrono::steady_clock::time_point checkpoint{};
+                Json segments = Json::array(), controls = Json::array();
+                std::int64_t segmentStart = -1, segmentHeard = 0;
             };
             std::optional<Listen> listen;
             auto seenRevision = Library::historyRevision();
@@ -154,12 +158,36 @@ int serve(int argc, char* argv[]) {
                                       {"duration_ms", listen->durationMs}});
                 listen->checkpoint = std::chrono::steady_clock::now();
             };
+            const auto closeSegment = [&] {
+                if (!listen)
+                    return;
+                const auto heard = player.listenedMs();
+                if (listen->segmentStart >= 0 && heard > listen->segmentHeard)
+                    listen->segments.push_back({{"sequence", listen->segmentSequence++},
+                                                {"from_ms", listen->segmentStart},
+                                                {"to_ms", ms(player.position())},
+                                                {"output_ms", heard - listen->segmentHeard}});
+                if (listen->segments.size() > 256) {
+                    listen->segments.erase(listen->segments.begin());
+                    ++listen->droppedSegments;
+                }
+                listen->segmentStart = ms(player.position());
+                listen->segmentHeard = heard;
+            };
             const auto progress = [&] {
+                closeSegment();
                 return Json{{"id", listen->row},
                             {"listened_ms", player.listenedMs() - listen->heardBase},
                             {"max_position_ms", listen->maxMs},
                             {"seek_count", listen->seeks},
-                            {"pause_count", listen->pauses}};
+                            {"pause_count", listen->pauses},
+                            {"details",
+                             {{"schema_version", 1},
+                              {"controls_dropped", listen->droppedControls},
+                              {"segments_dropped", listen->droppedSegments},
+                              {"end_position_ms", ms(player.position())},
+                              {"segments", listen->segments},
+                              {"controls", listen->controls}}}};
             };
             const auto finish = [&](std::string_view reason) {
                 if (listen && !listen->row.is_null()) {
@@ -206,8 +234,45 @@ int serve(int argc, char* argv[]) {
                                     std::string(method == "audio.stop" ? "stop" : "switch")));
                         }
                         const bool wasPlaying = player.snapshot().at("status") == "playing";
+                        auto before = player.snapshot();
+                        for (const auto* key :
+                             {"path", "session_id", "quality", "duration", "buffering"})
+                            before.erase(key);
+                        const bool control =
+                            current() && listen->begun &&
+                            (load || method == "audio.seek" || method == "audio.pause" ||
+                             method == "audio.resume" || method == "audio.setVolume" ||
+                             method == "audio.setOutput");
+                        if (control)
+                            closeSegment();
                         const auto result =
                             player.dispatch(method, request->args, request->session);
+                        if (control && current()) {
+                            auto after = player.snapshot();
+                            for (const auto* key :
+                                 {"path", "session_id", "quality", "duration", "buffering"})
+                                after.erase(key);
+                            listen->controls.push_back(
+                                {{"sequence", listen->controlSequence++},
+                                 {"method", method},
+                                 {"at_ms", std::chrono::duration_cast<std::chrono::milliseconds>(
+                                               std::chrono::system_clock::now().time_since_epoch())
+                                               .count()},
+                                 {"before", before},
+                                 {"after", after}});
+                            listen->segmentStart = ms(player.position());
+                            listen->segmentHeard = player.listenedMs();
+                            if (listen->controls.size() >= 64 && !listen->row.is_null()) {
+                                if (record("history.updateListen", progress()) == true) {
+                                    listen->controls = Json::array();
+                                    listen->segments = Json::array();
+                                }
+                            }
+                            if (listen->controls.size() > 256) {
+                                listen->controls.erase(listen->controls.begin());
+                                ++listen->droppedControls;
+                            }
+                        }
                         if (request->session != 0 && request->session != latest.load()) {
                             player.dispatch("audio.stop", {}, 0);
                             throw Error("CANCELLED", "Superseded audio load");
@@ -253,6 +318,10 @@ int serve(int argc, char* argv[]) {
                         listen->heardBase = player.listenedMs();
                         listen->startMs = listen->maxMs = ms(player.position());
                         listen->seeks = listen->pauses = 0;
+                        listen->segments = Json::array();
+                        listen->controls = Json::array();
+                        listen->segmentStart = ms(player.position());
+                        listen->segmentHeard = player.listenedMs();
                     }
                 }
                 if (current()) {
@@ -260,11 +329,16 @@ int serve(int argc, char* argv[]) {
                     // A listen exists only once audio has actually reached the output.
                     if (!listen->begun && player.listenedMs() > listen->heardBase) {
                         listen->begun = true;
+                        if (listen->segmentStart < 0)
+                            listen->segmentStart = listen->startMs;
                         beginRow();
                     } else if (!listen->row.is_null() &&
                                std::chrono::steady_clock::now() - listen->checkpoint >=
                                    std::chrono::seconds(15)) {
-                        record("history.updateListen", progress());
+                        if (record("history.updateListen", progress()) == true) {
+                            listen->controls = Json::array();
+                            listen->segments = Json::array();
+                        }
                         listen->checkpoint = std::chrono::steady_clock::now();
                     }
                 }

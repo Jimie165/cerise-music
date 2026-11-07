@@ -43,6 +43,23 @@ Json boundedText(const Json& value, std::size_t limit) {
         throw Error("INVALID_INPUT", "History text is too long");
     return value;
 }
+Json recommendationMetadata(const Json& item) {
+    auto result = Json::object();
+    for (const auto* key :
+         {"path", "title", "artist", "album", "album_artist", "genre", "year", "release_date",
+          "language", "duration", "isrc", "recording_id", "track_number", "disc_number"})
+        if (item.contains(key) && !item.at(key).is_null() && item.at(key) != "" &&
+            item.at(key) != 0)
+            result[key] = item.at(key);
+    if (item.contains("online")) {
+        auto online = Json::object();
+        for (const auto* key : {"provider", "id", "album_id", "artists"})
+            if (item.at("online").contains(key))
+                online[key] = item.at("online").at(key);
+        result["online"] = online;
+    }
+    return result;
+}
 constexpr std::array<std::string_view, 7> triggers{"select", "auto",    "next",  "previous",
                                                    "repeat", "restore", "reload"};
 constexpr std::array<std::string_view, 6> contexts{"library",  "album",  "artist",
@@ -78,10 +95,10 @@ Library::Library(const fs::path& data, Emit emit) : media_(data), emit_(std::mov
     query("CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL)");
     const auto version = query("SELECT version FROM schema_version");
     const auto current = version.empty() ? 0 : version[0]["version"].get<int>();
-    if (current != 0 && current != 1 && current != 2)
+    if (current != 0 && current != 1 && current != 2 && current != 3 && current != 4)
         throw Error("DATABASE", "Unsupported Cerise library version");
     if (version.empty())
-        query("INSERT INTO schema_version VALUES(2)");
+        query("INSERT INTO schema_version VALUES(4)");
     query("CREATE TABLE IF NOT EXISTS songs(id INTEGER PRIMARY KEY AUTOINCREMENT,path TEXT NOT "
           "NULL COLLATE "
           "NOCASE UNIQUE,data TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active')");
@@ -135,6 +152,45 @@ Library::Library(const fs::path& data, Emit emit) : media_(data), emit_(std::mov
     query("CREATE TABLE IF NOT EXISTS search_interactions(id INTEGER PRIMARY KEY AUTOINCREMENT,"
           "query TEXT NOT NULL,scope TEXT NOT NULL,action TEXT NOT NULL,target_ref TEXT,position "
           "INTEGER,result_count INTEGER,created_at INTEGER NOT NULL)");
+    if (current < 3) {
+        query("ALTER TABLE play_events ADD COLUMN details TEXT NOT NULL DEFAULT '{}'");
+        query("ALTER TABLE feedback_events ADD COLUMN context TEXT NOT NULL DEFAULT '{}'");
+        query("UPDATE schema_version SET version=3");
+    }
+    query("CREATE TABLE IF NOT EXISTS activity_events(event_id TEXT PRIMARY KEY,run_id INTEGER NOT "
+          "NULL,"
+          "created_at INTEGER NOT NULL,type TEXT NOT NULL,data TEXT NOT NULL)");
+    query("CREATE INDEX IF NOT EXISTS activity_events_time ON activity_events(created_at)");
+    query("CREATE INDEX IF NOT EXISTS songs_file_identity ON "
+          "songs(json_extract(data,'$.file_identity'))");
+    query("CREATE TABLE IF NOT EXISTS song_snapshots(id INTEGER PRIMARY KEY AUTOINCREMENT,song_id "
+          "INTEGER NOT NULL,media_path TEXT NOT NULL,data TEXT NOT NULL,recorded_at INTEGER NOT "
+          "NULL)");
+    query("CREATE TABLE IF NOT EXISTS play_observations(play_event_id INTEGER NOT NULL REFERENCES "
+          "play_events(id) ON DELETE CASCADE,kind TEXT NOT NULL,sequence INTEGER NOT NULL,data "
+          "TEXT NOT NULL,PRIMARY KEY(play_event_id,kind,sequence))");
+    if (current < 4) {
+        for (const auto& row : query("SELECT id,data FROM song_snapshots"))
+            query("UPDATE song_snapshots SET data=? WHERE id=?",
+                  {recommendationMetadata(Json::parse(row.at("data").get<std::string>())).dump(),
+                   row.at("id")});
+        for (const auto& row : query("SELECT id,details FROM play_events")) {
+            auto details = Json::parse(row.at("details").get<std::string>());
+            if (details.contains("song_snapshot") && details.at("song_snapshot").is_object())
+                details["song_snapshot"] = recommendationMetadata(details.at("song_snapshot"));
+            for (const auto* key : {"controls", "segments"}) {
+                if (details.contains(key)) {
+                    int sequence = 0;
+                    for (const auto& observation : details.at(key))
+                        query("INSERT OR IGNORE INTO play_observations VALUES(?,?,?,?)",
+                              {row.at("id"), key, sequence++, observation.dump()});
+                    details.erase(key);
+                }
+            }
+            query("UPDATE play_events SET details=? WHERE id=?", {details.dump(), row.at("id")});
+        }
+        query("UPDATE schema_version SET version=4");
+    }
     // The single definition of what a listen means, over the raw facts. Views are rebuilt on
     // every start so a changed rule applies to all history without a migration.
     // - counted: 30 s heard, or half of a shorter song.
@@ -244,6 +300,22 @@ Json Library::song(std::int64_t id) {
     return result[0];
 }
 void Library::save(const Json& item) {
+    if (historyEnabled()) {
+        const auto previous = query("SELECT path,data FROM songs WHERE id=?", {item.at("id")});
+        if (!previous.empty()) {
+            const auto old =
+                recommendationMetadata(Json::parse(previous[0].at("data").get<std::string>()));
+            const auto next = recommendationMetadata(item);
+            bool changed = false;
+            for (const auto& [key, value] : old.items())
+                if (!next.contains(key) || next.at(key) != value)
+                    changed = true;
+            if (changed)
+                query("INSERT INTO song_snapshots(song_id,media_path,data,recorded_at) "
+                      "VALUES(?,?,?,?)",
+                      {item.at("id"), previous[0].at("path"), old.dump(), nowMs()});
+        }
+    }
     query("UPDATE songs SET data=? WHERE id=?", {item.dump(), item.at("id")});
 }
 Json Library::settings(std::string_view key, const Json& fallback) {
@@ -255,8 +327,16 @@ void Library::setting(std::string_view key, const Json& value) {
           {key, value.dump()});
 }
 Json Library::upsert(Json item, std::optional<std::int64_t> folder) {
-    const auto rows =
-        songs("SELECT id,path,data,status FROM songs WHERE path=?", {item.at("path")});
+    auto rows = songs("SELECT id,path,data,status FROM songs WHERE path=?", {item.at("path")});
+    if (rows.empty() && item.contains("file_identity")) {
+        auto previous = songs(
+            "SELECT id,path,data,status FROM songs WHERE json_extract(data,'$.file_identity')=?",
+            {item.at("file_identity")});
+        if (previous.size() == 1 && !fs::exists(path(previous[0].at("path").get<std::string>()))) {
+            query("UPDATE songs SET path=? WHERE id=?", {item.at("path"), previous[0].at("id")});
+            rows = std::move(previous);
+        }
+    }
     if (!rows.empty()) {
         const auto& old = rows[0];
         for (const auto& key : {"is_favorite", "lyrics_text", "lyrics_source_path",
@@ -391,9 +471,10 @@ void Library::feedback(const std::string& mediaPath, std::string_view type,
                        const Json& contextRef) {
     if (!historyEnabled())
         return;
-    query("INSERT INTO feedback_events(song_id,media_path,type,context_ref,created_at) VALUES("
-          "(SELECT id FROM songs WHERE path=?),?,?,?,?)",
-          {mediaPath, mediaPath, type, contextRef, nowMs()});
+    query("INSERT INTO feedback_events(song_id,media_path,type,context_ref,created_at,context) "
+          "VALUES("
+          "(SELECT id FROM songs WHERE path=?),?,?,?,?,?)",
+          {mediaPath, mediaPath, type, contextRef, nowMs(), interaction_.dump()});
 }
 void Library::setDisliked(const Json& item, bool disliked) {
     const auto old =
@@ -415,7 +496,8 @@ Json Library::history(std::string_view method, const Json& a) {
                          boundedText(info.value("context_ref", Json{}), 512)};
     };
     if (method == "history.getSettings")
-        return Json{{"enabled", historyEnabled()}};
+        return Json{{"enabled", historyEnabled()},
+                    {"epoch", std::format("{}:{}", coreRun, historyRevision())}};
     if (method == "history.setEnabled") {
         const auto enabled = a.at("enabled").get<bool>();
         if (enabled == historyEnabled())
@@ -429,27 +511,66 @@ Json Library::history(std::string_view method, const Json& a) {
     if (method == "history.clear") {
         // History only: favourites, dislikes, playlists and the queue are current state.
         transaction([&] {
-            for (const auto* table :
-                 {"play_events", "playback_errors", "feedback_events", "search_interactions"})
+            for (const auto* table : {"play_events", "playback_errors", "feedback_events",
+                                      "search_interactions", "activity_events", "song_snapshots"})
                 query(std::format("DELETE FROM {}", table));
             return Json{};
         });
         ++historyRevisionCounter();
         return nullptr;
     }
+    if (method == "history.recordActivity" || method == "history.recordActivityBatch") {
+        if (!historyEnabled() || a.at("epoch") != std::format("{}:{}", coreRun, historyRevision()))
+            return false;
+        const auto insert = [&](const Json& event) {
+            const auto& data = event.at("data");
+            if (!data.is_object() || data.dump().size() > 262144)
+                throw Error("INVALID_INPUT", "Invalid activity data");
+            const auto id = boundedText(event.at("event_id"), 160);
+            if (!id.is_string() || id.get<std::string>().empty())
+                throw Error("INVALID_INPUT", "Invalid activity id");
+            const auto type = oneOf(
+                event.at("type"),
+                std::array<std::string_view, 8>{"operation", "navigation", "visibility", "exposure",
+                                                "search", "queue", "recommendation", "catalog"},
+                "activity type");
+            query("INSERT OR IGNORE INTO activity_events(event_id,run_id,created_at,type,data) "
+                  "VALUES(?,?,?,?,?)",
+                  {id, coreRun, nowMs(), type, data.dump()});
+        };
+        if (method == "history.recordActivity")
+            insert(a);
+        else {
+            const auto& events = a.at("events");
+            if (!events.is_array() || events.size() > 64 || events.dump().size() > 1048576)
+                throw Error("INVALID_INPUT", "Invalid activity batch");
+            transaction([&] {
+                for (const auto& event : events)
+                    insert(event);
+                return Json{};
+            });
+        }
+        return true;
+    }
     if (method == "history.export") {
-        auto result = Json{{"exported_at", nowMs()}, {"schema_version", 2}};
-        for (const auto* table :
-             {"play_events", "playback_errors", "feedback_events", "song_preferences",
-              "search_interactions", "play_event_outcomes", "song_play_stats"})
-            result[table] = query(std::format("SELECT * FROM {}", table));
-        result["songs"] =
-            query("SELECT id,path,status,json_extract(data,'$.title') AS title,json_extract(data,"
-                  "'$.artist') AS artist,json_extract(data,'$.album') AS album,json_extract(data,"
-                  "'$.album_artist') AS album_artist,json_extract(data,'$.genre') AS genre,"
-                  "json_extract(data,'$.year') AS year,json_extract(data,'$.duration') AS duration "
-                  "FROM songs");
-        return result;
+        return transaction([&] {
+            auto result = Json{{"exported_at", nowMs()}, {"schema_version", 4}};
+            for (const auto* table :
+                 {"play_events", "playback_errors", "feedback_events", "song_preferences",
+                  "search_interactions", "play_event_outcomes", "song_play_stats",
+                  "activity_events", "song_snapshots", "play_observations", "playlists",
+                  "playlist_items"})
+                result[table] = query(std::format("SELECT * FROM {}", table));
+            result["songs"] = query(
+                "SELECT id,path,status,data,json_extract(data,'$.is_favorite') AS "
+                "is_favorite,json_extract(data,'$.online') AS online,json_extract(data,'$.title') "
+                "AS title,json_extract(data,"
+                "'$.artist') AS artist,json_extract(data,'$.album') AS album,json_extract(data,"
+                "'$.album_artist') AS album_artist,json_extract(data,'$.genre') AS genre,"
+                "json_extract(data,'$.year') AS year,json_extract(data,'$.duration') AS duration "
+                "FROM songs");
+            return result;
+        });
     }
     if (method == "history.songStats") {
         // One aggregate pass for all songs; plays and skips follow play_event_outcomes.
@@ -555,18 +676,44 @@ Json Library::history(std::string_view method, const Json& a) {
                oneOf(info.at("trigger"), triggers, "trigger"), type, ref,
                info.at("user_queued").get<bool>(), info.at("shuffle").get<bool>(),
                oneOf(info.at("repeat_mode"), repeatModes, "repeat mode")});
-        return sqlite3_last_insert_rowid(db_.get());
+        const auto row = sqlite3_last_insert_rowid(db_.get());
+        const auto metadata = query("SELECT data FROM songs WHERE path=?", {a.at("path")});
+        query("UPDATE play_events SET details=? WHERE id=?",
+              {Json{{"origin", info.value("origin", Json{})},
+                    {"song_snapshot", metadata.empty()
+                                          ? Json{}
+                                          : recommendationMetadata(Json::parse(
+                                                metadata[0].at("data").get<std::string>()))}}
+                   .dump(),
+               row});
+        return row;
     }
     if (method == "history.updateListen") {
-        const auto reason = a.value("end_reason", Json{});
-        // A closed row is final: neither a later checkpoint nor a late close may rewrite it.
-        query("UPDATE play_events SET ended_at=?,listened_ms=?,max_position_ms=?,seek_count=?,"
-              "pause_count=?,end_reason=? WHERE id=? AND end_reason IS NULL",
-              {nowMs(), a.at("listened_ms"), a.at("max_position_ms"), a.at("seek_count"),
-               a.at("pause_count"),
-               reason.is_null() ? reason : Json(oneOf(reason, endReasons, "end reason")),
-               a.at("id")});
-        return nullptr;
+        return transaction([&] {
+            if (query("SELECT id FROM play_events WHERE id=? AND end_reason IS NULL", {a.at("id")})
+                    .empty())
+                return Json(false);
+            auto details = a.value("details", Json::object());
+            for (const auto* key : {"controls", "segments"}) {
+                if (details.contains(key)) {
+                    for (const auto& observation : details.at(key))
+                        query("INSERT OR IGNORE INTO play_observations VALUES(?,?,?,?)",
+                              {a.at("id"), key, observation.at("sequence"), observation.dump()});
+                    details.erase(key);
+                }
+            }
+            const auto reason = a.value("end_reason", Json{});
+            // A closed row is final: neither a later checkpoint nor a late close may rewrite it.
+            query("UPDATE play_events SET ended_at=?,listened_ms=?,max_position_ms=?,seek_count=?,"
+                  "pause_count=?,details=json_patch(details,?),end_reason=? WHERE id=? AND "
+                  "end_reason "
+                  "IS NULL",
+                  {nowMs(), a.at("listened_ms"), a.at("max_position_ms"), a.at("seek_count"),
+                   a.at("pause_count"), details.dump(),
+                   reason.is_null() ? reason : Json(oneOf(reason, endReasons, "end reason")),
+                   a.at("id")});
+            return Json(true);
+        });
     }
     if (method == "history.recoverListens") {
         // Rows still open belong to a run that never shut down: keep the last checkpoint.
@@ -588,6 +735,54 @@ Json Library::playlistSongs(std::int64_t id) {
         {id});
 }
 Json Library::dispatch(std::string_view method, const Json& a, const std::atomic_bool& stopping) {
+    interaction_ = a.is_object() ? a.value("interaction", Json::object()) : Json::object();
+    try {
+        Json operation = interaction_;
+        bool collect = false;
+        if (!operation.empty()) {
+            try {
+                collect = method != "history.recordQueue" && historyEnabled();
+                if (collect) {
+                    for (const auto* key : {"id", "songId", "playlistId", "folder"})
+                        if (a.contains(key))
+                            operation[key] = a.at(key);
+                    for (const auto* key : {"ids", "songIds", "uniqueIds"})
+                        if (a.contains(key))
+                            operation["target_count"] = a.at(key).size();
+                    if (method == "library.batchDeleteSongs")
+                        operation["target_ids"] = a.at("ids");
+                }
+                if (collect && method == "library.deletePlaylist") {
+                    operation["before"] = {
+                        {"playlist", query("SELECT id,name,description FROM playlists WHERE id=?",
+                                           {a.at("id")})},
+                        {"members", query("SELECT song_id,position FROM playlist_items WHERE "
+                                          "playlist_id=? ORDER BY position",
+                                          {a.at("id")})}};
+                }
+            } catch (const std::exception& error) {
+                emit_("history:error", {{"method", method}, {"message", error.what()}});
+            }
+        }
+        auto result = dispatchImpl(method, a, stopping);
+        if (collect) {
+            try {
+                query("INSERT OR IGNORE INTO activity_events(event_id,run_id,created_at,type,data) "
+                      "VALUES(?,?,?,'operation',?)",
+                      {operation.at("event_id"), coreRun, nowMs(), operation.dump()});
+            } catch (const std::exception& error) {
+                emit_("history:error", {{"method", method}, {"message", error.what()}});
+            }
+        }
+        interaction_ = Json::object();
+        return result;
+    } catch (...) {
+        interaction_ = Json::object();
+        throw;
+    }
+}
+Json Library::dispatchImpl(std::string_view method, const Json& a,
+                           const std::atomic_bool& stopping) {
     const auto id = [&] { return a.at("id").get<std::int64_t>(); };
     if (method.starts_with("history."))
         return history(method, a);
@@ -776,8 +971,9 @@ Json Library::dispatch(std::string_view method, const Json& a, const std::atomic
             for (const auto& folder : query("SELECT id,path FROM folders"))
                 if (normal(path(folder.at("path"))) == target)
                     query("DELETE FROM folders WHERE id=?", {folder.at("id")});
-            query("DELETE FROM songs WHERE NOT EXISTS(SELECT 1 FROM song_folders f WHERE "
-                  "f.song_id=songs.id) AND path NOT LIKE 'online://%'");
+            query("UPDATE songs SET status='missing' WHERE status<>'excluded' AND path NOT LIKE "
+                  "'online://%' AND NOT "
+                  "EXISTS(SELECT 1 FROM song_folders f WHERE f.song_id=songs.id)");
             return dispatch("library.getFolders", {}, stopping);
         });
     if (method == "library.scanLibrary" || method == "library.refreshLibrary")

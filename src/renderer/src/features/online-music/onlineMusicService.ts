@@ -1,3 +1,5 @@
+import { activityRecorder } from '@/services/activityService';
+import type { CatalogResults } from '@shared/music-catalog';
 import { invokeLocal } from '@/services/localService';
 import type {
   MusicProvider,
@@ -15,15 +17,34 @@ export interface OnlineLyricsOverride {
   lyrics_offset_ms: number;
 }
 
+async function catalog<K extends keyof CatalogResults>(
+  kind: K,
+  provider: MusicProvider,
+  id: string,
+  page: number,
+): Promise<CatalogResults[K]> {
+  const record = await activityRecorder();
+  const result = await window.cerise.online.catalog(kind, provider, id, page);
+  const data = result as unknown as Record<string, unknown>;
+  const { items, tracks, songs, ...entity } = data;
+  const request = crypto.randomUUID();
+  const save = async () => {
+    await record('catalog', { request, kind, provider, id, page, entity });
+    for (const group of [items, tracks, songs])
+      if (Array.isArray(group))
+        for (const item of group)
+          await record('catalog', { request, kind, provider, id, page, item });
+  };
+  void save().catch((error) => console.error('Failed to retain catalog metadata', error));
+  return result;
+}
 export const onlineMusicService = {
-  album: (provider: MusicProvider, id: string, page = 1) =>
-    window.cerise.online.catalog('album', provider, id, page),
-  artist: (provider: MusicProvider, id: string, page = 1) =>
-    window.cerise.online.catalog('artist', provider, id, page),
+  album: (provider: MusicProvider, id: string, page = 1) => catalog('album', provider, id, page),
+  artist: (provider: MusicProvider, id: string, page = 1) => catalog('artist', provider, id, page),
   artistSongs: (provider: MusicProvider, id: string, page = 1) =>
-    window.cerise.online.catalog('artistSongs', provider, id, page),
+    catalog('artistSongs', provider, id, page),
   artistAlbums: (provider: MusicProvider, id: string, page = 1) =>
-    window.cerise.online.catalog('artistAlbums', provider, id, page),
+    catalog('artistAlbums', provider, id, page),
   prefetch: (track: OnlineTrack | null, quality: OnlineQuality): Promise<void> =>
     window.cerise.online.prefetch(track, quality),
 
@@ -56,15 +77,14 @@ export const onlineMusicService = {
     window.cerise.online.cancelLogin(provider, key),
   disconnect: (provider: MusicProvider): Promise<void> => window.cerise.online.disconnect(provider),
   search: (provider: MusicProvider, value: string, page: number) =>
-    window.cerise.online.catalog('search', provider, value, page),
+    catalog('search', provider, value, page),
   searchArtists: (provider: MusicProvider, value: string, page: number) =>
-    window.cerise.online.catalog('searchArtists', provider, value, page),
+    catalog('searchArtists', provider, value, page),
   searchAlbums: (provider: MusicProvider, value: string, page: number) =>
-    window.cerise.online.catalog('searchAlbums', provider, value, page),
+    catalog('searchAlbums', provider, value, page),
   tracks: (provider: MusicProvider, value: string, page: number) =>
-    window.cerise.online.catalog('tracks', provider, value, page),
-  playlists: (provider: MusicProvider, page: number) =>
-    window.cerise.online.catalog('playlists', provider, '', page),
+    catalog('tracks', provider, value, page),
+  playlists: (provider: MusicProvider, page: number) => catalog('playlists', provider, '', page),
 };
 
 export function onlineTrackMetadata(track: OnlineTrack): SongMetadata {

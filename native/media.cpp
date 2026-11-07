@@ -127,9 +127,28 @@ bool Media::audioFile(const fs::path& file) {
 }
 Json Media::metadata(const fs::path& file, bool cover) const {
     localFile(file);
+    const auto handle =
+        CreateFileW(file.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        throw Error("FILESYSTEM", "Cannot inspect file identity");
+    BY_HANDLE_FILE_INFORMATION identity{};
+    const bool identified = GetFileInformationByHandle(handle, &identity) != 0;
+    CloseHandle(handle);
+    if (!identified)
+        throw Error("FILESYSTEM", "Cannot read file identity");
     const auto media = probe(utf8(file));
     const auto& tags = media.tags;
     Json result{{"path", utf8(file)},
+                {"file_identity", std::format("{}:{}:{}:{}:{}", identity.dwVolumeSerialNumber,
+                                              identity.nFileIndexHigh, identity.nFileIndexLow,
+                                              identity.ftCreationTime.dwHighDateTime,
+                                              identity.ftCreationTime.dwLowDateTime)},
+                {"file_modified_ticks", fs::last_write_time(file).time_since_epoch().count()},
+                {"release_date", tags.value("date", "")},
+                {"language", tags.value("language", "")},
+                {"isrc", tags.value("isrc", "")},
+                {"recording_id", tags.value("musicbrainz_trackid", "")},
                 {"title", tags.value("title", utf8(file.stem()))},
                 {"artist", distinctValues(tags.value("artist", "Unknown Artist"))},
                 {"album", tags.value("album", "Unknown Album")},

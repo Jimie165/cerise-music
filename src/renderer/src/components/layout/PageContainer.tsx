@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import clsx from 'clsx';
 import ScrollHeaderBackdrop from '@/components/common/ScrollHeaderBackdrop';
 import { useScrollBlur } from '@/hooks/useScrollBlur';
@@ -26,10 +26,19 @@ export default function PageContainer({
   headerDivider = true,
   className,
 }: PageContainerProps) {
+  useEffect(() => {
+    window.dispatchEvent(new Event('cerise:history-roots'));
+    return () => {
+      window.dispatchEvent(new Event('cerise:history-roots'));
+    };
+  }, []);
   const { isScrolled, topSentinelRef } = useScrollBlur({ enabled: compactHeader });
 
   return (
-    <div className={clsx('page-content-inset flex flex-col h-full w-full min-h-0', className)}>
+    <div
+      data-history-root
+      className={clsx('page-content-inset flex flex-col h-full w-full min-h-0', className)}
+    >
       {!hideHeader &&
         (compactHeader ? (
           <>

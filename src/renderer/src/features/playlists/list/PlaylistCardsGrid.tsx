@@ -179,6 +179,7 @@ export default function PlaylistCardsGrid({
         return (
           <PlaylistCard
             key={playlist.id}
+            historyTarget={`playlist:${playlist.id}`}
             name={playlist.name}
             count={playlist.song_count || 0}
             coverId={`playlist-cover-${playlist.id}`}

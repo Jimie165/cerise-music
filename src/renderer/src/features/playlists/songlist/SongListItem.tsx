@@ -222,6 +222,8 @@ export const SongListItem = memo(
 
     return (
       <div
+        data-history-target={song.path}
+        data-history-position={index}
         role="presentation"
         style={gridStyle}
         className={clsx(

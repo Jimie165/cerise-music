@@ -162,6 +162,7 @@ export default function AlbumGridView({
                 onContextMenu={(e) => handleContextMenu(e, album)}
               >
                 <SharedCover
+                  data-history-target={`album:${id}`}
                   data-transition-cover={`${coverScope}-${id}`}
                   layoutId={`${coverScope}-${id}`}
                   className={clsx(

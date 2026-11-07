@@ -1,3 +1,4 @@
+import { activityRecorder } from '@/services/activityService';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MusicProvider, OnlinePage } from '@/features/online-music/types';
 
@@ -5,6 +6,7 @@ import type { MusicProvider, OnlinePage } from '@/features/online-music/types';
 export default function useOnlineSearchPage<T extends { id: string }>(
   provider: MusicProvider,
   query: string,
+  category: 'artists' | 'albums' | 'songs',
   fetchPage: (provider: MusicProvider, query: string, page: number) => Promise<OnlinePage<T>>,
   enabled = true,
 ) {
@@ -21,9 +23,22 @@ export default function useOnlineSearchPage<T extends { id: string }>(
     async (next: number, id: number) => {
       pending.current = true;
       setResult((previous) => ({ ...previous, loading: true, error: '' }));
+      const record = await activityRecorder();
+      const searchId = crypto.randomUUID();
       try {
         const data = await fetchPage(provider, query, next);
         if (generation.current !== id) return;
+        void record('search', {
+          search_id: searchId,
+          scope: 'online',
+          query,
+          provider,
+          category,
+          page: next,
+          status: 'success',
+          has_more: data.has_more,
+          results: data.items,
+        }).catch(console.error);
         page.current = next;
         setResult((previous) => ({
           items:
@@ -41,6 +56,16 @@ export default function useOnlineSearchPage<T extends { id: string }>(
         }));
       } catch (error) {
         if (generation.current === id)
+          void record('search', {
+            search_id: searchId,
+            query,
+            provider,
+            category,
+            page: next,
+            status: 'error',
+            message: String(error),
+          }).catch(console.error);
+        if (generation.current === id)
           setResult((previous) => ({
             ...previous,
             loading: false,
@@ -55,7 +80,7 @@ export default function useOnlineSearchPage<T extends { id: string }>(
         if (generation.current === id) pending.current = false;
       }
     },
-    [provider, query, fetchPage],
+    [provider, query, fetchPage, category],
   );
   useEffect(() => {
     if (!enabled) return;

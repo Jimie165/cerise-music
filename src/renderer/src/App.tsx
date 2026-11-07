@@ -1,3 +1,4 @@
+import { useHistoryCollection } from '@/hooks/useHistoryCollection';
 import ContentBackButton from '@/components/layout/ContentBackButton';
 import { pageMotion } from '@/utils/viewTransition';
 import { pageGlassTone } from '@/utils/liquidGlass';
@@ -52,6 +53,7 @@ const FULL_PLAYER_MIN_WIDTH = 820;
 const CONTENT_QUEUE_WIDTH = 300;
 
 function App() {
+  useHistoryCollection();
   const { init: initTheme } = useThemeStore();
   const backgroundPlaybackSync = useThemeStore((state) => state.backgroundPlaybackSync);
   useEffect(() => {

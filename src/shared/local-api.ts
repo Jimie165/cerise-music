@@ -75,6 +75,8 @@ export const LOCAL_METHODS = [
   'history.clearDisliked',
   'history.recordQueue',
   'history.recordSearch',
+  'history.recordActivity',
+  'history.recordActivityBatch',
 ] as const;
 export type LocalMethod = (typeof LOCAL_METHODS)[number];
 /** Reachable only from the main process; the renderer cannot invoke these. */
@@ -92,6 +94,7 @@ export type PlaybackEndReason = 'skip_next' | 'skip_previous' | 'switch' | 'relo
 export type HistoryContextType = 'library' | 'album' | 'artist' | 'playlist' | 'search' | 'recent';
 /** Sent with every audio load: why this song starts, and how the previous listen ended. */
 export interface PlaybackHistoryInfo {
+  origin?: Record<string, unknown>;
   trigger: PlaybackTrigger;
   context_type: HistoryContextType | null;
   context_ref: string | null;

@@ -117,6 +117,8 @@ await test('local library: real scanning, identity, edits, duplicates and restar
   const result = await invoke<{ songs: Song[] }>('library.addFolder', { folder: music });
   assert.equal(result.songs.length, 6);
   assert.ok(events.some((event) => event.name === 'library_scan_error'));
+  const firstScan = await invoke<{ song_snapshots: unknown[] }>('history.export');
+  assert.equal(firstScan.song_snapshots.length, 0);
   const originalIds = result.songs.map((song) => song.id);
   await invoke('library.addFolder', { folder: nested });
   await invoke('library.scanLibrary');
@@ -125,8 +127,14 @@ await test('local library: real scanning, identity, edits, duplicates and restar
     originalIds,
   );
   const song = result.songs.find((item) => item.path.endsWith('测试.flac'))!;
+  const repeatedScan = await invoke<{ song_snapshots: unknown[] }>('history.export');
+  assert.equal(repeatedScan.song_snapshots.length, 0);
   const originalHash = hash(song.path);
   assert.equal(await invoke('library.toggleFavorite', { id: song.id }), true);
+  assert.equal(
+    (await invoke<{ song_snapshots: unknown[] }>('history.export')).song_snapshots.length,
+    0,
+  );
   await invoke('library.updateSongDetails', {
     request: {
       id: song.id,
@@ -229,6 +237,12 @@ await test('local library: real scanning, identity, edits, duplicates and restar
   copyFileSync(song.path, join(ignored, 'ignored.flac'));
   await invoke('library.scanLibrary');
   assert.equal((await songs()).length, 6);
+  const movedPath = join(nested, 'moved' + song.path.slice(song.path.lastIndexOf('.')));
+  renameSync(song.path, movedPath);
+  await invoke('library.scanLibrary');
+  assert.equal((await songs()).find((item) => item.path === movedPath)?.id, song.id);
+  renameSync(movedPath, song.path);
+  await invoke('library.scanLibrary');
   renameSync(song.path, `${song.path}.missing`);
   await invoke('library.scanLibrary');
   assert.equal((await songs()).length, 5);
@@ -686,10 +700,12 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   });
 
   interface PlayEvent {
+    id: number;
     session_id: number;
     song_id: number | null;
     start_position_ms: number;
     listened_ms: number;
+    details: string;
     seek_count: number;
     pause_count: number;
     end_reason: string | null;
@@ -698,6 +714,7 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   }
   interface HistoryExport {
     play_events: PlayEvent[];
+    play_observations: { play_event_id: number; kind: string; sequence: number; data: string }[];
     playback_errors: { session_id: number }[];
     feedback_events: { type: string; song_id: number | null; context_ref: string | null }[];
     search_interactions: unknown[];
@@ -721,7 +738,45 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
     return session;
   };
 
-  // v1 → v2 keeps existing rows and adds the history schema.
+  // Activity writes are idempotent and cannot cross a clear/recording boundary.
+  const epoch = (await invoke<{ epoch: string }>('history.getSettings')).epoch;
+  const activity = {
+    event_id: 'dedup-test',
+    epoch,
+    type: 'search',
+    data: { query: 'zero results', result_count: 0 },
+  };
+  await invoke('history.recordActivity', activity);
+  await invoke('history.recordActivity', activity);
+  let snapshot = await invoke<{
+    activity_events: unknown[];
+    playlists: unknown[];
+    playlist_items: unknown[];
+    schema_version: number;
+  }>('history.export');
+  assert.equal(snapshot.activity_events.length, 1);
+  await assert.rejects(
+    invoke('history.recordActivityBatch', {
+      epoch,
+      events: [
+        { event_id: 'rolled-back', type: 'search', data: {} },
+        { event_id: 'invalid', type: 'invalid', data: {} },
+      ],
+    }),
+    /Invalid activity type/,
+  );
+  assert.equal(
+    (await invoke<{ activity_events: unknown[] }>('history.export')).activity_events.length,
+    1,
+  );
+  assert.equal(snapshot.schema_version, 4);
+  assert.ok(Array.isArray(snapshot.playlists));
+  assert.ok(Array.isArray(snapshot.playlist_items));
+  await invoke('history.clear');
+  await invoke('history.recordActivity', activity);
+  snapshot = await invoke<typeof snapshot>('history.export');
+  assert.equal(snapshot.activity_events.length, 0);
+  // Migration keeps existing rows and adds the history schema.
   await invoke('library.addFolder', { folder: nested });
   const library = await songs();
   const byName = (name: string) => library.find((song) => song.path.endsWith(name))!;
@@ -731,7 +786,7 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   const inspect = new DatabaseSync(databaseFile, { readOnly: true });
   assert.equal(
     (inspect.prepare('SELECT version FROM schema_version').get() as { version: number }).version,
-    2,
+    4,
   );
   assert.ok(
     (inspect.prepare('PRAGMA table_info(playlist_items)').all() as { name: string }[]).some(
@@ -746,6 +801,8 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   await invoke('audio.pause', { session: first });
   await assert.rejects(invoke('audio.pause', { session: first + 100 }), /STALE_SESSION/);
   await assert.rejects(invoke('audio.resume', { session: first + 100 }), /STALE_SESSION/);
+  for (let index = 0; index < 70; index++) await invoke('audio.setVolume', { volume: index / 100 });
+  await invoke('audio.setOutput', { device: null });
   await invoke('audio.seek', { position: 1, session: first });
   await invoke('audio.resume', { session: first });
   await wait(200);
@@ -791,6 +848,27 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   assert.equal(history.play_events.length, 5);
   const firstEvent = bySession.get(first)!;
   assert.equal(firstEvent.song_id, wav.id);
+  const observations = history.play_observations.filter(
+    (row) => row.play_event_id === firstEvent.id,
+  );
+  const segments = observations
+    .filter((row) => row.kind === 'segments')
+    .map((row) => JSON.parse(row.data) as { output_ms: number });
+  const controls = observations
+    .filter((row) => row.kind === 'controls')
+    .map((row) => JSON.parse(row.data) as { method: string });
+  assert.ok(segments.length >= 2);
+  assert.ok(segments.every((segment) => segment.output_ms > 0));
+  assert.ok(controls.some((control) => control.method === 'audio.seek'));
+  assert.ok(controls.some((control) => control.method === 'audio.pause'));
+  assert.equal(controls.filter((control) => control.method === 'audio.setVolume').length, 70);
+  assert.ok(controls.some((control) => control.method === 'audio.setOutput'));
+  const details = JSON.parse(firstEvent.details) as {
+    song_snapshot: Record<string, unknown>;
+    controls?: unknown;
+  };
+  assert.equal(details.song_snapshot.lyrics_text, undefined);
+  assert.equal(details.controls, undefined);
   assert.equal(firstEvent.pause_count, 1);
   assert.equal(firstEvent.seek_count, 1);
   assert.ok(firstEvent.listened_ms >= 250 && firstEvent.listened_ms < 1500);
@@ -894,7 +972,7 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   // The listen still playing is ended right away and never written again.
   const playing = (await exported()).play_events.find((event) => event.end_reason === null)!;
   await invoke('history.setEnabled', { enabled: false });
-  assert.deepEqual(await invoke('history.getSettings'), { enabled: false });
+  assert.equal((await invoke<{ enabled: boolean }>('history.getSettings')).enabled, false);
   await wait(100);
   const before = await exported();
   const stopped = before.play_events.find((event) => event.session_id === playing.session_id)!;
@@ -1084,4 +1162,179 @@ await test('a crashed core restarts on the next request until it keeps crashing'
     );
   }
   await assert.rejects(invoke('audio.snapshot'), /Native core exited/);
+});
+
+await test('removing a music folder retains preference identity and readding restores it', async (t) => {
+  const folder = join(root, 'retained-metadata');
+  mkdirSync(folder);
+  const file = join(folder, 'retained.wav');
+  ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=220:duration=1', file]);
+  core = new LocalCore(executable, join(root, 'retained-database'), () => undefined, true);
+  t.after(async () => {
+    await core.close();
+  });
+  await invoke('library.addFolder', { folder });
+  await invoke('library.scanLibrary');
+  const original = (await invoke<Song[]>('library.getLibrarySongs'))[0]!;
+  await invoke('library.toggleFavorite', { id: original.id });
+  await invoke('library.removeFolder', { folder });
+  assert.equal((await invoke<Song[]>('library.getLibrarySongs')).length, 0);
+  const snapshot = await invoke<{ songs: { id: number; is_favorite: number }[] }>('history.export');
+  assert.equal(snapshot.songs[0]?.id, original.id);
+  assert.equal(snapshot.songs[0]?.is_favorite, 1);
+  await invoke('library.addFolder', { folder });
+  await invoke('library.scanLibrary');
+  assert.equal((await invoke<Song[]>('library.getLibrarySongs'))[0]?.id, original.id);
+  assert.equal((await invoke<Song[]>('library.getFavorites'))[0]?.id, original.id);
+  const ignored = join(folder, 'ignored');
+  mkdirSync(ignored);
+  renameSync(file, join(ignored, 'retained.wav'));
+  await invoke('library.scanLibrary');
+  await invoke('library.setScopedIgnoredDirNames', { names: { common: [], music: ['ignored'] } });
+  await invoke('library.scanLibrary');
+  assert.equal((await invoke<Song[]>('library.getLibrarySongs')).length, 0);
+  const archived = await invoke<{ songs: { id: number; status: string; is_favorite: number }[] }>(
+    'history.export',
+  );
+  assert.equal(archived.songs[0]?.status, 'archived');
+  assert.equal(archived.songs[0]?.is_favorite, 1);
+  await invoke('library.setScopedIgnoredDirNames', { names: { common: [], music: [] } });
+  await invoke('library.scanLibrary');
+  assert.equal((await invoke<Song[]>('library.getFavorites'))[0]?.id, original.id);
+});
+
+await test('v3 history migration rolls back on failure and removes duplicated payloads', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const directory = join(root, 'v3-migration');
+  core = new LocalCore(executable, directory, () => undefined, true);
+  await invoke('history.getSettings');
+  await core.close();
+  const file = join(directory, 'library.sqlite3');
+  const legacy = new DatabaseSync(file);
+  const metadata = JSON.stringify({
+    title: 'legacy',
+    lyrics_text: 'large lyrics',
+    is_favorite: true,
+  });
+  legacy.prepare('INSERT INTO songs(path,data) VALUES(?,?)').run('legacy.wav', metadata);
+  legacy
+    .prepare('INSERT INTO song_snapshots(song_id,media_path,data,recorded_at) VALUES(1,?,?,1)')
+    .run('legacy.wav', metadata);
+  legacy.exec(`UPDATE schema_version SET version=3;
+    INSERT INTO play_events(run_id,session_id,song_id,media_path,started_at,ended_at,tz_offset_min,start_position_ms,max_position_ms,listened_ms,duration_ms,seek_count,pause_count,trigger,user_queued,shuffle,repeat_mode,details)
+    VALUES(1,1,1,'legacy.wav',1,2,0,0,10,10,100,0,0,'select',0,0,'off','broken');`);
+  legacy.close();
+  const failed = new LocalCore(executable, directory, () => undefined, true);
+  await assert.rejects(failed.invoke('history.getSettings', {}), /parse_error/);
+  await failed.close();
+  const inspect = new DatabaseSync(file);
+  assert.equal(
+    (inspect.prepare('SELECT version FROM schema_version').get() as { version: number }).version,
+    3,
+  );
+  assert.equal(
+    (inspect.prepare('SELECT data FROM song_snapshots').get() as { data: string }).data,
+    metadata,
+  );
+  inspect.prepare('UPDATE play_events SET details=?').run(
+    JSON.stringify({
+      song_snapshot: JSON.parse(metadata) as Record<string, unknown>,
+      controls: [{ method: 'audio.seek' }],
+      segments: [{ from_ms: 0, to_ms: 10 }],
+    }),
+  );
+  inspect.close();
+  core = new LocalCore(executable, directory, () => undefined, true);
+  t.after(async () => {
+    await core.close();
+  });
+  const exported = await invoke<{
+    schema_version: number;
+    song_snapshots: { data: string }[];
+    play_events: { details: string }[];
+    play_observations: { kind: string }[];
+  }>('history.export');
+  assert.equal(exported.schema_version, 4);
+  assert.deepEqual(JSON.parse(exported.song_snapshots[0]!.data), { title: 'legacy' });
+  assert.deepEqual(JSON.parse(exported.play_events[0]!.details), {
+    song_snapshot: { title: 'legacy' },
+  });
+  assert.deepEqual(exported.play_observations.map((row) => row.kind).sort(), [
+    'controls',
+    'segments',
+  ]);
+});
+
+await test('restored paused controls do not accumulate before the first audio output', async (t) => {
+  const directory = join(root, 'paused-controls');
+  mkdirSync(directory);
+  const file = join(directory, 'paused.wav');
+  ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=220:duration=2', file]);
+  core = new LocalCore(executable, join(root, 'paused-controls-data'), () => undefined, true);
+  t.after(async () => {
+    await core.close();
+  });
+  await invoke('library.addFolder', { folder: directory });
+  const song = (await songs())[0]!;
+  const session = await invoke<number>('audio.beginLoad');
+  await invoke('audio.load', {
+    session,
+    path: song.path,
+    history: {
+      trigger: 'restore',
+      end_reason: 'switch',
+      expected_session: 0,
+      context_type: 'library',
+      context_ref: null,
+      user_queued: false,
+      shuffle: false,
+      repeat_mode: 'off',
+    },
+  });
+  for (let index = 0; index < 300; index++) {
+    await invoke('audio.seek', { session, position: 0.25 });
+    await invoke('audio.setVolume', { volume: 0.5 });
+  }
+  assert.equal((await invoke<{ play_events: unknown[] }>('history.export')).play_events.length, 0);
+  await invoke('audio.resume', { session });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await invoke('audio.pause', { session });
+  await invoke('audio.setVolume', { volume: 0.7 });
+  await invoke('audio.stop', { expected_session: session });
+  const exported = await invoke<{
+    play_events: { start_position_ms: number; seek_count: number }[];
+    play_observations: { kind: string; data: string }[];
+  }>('history.export');
+  assert.equal(exported.play_events.length, 1);
+  assert.equal(exported.play_events[0]?.start_position_ms, 250);
+  assert.equal(exported.play_events[0]?.seek_count, 0);
+  const controls = exported.play_observations
+    .filter((row) => row.kind === 'controls')
+    .map((row) => JSON.parse(row.data) as { method: string });
+  assert.equal(controls.filter((row) => row.method === 'audio.seek').length, 0);
+  assert.equal(controls.filter((row) => row.method === 'audio.setVolume').length, 1);
+});
+
+await test('queue feedback preserves origin without a duplicate generic operation', async (t) => {
+  core = new LocalCore(executable, join(root, 'queue-feedback-data'), () => undefined, true);
+  t.after(async () => {
+    await core.close();
+  });
+  await invoke('history.recordQueue', {
+    type: 'queue_add',
+    paths: ['online://qq/one', 'online://qq/two'],
+    interaction: { event_id: 'queue-operation', method: 'history.recordQueue', page: 'search' },
+  });
+  const exported = await invoke<{
+    feedback_events: { context: string }[];
+    activity_events: unknown[];
+  }>('history.export');
+  assert.equal(exported.feedback_events.length, 2);
+  assert.equal(exported.activity_events.length, 0);
+  for (const row of exported.feedback_events)
+    assert.deepEqual(JSON.parse(row.context), {
+      event_id: 'queue-operation',
+      method: 'history.recordQueue',
+      page: 'search',
+    });
 });

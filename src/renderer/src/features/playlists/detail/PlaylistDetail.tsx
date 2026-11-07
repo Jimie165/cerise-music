@@ -84,6 +84,12 @@ export default function PlaylistDetail({
   transitionSource,
   isVisible,
 }: PlaylistDetailProps) {
+  useEffect(() => {
+    window.dispatchEvent(new Event('cerise:history-roots'));
+    return () => {
+      window.dispatchEvent(new Event('cerise:history-roots'));
+    };
+  }, []);
   const isPresent = useIsPresent();
   const entered = useNavigationStore((state) => state.playlistDetailEntered);
   const [songs, setSongs] = useState<SongMetadata[]>(() => songsCache.get(id) ?? []);
@@ -446,7 +452,7 @@ export default function PlaylistDetail({
   useContentArtworkTheme(sortedSongs[0]?.cover_path, isActive);
 
   return (
-    <div className="w-full min-h-full relative isolate">
+    <div data-history-root className="w-full min-h-full relative isolate">
       <DetailScrollHeader />
 
       <EditPlaylistDialog

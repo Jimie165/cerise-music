@@ -123,7 +123,11 @@ export default function OnlineAlbumCard({
     ? new Date(Number(album.release_date)).getFullYear().toString()
     : album.release_date.slice(0, 4);
   return (
-    <article data-music-context-target className="album-card">
+    <article
+      data-history-target={`${provider}:album:${album.id}`}
+      data-music-context-target
+      className="album-card"
+    >
       <OnlineAlbumCover album={album} provider={provider} />
       <button
         type="button"

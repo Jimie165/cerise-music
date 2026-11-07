@@ -143,6 +143,8 @@ export default function MusicGrid() {
 
               return (
                 <div
+                  data-history-target={item.id}
+                  data-history-position={_index}
                   key={item.id}
                   role="presentation"
                   className="group flex flex-col cursor-pointer relative select-none min-w-0"

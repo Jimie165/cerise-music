@@ -111,6 +111,7 @@ function SongRow({
   return (
     <div
       ref={itemRef}
+      data-history-target={song.path}
       data-music-context-target
       style={style}
       {...(isDraggable ? dragAttributes : {})}

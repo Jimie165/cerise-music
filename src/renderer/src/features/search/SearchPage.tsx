@@ -1,3 +1,4 @@
+import { activityRecorder } from '@/services/activityService';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import type { SongMetadata } from '@/types';
 import { libraryService } from '@/services/libraryService';
@@ -81,14 +82,32 @@ export default function SearchPage() {
 
       setError(null);
 
+      const record = await activityRecorder();
+      const searchId = crypto.randomUUID();
       try {
         const songs = await libraryService.search(query);
+        if (!isCancelled)
+          void record('search', {
+            search_id: searchId,
+            query: query.trim(),
+            scope: 'local',
+            status: 'success',
+            result_count: songs.length,
+            results: songs.map((song) => song.path),
+          }).catch(console.error);
         if (!isCancelled) {
           setResults(songs);
         }
       } catch (err) {
         if (!isCancelled) {
           console.error('Search failed:', err);
+          void record('search', {
+            search_id: searchId,
+            query: query.trim(),
+            scope: 'local',
+            status: 'error',
+            message: String(err),
+          }).catch(console.error);
           setError('搜索失败，请稍后重试');
         }
       } finally {
@@ -325,6 +344,9 @@ export default function SearchPage() {
                       <article
                         key={`top-${item.kind}-${title}-${item.kind === 'song' ? item.index : ''}`}
                         data-music-context-target
+                        data-history-target={
+                          item.kind === 'song' ? item.song.path : `${item.kind}:${title}`
+                        }
                         className="search-top-card"
                       >
                         <div className="search-top-artwork">
@@ -401,7 +423,11 @@ export default function SearchPage() {
                   {matchingArtists.map((artist) => {
                     const open = (): void => openArtist(artist);
                     return (
-                      <article key={artist.name} className="search-artist">
+                      <article
+                        data-history-target={`artist:${artist.name}`}
+                        key={artist.name}
+                        className="search-artist"
+                      >
                         <div data-shelf-cover className="search-portrait">
                           <CoverImage
                             song={artist.songs[0]}
@@ -436,6 +462,7 @@ export default function SearchPage() {
                       <article
                         key={`${album.name}-${album.artist}`}
                         data-music-context-target
+                        data-history-target={`album:${album.artist}:${album.name}`}
                         className="album-card"
                       >
                         <div

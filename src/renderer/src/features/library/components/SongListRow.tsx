@@ -82,6 +82,8 @@ function SongListRowImpl({
 
   return (
     <div
+      data-history-target={song.path}
+      data-history-position={index}
       key={id || index}
       role="presentation"
       onDoubleClick={() => {

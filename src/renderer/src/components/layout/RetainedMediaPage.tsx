@@ -1,4 +1,4 @@
-import { Activity, useState } from 'react';
+import { Activity, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import ScrollArea from '@/components/common/ScrollArea';
@@ -22,10 +22,17 @@ export default function RetainedMediaPage({
   const [exited, setExited] = useState(!active);
   if (active && !visited) setVisited(true);
   if (active && exited) setExited(false);
+  useEffect(() => {
+    window.dispatchEvent(new Event('cerise:history-roots'));
+    return () => {
+      window.dispatchEvent(new Event('cerise:history-roots'));
+    };
+  }, [visited]);
   if (!visited) return null;
 
   return (
     <motion.div
+      data-history-root
       data-retained-media-page
       initial={pageMotion.initial}
       variants={{ enter: pageMotion.animate, leave: pageMotion.exit }}

@@ -4,6 +4,7 @@ import SharedCover from '@/components/common/SharedCover';
 
 interface PlaylistCardProps {
   name: string;
+  historyTarget: string;
   count: number;
   coverId: string;
   cover: ReactNode;
@@ -15,6 +16,7 @@ interface PlaylistCardProps {
 
 export default function PlaylistCard({
   name,
+  historyTarget,
   count,
   coverId,
   cover,
@@ -25,6 +27,7 @@ export default function PlaylistCard({
 }: PlaylistCardProps) {
   return (
     <div
+      data-history-target={historyTarget}
       role="presentation"
       onClick={(event) => onOpen(event.currentTarget)}
       onKeyDown={(event) => {

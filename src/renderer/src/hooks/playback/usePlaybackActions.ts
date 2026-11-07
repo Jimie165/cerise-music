@@ -1,3 +1,4 @@
+import { getHistoryContext } from '@/services/localService';
 import { useCallback } from 'react';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -106,6 +107,7 @@ function playbackHistory(
     : useLibraryStore.getState().queueContext;
   return {
     trigger,
+    origin: getHistoryContext(),
     ...historyContext(context),
     user_queued: song.is_queue_item === true,
     shuffle: isShuffling,

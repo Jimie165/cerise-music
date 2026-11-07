@@ -1,3 +1,4 @@
+import { resetActivityCollection, flushActivities } from '@/services/activityService';
 import { invokeLocal } from '@/services/localService';
 import type { SongMetadata } from '@/types';
 
@@ -24,9 +25,22 @@ export interface SearchInteraction {
 /** Listening history: behaviour records kept apart from library state such as favourites. */
 export const historyService = {
   getSettings: (): Promise<{ enabled: boolean }> => invokeLocal('history.getSettings'),
-  setEnabled: (enabled: boolean): Promise<void> => invokeLocal('history.setEnabled', { enabled }),
-  clear: (): Promise<void> => invokeLocal('history.clear'),
-  export: (): Promise<Record<string, unknown>> => invokeLocal('history.export'),
+  setEnabled: async (enabled: boolean): Promise<void> => {
+    resetActivityCollection();
+    await invokeLocal('history.setEnabled', { enabled });
+    resetActivityCollection();
+    window.dispatchEvent(new Event('cerise:history-changed'));
+  },
+  clear: async (): Promise<void> => {
+    resetActivityCollection();
+    await invokeLocal('history.clear');
+    resetActivityCollection();
+    window.dispatchEvent(new Event('cerise:history-changed'));
+  },
+  export: async (): Promise<Record<string, unknown>> => {
+    await flushActivities();
+    return invokeLocal('history.export');
+  },
   /** Library songs with at least one listen, each carrying its aggregated stats. */
   songStats: (): Promise<(SongMetadata & { stats: SongListeningStats })[]> =>
     invokeLocal('history.songStats'),
