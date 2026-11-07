@@ -1095,6 +1095,21 @@ body {
   transition: none;
 }
 
+/*
+ * Fading a whole floating group (the narrow Now Playing controls): opacity on an ancestor makes it a
+ * backdrop root, so nested glass would refract an empty layer and turn black. Fade only the subtrees
+ * without glass, and let each visible glass layer fade itself with the same --glass-fade.
+ */
+:where([data-glass-fade-group], [data-glass-fade-group] :has(.liquid-glass-surface))
+  > :not(.liquid-glass-surface, :has(.liquid-glass-surface)) {
+  opacity: var(--glass-fade);
+}
+
+[data-glass-fade-group] .liquid-glass-surface:not([data-glass-hidden]) > * {
+  opacity: var(--glass-fade);
+  transition: none;
+}
+
 @keyframes menu-surface-enter {
   from {
     --glass-fade: 0;

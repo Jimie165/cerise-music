@@ -133,6 +133,7 @@ export default function LiquidGlassSurface({
   return (
     <div
       aria-hidden="true"
+      data-glass-hidden={visible ? undefined : ''}
       className={clsx(
         'liquid-glass-surface pointer-events-none absolute inset-0 -z-10 rounded-[inherit]',
         className,

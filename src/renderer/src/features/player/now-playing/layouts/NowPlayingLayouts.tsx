@@ -174,9 +174,11 @@ export function NowPlayingNarrowPanelLayout({
         onPointerEnter={handleNarrowControlsPointerEnter}
         onPointerMove={handleNarrowControlsPointerMove}
         onPointerLeave={handleNarrowControlsPointerLeave}
+        // 用 --glass-fade 逐层淡化而非整体 opacity，否则胶囊的玻璃在过渡中会失去背景变黑。
+        data-glass-fade-group
         initial={false}
         animate={{
-          opacity: narrowControlsVisible ? 1 : 0,
+          '--glass-fade': narrowControlsVisible ? 1 : 0,
           y: narrowControlsVisible ? 0 : 28,
           pointerEvents: narrowControlsVisible ? 'auto' : 'none',
         }}
