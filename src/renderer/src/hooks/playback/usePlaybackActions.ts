@@ -127,6 +127,14 @@ function reportPlaybackFailure(error: unknown, song: SongMetadata) {
   if (usePlayerStore.getState().metadata?.path !== song.path) return;
   usePlayerStore.setState({ isPlaying: false, isAudioLoaded: false, audioBuffering: false });
   if (handleMissingSong(error, song)) return;
+  if (error instanceof Error && error.message.includes('SESSION_EXPIRED:')) {
+    const provider = song.online?.provider;
+    toast.error(error.message.split('SESSION_EXPIRED:')[1].trim(), {
+      id: `session-expired-${provider}`,
+      duration: 6000,
+    });
+    return;
+  }
   const reason =
     song.online && error instanceof Error
       ? error.message

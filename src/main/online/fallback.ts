@@ -274,7 +274,10 @@ export function fallbackSearchQueries(track: OnlineTrack): string[] {
 }
 
 export function isSourceFailure(error: unknown): error is Error {
-  return error instanceof Error && /(?:^|: )(?:AUDIO_UNAVAILABLE|DECODE): /.test(error.message);
+  return (
+    error instanceof Error &&
+    /(?:^|: )(?:AUDIO_UNAVAILABLE|DECODE|SESSION_EXPIRED): /.test(error.message)
+  );
 }
 
 export async function loadWithFallback<T>(
@@ -298,8 +301,9 @@ export async function loadWithFallback<T>(
       qq: 'QQ 音乐',
       kugou: '酷狗音乐',
     };
+    const sessionExpired = originalError.message.includes('SESSION_EXPIRED:');
     async function* providerOrder() {
-      yield original.provider;
+      if (!sessionExpired) yield original.provider;
       options.check();
       const others = [...new Set(await options.providers())].filter(
         (provider) => provider !== original.provider,

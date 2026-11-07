@@ -48,11 +48,13 @@ import { Toaster } from 'react-hot-toast';
 import EditableContextMenu from '@/components/common/EditableContextMenu';
 import { PlaybackRuntime } from '@/features/player/runtime/usePlaybackRuntime';
 import { useAutoUpdateCheck } from '@/hooks/useAutoUpdateCheck';
+import { useOnlineSession } from '@/features/online-music/useOnlineSession';
 
 const FULL_PLAYER_MIN_WIDTH = 820;
 const CONTENT_QUEUE_WIDTH = 300;
 
 function App() {
+  useOnlineSession();
   useHistoryCollection();
   const { init: initTheme } = useThemeStore();
   const backgroundPlaybackSync = useThemeStore((state) => state.backgroundPlaybackSync);

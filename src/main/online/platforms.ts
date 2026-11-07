@@ -6,6 +6,7 @@ export interface Credentials {
   user_id: string;
   nickname: string;
   device_id: string;
+  qq_refresh?: Json;
 }
 const md5 = (value: string): string => createHash('md5').update(value).digest('hex');
 export async function neteaseQr(c: Credentials, key?: string): Promise<Json> {
@@ -51,12 +52,17 @@ function cbc(value: string, key: string): string {
   const cipher = createCipheriv('aes-128-cbc', Buffer.from(key), Buffer.from('0102030405060708'));
   return Buffer.concat([cipher.update(value), cipher.final()]).toString('base64');
 }
-async function neteaseWeb(c: Credentials, path: string): Promise<Json> {
+export async function neteaseWeb(
+  c: Credentials,
+  path: string,
+  signal?: AbortSignal,
+): Promise<Json> {
   const params = cbc(
     cbc(JSON.stringify({ csrf_token: cookie(c.cookie, '__csrf') }), '0CoJUm6Qyw8W8jud'),
     'abcdefghijklmnop',
   );
-  return json(`https://music.163.com${path.replace('/api/', '/weapi/')}`, {
+  const response = await request(`https://music.163.com${path.replace('/api/', '/weapi/')}`, {
+    signal: signal ?? null,
     method: 'POST',
     headers: {
       Referer: 'https://music.163.com/',
@@ -69,6 +75,9 @@ async function neteaseWeb(c: Credentials, path: string): Promise<Json> {
         'd15a1683c992095d0c234c19966605c5c5964911268bbeda8cb8d08d834913e59d53b32358903a121b5fca784c1f5ae44951fd02524df58ecc98e52cc7cf8689b42c2e93ddf05b0592512d87f5960467e2f086c018849d76014d323500e30f13ef4cafbb0cf5a66731a3f1776c75ca35d0062dac70a3e33245afabcf47938487',
     }).toString(),
   });
+  const body = (await response.json()) as Json;
+  c.cookie = mergeCookies(c.cookie, response.headers.getSetCookie(), body);
+  return body;
 }
 export async function neteaseAccount(c: Credentials): Promise<Credentials> {
   if (!cookie(c.cookie, 'MUSIC_U')) throw new Error('尚未收到登录凭证');
@@ -156,10 +165,14 @@ export function qqAccount(c: Credentials): Credentials | null {
     return null;
   return { ...c, user_id: id, nickname: `音乐账号 ${id}` };
 }
-export async function valid(provider: string, c: Credentials): Promise<boolean> {
+export async function valid(
+  provider: string,
+  c: Credentials,
+  signal?: AbortSignal,
+): Promise<boolean> {
   if (provider === 'netease') {
     if (!cookie(c.cookie, 'MUSIC_U')) return false;
-    const v = await neteaseWeb(c, '/api/w/nuser/account/get');
+    const v = await neteaseWeb(c, '/api/w/nuser/account/get', signal);
     if (Number(field(v, 'code')) === 301) return false;
     if (Number(field(v, 'code')) === 200) {
       if (Number(field(v, 'account', 'id')) > 0 || Number(field(v, 'profile', 'userId')) > 0)
@@ -184,8 +197,11 @@ export async function valid(provider: string, c: Credentials): Promise<boolean> 
       { plat: '1', userid: c.user_id, token },
       { userid: c.user_id, token, total_ver: 979, type: 2, page: 1, pagesize: 1 },
       false,
+      'cloudlist.service.kugou.com',
+      signal,
     );
     if (field(v, 'status') === 1 && field(v, 'error_code') === 0) return true;
+    if (Number(field(v, 'error_code')) === 20018) return false;
     const message = ['error', 'error_msg', 'message', 'errmsg']
       .map((key) => str(field(v, key)))
       .join(' ')
@@ -200,19 +216,29 @@ export async function valid(provider: string, c: Credentials): Promise<boolean> 
   if (!key || !c.user_id) return false;
   let gtk = 5381;
   for (const byte of Buffer.from(key)) gtk = (gtk * 33 + byte) >>> 0;
-  const v = await json(
-    url('https://c6.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg', {
-      g_tk: String(gtk & 0x7fffffff),
-      format: 'json',
-      cid: '205360838',
-      loginUin: c.user_id,
-      hostUin: '0',
-      userid: c.user_id,
-      reqfrom: '1',
+  // A public profile can still be readable after the playback credential expires.
+  const v = await json('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+    signal: signal ?? null,
+    method: 'POST',
+    headers: { Referer: 'https://y.qq.com/', Cookie: c.cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      comm: {
+        uin: c.user_id,
+        authst: key,
+        ct: 19,
+        cv: 2201,
+        g_tk: gtk & 0x7fffffff,
+        format: 'json',
+        ...(field(c.qq_refresh ?? null, 'loginType') !== null
+          ? { tmeLoginType: field(c.qq_refresh!, 'loginType') }
+          : {}),
+      },
+      req_0: { module: 'music.UserInfo.userInfoServer', method: 'GetLoginUserInfo', param: {} },
     }),
-    { headers: { Referer: 'https://y.qq.com/', Cookie: c.cookie } },
-  );
-  if (field(v, 'code') === 0) return true;
-  if ([1000, 104400, 104401].includes(Number(field(v, 'code')))) return false;
+  });
+  const code = field(v, 'req_0', 'code') ?? field(v, 'code');
+  if (field(v, 'code') === 0 && code === 0 && field(v, 'req_0', 'data', 'info') !== null)
+    return true;
+  if ([1000, 104400, 104401].includes(Number(code))) return false;
   throw new Error('暂时无法确认 QQ 音乐登录状态');
 }

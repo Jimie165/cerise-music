@@ -7,6 +7,7 @@ import { cookie, field, str } from '@main/online/http.js';
 import { kugou, neteaseAccount, neteaseQr, qqAccount, valid } from '@main/online/platforms.js';
 import type { Credentials } from '@main/online/platforms.js';
 import type { MusicProvider, OnlineAccount, OnlineLogin } from '@shared/online-api.js';
+import { renewSession } from '@main/online/session.js';
 const providers: MusicProvider[] = ['netease', 'qq', 'kugou'];
 interface Pending extends OnlineLogin {
   credentials: Credentials;
@@ -33,6 +34,13 @@ export class OnlineAccounts {
   private generations = new Map<MusicProvider, string>();
   private persistence: Promise<void> = Promise.resolve();
   private readonly file: string;
+  private expired = new Set<MusicProvider>();
+  private checkedAt = new Map<MusicProvider, number>();
+  private renewedAt = new Map<MusicProvider, number>();
+  private failureCheckedAt = new Map<MusicProvider, number>();
+  private checking = new Map<MusicProvider, Promise<void>>();
+  private closing = false;
+  private sessionChecks = new AbortController();
   constructor(file: string) {
     this.file = file;
   }
@@ -77,19 +85,13 @@ export class OnlineAccounts {
       }
     );
   }
-  async accounts(): Promise<OnlineAccount[]> {
+  async accounts(check = true): Promise<OnlineAccount[]> {
     await this.persistence;
     return Promise.all(
       providers.map(async (provider) => {
+        if (check) await this.checkSession(provider);
         const c = this.credentials[provider];
-        let expired = false;
-        if (c?.user_id) {
-          try {
-            expired = !(await valid(provider, c));
-          } catch (error) {
-            console.warn(`无法确认 ${provider} 账号状态:`, error);
-          }
-        }
+        const expired = this.expired.has(provider);
         return {
           provider,
           connected: !!c?.user_id && !expired,
@@ -99,6 +101,92 @@ export class OnlineAccounts {
         };
       }),
     );
+  }
+  private checkSession(provider: MusicProvider, force = false): Promise<void> {
+    const running = this.checking.get(provider);
+    if (running) return running;
+    if (this.closing || (!force && Date.now() - (this.checkedAt.get(provider) ?? 0) < 3_600_000))
+      return Promise.resolve();
+    const work = this.inspectSession(provider).finally(() => this.checking.delete(provider));
+    this.checking.set(provider, work);
+    return work;
+  }
+  private async inspectSession(provider: MusicProvider): Promise<void> {
+    await this.persistence;
+    let c = this.credentials[provider];
+    if (!c?.user_id || this.closing) return;
+    this.checkedAt.set(provider, Date.now());
+    if (Date.now() - (this.renewedAt.get(provider) ?? 0) >= 4 * 3_600_000) {
+      this.renewedAt.set(provider, Date.now());
+      try {
+        const next = await renewSession(provider, c, this.sessionChecks.signal);
+        if (next && !this.closing && this.credentials[provider] === c) {
+          const sent = c;
+          await this.persist(() => {
+            if (!this.closing && this.credentials[provider] === sent)
+              this.credentials[provider] = next;
+          });
+          if (this.credentials[provider] !== next) return;
+          c = next;
+        }
+      } catch (error) {
+        if (this.closing) return;
+        console.warn(
+          `${provider} 自动续期失败:`,
+          error instanceof Error ? error.message : '请求失败',
+        );
+      }
+    }
+    try {
+      const active = await valid(provider, { ...c }, this.sessionChecks.signal);
+      if (this.closing || this.credentials[provider] !== c) return;
+      if (active) {
+        if (this.expired.delete(provider)) this.changed();
+        return;
+      }
+      if (this.expired.has(provider)) return;
+      this.expired.add(provider);
+      this.changed();
+      for (const window of BrowserWindow.getAllWindows())
+        window.webContents.send('local:event', {
+          name: 'online-music:session-expired',
+          payload: provider,
+        });
+    } catch (error) {
+      if (this.closing) return;
+      console.warn(
+        `无法确认 ${provider} 账号状态:`,
+        error instanceof Error ? error.message : '请求失败',
+      );
+    }
+  }
+  async withSession<T>(
+    provider: MusicProvider,
+    operation: (c: Credentials) => Promise<T>,
+  ): Promise<T> {
+    const sent = await this.catalogCredentials(provider);
+    try {
+      return await operation(sent);
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') throw error;
+      if (
+        sent.user_id &&
+        this.credentials[provider] === sent &&
+        Date.now() - (this.failureCheckedAt.get(provider) ?? 0) >= 30_000
+      ) {
+        this.failureCheckedAt.set(provider, Date.now());
+        // A failed song may be restricted or the network may be down. Never hold up
+        // playback or source switching while the independent account check runs.
+        void this.checkSession(provider, true).catch(console.error);
+      }
+      if (this.expired.has(provider)) {
+        const names = { qq: 'QQ 音乐', netease: '网易云音乐', kugou: '酷狗音乐' };
+        throw new Error(`SESSION_EXPIRED: ${names[provider]} 授权已过期，请重新连接账号`, {
+          cause: error,
+        });
+      }
+      throw error;
+    }
   }
   async cancel(provider: MusicProvider, key?: string): Promise<void> {
     const active = this.pending.get(provider);
@@ -299,6 +387,10 @@ export class OnlineAccounts {
     await this.persist(() => {
       if (this.pending.get(provider) !== active) throw new Error('登录已取消');
       this.credentials[provider] = next;
+      this.expired.delete(provider);
+      this.checkedAt.delete(provider);
+      this.renewedAt.delete(provider);
+      this.failureCheckedAt.delete(provider);
     });
     if (this.pending.get(provider) === active) await this.cancel(provider, key);
     this.changed();
@@ -308,10 +400,16 @@ export class OnlineAccounts {
     await this.cancel(provider);
     await this.persist(() => {
       delete this.credentials[provider];
+      this.expired.delete(provider);
+      this.checkedAt.delete(provider);
+      this.renewedAt.delete(provider);
+      this.failureCheckedAt.delete(provider);
     });
     this.changed();
   }
   async close(): Promise<void> {
+    this.closing = true;
+    this.sessionChecks.abort();
     await Promise.all(providers.map((provider) => this.cancel(provider)));
     await this.persistence;
   }

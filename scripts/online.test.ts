@@ -42,6 +42,262 @@ const platforms = (await import(
   pathToFileURL(resolve('src/main/online/platforms.ts')).href
 )) as typeof Platforms;
 const reply = (data: unknown): Promise<Response> => Promise.resolve(Response.json(data));
+await test('session renewal updates platform credentials without mutating the original', async (t) => {
+  const { renewSession } = await import('@main/online/session.js');
+  const previous = {
+    cookie: 'MUSIC_U=old; qm_keyst=old; token=old',
+    user_id: '123',
+    nickname: 'name',
+    device_id: 'device',
+  };
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+    const address = input instanceof Request ? input.url : String(input);
+    if (address.includes('163.com')) {
+      assert.ok(address.endsWith('/weapi/login/token/refresh'));
+      return Promise.resolve(
+        Response.json({ code: 200 }, { headers: { 'Set-Cookie': 'MUSIC_U=new; Path=/' } }),
+      );
+    }
+    const body = JSON.parse(init?.body as string) as Record<string, Json>;
+    if (address.includes('qq.com')) {
+      assert.equal(http.field(body, 'req_0', 'module'), 'QQConnectLogin.LoginServer');
+      return reply({
+        code: 0,
+        req_0: { code: 0, data: { musicid: '123', musickey: 'new', refresh_key: 'refresh' } },
+      });
+    }
+    assert.ok(address.includes('/v5/login_by_token'));
+    assert.equal(http.str(body['pk'] ?? null).length, 256);
+    assert.equal(body['userid'], '123');
+    return reply({ status: 1, error_code: 0, data: { userid: '123', token: 'new' } });
+  });
+  for (const provider of ['netease', 'qq', 'kugou'] as const) {
+    const renewed = await renewSession(provider, previous);
+    assert.ok(renewed);
+    assert.notEqual(renewed.cookie, previous.cookie);
+    assert.equal(previous.cookie, 'MUSIC_U=old; qm_keyst=old; token=old');
+  }
+});
+await test('renewal refusals remain separate from network errors and another account is never accepted', async (t) => {
+  const { renewSession } = await import('@main/online/session.js');
+  const c = {
+    cookie: 'MUSIC_U=old; qm_keyst=old; token=old',
+    user_id: '123',
+    nickname: '',
+    device_id: 'device',
+  };
+  const mock = t.mock.method(globalThis, 'fetch', () => reply({ code: 301 }));
+  assert.equal(await renewSession('netease', c), null);
+  mock.mock.mockImplementation(() => reply({ status: 0, error_code: 20018 }));
+  assert.equal(await renewSession('kugou', c), null);
+  mock.mock.mockImplementation(() =>
+    reply({ code: 0, req_0: { code: 0, data: { musicid: '999', musickey: 'new' } } }),
+  );
+  await assert.rejects(renewSession('qq', c), /其他账号/);
+  mock.mock.mockImplementation(() => Promise.reject(new TypeError('fetch failed')));
+  await assert.rejects(renewSession('netease', c), /fetch failed/);
+  assert.equal(c.cookie, 'MUSIC_U=old; qm_keyst=old; token=old');
+});
+await test('renewal and validation HTTP requests are cancellable for every platform', async (t) => {
+  const { renewSession } = await import('@main/online/session.js');
+  const c = {
+    cookie: 'MUSIC_U=old; qm_keyst=old; token=old',
+    user_id: '123',
+    nickname: '',
+    device_id: 'device',
+  };
+  let signal: AbortSignal | null | undefined;
+  t.mock.method(globalThis, 'fetch', (_input: string | URL | Request, init?: RequestInit) => {
+    signal = init?.signal;
+    assert.ok(signal);
+    return new Promise<Response>((_resolve, reject) => {
+      signal!.addEventListener('abort', () => reject(new DOMException('cancelled', 'AbortError')), {
+        once: true,
+      });
+    });
+  });
+  for (const provider of ['netease', 'qq', 'kugou'] as const) {
+    for (const operation of [renewSession, platforms.valid]) {
+      const controller = new AbortController();
+      const pending = operation(provider, c, controller.signal);
+      controller.abort();
+      assert.equal(signal?.aborted, true);
+      await assert.rejects(pending, /cancelled/);
+    }
+  }
+});
+await test('QQ validity requires authenticated account data rather than a successful empty response', async (t) => {
+  const c = { cookie: 'qm_keyst=old', user_id: '123', nickname: '', device_id: 'device' };
+  const mock = t.mock.method(globalThis, 'fetch', () => reply({ code: 0 }));
+  await assert.rejects(platforms.valid('qq', c), /暂时无法确认/);
+  mock.mock.mockImplementation(() => reply({ code: 0, req_0: { code: 104401 } }));
+  assert.equal(await platforms.valid('qq', c), false);
+  mock.mock.mockImplementation(() =>
+    reply({ code: 0, req_0: { code: 0, data: { info: { nick: 'name' } } } }),
+  );
+  assert.equal(await platforms.valid('qq', c), true);
+});
+
+await test('account lifecycle renews, deduplicates expiry, preserves sessions on network failures and rejects stale replies', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'cerise-sessions-'));
+  const file = join(directory, 'accounts.bin');
+  const { writeFile } = await import('node:fs/promises');
+  const fixture = { cookie: 'qm_keyst=old', user_id: '123', nickname: 'name', device_id: 'device' };
+  const events: string[] = [];
+  let validResult = true;
+  let networkError = false;
+  let renewCalls = 0;
+  let checkSignal: AbortSignal | undefined;
+  let renew: () => Promise<typeof fixture | null> = () => Promise.resolve(null);
+  const globals = globalThis as unknown as Record<string, unknown>;
+  globals['__sessionTest'] = {
+    valid: () => {
+      if (networkError) throw new Error('offline');
+      return Promise.resolve(validResult);
+    },
+    renewSession: (_provider: string, _credentials: unknown, signal?: AbortSignal) => {
+      checkSignal = signal;
+      renewCalls++;
+      return renew();
+    },
+    BrowserWindow: {
+      getAllWindows: () => [
+        { webContents: { send: (_channel: string, e: { name: string }) => events.push(e.name) } },
+      ],
+    },
+    safeStorage: {
+      decryptStringAsync: (bytes: Buffer) => Promise.resolve({ result: bytes.toString() }),
+      isAsyncEncryptionAvailable: () => Promise.resolve(true),
+      encryptStringAsync: (value: string) => Promise.resolve(Buffer.from(value)),
+    },
+  };
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      const exports =
+        specifier === 'electron'
+          ? ['BrowserWindow', 'safeStorage', 'session']
+          : specifier === '@main/online/platforms.js'
+            ? ['valid', 'kugou', 'neteaseAccount', 'neteaseQr', 'qqAccount']
+            : specifier === '@main/online/session.js'
+              ? ['renewSession']
+              : null;
+      if (exports)
+        return {
+          shortCircuit: true,
+          url: `data:text/javascript,${encodeURIComponent(exports.map((name) => `export const ${name} = globalThis.__sessionTest.${name};`).join('\n'))}`,
+        };
+      return next(specifier, context);
+    },
+  });
+  t.mock.method(console, 'warn', () => {});
+  const { OnlineAccounts } = await import('@main/online/accounts.js');
+  let time = Date.now();
+  t.mock.method(Date, 'now', () => time);
+  const instances: InstanceType<typeof OnlineAccounts>[] = [];
+  t.after(async () => {
+    await Promise.all(instances.map((a) => a.close()));
+    hooks.deregister();
+    delete globals['__sessionTest'];
+    await rm(directory, { recursive: true, force: true });
+  });
+  const fresh = async () => {
+    events.length = 0;
+    validResult = true;
+    networkError = false;
+    renewCalls = 0;
+    renew = () => Promise.resolve(null);
+    await writeFile(file, JSON.stringify({ qq: fixture }));
+    const a = new OnlineAccounts(file);
+    instances.push(a);
+    await a.load();
+    return a;
+  };
+  let accounts = await fresh();
+  const pending = Promise.withResolvers<typeof fixture | null>();
+  renew = () => pending.promise;
+  const checks = [accounts.accounts(), accounts.accounts()];
+  await new Promise<void>((done) => setImmediate(done));
+  assert.equal(renewCalls, 1);
+  pending.resolve({ ...fixture, cookie: 'qm_keyst=new' });
+  await Promise.all(checks);
+  assert.equal((await accounts.catalogCredentials('qq')).cookie, 'qm_keyst=new');
+  assert.equal(
+    (JSON.parse(await readFile(file, 'utf8')) as { qq: { cookie: string } }).qq.cookie,
+    'qm_keyst=new',
+  );
+  time += 3_600_000;
+  await accounts.accounts();
+  assert.equal(renewCalls, 1);
+  await assert.rejects(accounts.withSession('qq', () => Promise.reject(new Error('104003'))));
+  await accounts.accounts();
+  assert.equal(renewCalls, 1);
+  time += 3 * 3_600_000;
+  await accounts.accounts();
+  assert.equal(renewCalls, 2);
+
+  accounts = await fresh();
+  validResult = false;
+  assert.equal((await accounts.accounts()).find((a) => a.provider === 'qq')?.expired, true);
+  await accounts.accounts();
+  assert.equal(events.filter((name) => name === 'online-music:session-expired').length, 1);
+  await assert.rejects(
+    accounts.withSession('qq', () => Promise.reject(new Error('104003'))),
+    /SESSION_EXPIRED/,
+  );
+  await accounts.accounts();
+  validResult = true;
+  time += 3_600_001;
+  assert.equal((await accounts.accounts()).find((a) => a.provider === 'qq')?.expired, false);
+  assert.equal(events.filter((name) => name === 'online-music:session-expired').length, 1);
+
+  accounts = await fresh();
+  networkError = true;
+  assert.equal((await accounts.accounts()).find((a) => a.provider === 'qq')?.expired, false);
+  assert.equal(events.filter((name) => name === 'online-music:session-expired').length, 0);
+
+  accounts = await fresh();
+  renew = () => Promise.resolve({ ...fixture, cookie: 'qm_keyst=new' });
+  let attempts = 0;
+  await assert.rejects(
+    accounts.withSession('qq', (c) => {
+      attempts++;
+      if (c.cookie === fixture.cookie) throw new Error('104003');
+      return Promise.resolve('played');
+    }),
+    /104003/,
+  );
+  await accounts.accounts();
+  assert.equal(attempts, 1);
+  assert.equal((await accounts.catalogCredentials('qq')).cookie, 'qm_keyst=new');
+
+  accounts = await fresh();
+  const blocked = Promise.withResolvers<typeof fixture | null>();
+  renew = () => blocked.promise;
+  const failed = new Error('copyright restricted');
+  await assert.rejects(
+    accounts.withSession('qq', () => Promise.reject(failed)),
+    (e) => e === failed,
+  );
+  await new Promise<void>((done) => setImmediate(done));
+  assert.equal(renewCalls, 1);
+  // Source switching reads the cached snapshot without waiting for this renewal.
+  assert.equal((await accounts.accounts(false)).find((a) => a.provider === 'qq')?.connected, true);
+  await accounts.close();
+  assert.equal(checkSignal?.aborted, true);
+  blocked.resolve({ ...fixture, cookie: 'qm_keyst=too-late' });
+  await new Promise<void>((done) => setImmediate(done));
+  assert.equal((await accounts.catalogCredentials('qq')).cookie, fixture.cookie);
+
+  accounts = await fresh();
+  const stale = Promise.withResolvers<typeof fixture | null>();
+  renew = () => stale.promise;
+  const checking = accounts.accounts();
+  await new Promise<void>((done) => setImmediate(done));
+  await accounts.disconnect('qq');
+  stale.resolve({ ...fixture, cookie: 'qm_keyst=stale' });
+  await checking;
+  assert.equal((await accounts.catalogCredentials('qq')).user_id, '');
+});
 await test('prefetch respects switches, retries failures and readiness, and refreshes long playback', async (t) => {
   function store<T extends object>(initial: T) {
     let state = initial;
@@ -241,6 +497,30 @@ await test('fallback matches recording conservatively and deduplicates candidate
     ]),
     [same],
   );
+});
+await test('expired source still switches to another platform without searching the expired platform', async () => {
+  const original = { ...fallbackTrack, provider: 'qq' as const };
+  const candidate = { ...fallbackTrack, id: 'available' };
+  const searched: string[] = [];
+  const loaded: string[] = [];
+  const result = await fallback.loadWithFallback(original, {
+    enabled: true,
+    check: () => {},
+    providers: () => Promise.resolve(['netease']),
+    search: (provider) => {
+      searched.push(provider);
+      return Promise.resolve([candidate]);
+    },
+    load: (song) => {
+      loaded.push(song.provider);
+      return song === original
+        ? Promise.reject(new Error('AUDIO_UNAVAILABLE: SESSION_EXPIRED: QQ 授权过期'))
+        : Promise.resolve('playing');
+    },
+  });
+  assert.equal(result, 'playing');
+  assert.deepEqual(searched, ['netease']);
+  assert.deepEqual(loaded, ['qq', 'netease']);
 });
 
 await test('QQ CJK artist aliases match the same Netease recording without accepting other performers', () => {

@@ -220,6 +220,9 @@ export async function qqRequest(
         cv: mobile ? 130000 : 2201,
         g_tk: gtk & 0x7fffffff,
         format: 'json',
+        ...(f(c.qq_refresh ?? null, 'loginType') !== null
+          ? { tmeLoginType: f(c.qq_refresh!, 'loginType') }
+          : {}),
       },
       req_0: { module, method, param },
     }),

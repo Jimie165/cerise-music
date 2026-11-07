@@ -92,10 +92,11 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   const identity = (track: OnlineTrack) => `online://${track.provider}/${track.id}`;
   const openStream = async (track: OnlineTrack, quality: OnlineQuality, signal?: AbortSignal) => {
     signal?.throwIfAborted();
-    const credentials = await accounts.catalogCredentials(track.provider);
     signal?.throwIfAborted();
     const resolve = (requestSignal?: AbortSignal) =>
-      resolveAudio(track, quality, credentials, requestSignal);
+      accounts.withSession(track.provider, (credentials) =>
+        resolveAudio(track, quality, credentials, requestSignal),
+      );
     let stream: AudioStream | undefined;
     try {
       stream = new AudioStream(await resolve(signal), resolve, signal);
@@ -171,7 +172,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
             enabled: autoSwitchSource === true,
             check: () => signal.throwIfAborted(),
             providers: async () =>
-              (await accounts.accounts())
+              (await accounts.accounts(false))
                 .filter((account) => account.connected && !account.expired)
                 .map((account) => account.provider),
             search: async (provider, keyword) => {
@@ -226,7 +227,9 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     if (method === 'library.refreshOnlineSong') {
       const previous = args['track'] as OnlineTrack;
       const provider = musicProvider(previous.provider);
-      const track = await refreshTrack(previous, await accounts.catalogCredentials(provider));
+      const track = await accounts.withSession(provider, (credentials) =>
+        refreshTrack(previous, credentials),
+      );
       return core.invoke('library.registerOnline', {
         refresh: true,
         song: {
@@ -292,7 +295,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
             if (args['session'] !== loadingSession || signal.aborted) throw new Error(superseded);
           },
           providers: async () =>
-            (await accounts.accounts())
+            (await accounts.accounts(false))
               .filter((account) => account.connected && !account.expired)
               .map((account) => account.provider),
           search: async (provider, keyword) => {

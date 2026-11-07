@@ -53,7 +53,7 @@ export async function setupOnlineBackend(): Promise<OnlineAccounts> {
       )
         throw new Error('无效在线查询');
       const p = musicProvider(provider);
-      return catalog(method, p, value, page, await accounts.catalogCredentials(p));
+      return accounts.withSession(p, (credentials) => catalog(method, p, value, page, credentials));
     },
   );
   ipcMain.handle(
@@ -62,11 +62,13 @@ export async function setupOnlineBackend(): Promise<OnlineAccounts> {
       sender(event);
       if (typeof id !== 'string') throw new Error('无效的歌单参数');
       const p = musicProvider(provider);
-      return allTracks(
-        p,
-        id,
-        Number.isSafeInteger(expectedCount) ? (expectedCount as number) : undefined,
-        await accounts.catalogCredentials(p),
+      return accounts.withSession(p, (credentials) =>
+        allTracks(
+          p,
+          id,
+          Number.isSafeInteger(expectedCount) ? (expectedCount as number) : undefined,
+          credentials,
+        ),
       );
     },
   );

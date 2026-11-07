@@ -51,6 +51,7 @@ import type {
 } from '@/features/online-music/types';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
+import { listenDesktopEvent } from '@/services/eventService';
 import MusicPlatformIcon from '@/features/online-music/MusicPlatformIcon';
 
 const errorMessage = (error: unknown) =>
@@ -628,7 +629,11 @@ export default function OnlineMusicPage() {
       void refreshAccounts().catch(console.error);
     };
     window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
+    const unlisten = listenDesktopEvent('online-music:account-changed', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      void unlisten.then((stop) => stop()).catch(console.error);
+    };
   }, [refreshAccounts]);
 
   useEffect(() => {
