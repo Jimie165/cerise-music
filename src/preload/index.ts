@@ -8,7 +8,8 @@ const api = {
       ipcRenderer.invoke('online:catalog', method, provider, value, page),
     allTracks: (provider, id, expectedCount) =>
       ipcRenderer.invoke('online:all-tracks', provider, id, expectedCount),
-    prefetch: (track, quality) => ipcRenderer.invoke('online:prefetch', track, quality),
+    prefetch: (track, quality, autoSwitchSource) =>
+      ipcRenderer.invoke('online:prefetch', track, quality, autoSwitchSource),
     cover: (url, cacheOnly) => ipcRenderer.invoke('online:cover', url, cacheOnly),
     searchLyrics: (keyword, provider) =>
       ipcRenderer.invoke('online:search-lyrics', keyword, provider),

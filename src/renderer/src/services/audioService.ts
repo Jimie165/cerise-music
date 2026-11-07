@@ -51,6 +51,7 @@ async function loadLocal(
   return snapshot;
 }
 export const audioService = {
+  prefetch: (path: string): Promise<void> => invokeLocal('audio.prefetch', { path }),
   load: (
     path: string,
     metadata: SongMetadata | undefined,

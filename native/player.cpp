@@ -172,7 +172,13 @@ void Player::stopDecoder() {
     pulse_.reset();
 }
 void Player::startDecoder(double position) {
-    decoder_ = std::make_unique<AudioDecoder>(inputPath_);
+    auto prepared = position == 0 ? prepared_.take(inputPath_) : nullptr;
+    preparedPcm_.clear();
+    if (prepared) {
+        decoder_ = std::move(prepared->decoder);
+        preparedPcm_ = std::move(prepared->pcm);
+    } else
+        decoder_ = std::make_unique<AudioDecoder>(inputPath_);
     createDevice();
     if (!ma_device_is_started(&device_))
         maChecked(ma_device_start(&device_));
@@ -205,50 +211,54 @@ void Player::seekDecoder(double position) {
     try {
         if (alreadyReading || position > 0)
             decoder_->seek(position);
-        reader_ = std::jthread([this, &next](std::stop_token stop) {
-            // Locking before notifying keeps a waiter from missing progress between its check
-            // and its wait.
-            const auto signal = [this] {
-                {
-                    const std::lock_guard lock(progressMutex_);
-                }
-                progress_.notify_all();
-            };
-            try {
-                while (!stop.stop_requested()) {
-                    auto samples = decoder_->read();
-                    if (samples.empty()) {
-                        eof_.store(true);
-                        signal();
-                        return;
+        reader_ =
+            std::jthread([this, &next, initial = std::move(preparedPcm_)](std::stop_token stop) {
+                // Locking before notifying keeps a waiter from missing progress between its check
+                // and its wait.
+                const auto signal = [this] {
+                    {
+                        const std::lock_guard lock(progressMutex_);
                     }
-                    while (!samples.empty() && !stop.stop_requested()) {
-                        ma_uint32 count = static_cast<ma_uint32>(samples.size() / channels);
-                        void* destination = nullptr;
-                        maChecked(ma_pcm_rb_acquire_write(&next.ring, &count, &destination));
-                        if (count == 0) {
-                            // The callback frees space without signalling, so poll; a stop
-                            // request still wakes this wait at once.
-                            std::unique_lock lock(progressMutex_);
-                            progress_.wait_for(lock, stop, std::chrono::milliseconds(5),
-                                               [] { return false; });
-                            continue;
+                    progress_.notify_all();
+                };
+                try {
+                    bool first = true;
+                    while (!stop.stop_requested()) {
+                        auto samples = first && !initial.empty() ? std::span<const float>(initial)
+                                                                 : decoder_->read();
+                        first = false;
+                        if (samples.empty()) {
+                            eof_.store(true);
+                            signal();
+                            return;
                         }
-                        const auto copied = static_cast<std::size_t>(count) * channels;
-                        std::memcpy(destination, samples.data(), copied * sizeof(float));
-                        maChecked(ma_pcm_rb_commit_write(&next.ring, count));
-                        samples = samples.subspan(copied);
+                        while (!samples.empty() && !stop.stop_requested()) {
+                            ma_uint32 count = static_cast<ma_uint32>(samples.size() / channels);
+                            void* destination = nullptr;
+                            maChecked(ma_pcm_rb_acquire_write(&next.ring, &count, &destination));
+                            if (count == 0) {
+                                // The callback frees space without signalling, so poll; a stop
+                                // request still wakes this wait at once.
+                                std::unique_lock lock(progressMutex_);
+                                progress_.wait_for(lock, stop, std::chrono::milliseconds(5),
+                                                   [] { return false; });
+                                continue;
+                            }
+                            const auto copied = static_cast<std::size_t>(count) * channels;
+                            std::memcpy(destination, samples.data(), copied * sizeof(float));
+                            maChecked(ma_pcm_rb_commit_write(&next.ring, count));
+                            samples = samples.subspan(copied);
+                            signal();
+                        }
+                    }
+                } catch (const std::exception& error) {
+                    if (!stop.stop_requested()) {
+                        failure_ = error.what();
+                        failed_.store(true);
                         signal();
                     }
                 }
-            } catch (const std::exception& error) {
-                if (!stop.stop_requested()) {
-                    failure_ = error.what();
-                    failed_.store(true);
-                    signal();
-                }
-            }
-        });
+            });
         // Keep serving old PCM until at least one output period of the target is ready.
         std::unique_lock lock(progressMutex_);
         if (!progress_.wait_for(lock, std::chrono::seconds(10), [&] {
@@ -348,6 +358,18 @@ std::optional<Player::Outcome> Player::tick() {
     return outcome;
 }
 Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t loadSession) {
+    if (method == "audio.prepare") {
+        const auto input = args.at("path").get<std::string>();
+        if (input.empty()) {
+            prepared_.cancel();
+            return false;
+        }
+        if (loopbackStream(input))
+            return prepared_.prepare(input);
+        const auto file = fs::weakly_canonical(path(input));
+        localFile(file);
+        return prepared_.prepare(utf8(file));
+    }
     if (method == "audio.snapshot")
         return snapshot();
     if (method == "audio.outputs")
@@ -408,6 +430,7 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         return nullptr;
     }
     if (method == "audio.stop") {
+        prepared_.cancel();
         stopDecoder();
         // Release the output while nothing is loaded; the next load starts it again.
         if (deviceReady_)

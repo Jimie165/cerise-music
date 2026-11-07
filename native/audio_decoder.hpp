@@ -1,6 +1,7 @@
 #pragma once
 #include <memory>
 #include <span>
+#include <stop_token>
 #include <string>
 
 namespace cerise {
@@ -11,11 +12,12 @@ class AudioDecoder {
 
   public:
     static constexpr int rate = 48000, channels = 2;
-    explicit AudioDecoder(const std::string& input);
+    explicit AudioDecoder(const std::string& input, std::stop_token preparation = {});
     ~AudioDecoder();
     void seek(double seconds);
     // Interleaved stereo at the device rate. The view lives until the next read or seek.
     std::span<const float> read();
     void interrupt(bool enabled);
+    void finishPreparation();
 };
 } // namespace cerise

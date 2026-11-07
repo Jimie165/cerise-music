@@ -42,6 +42,111 @@ const platforms = (await import(
   pathToFileURL(resolve('src/main/online/platforms.ts')).href
 )) as typeof Platforms;
 const reply = (data: unknown): Promise<Response> => Promise.resolve(Response.json(data));
+await test('disabling online music cancels online prefetch but preserves local preparation and current playback', async (t) => {
+  function store<T extends object>(initial: T) {
+    let state = initial;
+    const listeners = new Set<(state: T, previous: T) => void>();
+    return {
+      getState: () => state,
+      subscribe: (listener: (state: T, previous: T) => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      patch: (patch: Partial<T>) => {
+        const previous = state;
+        state = { ...state, ...patch };
+        for (const listener of listeners) listener(state, previous);
+      },
+    };
+  }
+  const current = { path: 'D:/current.flac' };
+  const track = { provider: 'qq', id: 'next' };
+  const queue = store({
+    playlist: [current, { path: 'online://qq/next', online: track }],
+    currentSongIndex: 0,
+  });
+  const player = store({
+    metadata: current,
+    mediaKind: 'audio',
+    isAudioLoaded: true,
+    audioLoadingCount: 0,
+    repeatMode: 'off',
+    currentTime: 0,
+  });
+  const settings = store({ enabled: false, autoSwitchSource: true, qualityFor: () => 'high' });
+  const online: unknown[] = [];
+  const local: string[] = [];
+  const bindings = {
+    listenDesktopEvent: () => Promise.resolve(() => {}),
+    useLibraryStore: queue,
+    usePlayerStore: player,
+    useOnlineMusicSettings: settings,
+    getNextIndexFn: () => 1,
+    onlineMusicService: {
+      prefetch: (value: unknown) => {
+        online.push(value);
+        return Promise.resolve();
+      },
+    },
+    audioService: {
+      prefetch: (path: string) => {
+        local.push(path);
+        return Promise.resolve();
+      },
+    },
+  };
+  const globals = globalThis as unknown as Record<string, unknown>;
+  globals['__audioPrefetchTestBindings'] = bindings;
+  const dependencies = new Map([
+    ['@/services/eventService', 'listenDesktopEvent'],
+    ['@/store/useLibraryStore', 'useLibraryStore'],
+    ['@/store/usePlayerStore', 'usePlayerStore'],
+    ['@/store/actions/queueActions', 'getNextIndexFn'],
+    ['@/services/audioService', 'audioService'],
+    ['@/features/online-music/useOnlineMusicSettings', 'useOnlineMusicSettings'],
+    ['@/features/online-music/onlineMusicService', 'onlineMusicService'],
+  ]);
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      const name = dependencies.get(specifier);
+      return name
+        ? {
+            url: `data:text/javascript,${encodeURIComponent(`export const ${name} = globalThis.__audioPrefetchTestBindings.${name};`)}`,
+            shortCircuit: true,
+          }
+        : next(specifier, context);
+    },
+  });
+  const cleanup: { stop?: () => void } = {};
+  t.after(() => {
+    cleanup.stop?.();
+    hooks.deregister();
+    delete globals['__audioPrefetchTestBindings'];
+  });
+  const runtime = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/online-music/startOnlineAudioPrefetch.ts'))
+      .href
+  )) as { startOnlineAudioPrefetch: () => () => void };
+  cleanup.stop = runtime.startOnlineAudioPrefetch();
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
+  await settle();
+  assert.ok(online.length > 0);
+  assert.equal(online.filter((item) => item !== null).length, 0);
+  settings.patch({ enabled: true });
+  await settle();
+  assert.ok(online.includes(track));
+  const count = online.length;
+  settings.patch({ enabled: false });
+  await settle();
+  assert.ok(online.slice(count).length > 0 && online.slice(count).every((item) => item === null));
+  queue.patch({ playlist: [current, { path: 'D:/next.flac' }] });
+  await settle();
+  assert.deepEqual(local, ['D:/next.flac']);
+  assert.equal(player.getState().isAudioLoaded, true);
+  assert.equal(player.getState().metadata, current);
+});
 const fallback = (await import(
   pathToFileURL(resolve('src/main/online/fallback.ts')).href
 )) as typeof Fallback;
@@ -1040,6 +1145,31 @@ await test('closing the last reader aborts a foreground download but preserves s
   assert.equal(signals.get(5 * 524288)?.aborted, true);
   await failures;
 });
+await test('registered prefetch streams retain their URL on adoption and unregister on eviction', async (t) => {
+  const server = await streamModule.StreamServer.start();
+  t.after(() => server.close());
+  const slot = new streamModule.PrefetchSlot();
+  const spec = { url: 'https://test/audio', referer: '' };
+  const stream = await slot.prepare('next', () =>
+    Promise.resolve(new streamModule.AudioStream(spec, () => Promise.resolve(spec))),
+  );
+  const url = server.register(stream);
+  const adopted = await slot.take('next');
+  assert.equal(adopted, stream);
+  assert.equal(server.register(adopted), url);
+  slot.clear();
+  assert.equal(server.stream(url), stream);
+  server.release(url);
+  assert.equal(server.stream(url), undefined);
+  const evicted = await slot.prepare('old', () =>
+    Promise.resolve(new streamModule.AudioStream(spec, () => Promise.resolve(spec))),
+  );
+  const evictedUrl = server.register(evicted);
+  slot.clear();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(server.stream(evictedUrl), undefined);
+});
+
 await test('prefetch eviction and clearing abort unfinished downloads without cancelling adopted work', async (t) => {
   const signals: AbortSignal[] = [];
   t.mock.method(globalThis, 'fetch', (_url: unknown, init: RequestInit) => {

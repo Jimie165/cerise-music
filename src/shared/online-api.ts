@@ -45,7 +45,11 @@ export interface OnlineApi {
   /** Every track of a playlist, fetched in bounded parallel pages. */
   allTracks(provider: MusicProvider, id: string, expectedCount?: number): Promise<OnlineTrack[]>;
   /** Prepares the next track's stream; `null` cancels pending work. */
-  prefetch(track: OnlineTrack | null, quality: OnlineQuality): Promise<void>;
+  prefetch(
+    track: OnlineTrack | null,
+    quality: OnlineQuality,
+    autoSwitchSource?: boolean,
+  ): Promise<void>;
   /** Caches platform artwork and returns a path relative to the data directory. */
   cover(url: string, cacheOnly: boolean): Promise<OnlineCoverResult>;
   searchLyrics(keyword: string, provider: string): Promise<LyricsSearchResult>;

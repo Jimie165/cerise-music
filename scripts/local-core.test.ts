@@ -16,7 +16,7 @@ import {
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { LocalCore as CoreType } from '@main/local-core.js';
-import type { LocalMethod } from '@shared/local-api.js';
+import type { LocalMethod, InternalLocalMethod } from '@shared/local-api.js';
 import type * as StreamModule from '@main/online/stream.js';
 const { LocalCore } = (await import(pathToFileURL(resolve('src/main/local-core.ts')).href)) as {
   LocalCore: typeof CoreType;
@@ -106,8 +106,10 @@ interface Song {
   artist: string;
   album: string;
 }
-const invoke = async <T>(method: LocalMethod, args: Record<string, unknown> = {}): Promise<T> =>
-  (await core.invoke(method, args)) as T;
+const invoke = async <T>(
+  method: LocalMethod | InternalLocalMethod,
+  args: Record<string, unknown> = {},
+): Promise<T> => (await core.invoke(method, args)) as T;
 const songs = () => invoke<Song[]>('library.getLibrarySongs');
 const hash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 await test('local library: real scanning, identity, edits, duplicates and restart persistence', async (t) => {
@@ -487,6 +489,228 @@ await test('automatic online lyrics only fill the matching active song without r
     args.lyrics,
   );
 });
+await test('upcoming decoder prepares without blocking playback and starts without reopening the stream', async (t) => {
+  core = new LocalCore(executable, join(root, 'prepared-playback'), () => undefined, true);
+  const source = join(root, 'prepared-stream.flac');
+  ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000:duration=4', '-y', source]);
+  const bytes = readFileSync(source);
+  let blockOpening = false;
+  let coldOpens = 0;
+  const platform = createServer((request, response) => {
+    const start = Number(/^bytes=(\d+)-/.exec(request.headers.range ?? '')?.[1] ?? 0);
+    if (start === 0) {
+      coldOpens++;
+      if (blockOpening) {
+        response.writeHead(503);
+        response.end();
+        return;
+      }
+    }
+    const end = bytes.length - 1;
+    setTimeout(() => {
+      if (response.destroyed) return;
+      response.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${bytes.length}`,
+        'Content-Length': String(end - start + 1),
+      });
+      response.end(bytes.subarray(start));
+    }, 250);
+  });
+  platform.listen(0, '127.0.0.1');
+  await once(platform, 'listening');
+  t.after(async () => {
+    await core.close();
+    platform.closeAllConnections();
+    await new Promise<void>((resolve) => platform.close(() => resolve()));
+  });
+  const address = platform.address();
+  assert.ok(address && typeof address !== 'string');
+  const url = `http://127.0.0.1:${address.port}/prepared`;
+  const first = await invoke<number>('audio.beginLoad');
+  await invoke('audio.play', { path: join(nested, '测试.wav'), session: first, duration: 4 });
+  assert.equal(await invoke('audio.prepare', { path: url }), false);
+  const during = await invoke<{ session_id: number; status: string }>('audio.snapshot');
+  assert.equal(during.session_id, first);
+  assert.equal(during.status, 'playing');
+  const deadline = Date.now() + 5000;
+  while (!(await invoke<boolean>('audio.prepare', { path: url }))) {
+    assert.ok(Date.now() < deadline, 'next decoder did not become ready');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const opens = coldOpens;
+  blockOpening = true;
+  const second = await invoke<number>('audio.beginLoad');
+  const startedAt = performance.now();
+  const started = await invoke<{ session_id: number; path: string; status: string }>('audio.play', {
+    path: url,
+    identity: 'online://netease/prepared',
+    session: second,
+    duration: 4,
+  });
+  t.diagnostic(`prepared native load: ${(performance.now() - startedAt).toFixed(1)} ms`);
+  assert.equal(started.session_id, second);
+  assert.equal(started.path, 'online://netease/prepared');
+  assert.equal(started.status, 'playing');
+  assert.equal(coldOpens, opens, 'prepared playback reopened the remote input');
+  await invoke('audio.seek', { session: second, position: 1 });
+  await invoke('audio.pause', { session: second });
+  assert.equal((await invoke<{ status: string }>('audio.snapshot')).status, 'paused');
+  await invoke('audio.stop');
+});
+
+await test('failed preparation retries the same URL after a transient network error', async (t) => {
+  core = new LocalCore(executable, join(root, 'prepared-retry'), () => undefined, true);
+  const bytes = readFileSync(join(nested, '测试.wav'));
+  let requests = 0;
+  const platform = createServer((request, response) => {
+    requests++;
+    if (requests === 1) {
+      response.writeHead(503);
+      response.end();
+      return;
+    }
+    const start = Number(/^bytes=(\d+)-/.exec(request.headers.range ?? '')?.[1] ?? 0);
+    const end = bytes.length - 1;
+    response.writeHead(206, {
+      'Content-Range': `bytes ${start}-${end}/${bytes.length}`,
+      'Content-Length': String(end - start + 1),
+    });
+    response.end(bytes.subarray(start));
+  });
+  platform.listen(0, '127.0.0.1');
+  await once(platform, 'listening');
+  t.after(async () => {
+    await core.close();
+    platform.closeAllConnections();
+    await new Promise<void>((resolve) => platform.close(() => resolve()));
+  });
+  const address = platform.address();
+  assert.ok(address && typeof address !== 'string');
+  const path = `http://127.0.0.1:${address.port}/retry`;
+  const deadline = Date.now() + 5000;
+  while (!(await invoke<boolean>('audio.prepare', { path }))) {
+    assert.ok(Date.now() < deadline, 'failed preparation did not retry the unchanged URL');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.ok(requests >= 2);
+  const session = await invoke<number>('audio.beginLoad');
+  const loaded = await invoke<{ status: string }>('audio.play', { path, session, duration: 4 });
+  assert.equal(loaded.status, 'playing');
+  await invoke('audio.stop');
+});
+
+await test('preparing a different track cancels a pending open and keeps local preparation reusable', async (t) => {
+  core = new LocalCore(executable, join(root, 'prepared-cancellation'), () => undefined, true);
+  const entered = Promise.withResolvers<void>();
+  const platform = createServer((_request, _response) => entered.resolve());
+  platform.listen(0, '127.0.0.1');
+  await once(platform, 'listening');
+  t.after(async () => {
+    await core.close();
+    platform.closeAllConnections();
+    await new Promise<void>((resolve) => platform.close(() => resolve()));
+  });
+  const address = platform.address();
+  assert.ok(address && typeof address !== 'string');
+  await invoke('audio.prepare', { path: `http://127.0.0.1:${address.port}/pending` });
+  await entered.promise;
+  await invoke('audio.prepare', { path: '' });
+  const path = join(nested, '测试.wav');
+  const deadline = Date.now() + 5000;
+  while (!(await invoke<boolean>('audio.prepare', { path }))) {
+    assert.ok(Date.now() < deadline, 'cancelled open blocked the new preparation');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const session = await invoke<number>('audio.beginLoad');
+  await invoke('audio.load', { path, session, duration: 4 });
+  await invoke('audio.seek', { session, position: 1.5 });
+  assert.equal((await invoke<{ position: number }>('audio.snapshot')).position, 1.5);
+  await invoke('audio.stop');
+});
+
+await test('predecoded automatic transition keeps the full audio duration and completed listening history', async (t) => {
+  const ended = new Set<number>();
+  core = new LocalCore(
+    executable,
+    join(root, 'prepared-history'),
+    (name, payload) => {
+      if (name === 'audio:ended') ended.add(payload as number);
+    },
+    true,
+  );
+  t.after(async () => {
+    await core.close();
+  });
+  await invoke('library.addFolder', { folder: nested });
+  await invoke('history.setEnabled', { enabled: true });
+  const firstPath = join(nested, '测试.wav');
+  const secondPath = join(nested, '封面.flac');
+  const info = (expected: number, trigger: string) => ({
+    expected_session: expected,
+    trigger,
+    end_reason: 'switch',
+    context_type: null,
+    context_ref: null,
+    user_queued: false,
+    shuffle: false,
+    repeat_mode: 'off',
+  });
+  const first = await invoke<number>('audio.beginLoad');
+  await invoke('audio.play', {
+    path: firstPath,
+    session: first,
+    duration: 4,
+    position: 3.5,
+    history: info(0, 'select'),
+  });
+  const deadline = Date.now() + 5000;
+  while (!(await invoke<boolean>('audio.prepare', { path: secondPath }))) {
+    assert.ok(Date.now() < deadline);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  while (!ended.has(first)) {
+    assert.ok(Date.now() < deadline);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal((await invoke<{ play_events: unknown[] }>('history.export')).play_events.length, 1);
+  const second = await invoke<number>('audio.beginLoad');
+  const started = performance.now();
+  await invoke('audio.play', {
+    path: secondPath,
+    session: second,
+    duration: 4,
+    history: info(first, 'auto'),
+  });
+  t.diagnostic(
+    `automatic prepared transition command: ${(performance.now() - started).toFixed(1)} ms`,
+  );
+  const endDeadline = Date.now() + 6000;
+  while (!ended.has(second)) {
+    assert.ok(Date.now() < endDeadline);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const history = await invoke<{
+    play_events: {
+      session_id: number;
+      end_reason: string;
+      listened_ms: number;
+      seek_count: number;
+      start_position_ms: number;
+    }[];
+  }>('history.export');
+  assert.deepEqual(
+    history.play_events.map((event) => event.end_reason),
+    ['completed', 'completed'],
+  );
+  const listen = history.play_events.find((event) => event.session_id === second)!;
+  assert.ok(
+    listen.listened_ms >= 3900 && listen.listened_ms <= 4100,
+    `unexpected decoded duration: ${listen.listened_ms}`,
+  );
+  assert.equal(listen.start_position_ms, 0);
+  assert.equal(listen.seek_count, 0);
+});
+
 await test('downloaded online audio retains identity across load, resume and seek', async (t) => {
   core = new LocalCore(executable, join(root, '在线音频播放'), () => undefined, true);
   t.after(async () => {

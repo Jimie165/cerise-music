@@ -7,6 +7,7 @@ export const LOCAL_METHODS = [
   'file.readFolder',
   'file.readText',
   'audio.beginLoad',
+  'audio.prefetch',
   'audio.online',
   'audio.details',
   'audio.load',
@@ -80,7 +81,10 @@ export const LOCAL_METHODS = [
 ] as const;
 export type LocalMethod = (typeof LOCAL_METHODS)[number];
 /** Reachable only from the main process; the renderer cannot invoke these. */
-export type InternalLocalMethod = 'stream.details' | 'history.recordPlaybackError';
+export type InternalLocalMethod =
+  | 'stream.details'
+  | 'history.recordPlaybackError'
+  | 'audio.prepare';
 
 export type PlaybackTrigger =
   | 'select'

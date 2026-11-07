@@ -81,6 +81,10 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   }
   const streams = await StreamServer.start();
   const prefetched = new PrefetchSlot();
+  const streamSources = new WeakMap<AudioStream, OnlineTrack>();
+  let prefetchRevision = 0;
+  const prefetchKey = (track: OnlineTrack, quality: OnlineQuality, fallback: boolean) =>
+    `${identity(track)}:${quality}:${fallback}`;
   // The loopback address the native player currently reads; released once playback moves on.
   let currentStream: { identity: string; url: string; source: OnlineTrack } | null = null;
   let loadingSession = 0;
@@ -95,6 +99,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     let stream: AudioStream | undefined;
     try {
       stream = new AudioStream(await resolve(signal), resolve, signal);
+      streamSources.set(stream, track);
       return await stream.open();
     } catch (error) {
       stream?.close();
@@ -148,13 +153,56 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     if (!window) throw new Error('Unknown desktop window');
     return window;
   };
-  ipcMain.handle('online:prefetch', async (event, track: OnlineTrack | null, quality: unknown) => {
-    sender(event);
-    if (!track) return prefetched.clear();
-    await prefetched.prepare(`${identity(track)}:${String(quality)}`, (signal) =>
-      openStream(track, quality as OnlineQuality, signal),
-    );
-  });
+  ipcMain.handle(
+    'online:prefetch',
+    async (event, track: OnlineTrack | null, quality: unknown, autoSwitchSource: unknown) => {
+      sender(event);
+      const revision = ++prefetchRevision;
+      if (!track) {
+        prefetched.clear();
+        await core.invoke('audio.prepare', { path: '' });
+        return;
+      }
+      const q = quality as OnlineQuality;
+      const stream = await prefetched.prepare(
+        prefetchKey(track, q, autoSwitchSource === true),
+        async (signal) => {
+          const stream = await loadWithFallback(track, {
+            enabled: autoSwitchSource === true,
+            check: () => signal.throwIfAborted(),
+            providers: async () =>
+              (await accounts.accounts())
+                .filter((account) => account.connected && !account.expired)
+                .map((account) => account.provider),
+            search: async (provider, keyword) => {
+              const result = await catalog(
+                'search',
+                provider,
+                keyword.slice(0, 500),
+                1,
+                await accounts.catalogCredentials(provider),
+                signal,
+              );
+              return (result as { items: OnlineTrack[] }).items;
+            },
+            load: (source) => openStream(source, q, signal),
+          });
+          if (signal.aborted) {
+            stream.close();
+            signal.throwIfAborted();
+          }
+          return stream;
+        },
+      );
+      if (revision !== prefetchRevision) return;
+      try {
+        await core.invoke('audio.prepare', { path: streams.register(stream) });
+      } catch (error) {
+        if (revision === prefetchRevision) prefetched.clear();
+        throw error;
+      }
+    },
+  );
   ipcMain.handle('online:cover', (event, url: unknown, cacheOnly: unknown) => {
     sender(event);
     if (typeof url !== 'string' || url.length > 2048) throw new Error('无效封面地址');
@@ -196,6 +244,13 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     }
     if (method === 'audio.seek')
       return seeks.request(args['position'] as number, args['session'] as number);
+    if (method === 'audio.prefetch') {
+      const path = args['path'];
+      if (typeof path !== 'string' || path.includes('://'))
+        throw new Error('Invalid local audio path');
+      await core.invoke('audio.prepare', { path });
+      return;
+    }
     if (method === 'audio.stop' || method === 'audio.load' || method === 'audio.play') {
       if (method === 'audio.stop') fallbackSearch.abort();
       // Loopback stream addresses are issued only by audio.online below.
@@ -280,7 +335,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     const cached =
       args['preserveState'] === true || source !== track
         ? null
-        : prefetched.take(`${key}:${quality}`, signal);
+        : prefetched.take(prefetchKey(track, quality, args['autoSwitchSource'] === true), signal);
     let usingPrefetchedStream = cached !== null;
     let stream: AudioStream;
     try {
@@ -298,6 +353,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       stream.close();
       throw new Error('音频加载请求已被替代');
     }
+    source = streamSources.get(stream)!;
     let position = 0;
     let autoplay = args['autoplay'] === true;
     if (args['preserveState'] === true) {

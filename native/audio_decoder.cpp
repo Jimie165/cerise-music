@@ -25,6 +25,7 @@ struct AudioDecoder::State {
     AVPacket* packet = av_packet_alloc();
     AVStream* stream{};
     std::atomic_bool interrupted{false};
+    std::stop_token preparation;
     std::int64_t target = AV_NOPTS_VALUE;
     // Consecutive packets the decoder rejected.
     int invalid = 0;
@@ -74,14 +75,18 @@ struct AudioDecoder::State {
                                       static_cast<std::size_t>(count - first) * channels);
     }
 };
-AudioDecoder::AudioDecoder(const std::string& input) : state_(std::make_unique<State>()) {
+AudioDecoder::AudioDecoder(const std::string& input, std::stop_token preparation)
+    : state_(std::make_unique<State>()) {
     auto& s = *state_;
+    s.preparation = preparation;
     if (!s.frame || !s.packet)
         throw std::bad_alloc();
-    s.format = openMedia(input, {[](void* opaque) -> int {
-                                     return static_cast<State*>(opaque)->interrupted.load() ? 1 : 0;
-                                 },
-                                 &s});
+    s.format = openMedia(
+        input, {[](void* opaque) -> int {
+                    const auto& state = *static_cast<State*>(opaque);
+                    return state.interrupted.load() || state.preparation.stop_requested() ? 1 : 0;
+                },
+                &s});
     const AVCodec* decoder{};
     const int index = av_find_best_stream(s.format.get(), AVMEDIA_TYPE_AUDIO, -1, -1, &decoder, 0);
     checked(index);
@@ -94,6 +99,7 @@ AudioDecoder::AudioDecoder(const std::string& input) : state_(std::make_unique<S
     checked(avcodec_open2(s.codec, decoder, nullptr));
 }
 AudioDecoder::~AudioDecoder() = default;
+void AudioDecoder::finishPreparation() { state_->preparation = {}; }
 void AudioDecoder::interrupt(bool enabled) { state_->interrupted.store(enabled); }
 void AudioDecoder::seek(double seconds) {
     auto& s = *state_;

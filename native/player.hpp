@@ -1,6 +1,7 @@
 #pragma once
 #include "audio_decoder.hpp"
 #include "common.hpp"
+#include "prepared_audio.hpp"
 #include "pulse_analysis.hpp"
 #include "system_media.hpp"
 #include <array>
@@ -29,6 +30,8 @@ class Player {
     bool nullOutput_;
     bool outputErrorReported_ = false;
     std::unique_ptr<AudioDecoder> decoder_;
+    PreparedAudio prepared_;
+    std::vector<float> preparedPcm_;
     std::jthread reader_;
     // Signalled by the reader whenever it writes PCM, reaches the end or fails.
     std::mutex progressMutex_;

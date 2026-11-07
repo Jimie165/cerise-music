@@ -67,6 +67,9 @@ export class AudioStream {
     this.readers.clear();
     this.completedPositions.clear();
   }
+  onClose(callback: () => void): void {
+    this.controller.signal.addEventListener('abort', callback, { once: true });
+  }
   chunk(index: number, foreground = true): Promise<Buffer> {
     const cached = this.chunks.get(index);
     if (cached) return Promise.resolve(cached);
@@ -224,6 +227,7 @@ export class AudioStream {
 
 /** Loopback HTTP endpoint that lets FFmpeg seek inside online audio with range requests. */
 export class StreamServer {
+  private readonly urls = new WeakMap<AudioStream, string>();
   private readonly streams = new Map<string, AudioStream>();
   private readonly server: Server;
   private readonly port: number;
@@ -244,9 +248,17 @@ export class StreamServer {
     return instance;
   }
   register(stream: AudioStream): string {
+    const existing = this.urls.get(stream);
+    if (existing) return existing;
     const token = randomUUID();
     this.streams.set(token, stream);
-    return `http://127.0.0.1:${this.port}/${token}`;
+    const url = `http://127.0.0.1:${this.port}/${token}`;
+    this.urls.set(stream, url);
+    stream.onClose(() => {
+      this.streams.delete(token);
+      this.urls.delete(stream);
+    });
+    return url;
   }
   /** Stops serving the address and cancels its downloads. */
   release(url: string | null | undefined): void {
@@ -334,12 +346,15 @@ export class PrefetchSlot {
   clear(): void {
     for (const target of this.tasks.keys()) this.discard(target);
   }
-  prepare(target: string, open: (signal: AbortSignal) => Promise<AudioStream>): Promise<void> {
+  prepare(
+    target: string,
+    open: (signal: AbortSignal) => Promise<AudioStream>,
+  ): Promise<AudioStream> {
     const existing = this.tasks.get(target);
     if (existing && Date.now() - existing.at <= PREFETCH_MAX_AGE) {
       this.tasks.delete(target);
       this.tasks.set(target, existing);
-      return existing.promise.then(() => {});
+      return existing.promise;
     }
     this.discard(target);
     while (this.tasks.size >= 2) this.discard(this.tasks.keys().next().value!);
@@ -347,7 +362,7 @@ export class PrefetchSlot {
     const task = { at: Date.now(), promise: open(controller.signal), controller };
     this.tasks.set(target, task);
     return task.promise.then(
-      () => {},
+      (stream) => stream,
       (error) => {
         if (this.tasks.get(target) === task) this.tasks.delete(target);
         throw error;
