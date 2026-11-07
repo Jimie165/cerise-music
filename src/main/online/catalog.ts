@@ -15,8 +15,18 @@ const first = (v: Json, ...keys: string[]): string =>
   keys.map((k) => str(f(v, k))).find(Boolean) ?? '';
 const num = (v: Json, ...keys: string[]): number =>
   Math.max(0, ...keys.map((k) => Number(f(v, k)) || 0));
+const aliases = (v: Json): string[] => [
+  ...new Set(['alia', 'alias', 'tns'].flatMap((key) => list(f(v, key)).map(str)).filter(Boolean)),
+];
 const links = (v: Json, id = 'id', name = 'name'): OnlineArtistLink[] =>
-  list(v).map((x) => ({ id: str(f(x, id)), name: str(f(x, name)) }));
+  list(v).map((x) => {
+    const names = aliases(x);
+    return {
+      id: str(f(x, id)),
+      name: str(f(x, name)),
+      ...(names.length ? { aliases: names } : {}),
+    };
+  });
 export function track(provider: MusicProvider, input: Json): OnlineTrack {
   if (provider === 'kugou' && f(input, 'base') !== null)
     input = {
@@ -81,6 +91,10 @@ export function track(provider: MusicProvider, input: Json): OnlineTrack {
     album_id: albumId,
     artists,
     title,
+    aliases: [...new Set([...aliases(v), ...(qq ? [str(f(v, 'name'))] : [])])].filter(
+      (name) => name && name !== title,
+    ),
+    subtitle: str(f(v, 'subtitle')),
     artist,
     album:
       ne || qq

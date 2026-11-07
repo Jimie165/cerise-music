@@ -234,7 +234,7 @@ await test('fallback matches recording conservatively and deduplicates candidate
       { ...same, id: 'live', title: 'Song (Live)' },
       { ...same, id: 'cover', artist: 'Other' },
       { ...same, id: 'long', duration: 210 },
-      { ...same, id: 'unknown', duration: 0 },
+      { ...same, id: 'unknown', duration: 0, album: 'Unknown album' },
       fallbackTrack,
       same,
       same,
@@ -299,7 +299,6 @@ await test('fallback folds script variants, ignores soundtrack descriptions, and
     'Live',
     'Instrumental',
     'Remix',
-    'Cover',
     'TV Size',
     'Remastered',
     'Acoustic',
@@ -316,6 +315,364 @@ await test('fallback folds script variants, ignores soundtrack descriptions, and
     fallback.fallbackCandidates({ ...original, duration: 30 }, [{ ...exact, duration: 34 }]),
     [],
   );
+});
+
+await test('unknown recording annotations cannot be erased by title aliases or fuzzy matching', () => {
+  const original = { ...fallbackTrack, title: 'Love Story', artist: 'Taylor Swift', duration: 235 };
+  for (const [annotation, duration] of [
+    ["Taylor's Version", 236],
+    ['Demo', 233],
+    ['Piano Ver.', 238],
+    ['Unreleased', 235],
+  ] as const) {
+    for (const [open, close] of [
+      ['(', ')'],
+      ['[', ']'],
+      ['【', '】'],
+    ] as const) {
+      const candidate = {
+        ...original,
+        provider: 'qq' as const,
+        id: 'variant',
+        title: `Love Story ${open}${annotation}${close}`,
+        aliases: ['Love Story'],
+        duration,
+      };
+      assert.deepEqual(fallback.fallbackCandidates(original, [candidate]), [], candidate.title);
+      assert.deepEqual(fallback.fallbackCandidates(candidate, [original]), [], candidate.title);
+    }
+  }
+  const annotated = { ...original, title: 'Love Story (Unknown Studio Cut)' };
+  const identical = {
+    ...annotated,
+    provider: 'qq' as const,
+    id: 'same',
+    title: 'Love Story [Unknown Studio Cut]',
+  };
+  assert.deepEqual(fallback.fallbackCandidates(annotated, [identical]), [identical]);
+  assert.deepEqual(
+    fallback.fallbackCandidates(original, [
+      { ...original, provider: 'qq', id: 'subtitle', subtitle: 'Demo' },
+    ]),
+    [],
+  );
+  const long = { ...original, title: 'Extraordinary Love Story (Studio Cut A)' };
+  assert.deepEqual(
+    fallback.fallbackCandidates(long, [
+      { ...long, provider: 'qq', id: 'near', title: 'Extraordinary Love Story (Studio Cut B)' },
+    ]),
+    [],
+  );
+});
+
+await test('only confirmed translations and soundtrack descriptions lose title annotations', () => {
+  const original = { ...fallbackTrack, title: '右肩の蝶', artist: 'Roselia', duration: 276 };
+  const translated = {
+    ...original,
+    provider: 'qq' as const,
+    id: 'translated',
+    title: '右肩の蝶 (右肩之蝶)',
+    aliases: ['右肩之蝶'],
+  };
+  assert.deepEqual(fallback.fallbackCandidates(original, [translated]), [translated]);
+  assert.deepEqual(fallback.fallbackCandidates(original, [{ ...translated, aliases: [] }]), []);
+  const soundtrack = {
+    ...original,
+    provider: 'qq' as const,
+    id: 'theme',
+    title: '右肩の蝶 [动画片尾曲]',
+  };
+  assert.deepEqual(fallback.fallbackCandidates(original, [soundtrack]), [soundtrack]);
+  assert.deepEqual(
+    fallback.fallbackCandidates(original, [{ ...soundtrack, title: '右肩の蝶 (Demo 动画片尾曲)' }]),
+    [],
+  );
+});
+
+await test('QQ soundtrack subtitles support category words before or after the work name', () => {
+  const original = { ...fallbackTrack, title: 'Love Story', artist: 'Taylor Swift', duration: 235 };
+  for (const subtitle of [
+    '《某剧》主题曲',
+    '电视剧《某剧》片尾曲',
+    '《某剧》电视剧插曲',
+    '网剧《某剧》主题曲',
+    '《某剧》网络剧片头曲',
+    '电影《某片》推广曲',
+    '手游《某游戏》主题曲',
+    '《某游戏》网络游戏宣传曲',
+    '动画片尾曲',
+    '  电视剧 《某剧》 片尾曲  ',
+    '电视剧《Live》片尾曲',
+  ]) {
+    const candidate = { ...original, provider: 'qq' as const, id: 'theme', subtitle };
+    assert.deepEqual(fallback.fallbackCandidates(original, [candidate]), [candidate], subtitle);
+    assert.deepEqual(fallback.fallbackCandidates(candidate, [original]), [original], subtitle);
+  }
+  for (const subtitle of [
+    'Demo',
+    "Taylor's Version",
+    'Piano Ver.',
+    '电视剧《某剧》片尾曲 (Piano Ver.)',
+    'Demo 电视剧《某剧》主题曲',
+    '电视剧《某剧》主题曲 Live',
+    '某未知录音版本',
+  ]) {
+    const candidate = { ...original, provider: 'qq' as const, id: 'different', subtitle };
+    assert.deepEqual(fallback.fallbackCandidates(original, [candidate]), [], subtitle);
+  }
+});
+
+await test('character CV credits never collapse into the voice actor or character identity', () => {
+  for (const credit of [
+    '角色 (CV: 声优)',
+    '角色（ＣＶ：声优）',
+    '角色 (配音: 声优)',
+    '角色 (Voice: Actor)',
+    '角色 (声優: 声优)',
+  ]) {
+    const original = {
+      ...fallbackTrack,
+      title: 'Character Song',
+      artist: credit,
+      artists: [{ id: 'character', name: credit, aliases: ['声优', 'Actor', '角色'] }],
+    };
+    for (const artist of ['声优', 'Actor', '角色']) {
+      const candidate = {
+        ...original,
+        provider: 'qq' as const,
+        id: 'actor',
+        artist,
+        artists: [{ id: 'actor', name: artist, aliases: [credit] }],
+      };
+      assert.deepEqual(
+        fallback.fallbackCandidates(original, [candidate]),
+        [],
+        `${credit} -> ${artist}`,
+      );
+      assert.deepEqual(
+        fallback.fallbackCandidates(candidate, [original]),
+        [],
+        `${artist} -> ${credit}`,
+      );
+    }
+    const same = { ...original, provider: 'qq' as const, id: 'same' };
+    assert.deepEqual(fallback.fallbackCandidates(original, [same]), [same]);
+  }
+  const original = { ...fallbackTrack, artist: 'Artist (Another Artist)' };
+  assert.deepEqual(
+    fallback.fallbackCandidates(original, [
+      { ...original, provider: 'qq', id: 'other', artist: 'Another Artist' },
+    ]),
+    [],
+  );
+  const credited = { ...fallbackTrack, artist: '角色 (CV: 声优甲)' };
+  assert.deepEqual(
+    fallback.fallbackCandidates(credited, [
+      { ...credited, provider: 'qq', id: 'other', artist: '角色 (CV: 声优乙)' },
+    ]),
+    [],
+  );
+});
+
+await test('QQ unavailable album entries recover via the same performers in another QQ edition', async () => {
+  for (const [title, artist, badId, goodId, duration] of [
+    ['右肩の蝶', 'Roselia', '002vlJsd1PlSVs', '001Aqf5n1UHC17', 276],
+    ['ロミオとシンデレラ', "Poppin'Party", '003vVhnY0TKy0y', '0049YWVu22QXuP', 280],
+  ] as const) {
+    const original: OnlineTrack = {
+      ...fallbackTrack,
+      provider: 'qq',
+      id: badId,
+      album_id: '003GktVs0x0zue',
+      title: `${title} (COVER版)`,
+      artist,
+      duration,
+      album: 'ガルパ ボカロカバーコレクション',
+    };
+    const playable = {
+      ...original,
+      id: goodId,
+      album_id: '003smVNk2F10Yh',
+      title,
+      duration: duration - 1,
+    };
+    const attempts: string[] = [];
+    let accountReads = 0;
+    const queries: string[] = [];
+    const loaded = await fallback.loadWithFallback(original, {
+      enabled: true,
+      check: () => {},
+      providers: () => {
+        accountReads++;
+        return Promise.resolve(['netease']);
+      },
+      search: (provider, keyword) => {
+        assert.equal(provider, 'qq');
+        queries.push(keyword);
+        return Promise.resolve(keyword.includes('COVER') ? [original] : [original, playable]);
+      },
+      load: (track) => {
+        attempts.push(track.id);
+        return track.id === goodId
+          ? Promise.resolve(track)
+          : Promise.reject(new Error('AUDIO_UNAVAILABLE: 104003'));
+      },
+    });
+    assert.equal(loaded.id, goodId);
+    assert.equal(original.id, badId);
+    assert.deepEqual(attempts, [badId, goodId]);
+    assert.equal(
+      accountReads,
+      0,
+      'same-platform recovery should not wait on other account validation',
+    );
+    assert.ok(queries.includes(`${title} ${artist}`));
+  }
+});
+
+await test('cross-platform matching understands cover labels, translations and performer aliases', () => {
+  const original = {
+    ...fallbackTrack,
+    provider: 'qq' as const,
+    title: '右肩の蝶 (COVER版)',
+    artist: 'Roselia',
+    duration: 276,
+    artists: [{ id: 'qq', name: 'Roselia', aliases: ['ロゼリア'] }],
+  };
+  const translated = {
+    ...original,
+    provider: 'netease' as const,
+    id: 'translated',
+    title: '右肩之蝶',
+    aliases: ['右肩の蝶'],
+    artist: 'ロゼリア',
+    artists: [{ id: 'ne', name: 'ロゼリア' }],
+    duration: 276.5,
+  };
+  const cover = { ...translated, id: 'cover', title: '右肩の蝶 (Cover)', duration: 276.5 };
+  assert.equal(fallback.fallbackCandidates(original, [translated, cover]).length, 2);
+  assert.deepEqual(
+    fallback.fallbackCandidates(original, [
+      { ...cover, artists: [{ id: 'other', name: '鏡音レン' }] },
+      { ...cover, title: '右肩の蝶 (Live)' },
+      { ...cover, duration: 118 },
+    ]),
+    [],
+  );
+});
+
+await test('feature credits and joined artist fields represent the same set of performers', () => {
+  const original = {
+    ...fallbackTrack,
+    title: 'Song (feat. Guest)',
+    artist: 'Beyoncé',
+    artists: [{ id: '1', name: 'Beyoncé' }],
+  };
+  const candidate = {
+    ...original,
+    provider: 'qq' as const,
+    id: 'guest',
+    title: 'Song',
+    artist: 'Beyonce / Guest',
+    artists: [
+      { id: '2', name: 'Beyonce' },
+      { id: '3', name: 'Guest' },
+    ],
+  };
+  assert.deepEqual(fallback.fallbackCandidates(original, [candidate]), [candidate]);
+  assert.deepEqual(
+    fallback.fallbackCandidates(
+      { ...original, title: 'Song', artists: [{ id: '1', name: 'Beyoncé & Guest' }] },
+      [candidate],
+    ),
+    [candidate],
+  );
+  assert.deepEqual(
+    fallback.fallbackCandidates(original, [
+      { ...candidate, artists: [{ id: '2', name: 'Beyonce' }] },
+    ]),
+    [],
+  );
+});
+
+await test('limited title typos and missing duration require strong supporting metadata', () => {
+  const original = { ...fallbackTrack, title: 'Extraordinary Love Song' };
+  const candidate = {
+    ...original,
+    provider: 'qq' as const,
+    id: 'typo',
+    title: 'Extraodinary Love Song',
+    duration: 200.5,
+  };
+  assert.deepEqual(fallback.fallbackCandidates(original, [candidate]), [candidate]);
+  assert.deepEqual(
+    fallback.fallbackCandidates(original, [{ ...candidate, album: 'Different' }]),
+    [],
+  );
+  const unknown = { ...candidate, id: 'unknown', title: original.title, duration: 0 };
+  assert.deepEqual(fallback.fallbackCandidates(original, [unknown]), [unknown]);
+  assert.deepEqual(fallback.fallbackCandidates(original, [{ ...unknown, album: '' }]), []);
+  assert.deepEqual(
+    fallback.fallbackCandidates({ ...original, title: 'Extraordinary Symphony 1' }, [
+      { ...candidate, title: 'Extraordinary Symphony 2' },
+    ]),
+    [],
+  );
+});
+
+await test('named mixes, language editions and numbered parts cannot cross-match', () => {
+  for (const [left, right] of [
+    ['Song (Night Remix)', 'Song (Day Remix)'],
+    ['Song (Live Tokyo 2020)', 'Song (Live Osaka 2021)'],
+    ['Song (English Version)', 'Song (Japanese Version)'],
+    ['Song (Part I)', 'Song (Part II)'],
+    ['Song (Sped Up)', 'Song (Slowed)'],
+    ['Song - Night Remix', 'Song - Day Remix'],
+  ]) {
+    assert.deepEqual(
+      fallback.fallbackCandidates({ ...fallbackTrack, title: left! }, [
+        { ...fallbackTrack, provider: 'qq', id: 'other', title: right! },
+      ]),
+      [],
+    );
+  }
+  const english = { ...fallbackTrack, title: 'Song (English Ver.)' };
+  const sameLanguage = {
+    ...fallbackTrack,
+    provider: 'qq' as const,
+    id: 'english',
+    title: 'Song (English Version)',
+  };
+  assert.deepEqual(fallback.fallbackCandidates(english, [sameLanguage]), [sameLanguage]);
+});
+
+await test('broader queries continue after matching but unavailable IDs and never retry an ID', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const original = { ...fallbackTrack, title: 'Song (COVER版)' };
+  const bad = { ...original, provider: 'qq' as const, id: 'bad' };
+  const good = { ...bad, id: 'good', title: 'Song' };
+  const attempts: string[] = [];
+  const result = await fallback.loadWithFallback(original, {
+    enabled: true,
+    check: () => {},
+    providers: () => Promise.resolve(['qq']),
+    search: (provider, keyword) =>
+      Promise.resolve(
+        provider === original.provider
+          ? [original]
+          : keyword.includes('COVER')
+            ? [bad, bad]
+            : [bad, good],
+      ),
+    load: (track) => {
+      attempts.push(track.id);
+      return track.id === 'good'
+        ? Promise.resolve('played')
+        : Promise.reject(new Error('AUDIO_UNAVAILABLE: unavailable'));
+    },
+  });
+  assert.equal(result, 'played');
+  assert.deepEqual(attempts, ['original', 'bad', 'good']);
 });
 
 await test('title-only retry finds a recording when the combined artist query misses it', async () => {
@@ -403,7 +760,7 @@ await test('fallback tries other providers and stops on first playable recording
     },
   });
   assert.equal(result, 'played');
-  assert.deepEqual(attempts, ['netease', 'qq', 'kugou']);
+  assert.deepEqual(attempts, ['netease', 'netease', 'qq', 'kugou']);
 });
 
 await test('fallback preserves original failure after all candidates fail', async (t) => {
@@ -635,6 +992,30 @@ await test('QQ legacy search receives cancellation after modern search fails', a
     reason,
   );
   assert.equal(requests, 2);
+});
+
+await test('catalog retains translated song titles, artist aliases, and version subtitles for matching', () => {
+  const track = catalogModule.track('netease', {
+    id: 1,
+    name: '右肩の蝶',
+    tns: ['右肩之蝶'],
+    alia: ['右肩上的蝴蝶'],
+    dt: 276500,
+    ar: [{ id: 2, name: 'Roselia', alias: ['ロゼリア'], alia: ['ロゼリア'] }],
+    al: { id: 3, name: 'ガルパ ボカロカバーコレクション' },
+  });
+  assert.deepEqual(track.aliases, ['右肩上的蝴蝶', '右肩之蝶']);
+  assert.deepEqual(track.artists?.[0]?.aliases, ['ロゼリア']);
+  const qq = catalogModule.track('qq', {
+    mid: 'mid',
+    title: 'Song',
+    name: 'Song (Live)',
+    subtitle: 'Live',
+    interval: 200,
+  });
+  assert.deepEqual(qq.aliases, ['Song (Live)']);
+  assert.equal(qq.subtitle, 'Live');
+  assert.deepEqual(fallback.fallbackCandidates({ ...fallbackTrack, title: 'Song' }, [qq]), []);
 });
 
 await test('catalog searches send requests and normalize results for all three providers', async (t) => {

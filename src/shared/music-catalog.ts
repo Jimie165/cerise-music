@@ -10,6 +10,8 @@ export interface OnlineTrack {
   track_number?: number;
   disc_number?: number;
   title: string;
+  aliases?: string[];
+  subtitle?: string;
   artist: string;
   album: string;
   duration: number;
@@ -31,6 +33,7 @@ export interface OnlineAudioDetails {
 export interface OnlineArtistLink {
   id: string;
   name: string;
+  aliases?: string[];
 }
 export interface OnlineArtist extends OnlineArtistLink {
   cover: string;
