@@ -161,7 +161,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       if (!track) {
         prefetched.clear();
         await core.invoke('audio.prepare', { path: '' });
-        return;
+        return true;
       }
       const q = quality as OnlineQuality;
       const stream = await prefetched.prepare(
@@ -194,9 +194,9 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
           return stream;
         },
       );
-      if (revision !== prefetchRevision) return;
+      if (revision !== prefetchRevision) return false;
       try {
-        await core.invoke('audio.prepare', { path: streams.register(stream) });
+        return await core.invoke('audio.prepare', { path: streams.register(stream) });
       } catch (error) {
         if (revision === prefetchRevision) prefetched.clear();
         throw error;
@@ -248,8 +248,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       const path = args['path'];
       if (typeof path !== 'string' || path.includes('://'))
         throw new Error('Invalid local audio path');
-      await core.invoke('audio.prepare', { path });
-      return;
+      return core.invoke('audio.prepare', { path });
     }
     if (method === 'audio.stop' || method === 'audio.load' || method === 'audio.play') {
       if (method === 'audio.stop') fallbackSearch.abort();

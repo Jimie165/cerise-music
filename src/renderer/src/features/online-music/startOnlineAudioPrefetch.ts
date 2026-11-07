@@ -9,10 +9,27 @@ import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 export function startOnlineAudioPrefetch() {
   let disposed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let retries = 0;
+  let localPreparedFor = '';
   let revision = 0;
   let lastKey = '';
   const clearCache = () => {
+    localPreparedFor = '';
     return onlineMusicService.prefetch(null, 'high');
+  };
+  const retry = (version: number, path: string) => {
+    if (disposed || version !== revision) return;
+    if (retries >= 3) {
+      console.warn('下一首预取尚未就绪，等待下次检查', { path });
+      return;
+    }
+    retries++;
+    retryTimer = setTimeout(() => {
+      if (disposed || version !== revision) return;
+      lastKey = '';
+      schedule();
+    }, 2000);
   };
   const prepare = () => {
     if (disposed) return;
@@ -35,26 +52,39 @@ export function startOnlineAudioPrefetch() {
     const version = revision;
     void (async () => {
       if (!eligible || !next?.path) return clearCache();
+      let ready: boolean;
       if (track) {
         if (!useOnlineMusicSettings.getState().enabled) return clearCache();
-        await onlineMusicService.prefetch(
+        ready = await onlineMusicService.prefetch(
           track,
           quality,
           useOnlineMusicSettings.getState().autoSwitchSource,
         );
       } else {
-        await clearCache();
+        const localKey = `${player.playbackSessionId}:${next.path}`;
+        if (localPreparedFor !== localKey) {
+          await clearCache();
+          if (disposed || version !== revision) return;
+          localPreparedFor = localKey;
+        }
         if (disposed || version !== revision || usePlayerStore.getState().audioLoadingCount > 0)
           return;
-        await audioService.prefetch(next.path);
+        ready = await audioService.prefetch(next.path);
       }
-    })().catch(console.error);
+      if (!ready) retry(version, next.path);
+    })().catch((error: unknown) => {
+      if (disposed || version !== revision) return;
+      console.warn('下一首预取失败', { path: next?.path, error });
+      if (next?.path) retry(version, next.path);
+    });
   };
   const schedule = () => {
     clearTimeout(timer);
     timer = setTimeout(prepare, 0);
   };
   const invalidate = () => {
+    clearTimeout(retryTimer);
+    retries = 0;
     revision++;
     schedule();
   };
@@ -106,9 +136,21 @@ export function startOnlineAudioPrefetch() {
     })
     .catch(console.error);
   schedule();
+  // Reconcile long tracks and failures after the one-shot near-end notification.
+  const refresh = setInterval(() => {
+    const player = usePlayerStore.getState();
+    const queue = useLibraryStore.getState();
+    if (
+      useOnlineMusicSettings.getState().enabled &&
+      queue.playlist[getNextIndexFn(queue, player.repeatMode)]?.online
+    )
+      invalidate();
+  }, 60_000);
   return () => {
     disposed = true;
     clearTimeout(timer);
+    clearTimeout(retryTimer);
+    clearInterval(refresh);
     unsubscribeQueue();
     unsubscribePlayer();
     unsubscribeSettings();

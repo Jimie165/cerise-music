@@ -44,12 +44,12 @@ export interface OnlineApi {
   ): Promise<CatalogResults[M]>;
   /** Every track of a playlist, fetched in bounded parallel pages. */
   allTracks(provider: MusicProvider, id: string, expectedCount?: number): Promise<OnlineTrack[]>;
-  /** Prepares the next track's stream; `null` cancels pending work. */
+  /** Prepares the next track; true means its decoder is ready. `null` cancels pending work. */
   prefetch(
     track: OnlineTrack | null,
     quality: OnlineQuality,
     autoSwitchSource?: boolean,
-  ): Promise<void>;
+  ): Promise<boolean>;
   /** Caches platform artwork and returns a path relative to the data directory. */
   cover(url: string, cacheOnly: boolean): Promise<OnlineCoverResult>;
   searchLyrics(keyword: string, provider: string): Promise<LyricsSearchResult>;

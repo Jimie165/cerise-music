@@ -42,7 +42,7 @@ const platforms = (await import(
   pathToFileURL(resolve('src/main/online/platforms.ts')).href
 )) as typeof Platforms;
 const reply = (data: unknown): Promise<Response> => Promise.resolve(Response.json(data));
-await test('disabling online music cancels online prefetch but preserves local preparation and current playback', async (t) => {
+await test('prefetch respects switches, retries failures and readiness, and refreshes long playback', async (t) => {
   function store<T extends object>(initial: T) {
     let state = initial;
     const listeners = new Set<(state: T, previous: T) => void>();
@@ -74,10 +74,13 @@ await test('disabling online music cancels online prefetch but preserves local p
     audioLoadingCount: 0,
     repeatMode: 'off',
     currentTime: 0,
+    playbackSessionId: 1,
   });
   const settings = store({ enabled: false, autoSwitchSource: true, qualityFor: () => 'high' });
   const online: unknown[] = [];
   const local: string[] = [];
+  let ready = true;
+  let onlineError: Error | undefined;
   const bindings = {
     listenDesktopEvent: () => Promise.resolve(() => {}),
     useLibraryStore: queue,
@@ -87,13 +90,15 @@ await test('disabling online music cancels online prefetch but preserves local p
     onlineMusicService: {
       prefetch: (value: unknown) => {
         online.push(value);
-        return Promise.resolve();
+        return value !== null && onlineError
+          ? Promise.reject(onlineError)
+          : Promise.resolve(value === null || ready);
       },
     },
     audioService: {
       prefetch: (path: string) => {
         local.push(path);
-        return Promise.resolve();
+        return Promise.resolve(ready);
       },
     },
   };
@@ -129,8 +134,12 @@ await test('disabling online music cancels online prefetch but preserves local p
     pathToFileURL(resolve('src/renderer/src/features/online-music/startOnlineAudioPrefetch.ts'))
       .href
   )) as { startOnlineAudioPrefetch: () => () => void };
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   cleanup.stop = runtime.startOnlineAudioPrefetch();
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
+  const settle = async () => {
+    t.mock.timers.tick(0);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  };
   await settle();
   assert.ok(online.length > 0);
   assert.equal(online.filter((item) => item !== null).length, 0);
@@ -146,6 +155,62 @@ await test('disabling online music cancels online prefetch but preserves local p
   assert.deepEqual(local, ['D:/next.flac']);
   assert.equal(player.getState().isAudioLoaded, true);
   assert.equal(player.getState().metadata, current);
+  t.mock.method(console, 'warn', () => {});
+  const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const sourceCalls = () => online.filter((value) => value !== null).length;
+  const beforeRetry = sourceCalls();
+  onlineError = new Error('temporary network error');
+  queue.patch({ playlist: [current, { path: 'online://qq/next', online: track }] });
+  settings.patch({ enabled: true });
+  t.mock.timers.tick(0);
+  await flush();
+  assert.equal(sourceCalls(), beforeRetry + 1);
+  onlineError = undefined;
+  ready = false;
+  t.mock.timers.tick(2000);
+  await flush();
+  assert.equal(sourceCalls(), beforeRetry + 2, 'failed request was never retried');
+  ready = true;
+  t.mock.timers.tick(2000);
+  await flush();
+  assert.equal(sourceCalls(), beforeRetry + 3, 'native preparation was assumed ready too soon');
+  t.mock.timers.tick(2000);
+  await flush();
+  assert.equal(sourceCalls(), beforeRetry + 3, 'ready preparation should not keep polling');
+  t.mock.timers.tick(60_000);
+  await flush();
+  assert.equal(sourceCalls(), beforeRetry + 4, 'long playback should reconcile the cache');
+  ready = false;
+  settings.patch({ autoSwitchSource: false });
+  t.mock.timers.tick(0);
+  await flush();
+  const firstPending = sourceCalls();
+  for (let index = 0; index < 4; index++) {
+    t.mock.timers.tick(2000);
+    await flush();
+  }
+  assert.equal(sourceCalls(), firstPending + 3, 'retry attempts must be bounded');
+  settings.patch({ autoSwitchSource: true });
+  t.mock.timers.tick(0);
+  await flush();
+  settings.patch({ enabled: false });
+  const cancelled = sourceCalls();
+  t.mock.timers.tick(10_000);
+  await flush();
+  assert.equal(sourceCalls(), cancelled, 'disabled music must cancel scheduled retries');
+  queue.patch({ playlist: [current, { path: 'D:/next.flac' }] });
+  t.mock.timers.tick(0);
+  await flush();
+  const clearCount = online.filter((value) => value === null).length;
+  ready = true;
+  t.mock.timers.tick(2000);
+  await flush();
+  assert.equal(
+    online.filter((value) => value === null).length,
+    clearCount,
+    'polling local readiness must not cancel the decoder being prepared',
+  );
+  assert.equal(local.length, 3);
 });
 const fallback = (await import(
   pathToFileURL(resolve('src/main/online/fallback.ts')).href

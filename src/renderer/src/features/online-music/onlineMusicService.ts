@@ -49,7 +49,7 @@ export const onlineMusicService = {
     track: OnlineTrack | null,
     quality: OnlineQuality,
     autoSwitchSource = false,
-  ): Promise<void> => window.cerise.online.prefetch(track, quality, autoSwitchSource),
+  ): Promise<boolean> => window.cerise.online.prefetch(track, quality, autoSwitchSource),
 
   audioDetails: (track: OnlineTrack, quality: OnlineQuality): Promise<OnlineAudioDetails> =>
     invokeLocal('audio.details', { track, quality }),
