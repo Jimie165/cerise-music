@@ -157,7 +157,7 @@ export default function ArtistSplitView({
             <button
               type="button"
               onClick={() => onOpenArtist(selected)}
-              className="min-w-0 truncate text-left text-[26px] leading-snug font-bold tracking-[-0.02em] text-on-surface hover:underline"
+              className="-my-[0.15em] min-w-0 truncate py-[0.15em] text-left text-[26px] leading-[30px] font-bold tracking-[-0.02em] text-on-surface hover:underline"
             >
               {selected.name}
             </button>

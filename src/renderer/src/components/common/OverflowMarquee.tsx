@@ -189,44 +189,48 @@ export default function OverflowMarquee({
   return (
     <div
       ref={containerRef}
-      // Keep font descenders and hover underlines inside the clip, including while masked.
-      className={clsx('relative overflow-hidden min-w-0 py-[0.15em] transition-all', className)}
-      style={containerMaskStyle}
+      // flow-root 阻止内层负外边距穿透折叠，调用方的外边距保持原样。
+      className={clsx('flow-root min-w-0 transition-all', className)}
       onMouseEnter={startHoverAnimation}
       onMouseLeave={stopHoverAnimation}
     >
-      <div
-        ref={measureRef}
-        aria-hidden="true"
-        className={clsx(
-          'pointer-events-none invisible absolute left-0 top-0 w-max min-w-0',
-          contentClassName,
-        )}
-      >
-        {children}
-      </div>
-      <div
-        key={animationKey}
-        style={marqueeStyle}
-        className={clsx('flex w-max', shouldAnimate && 'marquee-loop')}
-        onAnimationEnd={() => {
-          if (behavior === 'hover-once' || behavior === 'auto-then-hover') {
-            setPhase('finished');
-          }
-        }}
-      >
-        <div className={clsx('min-w-0', shouldAnimate && 'inline-flex shrink-0', contentClassName)}>
+      {/* 上下内边距给下行字形和悬停下划线留出裁剪/遮罩空间，负外边距抵消其布局高度。 */}
+      <div className="relative -my-[0.15em] overflow-hidden py-[0.15em]" style={containerMaskStyle}>
+        <div
+          ref={measureRef}
+          aria-hidden="true"
+          className={clsx(
+            'pointer-events-none invisible absolute left-0 top-0 w-max min-w-0',
+            contentClassName,
+          )}
+        >
           {children}
         </div>
-        {shouldShowDuplicate && (
+        <div
+          key={animationKey}
+          style={marqueeStyle}
+          className={clsx('flex w-max', shouldAnimate && 'marquee-loop')}
+          onAnimationEnd={() => {
+            if (behavior === 'hover-once' || behavior === 'auto-then-hover') {
+              setPhase('finished');
+            }
+          }}
+        >
           <div
-            aria-hidden="true"
-            className={clsx('inline-flex shrink-0', contentClassName)}
-            style={{ paddingLeft: gapPx }}
+            className={clsx('min-w-0', shouldAnimate && 'inline-flex shrink-0', contentClassName)}
           >
-            {repeatedContent}
+            {children}
           </div>
-        )}
+          {shouldShowDuplicate && (
+            <div
+              aria-hidden="true"
+              className={clsx('inline-flex shrink-0', contentClassName)}
+              style={{ paddingLeft: gapPx }}
+            >
+              {repeatedContent}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
