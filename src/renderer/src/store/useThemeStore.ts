@@ -17,6 +17,7 @@ interface ThemeState {
   reactiveBackgroundEnabled: boolean;
   lyricLineBlendEnabled: boolean;
   lyricsScrollbarEnabled: boolean;
+  lyricsTranslationVisible: boolean;
   artworkBackgroundEnabled: boolean;
   moreTransitionsEnabled: boolean;
   backgroundPlaybackSync: boolean;
@@ -31,6 +32,7 @@ interface ThemeState {
   setFullScreenMode: (mode: PlayerEffectMode) => void;
   setReactiveBackgroundEnabled: (enabled: boolean) => void;
   setLyricsScrollbarEnabled: (enabled: boolean) => void;
+  setLyricsTranslationVisible: (visible: boolean) => void;
   setLyricLineBlendEnabled: (enabled: boolean) => void;
   setArtworkBackgroundEnabled: (enabled: boolean) => void;
   setBackgroundPlaybackSync: (enabled: boolean) => void;
@@ -56,6 +58,7 @@ export const useThemeStore = create<ThemeState>()(
       reactiveBackgroundEnabled: false,
       lyricLineBlendEnabled: false,
       lyricsScrollbarEnabled: true,
+      lyricsTranslationVisible: true,
       artworkBackgroundEnabled: false,
       moreTransitionsEnabled: false,
       backgroundPlaybackSync: false,
@@ -80,6 +83,7 @@ export const useThemeStore = create<ThemeState>()(
         set({ reactiveBackgroundEnabled: enabled });
       },
       setLyricsScrollbarEnabled: (enabled) => set({ lyricsScrollbarEnabled: enabled }),
+      setLyricsTranslationVisible: (visible) => set({ lyricsTranslationVisible: visible }),
       setLyricLineBlendEnabled: (enabled) => set({ lyricLineBlendEnabled: enabled }),
       setArtworkBackgroundEnabled: (enabled) => set({ artworkBackgroundEnabled: enabled }),
       setBackgroundPlaybackSync: (enabled) => set({ backgroundPlaybackSync: enabled }),
@@ -150,6 +154,7 @@ export const useThemeStore = create<ThemeState>()(
         reactiveBackgroundEnabled: state.reactiveBackgroundEnabled,
         lyricLineBlendEnabled: state.lyricLineBlendEnabled,
         lyricsScrollbarEnabled: state.lyricsScrollbarEnabled,
+        lyricsTranslationVisible: state.lyricsTranslationVisible,
         artworkBackgroundEnabled: state.artworkBackgroundEnabled,
         moreTransitionsEnabled: state.moreTransitionsEnabled,
         backgroundPlaybackSync: state.backgroundPlaybackSync,
@@ -172,6 +177,7 @@ export const useThemeStore = create<ThemeState>()(
           reactiveBackgroundEnabled: persistedState?.reactiveBackgroundEnabled === true,
           lyricLineBlendEnabled: persistedState?.lyricLineBlendEnabled === true,
           lyricsScrollbarEnabled: persistedState?.lyricsScrollbarEnabled !== false,
+          lyricsTranslationVisible: persistedState?.lyricsTranslationVisible !== false,
           artworkBackgroundEnabled: persistedState?.artworkBackgroundEnabled === true,
           moreTransitionsEnabled: persistedState?.moreTransitionsEnabled === true,
           backgroundPlaybackSync: persistedState?.backgroundPlaybackSync === true,

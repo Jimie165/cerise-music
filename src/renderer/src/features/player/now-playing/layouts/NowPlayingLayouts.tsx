@@ -9,8 +9,7 @@ import NowPlayingControlsSection, {
 } from '@/features/player/now-playing/controls/NowPlayingControlsSection';
 import { NowPlayingCover } from '@/features/player/now-playing/layouts/NowPlayingCover';
 import NowPlayingQueuePanel from '@/features/player/now-playing/panels/NowPlayingQueuePanel';
-import NowPlayingQueueToggle from '@/features/player/now-playing/toolbar/NowPlayingQueueToggle';
-import NowPlayingLyricsToggle from '@/features/player/now-playing/toolbar/NowPlayingLyricsToggle';
+import NowPlayingPanelToggles from '@/features/player/now-playing/toolbar/NowPlayingPanelToggles';
 import NowPlayingLyricsPanel from '@/features/player/now-playing/panels/NowPlayingLyricsPanel';
 import type { SidePanel } from '@/features/player/now-playing/shared/types';
 
@@ -203,15 +202,16 @@ export function NowPlayingNarrowPanelLayout({
           handleVolumeSeekStart={handleVolumeSeekStart}
           handleVolumeSeekEnd={handleVolumeSeekEnd}
         />
-        <div className="relative z-30 flex items-center justify-end mt-2 mix-blend-plus-lighter">
-          <div className="flex items-center gap-2">
-            <NowPlayingLyricsToggle
-              isLyricsOpen={isLyricsOpen}
-              hasLyrics={(lyricsStatus !== 'empty' && lyricsStatus !== 'error') || isLyricsOpen}
-              onToggle={handleToggleLyrics}
-            />
-            <NowPlayingQueueToggle isQueueOpen={isQueueOpen} onToggle={handleToggleQueue} />
-          </div>
+        <div className="relative z-30 flex items-center justify-end mt-2">
+          <NowPlayingPanelToggles
+            className="relative"
+            isLyricsOpen={isLyricsOpen}
+            isQueueOpen={isQueueOpen}
+            hasLyrics={(lyricsStatus !== 'empty' && lyricsStatus !== 'error') || isLyricsOpen}
+            lyricsDocument={lyricsDocument}
+            onToggleLyrics={handleToggleLyrics}
+            onToggleQueue={handleToggleQueue}
+          />
         </div>
       </motion.div>
     </motion.div>
@@ -355,14 +355,15 @@ export function NowPlayingStandardLayout({
         onSeek={seek}
       />
 
-      <div className="absolute bottom-[clamp(1rem,2.5vw,2rem)] right-[clamp(1rem,2.5vw,2rem)] z-30 flex items-center gap-[clamp(0.5rem,1.2vw,0.85rem)] mix-blend-plus-lighter">
-        <NowPlayingLyricsToggle
-          isLyricsOpen={isLyricsOpen}
-          hasLyrics={(lyricsStatus !== 'empty' && lyricsStatus !== 'error') || isLyricsOpen}
-          onToggle={handleToggleLyrics}
-        />
-        <NowPlayingQueueToggle isQueueOpen={isQueueOpen} onToggle={handleToggleQueue} />
-      </div>
+      <NowPlayingPanelToggles
+        className="absolute right-[calc(var(--np-toggle)*0.5)] bottom-[calc(var(--np-toggle)*0.6)] z-30"
+        isLyricsOpen={isLyricsOpen}
+        isQueueOpen={isQueueOpen}
+        hasLyrics={(lyricsStatus !== 'empty' && lyricsStatus !== 'error') || isLyricsOpen}
+        lyricsDocument={lyricsDocument}
+        onToggleLyrics={handleToggleLyrics}
+        onToggleQueue={handleToggleQueue}
+      />
     </motion.div>
   );
 }
