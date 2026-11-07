@@ -1,5 +1,4 @@
 #include "artwork.hpp"
-#define NOMINMAX
 #include <algorithm>
 #include <atomic>
 #include <cmath>

@@ -6,6 +6,8 @@
       "name": "base",
       "hidden": true,
       "generator": "Ninja",
+      "architecture": { "value": "x64", "strategy": "external" },
+      "toolset": { "value": "host=x64", "strategy": "external" },
       "binaryDir": "${sourceDir}/../build/native/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",

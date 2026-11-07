@@ -1,5 +1,4 @@
 #include "media.hpp"
-#define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include "artwork.hpp"
 #include "ffmpeg.hpp"

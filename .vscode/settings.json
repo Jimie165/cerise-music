@@ -12,6 +12,7 @@
   "C_Cpp.default.intelliSenseMode": "windows-msvc-x64",
   "cmake.sourceDirectory": "${workspaceFolder}/native",
   "cmake.useCMakePresets": "always",
+  "cmake.configureOnOpen": true,
   "files.eol": "\n",
   "files.insertFinalNewline": true,
   "files.trimTrailingWhitespace": true,
