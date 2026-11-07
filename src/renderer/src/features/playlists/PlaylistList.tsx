@@ -5,7 +5,7 @@ import { getMusicItemId } from '@/utils/musicItemUtils';
 
 import PageContainer from '@/components/layout/PageContainer';
 import { libraryService } from '@/services/libraryService';
-import type { Playlist } from '@/types';
+import type { FavoritesDates, Playlist } from '@/types';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -19,29 +19,43 @@ import SortMenu from '@/components/common/SortMenu';
 import PlaylistCardsGrid from '@/features/playlists/list/PlaylistCardsGrid';
 import { runPlaylistDataRefresh } from '@/features/playlists/playlistDataRefresh';
 
-type SortKey = 'name' | 'recently_added' | 'recently_played';
-type FavoritesPlaylist = Omit<Playlist, 'id'> & { id: 'favorites'; hidden?: boolean };
-type PlaylistListItem = Playlist | FavoritesPlaylist;
+import { sortPlaylists } from '@/features/playlists/playlistSorting';
+import type { PlaylistListItem, PlaylistSortKey } from '@/features/playlists/playlistSorting';
+import type { SortOrder } from '@/utils/songSort';
 
 export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [playlistCoverPaths, setPlaylistCoverPaths] = useState<Record<number, string[]>>({});
   const [loadedFavoritesCount, setFavoritesCount] = useState(0);
+  const [favoritesDates, setFavoritesDates] = useState<FavoritesDates | null>(null);
   const loadedDataVersionRef = useRef<string | null>(null);
   const loadedCoverPlaylistsRef = useRef<Playlist[] | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [suppressSearchTooltip, setSuppressSearchTooltip] = useState(false);
-  const [sortKey, setSortKey] = useState<SortKey>(() => {
+  const [sortKey, setSortKey] = useState<PlaylistSortKey>(() => {
     try {
       const saved = localStorage.getItem('playlist_sort_key');
-      if (saved === 'name' || saved === 'recently_added' || saved === 'recently_played') {
+      if (
+        saved === 'name' ||
+        saved === 'created_at' ||
+        saved === 'last_played_at' ||
+        saved === 'updated_at'
+      ) {
         return saved;
       }
     } catch (error) {
       console.warn('Failed to read playlist sort key', error);
     }
-    return 'recently_added';
+    return 'type';
+  });
+  const [sortOrder, setSortOrder] = useState<SortOrder>(() => {
+    try {
+      return localStorage.getItem('playlist_sort_order') === 'desc' ? 'desc' : 'asc';
+    } catch (error) {
+      console.warn('Failed to read playlist sort order', error);
+      return 'asc';
+    }
   });
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editPlaylist, setEditPlaylist] = useState<Playlist | null>(null);
@@ -62,6 +76,10 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
   );
   const favoritesCount = currentFavoritesCount ?? loadedFavoritesCount;
   const playlistVersion = useLibraryStore((state) => (isVisible ? state.playlistVersion : 0));
+  const favoritesVersion = useLibraryStore((state) => (isVisible ? state.favoritesVersion : 0));
+  const favoritesLastPlayed = useLibraryStore(
+    (state) => state.recentHistory.find((item) => item.id === 'playlist:favorites')?.lastPlayed,
+  );
   const triggerLibraryUpdate = useLibraryStore((state) => state.triggerLibraryUpdate);
   const updateRecentItemCover = useLibraryStore((state) => state.updateRecentItemCover);
   const setShuffleState = usePlayerStore((s) => s.setShuffleState);
@@ -77,7 +95,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
     setSelectableIds,
   } = useSelectionStore();
 
-  const dataVersion = `${libraryVersion}:${playlistVersion}`;
+  const dataVersion = `${libraryVersion}:${playlistVersion}:${favoritesVersion}:${favoritesLastPlayed}`;
   useEffect(() => {
     if (!isVisible) return;
     let cancelled = false;
@@ -89,10 +107,14 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
         currentVersion: dataVersion,
         isCurrent: () => !cancelled,
         load: () =>
-          Promise.allSettled([libraryService.getPlaylists(), libraryService.getFavorites()]),
+          Promise.allSettled([
+            libraryService.getPlaylists(),
+            libraryService.getFavorites(),
+            libraryService.getFavoritesDates(),
+          ]),
       }).then((result) => {
         if (!result) return;
-        const [playlistsResult, favoritesResult] = result.data;
+        const [playlistsResult, favoritesResult, datesResult] = result.data;
         let loaded = true;
         if (playlistsResult.status === 'fulfilled') {
           setPlaylists(playlistsResult.value);
@@ -106,6 +128,12 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
           loaded = false;
           console.error(favoritesResult.reason);
         }
+        if (datesResult.status === 'fulfilled') {
+          setFavoritesDates(datesResult.value);
+        } else {
+          loaded = false;
+          console.error(datesResult.reason);
+        }
         if (loaded) loadedDataVersionRef.current = result.version;
       });
     });
@@ -118,58 +146,34 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
   useEffect(() => {
     try {
       localStorage.setItem('playlist_sort_key', sortKey);
+      localStorage.setItem('playlist_sort_order', sortOrder);
     } catch (error) {
       console.warn('Failed to persist playlist sort key', error);
     }
-  }, [sortKey]);
+  }, [sortKey, sortOrder]);
 
   // Filter & Sort
   const filteredPlaylists = useMemo<PlaylistListItem[]>(() => {
-    let list = [...playlists];
-
     // Construct Favorites Pseudo-Playlist
-    const favoritesItem: FavoritesPlaylist = {
+    const favoritesItem: PlaylistListItem = {
       id: 'favorites',
       name: '喜爱歌曲',
       description: null,
       cover_path: null,
-      created_at: '',
-      updated_at: '',
-      last_played_at: null,
+      created_at: favoritesDates?.created_at ?? '',
+      updated_at: favoritesDates?.updated_at ?? '',
+      last_played_at: favoritesDates?.last_played_at ?? null,
       song_count: favoritesCount,
     };
 
-    if (searchQuery) {
-      const lowerJson = searchQuery.toLowerCase();
-      list = list.filter((p) => p.name.toLowerCase().includes(lowerJson));
-
-      // Check if favorites matches
-      if (favoritesItem.name.includes(searchQuery) || 'favorites'.includes(lowerJson)) {
-        // We will unshift it later
-      } else {
-        // Mark as null to exclude? No, just don't add
-        favoritesItem.hidden = true;
-      }
-    }
-
-    list.sort((a, b) => {
-      if (sortKey === 'name') return a.name.localeCompare(b.name);
-      if (sortKey === 'recently_played') {
-        // Sort by last_played_at descending, null values at the end
-        const aTime = new Date(a.last_played_at || '').getTime() || 0;
-        const bTime = new Date(b.last_played_at || '').getTime() || 0;
-        return bTime - aTime || b.id - a.id;
-      }
-      // recently_added (基于内容更新时间 desc)
-      return (
-        (new Date(b.updated_at).getTime() || 0) - (new Date(a.updated_at).getTime() || 0) ||
-        b.id - a.id
-      );
-    });
-
-    // Always prepend Favorites if not hidden
-    return favoritesItem.hidden ? list : [favoritesItem, ...list];
-  }, [playlists, searchQuery, sortKey, favoritesCount]);
+    const query = searchQuery.toLowerCase();
+    const list = [favoritesItem, ...playlists].filter(
+      (playlist) =>
+        playlist.name.toLowerCase().includes(query) ||
+        (playlist.id === 'favorites' && 'favorites'.includes(query)),
+    );
+    return sortPlaylists(list, sortKey, sortOrder);
+  }, [playlists, searchQuery, sortKey, sortOrder, favoritesCount, favoritesDates]);
 
   // Handle Select All Request
   useEffect(() => {
@@ -405,11 +409,17 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
           />
           <SortMenu
             value={sortKey}
-            onChange={setSortKey}
+            onChange={(key) => {
+              setSortKey(key);
+              setSortOrder(key === 'type' || key === 'name' ? 'asc' : 'desc');
+            }}
+            order={{ value: sortOrder, onChange: setSortOrder }}
             options={[
-              { value: 'recently_played', label: '最近播放' },
-              { value: 'recently_added', label: '最近添加' },
               { value: 'name', label: '名称' },
+              { value: 'created_at', label: '添加日期' },
+              { value: 'last_played_at', label: '上次播放日期' },
+              { value: 'updated_at', label: '更新日期' },
+              { value: 'type', label: '播放列表类型', directional: false },
             ]}
           />
         </div>

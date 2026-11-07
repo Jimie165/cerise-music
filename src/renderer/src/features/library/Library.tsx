@@ -21,7 +21,7 @@ import type { SongMetadata, RecentItem } from '@/types';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { buildAlbums, buildArtists } from '@/features/library/utils/grouping';
 import { getAlbumMusicItemId } from '@/utils/musicItemUtils';
-import type { SortOrder } from '@/utils/songSort';
+import type { SortKey, SortOrder } from '@/utils/songSort';
 import {
   changeSongListSorting,
   persistSongListSorting,
@@ -238,20 +238,31 @@ export default function Library() {
                   { value: 'artist', label: '按艺人' },
                 ]}
               />
-            ) : (
-              <SortMenu<SortOrder>
-                value={activeTab === 'songs' ? songSorting.order : artistSortOrder}
-                onChange={(order) => {
-                  if (activeTab === 'songs') {
-                    handleSongSortingChange(changeSongListSorting(songSorting, { order }));
-                  } else {
-                    setArtistSortOrder(order);
-                  }
+            ) : activeTab === 'songs' ? (
+              <SortMenu<SortKey>
+                value={songSorting.key ?? 'manual'}
+                onChange={(key) =>
+                  handleSongSortingChange({ key: key === 'manual' ? null : key, order: 'asc' })
+                }
+                order={{
+                  value: songSorting.order,
+                  onChange: (order) =>
+                    handleSongSortingChange(changeSongListSorting(songSorting, { order })),
                 }}
                 options={[
-                  { value: 'asc', label: '升序' },
-                  { value: 'desc', label: '降序' },
+                  { value: 'manual', label: '默认顺序' },
+                  { value: 'title', label: '标题' },
+                  { value: 'artist', label: '艺人' },
+                  { value: 'album', label: '专辑' },
+                  { value: 'duration', label: '时长' },
                 ]}
+              />
+            ) : (
+              <SortMenu
+                value="name"
+                onChange={() => setArtistSortOrder('asc')}
+                order={{ value: artistSortOrder, onChange: setArtistSortOrder }}
+                options={[{ value: 'name', label: '名称' }]}
               />
             )
           }

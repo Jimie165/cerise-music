@@ -1059,6 +1059,14 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
             }
             return method == "library.toggleFavorite" ? Json(favorite) : Json{};
         });
+    if (method == "library.getFavoritesDates")
+        return query(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ',min(CASE WHEN type='favorite' THEN "
+            "created_at END)/1000.0,'unixepoch') AS created_at,"
+            "strftime('%Y-%m-%dT%H:%M:%fZ',max(created_at)/1000.0,'unixepoch') AS updated_at,"
+            "(SELECT strftime('%Y-%m-%dT%H:%M:%fZ',max(started_at)/1000.0,'unixepoch') "
+            "FROM play_events WHERE context_type='playlist' AND context_ref='playlist:favorites') "
+            "AS last_played_at FROM feedback_events WHERE type IN ('favorite','unfavorite')")[0];
     if (method == "library.getFavorites") {
         auto list = songs("SELECT id,path,data,status FROM songs WHERE status='active' AND "
                           "json_extract(data,'$.is_favorite')=1 ORDER BY id");
@@ -1192,6 +1200,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
                       {playlist, songId, nowMs(), playlist});
                 feedback(item.at("path"), "playlist_add", ref);
             }
+            query("UPDATE playlists SET updated_at=? WHERE id=?", {now(), playlist});
             return Json{};
         });
     if (method == "library.removeFromPlaylist" || method == "library.batchRemoveFromPlaylist" ||
@@ -1224,6 +1233,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
                           {playlist, songId});
                 }
             }
+            query("UPDATE playlists SET updated_at=? WHERE id=?", {now(), playlist});
             return Json{};
         });
     if (method == "library.reorderPlaylistSongs")
@@ -1244,6 +1254,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
             for (std::size_t i = 0; i < ids.size(); ++i)
                 query("UPDATE playlist_items SET position=? WHERE playlist_id=? AND id=?",
                       {i, playlist, ids[i]});
+            query("UPDATE playlists SET updated_at=? WHERE id=?", {now(), playlist});
             return Json{};
         });
     if (method == "library.savePlayQueue")

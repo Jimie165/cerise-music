@@ -96,6 +96,7 @@ export default function PlaylistDetail({
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [playlistInfo, setPlaylistInfo] = useState<Playlist | null>(null);
+  const [favoritesUpdatedAt, setFavoritesUpdatedAt] = useState<string | null>(null);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [dataRefreshVersion, setDataRefreshVersion] = useState(0);
   const initialLoadRef = useRef(!songsCache.has(id));
@@ -168,7 +169,13 @@ export default function PlaylistDetail({
         // 1. Load Songs
         let list: SongMetadata[] = [];
         if (id === 'favorites') {
-          list = await libraryService.getFavorites(sortKey === 'manual' ? sortOrder : 'asc');
+          const [favorites, dates] = await Promise.all([
+            libraryService.getFavorites(sortKey === 'manual' ? sortOrder : 'asc'),
+            libraryService.getFavoritesDates(),
+          ]);
+          if (!isCurrent()) return false;
+          list = favorites;
+          setFavoritesUpdatedAt(dates.updated_at);
         } else {
           list = await libraryService.getPlaylistSongs(id);
         }
@@ -440,6 +447,8 @@ export default function PlaylistDetail({
   }, [sortedSongs, searchQuery]);
 
   const displayName = isFavorites ? '喜爱歌曲' : playlistInfo?.name || initialName;
+  const updatedAt = isFavorites ? favoritesUpdatedAt : playlistInfo?.updated_at;
+  const updatedLabel = updatedAt ? formatUpdatedAt(updatedAt) : null;
   const displayDesc = isFavorites ? undefined : playlistInfo?.description;
   const artworkBackgroundEnabled = useThemeStore((state) => state.artworkBackgroundEnabled);
   const coverPath = isFavorites ? undefined : playlistInfo?.cover_path;
@@ -585,17 +594,13 @@ export default function PlaylistDetail({
                 {displayName}
               </h1>
 
-              {isFavorites ? (
-                <div className="mt-1.5 text-[13px] leading-[18px] font-semibold text-on-surface-variant">
-                  个人收藏
-                </div>
-              ) : playlistInfo?.updated_at && formatUpdatedAt(playlistInfo.updated_at) ? (
+              {updatedAt && updatedLabel ? (
                 <time
-                  dateTime={playlistInfo.updated_at}
-                  title={new Date(playlistInfo.updated_at).toLocaleString('zh-CN')}
+                  dateTime={updatedAt}
+                  title={new Date(updatedAt).toLocaleString('zh-CN')}
                   className="mt-1.5 text-[13px] leading-[18px] font-semibold text-on-surface-variant"
                 >
-                  {formatUpdatedAt(playlistInfo.updated_at)}
+                  {updatedLabel}
                 </time>
               ) : null}
 

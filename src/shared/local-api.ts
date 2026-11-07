@@ -47,6 +47,7 @@ export const LOCAL_METHODS = [
   'library.toggleFavorite',
   'library.batchToggleFavorite',
   'library.getFavorites',
+  'library.getFavoritesDates',
   'library.getPlaylists',
   'library.createPlaylist',
   'library.deletePlaylist',

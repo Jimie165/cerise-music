@@ -115,6 +115,12 @@ export interface Playlist {
   updated_at: string;
 }
 
+export interface FavoritesDates {
+  created_at: string | null;
+  updated_at: string | null;
+  last_played_at: string | null;
+}
+
 export interface RecentItem {
   id: string;
   type: 'file' | 'folder' | 'album' | 'artist' | 'playlist';

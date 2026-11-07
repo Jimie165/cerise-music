@@ -1,6 +1,6 @@
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { invokeLocal } from '@/services/localService';
-import type { LibraryFolder, Playlist, SongMetadata } from '@/types';
+import type { FavoritesDates, LibraryFolder, Playlist, SongMetadata } from '@/types';
 import type { SortKey, SortOrder } from '@/utils/songSort';
 import { sortSongs } from '@/utils/songSort';
 
@@ -107,6 +107,7 @@ export const libraryService = {
     invokeLocal('library.batchToggleFavorite', { ids, isFavorite }),
   getFavorites: (sortOrder: 'asc' | 'desc' = 'asc'): Promise<SongMetadata[]> =>
     invokeLocal<SongMetadata[]>('library.getFavorites', { sortOrder }).then(visibleSongs),
+  getFavoritesDates: (): Promise<FavoritesDates> => invokeLocal('library.getFavoritesDates'),
   getPlaylists: async (): Promise<Playlist[]> => {
     const playlists = await invokeLocal<Playlist[]>('library.getPlaylists', {});
     if (useOnlineMusicSettings.getState().enabled) return playlists;

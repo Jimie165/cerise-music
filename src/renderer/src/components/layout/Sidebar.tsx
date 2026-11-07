@@ -22,6 +22,7 @@ import { useNavigationStore } from '@/store/useNavigationStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { libraryService } from '@/services/libraryService';
 import type { Playlist } from '@/types';
+import { comparePlaylistNames } from '@/features/playlists/playlistSorting';
 
 const SIDEBAR_TRANSITION_MS = 250;
 
@@ -149,7 +150,7 @@ export default function Sidebar({
     void libraryService
       .getPlaylists()
       .then((list) => {
-        if (!cancelled) setUserPlaylists(list);
+        if (!cancelled) setUserPlaylists([...list].sort(comparePlaylistNames));
       })
       .catch(() => {});
     return () => {

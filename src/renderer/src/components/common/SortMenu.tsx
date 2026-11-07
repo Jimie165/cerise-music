@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
-import { IoCheckmark, IoSwapVertical } from 'react-icons/io5';
+import { IoCheckmark, IoChevronUp, IoChevronDown, IoSwapVertical } from 'react-icons/io5';
 import clsx from 'clsx';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import MenuDismiss from '@/components/common/MenuDismiss';
@@ -14,7 +14,7 @@ import {
 
 interface SortMenuProps<T extends string> {
   value: T;
-  options: readonly { value: T; label: string }[];
+  options: readonly { value: T; label: string; directional?: boolean }[];
   onChange: (value: T) => void;
   order?: { value: 'asc' | 'desc'; onChange: (value: 'asc' | 'desc') => void };
   className?: string;
@@ -82,32 +82,38 @@ export default function SortMenu<T extends string>({
                 <button
                   type="button"
                   aria-pressed={value === option.value}
-                  onClick={() => onChange(option.value)}
+                  aria-label={
+                    value === option.value && order && option.directional !== false
+                      ? `${option.label}，${order.value === 'asc' ? '升序' : '降序'}，点击切换`
+                      : option.label
+                  }
+                  onClick={() => {
+                    if (value === option.value && order && option.directional !== false) {
+                      order.onChange(order.value === 'asc' ? 'desc' : 'asc');
+                    } else {
+                      onChange(option.value);
+                    }
+                  }}
                   className={itemClassName}
                 >
-                  {option.label}
-                  {value === option.value && <IoCheckmark className="shrink-0 text-lg" />}
+                  <span
+                    aria-hidden="true"
+                    className="flex size-4 shrink-0 items-center justify-center"
+                  >
+                    {value === option.value && <IoCheckmark className="text-lg" />}
+                  </span>
+                  <span className="flex-1 text-left">{option.label}</span>
+                  {value === option.value &&
+                    order &&
+                    option.directional !== false &&
+                    (order.value === 'asc' ? (
+                      <IoChevronUp aria-hidden="true" className="shrink-0 text-base" />
+                    ) : (
+                      <IoChevronDown aria-hidden="true" className="shrink-0 text-base" />
+                    ))}
                 </button>
               </MenuItem>
             ))}
-            {order && (
-              <>
-                <div className="my-1 border-t border-outline-variant/40" />
-                {(['asc', 'desc'] as const).map((direction) => (
-                  <MenuItem key={direction}>
-                    <button
-                      type="button"
-                      aria-pressed={order.value === direction}
-                      onClick={() => order.onChange(direction)}
-                      className={itemClassName}
-                    >
-                      {direction === 'asc' ? '升序' : '降序'}
-                      {order.value === direction && <IoCheckmark className="shrink-0 text-lg" />}
-                    </button>
-                  </MenuItem>
-                ))}
-              </>
-            )}
           </MenuItems>
         </>
       )}
