@@ -7,11 +7,10 @@ export function usePlayerFullscreen(isOpen: boolean) {
 
   const changeFullscreen = useCallback((fullscreen: boolean) => {
     const change = async () => {
-      if ((await systemService.isFullscreen()) === fullscreen) return;
-
-      // Tauri preserves the native window placement, including maximization, across fullscreen.
-      await systemService.setFullscreen(fullscreen);
-      setIsFullscreen(fullscreen);
+      if ((await systemService.isFullscreen()) !== fullscreen) {
+        await systemService.setFullscreen(fullscreen);
+      }
+      setIsFullscreen(await systemService.isFullscreen());
     };
 
     // Closing the player must wait for an in-flight entry before leaving fullscreen.
@@ -47,12 +46,13 @@ export function usePlayerFullscreen(isOpen: boolean) {
       }
     };
     void sync();
-    const unlisten = systemService.onResize(() => {
+    const handleFullscreenChange = () => {
       void sync();
-    });
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => {
       cancelled = true;
-      void unlisten.then((off) => off());
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
     };
   }, []);
 
