@@ -267,6 +267,7 @@ export default function ArtistDetailView({
         >
           {artist.songs.length > 0 ? (
             <CoverImage
+              fallback="artist"
               song={artist.songs[0]}
               className="w-full h-full object-cover"
               iconClassName="text-6xl opacity-40"

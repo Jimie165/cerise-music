@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useContext } from 'react';
-import { IoMusicalNote, IoVideocamOutline } from 'react-icons/io5';
+import { IoMusicalNote, IoPerson, IoVideocamOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 import { getCoverThumbnailPath, resolveCover, resolveMediaPath } from '@/utils/mediaPath';
 import type { CoverThumbnailSize } from '@/utils/mediaPath';
@@ -39,6 +39,7 @@ interface CoverImageProps {
   iconClassName?: string;
   thumbnail?: CoverThumbnailSize | false;
   fallbackToSongCover?: boolean;
+  fallback?: 'media' | 'artist';
 }
 
 export default function CoverImage({
@@ -48,6 +49,7 @@ export default function CoverImage({
   iconClassName,
   thumbnail = 512,
   fallbackToSongCover = true,
+  fallback = 'media',
 }: CoverImageProps) {
   const [imageSrc, setImageSrc] = useState<string | null>(null);
   const [fallbackSrc, setFallbackSrc] = useState<string | null>(null);
@@ -149,7 +151,9 @@ export default function CoverImage({
         className,
       )}
     >
-      {isVideo(song) ? (
+      {fallback === 'artist' ? (
+        <IoPerson className={clsx('w-1/2 h-1/2', iconClassName)} />
+      ) : isVideo(song) ? (
         <IoVideocamOutline className={clsx('w-1/2 h-1/2', iconClassName)} />
       ) : (
         <IoMusicalNote className={clsx('w-1/2 h-1/2', iconClassName)} />

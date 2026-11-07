@@ -361,6 +361,7 @@ export default function SearchPage() {
                               className={`group/cover relative size-full overflow-hidden bg-surface-container-high ${item.kind === 'artist' ? 'search-portrait' : 'rounded-md'}`}
                             >
                               <CoverImage
+                                fallback={item.kind === 'artist' ? 'artist' : 'media'}
                                 song={
                                   item.kind === 'artist'
                                     ? item.artist.songs[0]
@@ -431,6 +432,7 @@ export default function SearchPage() {
                         <div data-shelf-cover className="search-portrait">
                           <CoverImage
                             song={artist.songs[0]}
+                            fallback="artist"
                             src={artist.cover}
                             className="absolute inset-0 size-full"
                             iconClassName="text-3xl opacity-40"

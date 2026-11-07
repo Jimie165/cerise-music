@@ -126,6 +126,7 @@ export default function ArtistSplitView({
                   )}
                 >
                   <CoverImage
+                    fallback="artist"
                     song={artist.songs[0]}
                     src={artist.cover}
                     className="h-full w-full object-cover"

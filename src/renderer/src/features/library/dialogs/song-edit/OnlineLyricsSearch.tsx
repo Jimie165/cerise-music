@@ -253,7 +253,7 @@ export default function OnlineLyricsSearch({
                       if (!searching && query.trim()) void search(query, provider);
                     }
                   }}
-                  className="min-w-0 flex-1 rounded-lg border border-(--dialog-outline-color) bg-transparent px-3 py-2 text-sm"
+                  className="min-w-0 flex-1 rounded-lg border border-(--dialog-outline-color) bg-transparent px-3 py-2 text-sm outline-none focus:border-primary"
                 />
                 <button
                   type="button"

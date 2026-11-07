@@ -423,7 +423,7 @@ export default function OnlineDetailPage({
               <>
                 <header className="online-artist-hero">
                   <div className="online-detail-artwork online-artist-portrait">
-                    <CoverImage src={cover} thumbnail={false} />
+                    <CoverImage src={cover} thumbnail={false} fallback="artist" />
                   </div>
                   <h1>{artist.name}</h1>
                   <div className="online-artist-actions">

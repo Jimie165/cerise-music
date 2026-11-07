@@ -74,7 +74,7 @@ function ArtistArtwork({ artist, provider }: { artist: OnlineArtist; provider: M
   const open = () => openOnlineDetail('artist', { provider, id: artist.id, name: artist.name });
   return (
     <SharedCover data-shelf-cover className="search-portrait">
-      <CoverImage src={artist.cover} className="absolute inset-0 size-full" />
+      <CoverImage src={artist.cover} fallback="artist" className="absolute inset-0 size-full" />
       <button
         type="button"
         aria-label={`前往艺人 ${artist.name}`}
