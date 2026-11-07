@@ -207,9 +207,11 @@ export default function InterludeItem({
           ease: 'easeOut',
         }}
       >
+        {/* Dots and gap scale with the lyric font size (gap : diameter = 0.6 : 1),
+            so the spacing stays proportional at every window size. */}
         <span
           ref={dotsContainerRef}
-          className="flex items-center gap-[clamp(0.28rem,0.9vmin,0.56rem)] origin-center"
+          className="flex items-center gap-[0.18em] origin-center text-[clamp(1.76rem,4.73vmin,3.26rem)]"
         >
           {dotIndexes.map((dotIndex) => (
             <span
@@ -217,12 +219,8 @@ export default function InterludeItem({
               ref={(node) => {
                 dotRefs.current[dotIndex] = node;
               }}
-              className="block rounded-full bg-white"
-              style={{
-                width: 'clamp(0.48rem, 1.42vmin, 0.97rem)',
-                height: 'clamp(0.48rem, 1.42vmin, 0.97rem)',
-                opacity: 0,
-              }}
+              className="block size-[0.3em] rounded-full bg-white"
+              style={{ opacity: 0 }}
             />
           ))}
         </span>
