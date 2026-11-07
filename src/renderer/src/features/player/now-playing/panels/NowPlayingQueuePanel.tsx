@@ -1,7 +1,16 @@
 import clsx from 'clsx';
 import { motion } from 'framer-motion';
-import type { Variants } from 'framer-motion';
 import NowPlayingQueue from '@/features/player/NowPlayingQueue';
+import { getPanelMotion, type PanelFlipIn } from '@/features/player/now-playing/panels/panelMotion';
+
+// 从歌词切换过来时：模糊中略微上浮淡入。
+const keepMainThreadAnimation = () => {};
+
+const QUEUE_FLIP_IN: PanelFlipIn = {
+  y: 16,
+  blur: 10,
+  transition: { duration: 0.35, ease: [0.25, 1, 0.5, 1], delay: 0.1 },
+};
 
 interface NowPlayingQueuePanelProps {
   variant?: 'side' | 'narrow';
@@ -26,33 +35,13 @@ export default function NowPlayingQueuePanel({
   onUserScrollDirection,
   narrowControlsVisible = true,
 }: NowPlayingQueuePanelProps) {
-  const isFlippingIn = panelFlipTarget === 'queue' && isPanelFlipping && isQueueOpen;
-  const isFlippingOut = panelFlipTarget === 'lyrics' && isPanelFlipping;
-  const isVisible = isQueueOpen && !isFlippingOut;
-
-  // 动画配置
-  const variants: Variants = {
-    visible: {
-      opacity: 1,
-      scale: 1,
-      y: 0,
-      transition: {
-        y: { type: 'spring', stiffness: 90, damping: 14, mass: 0.8 },
-        scale: { type: 'spring', stiffness: 90, damping: 14, mass: 0.8 },
-        opacity: { duration: 0.35, ease: 'easeOut' },
-        delay: panelFlipTarget === null && isQueueOpen ? 0.22 : isFlippingIn ? 0.08 : 0,
-      },
-    },
-    hidden: {
-      opacity: 0,
-      scale: isPanelFlipping ? 0.96 : 0.94,
-      y: isPanelFlipping ? 16 : 40,
-      transition: {
-        duration: isFlippingOut ? 0.25 : 0.35,
-        ease: 'easeOut',
-      },
-    },
-  };
+  const { isVisible, animate } = getPanelMotion(
+    'queue',
+    isQueueOpen,
+    panelFlipTarget,
+    isPanelFlipping,
+    QUEUE_FLIP_IN,
+  );
 
   return (
     <div
@@ -69,9 +58,11 @@ export default function NowPlayingQueuePanel({
             'absolute inset-0 origin-center transform-gpu',
             !isVisible && 'pointer-events-none',
           )}
-          initial="hidden"
-          animate={isVisible ? 'visible' : 'hidden'}
-          variants={variants}
+          initial={{ opacity: 0, scale: 0.94, y: 40 }}
+          animate={animate}
+          // 提供 onUpdate 让 framer-motion 在主线程逐帧写入样式，而不是交给 WAAPI 在合成线程推进；
+          // 否则队列来源文字的混合层（QueueSourceLabel）读到的总是上一帧的位置，看起来像挂了弹簧。
+          onUpdate={keepMainThreadAnimation}
         >
           {queueMounted && (
             <NowPlayingQueue

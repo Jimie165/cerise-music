@@ -23,7 +23,7 @@ interface NowPlayingPanelTogglesProps {
 
 // --np-toggle 为单个圆形按钮直径，胶囊、菜单、间距和外边距都按它等比计算。
 const toggleSizeStyle = { '--np-toggle': 'clamp(2rem,2.45vw,2.5rem)' } as CSSProperties;
-// 按参考截图取值：玻璃下的背景整体提亮约 9%，不压暗也不增饱和。
+// 玻璃下的背景整体提亮约 9%，不压暗也不增饱和。
 const nowPlayingGlassTone: GlassTone = { contrast: 1, brightness: 0.09, saturation: 1, blur: 1.5 };
 const CHARACTER_BUBBLE_PATH =
   'M19.11 58.15Q17.96 58.15 17.33 57.4Q16.7 56.64 16.7 55.37L16.7 48.53L15.21 48.53Q11.61 48.53 9.11 47.22Q6.6 45.91 5.3 43.4Q4 40.9 4 37.34L4 17.06Q4 13.5 5.3 11Q6.6 8.49 9.11 7.17Q11.61 5.85 15.21 5.85L48.79 5.85Q52.39 5.85 54.89 7.17Q57.4 8.49 58.7 11Q60 13.5 60 17.06L60 37.34Q60 40.88 58.7 43.38Q57.4 45.89 54.89 47.21Q52.39 48.53 48.79 48.53L31.21 48.53L22.25 56.42Q21.28 57.28 20.6 57.71Q19.92 58.15 19.11 58.15ZM19.98 54.16L28.35 46.1Q29.01 45.43 29.6 45.22Q30.2 45.01 31.14 45.01L48.77 45.01Q51.31 45.01 53.02 44.12Q54.73 43.22 55.61 41.5Q56.48 39.78 56.48 37.3L56.48 17.08Q56.48 14.6 55.61 12.88Q54.73 11.16 53.02 10.26Q51.31 9.37 48.77 9.37L15.23 9.37Q12.67 9.37 10.96 10.26Q9.25 11.16 8.38 12.88Q7.52 14.6 7.52 17.08L7.52 37.3Q7.52 39.78 8.38 41.5Q9.25 43.22 10.96 44.12Q12.67 45.01 15.23 45.01L18.33 45.01Q19.23 45.01 19.61 45.39Q19.98 45.77 19.98 46.68ZM23.58 39.21Q22.83 39.21 22.38 38.79Q21.93 38.37 21.93 37.68Q21.93 37.26 22.17 36.56L29.54 16.78Q30.2 15.05 31.97 15.05Q33.8 15.05 34.44 16.78L41.81 36.56Q42.05 37.26 42.05 37.7Q42.05 38.35 41.6 38.78Q41.15 39.21 40.44 39.21Q39.19 39.21 38.71 37.79L36.68 32.01L27.3 32.01L25.27 37.79Q25.01 38.57 24.59 38.89Q24.18 39.21 23.58 39.21ZM28.21 29.33L35.77 29.33L32.11 18.95L31.87 18.95Z';
@@ -34,7 +34,8 @@ const SEGMENT_RADIUS = 41.65;
 const SEGMENT_CENTERS = [49.95, 138.25] as const;
 const SEGMENT_ICONS = ['lyrics', 'queue'] as const;
 const thumbTransition = { type: 'spring', stiffness: 420, damping: 34, mass: 0.9 } as const;
-const translateTransition = { type: 'spring', stiffness: 380, damping: 32 } as const;
+// 临界阻尼（damping = 2√stiffness）：翻译按钮出现时不超出回弹。
+const translateTransition = { type: 'spring', stiffness: 380, damping: 39 } as const;
 
 // 纯文本歌词不渲染译文，只有逐行/逐字歌词需要翻译开关。
 function hasDisplayableTranslation(lyricsDocument: LyricsDocument | null) {

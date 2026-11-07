@@ -1,7 +1,6 @@
 import clsx from 'clsx';
 import { useMemo, type RefObject } from 'react';
 import { motion } from 'framer-motion';
-import type { Variants } from 'framer-motion';
 import { useTheme } from '@/hooks/useTheme';
 import AnimatedLyricsPanel from '@/features/player/lyrics/AnimatedLyricsPanel';
 import LyricsPanel from '@/features/player/lyrics/LyricsPanel';
@@ -10,6 +9,20 @@ import type { LyricsDocument, LyricsLine } from '@/types';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import type { LyricsPanelProps } from '@/features/player/lyrics/types';
+import { getPanelMotion, type PanelFlipIn } from '@/features/player/now-playing/panels/panelMotion';
+
+// 从队列切换过来时：歌词从下方滚动上来并淡入。
+const LYRICS_FLIP_IN: PanelFlipIn = {
+  y: 160,
+  blur: 4,
+  transition: {
+    // 起点是瞬间跳过去的，不能继承这次跳变的速度。
+    y: { type: 'spring', stiffness: 110, damping: 21, velocity: 0 },
+    opacity: { duration: 0.35, ease: 'easeOut' },
+    filter: { duration: 0.35, ease: 'easeOut' },
+    delay: 0.1,
+  },
+};
 
 interface NowPlayingLyricsPanelProps {
   variant?: 'side' | 'narrow';
@@ -51,33 +64,13 @@ export default function NowPlayingLyricsPanel({
   const { playerEffectMode, lyricLineBlendEnabled } = useTheme();
   const hasTimestamps = (lyricsDocument?.timing_mode ?? 'none') !== 'none';
   const blendLyrics = lyricLineBlendEnabled && hasTimestamps;
-  const isFlippingIn = panelFlipTarget === 'lyrics' && isPanelFlipping && isLyricsOpen;
-  const isFlippingOut = panelFlipTarget === 'queue' && isPanelFlipping;
-  const isVisible = isLyricsOpen && !isFlippingOut;
-  const isNormalReveal = isLyricsOpen && panelFlipTarget === null;
-
-  const variants: Variants = {
-    visible: {
-      opacity: 1,
-      scale: 1,
-      y: 0,
-      transition: {
-        y: { type: 'spring', stiffness: 90, damping: 14, mass: 0.8 },
-        scale: { type: 'spring', stiffness: 90, damping: 14, mass: 0.8 },
-        opacity: { duration: 0.35, ease: 'easeOut' },
-        delay: isNormalReveal ? 0.22 : isFlippingIn ? 0.08 : 0,
-      },
-    },
-    hidden: {
-      opacity: 0,
-      scale: isPanelFlipping ? 0.96 : 0.94,
-      y: isPanelFlipping ? 16 : 40,
-      transition: {
-        duration: isFlippingOut ? 0.25 : 0.35,
-        ease: 'easeOut',
-      },
-    },
-  };
+  const { isVisible, animate } = getPanelMotion(
+    'lyrics',
+    isLyricsOpen,
+    panelFlipTarget,
+    isPanelFlipping,
+    LYRICS_FLIP_IN,
+  );
 
   return (
     <div
@@ -102,9 +95,8 @@ export default function NowPlayingLyricsPanel({
             !blendLyrics && 'transform-gpu',
             !isVisible && 'pointer-events-none',
           )}
-          initial="hidden"
-          animate={isVisible ? 'visible' : 'hidden'}
-          variants={variants}
+          initial={{ opacity: 0, scale: 0.94, y: 40 }}
+          animate={animate}
         >
           {lyricsMounted &&
             lyricsStatus === 'ready' &&

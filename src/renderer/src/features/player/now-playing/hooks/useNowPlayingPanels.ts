@@ -96,7 +96,8 @@ export function useNowPlayingPanels({
 
     setPanelFlipTarget(target);
     setIsPanelFlipping(false);
-    panelFlipRafRef.current = window.requestAnimationFrame(() => {
+    // 隔两帧再切换：第一帧让目标面板先瞬间就位到进入动画的起点，避免与 framer-motion 的帧顺序竞争。
+    const startFlip = () => {
       if (panelFlipSequenceRef.current !== sequence) return;
       panelFlipRafRef.current = null;
       setIsPanelFlipping(true);
@@ -107,6 +108,9 @@ export function useNowPlayingPanels({
         setPanelFlipTarget(null);
         panelFlipTimeoutRef.current = null;
       }, 420);
+    };
+    panelFlipRafRef.current = window.requestAnimationFrame(() => {
+      panelFlipRafRef.current = window.requestAnimationFrame(startFlip);
     });
   };
 

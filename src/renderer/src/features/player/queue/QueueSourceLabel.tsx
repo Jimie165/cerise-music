@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { cancelFrame, frame } from 'framer-motion';
 
 interface QueueSourceLabelProps {
   label: string;
@@ -45,7 +46,7 @@ export default function QueueSourceLabel({
     root.append(layer);
     const originalColor = source.style.color;
     source.style.color = 'transparent';
-    let frame: number | null = null;
+    let scheduled = false;
     let animateUntil = 0;
     const update = () => {
       const rootRect = root.getBoundingClientRect();
@@ -65,13 +66,17 @@ export default function QueueSourceLabel({
       if (!rootScaleX || !rootScaleY || !scaleX || !scaleY) return;
       const sourceStyle = getComputedStyle(source);
       const viewportStyle = getComputedStyle(viewport);
+      // 混合层在面板之外，需要叠加祖先的透明度与滤镜，才能和队列其余内容同步过渡。
       let opacity = 1;
+      const filters: string[] = [];
       for (
         let parent = source.parentElement;
         parent && parent !== root;
         parent = parent.parentElement
       ) {
-        opacity *= Number(getComputedStyle(parent).opacity);
+        const parentStyle = getComputedStyle(parent);
+        opacity *= Number(parentStyle.opacity);
+        if (parentStyle.filter !== 'none') filters.push(parentStyle.filter);
       }
       Object.assign(layer.style, {
         left: `${(viewportRect.left - rootRect.left) / rootScaleX}px`,
@@ -79,6 +84,7 @@ export default function QueueSourceLabel({
         width: `${viewport.offsetWidth}px`,
         height: `${viewport.offsetHeight}px`,
         opacity: String(opacity),
+        filter: filters.join(' ') || 'none',
         transform: `scale(${scaleX / rootScaleX}, ${scaleY / rootScaleY})`,
         maskImage: viewportStyle.maskImage,
         WebkitMaskImage: viewportStyle.maskImage,
@@ -98,14 +104,21 @@ export default function QueueSourceLabel({
         textUnderlineOffset: sourceStyle.textUnderlineOffset,
       });
     };
+    // 在 framer-motion 写入本帧样式之后再同步，否则面板动画时混合层会落后一帧而显得弹跳。
     const tick = () => {
-      frame = null;
+      scheduled = false;
       update();
-      if (performance.now() < animateUntil) frame = requestAnimationFrame(tick);
+      if (performance.now() < animateUntil) {
+        scheduled = true;
+        frame.postRender(tick);
+      }
     };
     const refresh = () => {
       animateUntil = performance.now() + 1000;
-      if (frame === null) frame = requestAnimationFrame(tick);
+      if (!scheduled) {
+        scheduled = true;
+        frame.postRender(tick);
+      }
     };
     const observer = new ResizeObserver(refresh);
     observer.observe(source);
@@ -126,7 +139,7 @@ export default function QueueSourceLabel({
     update();
     refresh();
     return () => {
-      if (frame !== null) cancelAnimationFrame(frame);
+      cancelFrame(tick);
       observer.disconnect();
       motionObserver.disconnect();
       viewport.removeEventListener('scroll', refresh);
