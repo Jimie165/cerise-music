@@ -189,7 +189,8 @@ export default function OverflowMarquee({
   return (
     <div
       ref={containerRef}
-      className={clsx('relative overflow-hidden min-w-0 transition-all', className)}
+      // Keep font descenders and hover underlines inside the clip, including while masked.
+      className={clsx('relative overflow-hidden min-w-0 py-[0.15em] transition-all', className)}
       style={containerMaskStyle}
       onMouseEnter={startHoverAnimation}
       onMouseLeave={stopHoverAnimation}

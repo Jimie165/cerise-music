@@ -384,7 +384,7 @@ body {
     transition: background-color 150ms ease;
   }
 
-  .settings-control:not(:disabled):hover {
+  .settings-control:not(.settings-segment-indicator):not(:disabled):hover {
     background-color: var(--settings-option-hover);
   }
 
