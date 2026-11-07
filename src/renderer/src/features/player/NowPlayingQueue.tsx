@@ -625,25 +625,25 @@ export default function NowPlayingQueue({
                 variant === 'side'
                   ? 'var(--queue-mask-start, 96px)'
                   : narrowControlsVisible
-                    ? '18rem'
+                    ? 'var(--np-controls-fade)'
                     : '2rem',
               // 渐变遮罩不影响命中测试，裁掉完全透明的区域以阻止隐藏行交互。
               clipPath:
                 variant === 'narrow'
                   ? narrowControlsVisible
-                    ? 'inset(0 0 min(14.5rem, 100%) 0)'
+                    ? 'inset(0 0 min(var(--np-controls-clip), 100%) 0)'
                     : 'inset(0)'
                   : 'inset(0 0 clamp(0px, var(--queue-mask-end, 32px), 100%) 0)',
               maskImage:
                 variant === 'narrow'
                   ? narrowControlsVisible
-                    ? 'linear-gradient(to bottom, black 0%, black calc(100% - 18rem), transparent calc(100% - 14.5rem))'
+                    ? 'linear-gradient(to bottom, black 0%, black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
                     : 'linear-gradient(to bottom, black 0%, black calc(100% - 1.5rem), transparent 100%)'
                   : 'linear-gradient(to bottom, black calc(100% - var(--queue-mask-start, 96px)), transparent calc(100% - var(--queue-mask-end, 32px)))',
               WebkitMaskImage:
                 variant === 'narrow'
                   ? narrowControlsVisible
-                    ? 'linear-gradient(to bottom, black 0%, black calc(100% - 18rem), transparent calc(100% - 14.5rem))'
+                    ? 'linear-gradient(to bottom, black 0%, black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
                     : 'linear-gradient(to bottom, black 0%, black calc(100% - 1.5rem), transparent 100%)'
                   : 'linear-gradient(to bottom, black calc(100% - var(--queue-mask-start, 96px)), transparent calc(100% - var(--queue-mask-end, 32px)))',
               transition: 'mask-image 0.3s ease-out, -webkit-mask-image 0.3s ease-out',
@@ -658,7 +658,7 @@ export default function NowPlayingQueue({
                 onUserScrollDirection?.(delta > 0 ? 'down' : 'up', Math.abs(delta))
               }
               style={{
-                bottom: narrowControlsVisible ? '18rem' : '1.5rem',
+                bottom: narrowControlsVisible ? 'var(--np-controls-fade)' : '1.5rem',
                 transition: 'bottom 300ms ease-out, opacity 250ms ease',
               }}
             />

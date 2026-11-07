@@ -86,7 +86,8 @@ export default function NowPlayingLyricsPanel({
       className={clsx(
         variant === 'side'
           ? 'absolute inset-y-0 right-0 w-[56%] h-full max-h-[95%] flex flex-col overflow-hidden justify-center pl-[clamp(1rem,3vw,2.25rem)] pr-[clamp(1rem,3vw,2rem)]'
-          : 'absolute inset-0 w-full h-full flex flex-col overflow-hidden',
+          : // 抵消歌词行的左右内边距，使歌词栏与进度条等宽，悬停背景延伸到页边距中。
+            'absolute inset-y-0 -left-[clamp(1.2rem,2.2vw,2rem)] -right-[clamp(1.7rem,3vw,2.9rem)] flex flex-col overflow-hidden',
         !blendLyrics && 'z-10',
         isLyricsOpen ? 'pointer-events-auto' : 'pointer-events-none',
       )}

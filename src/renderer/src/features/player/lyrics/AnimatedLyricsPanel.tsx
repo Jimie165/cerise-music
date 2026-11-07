@@ -78,7 +78,7 @@ function AnimatedLyricsPanel({
   narrowControlsVisible = true,
 }: LyricsPanelProps) {
   const narrowMaskImage = narrowControlsVisible
-    ? 'linear-gradient(to bottom, transparent 0px, black clamp(1.5rem, calc(6.5vh - 0.5rem), 3.5rem), black calc(100% - 18rem), transparent calc(100% - 14.5rem))'
+    ? 'linear-gradient(to bottom, transparent 0px, black clamp(1.5rem, calc(6.5vh - 0.5rem), 3.5rem), black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
     : narrowScrollMaskStyle.maskImage;
   const isPlaying = usePlayerStore(selectPlaybackAdvancing);
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
@@ -559,7 +559,7 @@ function AnimatedLyricsPanel({
                     maskImage: narrowMaskImage,
                     WebkitMaskImage: narrowMaskImage,
                     clipPath: narrowControlsVisible
-                      ? 'inset(0 0 min(14.5rem, 100%) 0)'
+                      ? 'inset(0 0 min(var(--np-controls-clip), 100%) 0)'
                       : 'inset(0)',
                   }
                 : sideScrollMaskStyle
@@ -665,7 +665,7 @@ function AnimatedLyricsPanel({
               style={
                 variant === 'narrow'
                   ? {
-                      bottom: narrowControlsVisible ? '18rem' : '1.5rem',
+                      bottom: narrowControlsVisible ? 'var(--np-controls-fade)' : '1.5rem',
                       transition: 'bottom 300ms ease-out, opacity 250ms ease',
                     }
                   : { bottom: 56, ...sideScrollMaskStyle }

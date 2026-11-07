@@ -1,40 +1,64 @@
-import type { RefObject } from 'react';
+import { useState, type RefObject } from 'react';
 import clsx from 'clsx';
 import { motion } from 'framer-motion';
 import CoverImage from '@/components/common/CoverImage';
 import type { SongMetadata } from '@/types';
+
+const COVER_SPRING = { type: 'spring', stiffness: 200, damping: 24, mass: 1 } as const;
+// 接近临界阻尼，缩放过程不回弹。
+const FRAME_SPRING = { type: 'spring', stiffness: 260, damping: 32, mass: 1 } as const;
+
+export interface NowPlayingCoverFrame {
+  x: number;
+  y: number;
+  size: number;
+  compact: boolean;
+}
 
 export function NowPlayingCover({
   metadata,
   bgImageSrc,
   coverScale,
   isPlaying,
-  compact,
+  frame,
   coverRef,
 }: {
   metadata: SongMetadata | null;
   bgImageSrc: string | null;
   coverScale: number;
   isPlaying: boolean;
-  compact?: boolean;
+  /** 窄窗口布局计算出的封面位置与尺寸；省略时填满父级。 */
+  frame?: NowPlayingCoverFrame;
   coverRef?: RefObject<HTMLDivElement | null>;
 }) {
+  const compact = frame?.compact ?? false;
+  // 只有展开/收起面板时才用弹簧过渡，窗口缩放时封面直接跟随尺寸。
+  const [lastCompact, setLastCompact] = useState(compact);
+  const [frameAnimating, setFrameAnimating] = useState(false);
+  if (lastCompact !== compact) {
+    setLastCompact(compact);
+    setFrameAnimating(true);
+  }
+
   return (
     <motion.div
       ref={coverRef}
-      layoutId="player-cover"
-      className={
-        compact ? 'w-[clamp(3rem,14vw,4rem)] aspect-square flex-shrink-0' : 'absolute inset-0'
-      }
-      transition={{ type: 'spring', stiffness: 200, damping: 24, mass: 1 }}
+      layoutId={frame ? undefined : 'player-cover'}
+      className={frame ? 'absolute left-0 top-0' : 'absolute inset-0'}
+      initial={false}
+      animate={frame && { x: frame.x, y: frame.y, width: frame.size, height: frame.size }}
+      transition={frame ? (frameAnimating ? FRAME_SPRING : { duration: 0 }) : COVER_SPRING}
+      onAnimationComplete={() => setFrameAnimating(false)}
     >
       <motion.div
         className={clsx(
           'w-full h-full overflow-hidden bg-white/5',
-          compact ? 'rounded-[8px]' : 'rounded-[12px] md:rounded-[18px]',
+          !frame && 'rounded-[12px] md:rounded-[18px]',
         )}
+        initial={frame ? false : undefined}
         animate={{
           scale: coverScale,
+          ...(frame && { borderRadius: compact ? 8 : 14 }),
           boxShadow: compact
             ? isPlaying
               ? '0 10px 20px -5px rgba(0, 0, 0, 0.4)'
@@ -43,7 +67,11 @@ export function NowPlayingCover({
               ? '0 20px 40px -8px rgba(0, 0, 0, 0.5)'
               : '0 10px 20px -5px rgba(0, 0, 0, 0.3)',
         }}
-        transition={{ type: 'spring', stiffness: 200, damping: 24, mass: 1 }}
+        transition={{
+          ...COVER_SPRING,
+          borderRadius: FRAME_SPRING,
+          boxShadow: FRAME_SPRING,
+        }}
       >
         {bgImageSrc ? (
           <img

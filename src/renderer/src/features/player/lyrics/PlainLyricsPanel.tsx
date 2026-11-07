@@ -51,7 +51,7 @@ export default function PlainLyricsPanel({
   const contentTop = topInset - viewportTop;
   const maskImage =
     variant === 'narrow' && narrowControlsVisible
-      ? 'linear-gradient(to bottom, rgba(0, 0, 0, var(--plain-lyrics-top-alpha, 1)), black 32px, black calc(100% - 18rem), transparent calc(100% - 14.5rem))'
+      ? 'linear-gradient(to bottom, rgba(0, 0, 0, var(--plain-lyrics-top-alpha, 1)), black 32px, black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
       : 'linear-gradient(to bottom, rgba(0, 0, 0, var(--plain-lyrics-top-alpha, 1)), black 32px, black calc(100% - clamp(8rem, 20vh, 14rem)), rgba(0, 0, 0, 0.5) calc(100% - clamp(4rem, 10vh, 7rem)), transparent calc(100% - 1rem))';
 
   return (
@@ -73,7 +73,7 @@ export default function PlainLyricsPanel({
           WebkitMaskImage: maskImage,
           clipPath:
             variant === 'narrow' && narrowControlsVisible
-              ? 'inset(0 0 min(14.5rem, 100%) 0)'
+              ? 'inset(0 0 min(var(--np-controls-clip), 100%) 0)'
               : undefined,
         }}
       >
@@ -81,7 +81,8 @@ export default function PlainLyricsPanel({
           className="pb-24"
           style={{
             paddingTop: contentTop,
-            paddingBottom: variant === 'narrow' && narrowControlsVisible ? '18rem' : undefined,
+            paddingBottom:
+              variant === 'narrow' && narrowControlsVisible ? 'var(--np-controls-fade)' : undefined,
           }}
         >
           {displayLines.map((line, index) => (
@@ -97,7 +98,7 @@ export default function PlainLyricsPanel({
           variant === 'narrow'
             ? {
                 top: viewportTop,
-                bottom: narrowControlsVisible ? '18rem' : '1.5rem',
+                bottom: narrowControlsVisible ? 'var(--np-controls-fade)' : '1.5rem',
                 transition: 'bottom 300ms ease-out, opacity 250ms ease',
               }
             : { top: viewportTop, maskImage, WebkitMaskImage: maskImage }

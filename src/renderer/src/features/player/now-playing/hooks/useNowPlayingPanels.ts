@@ -10,7 +10,6 @@ interface UseNowPlayingPanelsArgs {
   isLyricsOpen: boolean;
   lyricsStatus: 'idle' | 'loading' | 'ready' | 'empty' | 'error';
   mainContentWidth: number;
-  isNarrowPanelLayout: boolean;
   onBeforeNarrowClose?: () => void;
 }
 
@@ -20,7 +19,6 @@ export function useNowPlayingPanels({
   isLyricsOpen,
   lyricsStatus,
   mainContentWidth,
-  isNarrowPanelLayout,
   onBeforeNarrowClose,
 }: UseNowPlayingPanelsArgs) {
   const [queueMounted, setQueueMounted] = useState(isOpen && isQueueOpen);
@@ -32,8 +30,6 @@ export function useNowPlayingPanels({
   const panelFlipRafRef = useRef<number | null>(null);
   const panelFlipTimeoutRef = useRef<number | null>(null);
   const panelFlipSequenceRef = useRef(0);
-  const panelCloseRafRef = useRef<number | null>(null);
-  const [closingPanel, setClosingPanel] = useState<SidePanel | null>(null);
 
   useEffect(() => {
     if (isOpen && isQueueOpen) {
@@ -57,20 +53,6 @@ export function useNowPlayingPanels({
   }, [isOpen, isLyricsOpen]);
 
   useEffect(() => {
-    if (mainContentWidth < 560) return;
-    const frame = requestAnimationFrame(() => {
-      setClosingPanel(null);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [mainContentWidth]);
-
-  useEffect(() => {
-    if (!closingPanel || isNarrowPanelLayout) return;
-    const frame = requestAnimationFrame(() => setClosingPanel(null));
-    return () => cancelAnimationFrame(frame);
-  }, [closingPanel, isNarrowPanelLayout]);
-
-  useEffect(() => {
     if (!queueScrollDidMountRef.current) {
       queueScrollDidMountRef.current = true;
       return;
@@ -90,7 +72,6 @@ export function useNowPlayingPanels({
     return () => {
       if (panelFlipRafRef.current !== null) window.cancelAnimationFrame(panelFlipRafRef.current);
       if (panelFlipTimeoutRef.current !== null) window.clearTimeout(panelFlipTimeoutRef.current);
-      if (panelCloseRafRef.current !== null) window.cancelAnimationFrame(panelCloseRafRef.current);
     };
   }, []);
 
@@ -108,16 +89,8 @@ export function useNowPlayingPanels({
     }));
   }, []);
 
-  const cancelPendingPanelClose = useCallback(() => {
-    if (panelCloseRafRef.current !== null) {
-      window.cancelAnimationFrame(panelCloseRafRef.current);
-      panelCloseRafRef.current = null;
-    }
-  }, []);
-
   const startPanelFlip = (target: SidePanel, toggle: () => void) => {
     const sequence = ++panelFlipSequenceRef.current;
-    cancelPendingPanelClose();
     if (panelFlipRafRef.current !== null) window.cancelAnimationFrame(panelFlipRafRef.current);
     if (panelFlipTimeoutRef.current !== null) window.clearTimeout(panelFlipTimeoutRef.current);
 
@@ -153,27 +126,8 @@ export function useNowPlayingPanels({
 
   const closePanel = useCallback(
     (panel: SidePanel) => {
-      cancelPendingPanelClose();
       resetPanelFlipState();
-      if (mainContentWidth < 560) {
-        onBeforeNarrowClose?.();
-        panelCloseRafRef.current = window.requestAnimationFrame(() => {
-          panelCloseRafRef.current = window.requestAnimationFrame(() => {
-            setClosingPanel(panel);
-            panelCloseRafRef.current = window.requestAnimationFrame(() => {
-              panelCloseRafRef.current = window.requestAnimationFrame(() => {
-                panelCloseRafRef.current = null;
-                if (panel === 'queue') {
-                  setQueuePanelOpen(false);
-                  return;
-                }
-                setLyricsPanelOpen(false);
-              });
-            });
-          });
-        });
-        return;
-      }
+      if (mainContentWidth < 560) onBeforeNarrowClose?.();
       if (panel === 'queue') {
         setQueuePanelOpen(false);
         return;
@@ -181,7 +135,6 @@ export function useNowPlayingPanels({
       setLyricsPanelOpen(false);
     },
     [
-      cancelPendingPanelClose,
       mainContentWidth,
       onBeforeNarrowClose,
       resetPanelFlipState,
@@ -193,8 +146,6 @@ export function useNowPlayingPanels({
   const handleToggleQueue = () => {
     if (!queueMounted) setQueueMounted(true);
     if (isLyricsOpen && !isQueueOpen) {
-      cancelPendingPanelClose();
-      setClosingPanel(null);
       startPanelFlip('queue', () => setQueuePanelOpen(true));
       return;
     }
@@ -203,16 +154,12 @@ export function useNowPlayingPanels({
       return;
     }
     resetPanelFlipState();
-    cancelPendingPanelClose();
-    setClosingPanel(null);
     setQueuePanelOpen(true);
   };
 
   const handleToggleLyrics = () => {
     if (!lyricsMounted) setLyricsMounted(true);
     if (isQueueOpen && !isLyricsOpen) {
-      cancelPendingPanelClose();
-      setClosingPanel(null);
       startPanelFlip('lyrics', () => setLyricsPanelOpen(true));
       return;
     }
@@ -221,8 +168,6 @@ export function useNowPlayingPanels({
       return;
     }
     resetPanelFlipState();
-    cancelPendingPanelClose();
-    setClosingPanel(null);
     setLyricsPanelOpen(true);
   };
 
@@ -238,7 +183,6 @@ export function useNowPlayingPanels({
     lyricsMounted,
     panelFlipTarget,
     isPanelFlipping,
-    closingPanel,
     handleToggleQueue,
     handleToggleLyrics,
   };

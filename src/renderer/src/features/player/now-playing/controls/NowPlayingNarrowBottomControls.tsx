@@ -43,7 +43,7 @@ export function NowPlayingNarrowBottomControls({
   | 'handleVolumeSeekEnd'
 >) {
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-[calc(0.75rem_+_var(--np-fit)_*_0.176)]">
       {/* z-30 makes this its own blend group, so the group itself must blend with the background. */}
       <div className="relative z-30 mix-blend-plus-lighter">
         <NowPlayingProgress
@@ -59,7 +59,7 @@ export function NowPlayingNarrowBottomControls({
         <button
           onClick={toggleShuffle}
           className={clsx(
-            'relative z-30 w-10 h-10 shrink-0 flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            'relative z-30 size-[calc(2rem_+_var(--np-fit)_*_0.118)] shrink-0 flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
           )}
         >
           <NowPlayingToggleIcon selected={isShuffling} icon="shuffle" />
@@ -67,32 +67,32 @@ export function NowPlayingNarrowBottomControls({
 
         <button
           onClick={playPrev}
-          className="relative z-30 w-12 h-12 shrink-0 flex items-center justify-center text-white hover:scale-105 transition-all"
+          className="relative z-30 size-[calc(2.25rem_+_var(--np-fit)_*_0.176)] shrink-0 flex items-center justify-center text-white hover:scale-105 transition-all"
         >
-          <NowPlayingTransportIcon icon="previous" className="w-9 h-9" />
+          <NowPlayingTransportIcon icon="previous" className="w-3/4 h-3/4" />
         </button>
 
         <button
           onClick={togglePlay}
-          className="relative z-30 shrink-0 w-16 h-16 rounded-full bg-transparent text-white flex items-center justify-center hover:scale-105 active:scale-95 transition-all overflow-hidden"
+          className="relative z-30 shrink-0 size-[calc(2.75rem_+_var(--np-fit)_*_0.294)] rounded-full bg-transparent text-white flex items-center justify-center hover:scale-105 active:scale-95 transition-all overflow-hidden"
         >
           <NowPlayingTransportIcon
             icon={isPlaying ? 'pause' : 'play'}
-            className={clsx('w-12 h-12', !isPlaying && 'ml-1')}
+            className={clsx('w-3/4 h-3/4', !isPlaying && 'ml-[6%]')}
           />
         </button>
 
         <button
           onClick={playNext}
-          className="relative z-30 w-12 h-12 shrink-0 flex items-center justify-center text-white hover:scale-105 transition-all"
+          className="relative z-30 size-[calc(2.25rem_+_var(--np-fit)_*_0.176)] shrink-0 flex items-center justify-center text-white hover:scale-105 transition-all"
         >
-          <NowPlayingTransportIcon icon="next" className="w-9 h-9" />
+          <NowPlayingTransportIcon icon="next" className="w-3/4 h-3/4" />
         </button>
 
         <button
           onClick={toggleRepeat}
           className={clsx(
-            'z-30 w-10 h-10 shrink-0 flex items-center justify-center rounded-lg transition-opacity relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            'z-30 size-[calc(2rem_+_var(--np-fit)_*_0.118)] shrink-0 flex items-center justify-center rounded-lg transition-opacity relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
           )}
         >
           <NowPlayingToggleIcon

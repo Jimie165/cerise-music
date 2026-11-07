@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -10,7 +10,7 @@ import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { PlayerBackground } from '@/features/player/now-playing/background/PlayerBackground';
 import NowPlayingTopBar from '@/features/player/now-playing/toolbar/NowPlayingTopBar';
 import {
-  NowPlayingNarrowPanelLayout,
+  NowPlayingNarrowLayout,
   NowPlayingStandardLayout,
 } from '@/features/player/now-playing/layouts/NowPlayingLayouts';
 import { useNowPlayingPanels } from '@/features/player/now-playing/hooks/useNowPlayingPanels';
@@ -57,7 +57,8 @@ export default function NowPlayingView({
   );
 
   const [marqueeResetToken, setMarqueeResetToken] = useState(0);
-  const isNarrowPanelLayout = mainContentWidth < 560 && (isQueueOpen || isLyricsOpen);
+  const isNarrowLayout = mainContentWidth < 560;
+  const isNarrowPanelLayout = isNarrowLayout && (isQueueOpen || isLyricsOpen);
   const coverScale = isPlaying ? 1 : 0.85;
   // Load on first open, then reuse the paused renderer instead of recreating WebGL on every open.
   const [resourcesMounted, setResourcesMounted] = useState(false);
@@ -94,7 +95,6 @@ export default function NowPlayingView({
     lyricsMounted,
     panelFlipTarget,
     isPanelFlipping,
-    closingPanel,
     handleToggleQueue,
     handleToggleLyrics,
   } = useNowPlayingPanels({
@@ -103,7 +103,6 @@ export default function NowPlayingView({
     isLyricsOpen,
     lyricsStatus,
     mainContentWidth,
-    isNarrowPanelLayout,
     onBeforeNarrowClose: handleBeforeNarrowClose,
   });
 
@@ -143,33 +142,20 @@ export default function NowPlayingView({
     }
   }, [metadata?.path, lyricsPath, requestLyricsForPath]);
 
-  useEffect(() => {
-    if (!isOpen || isNarrowPanelLayout) return;
+  // 在绘制前同步控件宽度，宽窄切换和缩放窗口时进度条始终与封面对齐。
+  useLayoutEffect(() => {
+    const coverShell = coverShellRef.current;
+    const controls = controlsRef.current;
+    if (!isOpen || isNarrowLayout || !coverShell || !controls) return;
 
-    let observer: ResizeObserver | null = null;
     const updateWidth = () => {
-      if (coverShellRef.current && controlsRef.current) {
-        const width = coverShellRef.current.getBoundingClientRect().width;
-        controlsRef.current.style.width = `${width}px`;
-      }
+      controls.style.width = `${coverShell.getBoundingClientRect().width}px`;
     };
-
-    const timer = setTimeout(() => {
-      if (!coverShellRef.current || !controlsRef.current) return;
-      updateWidth();
-      observer = new ResizeObserver(() => {
-        requestAnimationFrame(updateWidth);
-      });
-      observer.observe(coverShellRef.current);
-      window.addEventListener('resize', updateWidth);
-    }, 0);
-
-    return () => {
-      clearTimeout(timer);
-      if (observer) observer.disconnect();
-      window.removeEventListener('resize', updateWidth);
-    };
-  }, [isOpen, isNarrowPanelLayout]);
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(coverShell);
+    return () => observer.disconnect();
+  }, [isOpen, isNarrowLayout]);
 
   const layoutProps = {
     metadata: visibleMetadata,
@@ -246,28 +232,24 @@ export default function NowPlayingView({
       />
 
       <div className="relative flex-1 min-h-0 w-full overflow-hidden">
-        <AnimatePresence initial={false}>
-          {isNarrowPanelLayout ? (
-            <NowPlayingNarrowPanelLayout
-              {...layoutProps}
-              closingPanel={closingPanel}
-              narrowControlsVisible={narrowControlsVisible}
-              narrowControlsRef={narrowControlsRef}
-              handleNarrowPanelScroll={handleNarrowPanelScroll}
-              handleNarrowControlsPointerEnter={handleNarrowControlsPointerEnter}
-              handleNarrowControlsPointerMove={handleNarrowControlsPointerMove}
-              handleNarrowControlsPointerLeave={handleNarrowControlsPointerLeave}
-            />
-          ) : (
-            <NowPlayingStandardLayout
-              {...layoutProps}
-              mainContentWidth={mainContentWidth}
-              coverRef={coverRef}
-              coverShellRef={coverShellRef}
-              controlsRef={controlsRef}
-            />
-          )}
-        </AnimatePresence>
+        {isNarrowLayout ? (
+          <NowPlayingNarrowLayout
+            {...layoutProps}
+            narrowControlsVisible={narrowControlsVisible}
+            narrowControlsRef={narrowControlsRef}
+            handleNarrowPanelScroll={handleNarrowPanelScroll}
+            handleNarrowControlsPointerEnter={handleNarrowControlsPointerEnter}
+            handleNarrowControlsPointerMove={handleNarrowControlsPointerMove}
+            handleNarrowControlsPointerLeave={handleNarrowControlsPointerLeave}
+          />
+        ) : (
+          <NowPlayingStandardLayout
+            {...layoutProps}
+            coverRef={coverRef}
+            coverShellRef={coverShellRef}
+            controlsRef={controlsRef}
+          />
+        )}
       </div>
     </motion.div>
   );
