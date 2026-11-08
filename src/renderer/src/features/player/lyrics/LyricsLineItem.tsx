@@ -71,6 +71,9 @@ function LyricsLineItem({
   onBackgroundHeight,
 }: LyricsLineItemProps) {
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
+  const translationVisible = useThemeStore((state) => state.lyricsTranslationVisible);
+  const translationLanguage = useThemeStore((state) => state.lyricsTranslationLanguage);
+  const romanizationVisible = useThemeStore((state) => state.lyricsRomanizationVisible);
   const rowRef = useRef<HTMLButtonElement | null>(null);
   const interactionRef = useRef<HTMLDivElement | null>(null);
   const pressAnimationRef = useRef<Animation | null>(null);
@@ -253,26 +256,66 @@ function LyricsLineItem({
           line.text
         )}
       </span>
-      {line.translation && (
-        <span
-          style={{
-            ...(isBackground && !shouldRenderKaraoke
-              ? {
-                  transitionDelay: `${motionDelay}s`,
-                }
-              : {}),
-            // Match the active background vocal's unfilled brightness.
-            color: lyricLineBlendEnabled && isBackground ? 'rgba(255,255,255,0.16)' : undefined,
-          }}
-          className={clsx(
-            'block font-medium leading-[1.34] tracking-wide mt-1 text-white/30',
-            translationTextClass,
-            // 译文不单独高亮；和声仍需随主文字出现和退出，避免残留。
-            isBackground && (isActive ? bgTextActive : bgTextInactive),
-          )}
-        >
-          {line.translation}
-        </span>
+      {(
+        [
+          [
+            'translation',
+            translationLanguage === 'auto'
+              ? line.translation
+              : (line.translations?.[translationLanguage] ?? line.translation),
+          ],
+          ['romanization', line.romanization],
+        ] as const
+      ).map(
+        ([kind, text]) =>
+          text && (
+            <span
+              key={kind}
+              data-lyrics-annotation={kind}
+              aria-hidden={!(kind === 'translation' ? translationVisible : romanizationVisible)}
+              className="grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none"
+              style={{
+                gridTemplateRows: (
+                  kind === 'translation' ? translationVisible : romanizationVisible
+                )
+                  ? '1fr'
+                  : '0fr',
+                opacity: (kind === 'translation' ? translationVisible : romanizationVisible)
+                  ? 1
+                  : 0,
+              }}
+            >
+              <span className="min-h-0 overflow-hidden">
+                <span
+                  style={{
+                    ...(isBackground && !shouldRenderKaraoke
+                      ? {
+                          transitionDelay: `${motionDelay}s`,
+                        }
+                      : {}),
+                    // Match the active background vocal's unfilled brightness.
+                    color:
+                      lyricLineBlendEnabled && isBackground ? 'rgba(255,255,255,0.16)' : undefined,
+                  }}
+                  className={clsx(
+                    'block font-medium tracking-wide text-white/30',
+                    kind === 'romanization'
+                      ? clsx(
+                          'leading-normal',
+                          isBackground
+                            ? 'text-[clamp(0.62rem,1.66vmin,1.15rem)]'
+                            : 'text-[clamp(0.88rem,2.365vmin,1.63rem)]',
+                        )
+                      : clsx('leading-[1.34] mt-1', translationTextClass),
+                    // 译文不单独高亮；和声仍需随主文字出现和退出，避免残留。
+                    isBackground && (isActive ? bgTextActive : bgTextInactive),
+                  )}
+                >
+                  {text}
+                </span>
+              </span>
+            </span>
+          ),
       )}
     </div>
   );

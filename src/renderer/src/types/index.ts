@@ -56,6 +56,7 @@ export interface LyricsLine {
   text: string;
   words: LyricsWord[];
   translation?: string | null;
+  translations?: Record<string, string>;
   romanization?: string | null;
   agent_id?: string | null;
   is_duet?: boolean;

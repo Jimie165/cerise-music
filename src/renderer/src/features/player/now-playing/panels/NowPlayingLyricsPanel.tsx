@@ -1,13 +1,12 @@
 import clsx from 'clsx';
-import { useMemo, type RefObject } from 'react';
+import type { RefObject } from 'react';
 import { motion } from 'framer-motion';
 import { useTheme } from '@/hooks/useTheme';
 import AnimatedLyricsPanel from '@/features/player/lyrics/AnimatedLyricsPanel';
 import LyricsPanel from '@/features/player/lyrics/LyricsPanel';
 import PlainLyricsPanel from '@/features/player/lyrics/PlainLyricsPanel';
-import type { LyricsDocument, LyricsLine } from '@/types';
+import type { LyricsDocument } from '@/types';
 import { usePlayerStore } from '@/store/usePlayerStore';
-import { useThemeStore } from '@/store/useThemeStore';
 import type { LyricsPanelProps } from '@/features/player/lyrics/types';
 import { getPanelMotion, type PanelFlipIn } from '@/features/player/now-playing/panels/panelMotion';
 
@@ -46,21 +45,13 @@ export default function NowPlayingLyricsPanel({
   lyricsMounted,
   panelFlipTarget,
   isPanelFlipping,
-  lyricsDocument: sourceLyricsDocument,
+  lyricsDocument,
   lyricsPath,
   lyricsStatus,
   onSeek,
   onUserScrollDirection,
   narrowControlsVisible = true,
 }: NowPlayingLyricsPanelProps) {
-  const translationVisible = useThemeStore((state) => state.lyricsTranslationVisible);
-  const lyricsDocument = useMemo(
-    () =>
-      translationVisible || !sourceLyricsDocument
-        ? sourceLyricsDocument
-        : { ...sourceLyricsDocument, lines: sourceLyricsDocument.lines.map(withoutTranslation) },
-    [sourceLyricsDocument, translationVisible],
-  );
   const { playerEffectMode, lyricLineBlendEnabled } = useTheme();
   const hasTimestamps = (lyricsDocument?.timing_mode ?? 'none') !== 'none';
   const blendLyrics = lyricLineBlendEnabled && hasTimestamps;
@@ -139,14 +130,6 @@ export default function NowPlayingLyricsPanel({
       </div>
     </div>
   );
-}
-
-function withoutTranslation(line: LyricsLine): LyricsLine {
-  return {
-    ...line,
-    translation: null,
-    backgroundLine: line.backgroundLine && { ...line.backgroundLine, translation: null },
-  };
 }
 
 function SyncedPerformanceLyricsPanel(props: Omit<LyricsPanelProps, 'currentTime'>) {

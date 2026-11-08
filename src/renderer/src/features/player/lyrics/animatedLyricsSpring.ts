@@ -50,6 +50,11 @@ export class AnimatedLyricsSpring {
     this.pendingTarget = null;
   }
 
+  /** Rebase the current position after layout moves; retain velocity and the prepared target. */
+  shiftPosition(delta: number) {
+    this.position += delta;
+  }
+
   setTarget(position: number, params: AnimatedSpringParams, delay = 0) {
     if (
       this.pendingTarget?.position === position &&

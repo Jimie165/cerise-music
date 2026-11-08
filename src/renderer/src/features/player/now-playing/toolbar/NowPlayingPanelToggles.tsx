@@ -1,6 +1,15 @@
 import clsx from 'clsx';
-import { useId, useState, type CSSProperties } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { IoCheckmark, IoChevronBack } from 'react-icons/io5';
+import {
+  useId,
+  useCallback,
+  useState,
+  useRef,
+  useLayoutEffect,
+  type ReactNode,
+  type CSSProperties,
+} from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Menu, MenuButton, MenuItems } from '@headlessui/react';
 import type { LyricsDocument } from '@/types';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
@@ -10,6 +19,7 @@ import NowPlayingToggleIcon, {
 } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import { useThemeStore } from '@/store/useThemeStore';
 import type { GlassTone } from '@/utils/liquidGlass';
+import type { MenuItemData } from '@/hooks/menu/useSongOperations';
 
 interface NowPlayingPanelTogglesProps {
   className?: string;
@@ -45,8 +55,30 @@ function hasDisplayableTranslation(lyricsDocument: LyricsDocument | null) {
   );
 }
 
-function TranslationMenuIcon({ slashed, className }: { slashed: boolean; className?: string }) {
+function TranslationMenuIcon({
+  slashed,
+  pronunciation = false,
+  className,
+}: {
+  slashed: boolean;
+  pronunciation?: boolean;
+  className?: string;
+}) {
   const maskId = useId();
+  const glyph = pronunciation ? (
+    <g
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M14 10h36a6 6 0 0 1 6 6v27a6 6 0 0 1-6 6H30L18 59V49h-4a6 6 0 0 1-6-6V16a6 6 0 0 1 6-6Z" />
+      <path d="M19 23h3m10 0h13M19 34h13m10 0h3" />
+    </g>
+  ) : (
+    <path d={CHARACTER_BUBBLE_PATH} />
+  );
   return (
     <svg
       viewBox="0 0 64 64"
@@ -55,14 +87,14 @@ function TranslationMenuIcon({ slashed, className }: { slashed: boolean; classNa
       className={clsx('size-[1em] shrink-0', className)}
     >
       {!slashed ? (
-        <path d={CHARACTER_BUBBLE_PATH} />
+        glyph
       ) : (
         <>
           <mask id={maskId}>
             <rect width="64" height="64" fill="white" />
             <path d="M8 6L58 56" stroke="black" strokeWidth="10" strokeLinecap="round" />
           </mask>
-          <path d={CHARACTER_BUBBLE_PATH} mask={`url(#${maskId})`} />
+          <g mask={`url(#${maskId})`}>{glyph}</g>
           <path d="M8 6L58 56" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" />
         </>
       )}
@@ -76,6 +108,74 @@ function ShowTranslationIcon({ className }: { className?: string }) {
 
 function HideTranslationIcon({ className }: { className?: string }) {
   return <TranslationMenuIcon slashed className={className} />;
+}
+
+function ShowPronunciationIcon({ className }: { className?: string }) {
+  return <TranslationMenuIcon pronunciation slashed={false} className={className} />;
+}
+function HidePronunciationIcon({ className }: { className?: string }) {
+  return <TranslationMenuIcon pronunciation slashed className={className} />;
+}
+
+function ResetSubmenuOnOpen({ open, reset }: { open: boolean; reset: () => void }) {
+  useLayoutEffect(() => {
+    // Reset before the opening frame is painted; leave closing content untouched.
+    if (open) reset();
+  }, [open, reset]);
+  return null;
+}
+
+function AnimatedMenuBody({ children }: { children: ReactNode }) {
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number>();
+  const reducedMotion = useReducedMotion();
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    const update = () => setHeight(content.offsetHeight);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <motion.div
+      initial={false}
+      animate={{ height: height ?? 'auto' }}
+      transition={{ duration: reducedMotion ? 0 : 0.2, ease: 'easeOut' }}
+      className="overflow-hidden"
+    >
+      <div ref={contentRef}>{children}</div>
+    </motion.div>
+  );
+}
+
+function TranslationLanguageIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={clsx('shrink-0', className)}
+    >
+      <circle cx="12" cy="12" r="9.2" />
+      <ellipse cx="12" cy="12" rx="4" ry="9.2" />
+      <path d="M3 12h18M4.4 6.8h15.2M4.4 17.2h15.2" />
+    </svg>
+  );
+}
+function languageLabel(language: string): string {
+  if (language === 'auto') return '自动';
+  if (language === 'und') return '未标注语言';
+  try {
+    return new Intl.DisplayNames(['zh-CN'], { type: 'language' }).of(language) ?? language;
+  } catch {
+    return language;
+  }
 }
 
 /** 选中圆在歌词和队列之间滑动：圆覆盖处镂空图标，其余位置显示白色图标。 */
@@ -175,17 +275,109 @@ export default function NowPlayingPanelToggles({
   onToggleLyrics,
   onToggleQueue,
 }: NowPlayingPanelTogglesProps) {
+  const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
+  const [menuSession, setMenuSession] = useState(0);
+  const resetSubmenu = useCallback(() => {
+    setLanguageMenuOpen(false);
+    setMenuSession((session) => session + 1);
+  }, []);
+  const reducedMotion = useReducedMotion();
+  const menuDirection = languageMenuOpen ? 1 : -1;
+  const menuVariants = {
+    enter: (direction: number) => ({ opacity: 0, x: reducedMotion ? 0 : direction * 16 }),
+    center: { opacity: 1, x: 0 },
+    exit: (direction: number) => ({
+      opacity: 0,
+      x: reducedMotion ? 0 : direction * -16,
+      pointerEvents: 'none' as const,
+    }),
+  };
+  const translationLanguage = useThemeStore((state) => state.lyricsTranslationLanguage);
+  const setTranslationLanguage = useThemeStore((state) => state.setLyricsTranslationLanguage);
+  const languages = [
+    ...new Set(
+      lyricsDocument?.lines.flatMap((line) => [
+        ...Object.keys(line.translations ?? {}),
+        ...Object.keys(line.backgroundLine?.translations ?? {}),
+      ]) ?? [],
+    ),
+  ];
   const translationVisible = useThemeStore((state) => state.lyricsTranslationVisible);
   const setTranslationVisible = useThemeStore((state) => state.setLyricsTranslationVisible);
-  const showTranslationToggle = isLyricsOpen && hasDisplayableTranslation(lyricsDocument);
+  const romanizationVisible = useThemeStore((state) => state.lyricsRomanizationVisible);
+  const setRomanizationVisible = useThemeStore((state) => state.setLyricsRomanizationVisible);
+  const hasTranslation = hasDisplayableTranslation(lyricsDocument);
+  const hasRomanization =
+    !!lyricsDocument &&
+    lyricsDocument.timing_mode !== 'none' &&
+    lyricsDocument.lines.some(
+      (line) => line.romanization?.trim() || line.backgroundLine?.romanization?.trim(),
+    );
+  const showTranslationToggle = isLyricsOpen && (hasTranslation || hasRomanization);
+  const annotationsVisible =
+    (hasTranslation && translationVisible) || (hasRomanization && romanizationVisible);
+  const annotationOptions = [
+    {
+      id: 'translation',
+      available: hasTranslation,
+      label: translationVisible && hasTranslation ? '隐藏翻译' : '显示翻译',
+      Icon: translationVisible && hasTranslation ? HideTranslationIcon : ShowTranslationIcon,
+      toggle: () => setTranslationVisible(!translationVisible),
+    },
+    {
+      id: 'pronunciation',
+      available: hasRomanization,
+      label: romanizationVisible && hasRomanization ? '隐藏发音' : '显示发音',
+      Icon: romanizationVisible && hasRomanization ? HidePronunciationIcon : ShowPronunciationIcon,
+      toggle: () => setRomanizationVisible(!romanizationVisible),
+    },
+  ];
+  const menuEntries: MenuItemData[] = languageMenuOpen
+    ? [
+        {
+          id: 'back',
+          label: '翻译语言',
+          icon: IoChevronBack,
+          keepOpen: true,
+          onClick: () => setLanguageMenuOpen(false),
+        },
+        ...['auto', ...languages].map((language) => ({
+          id: language,
+          label: languageLabel(language),
+          icon: IoCheckmark,
+          checked: translationLanguage === language,
+          onClick: () => setTranslationLanguage(language),
+        })),
+      ]
+    : [
+        ...annotationOptions.map(({ id, available, label, Icon, toggle }) => ({
+          id,
+          label,
+          icon: Icon,
+          disabled: !available,
+          onClick: toggle,
+        })),
+        ...(languages.length > 1
+          ? [
+              {
+                id: 'languages',
+                label: '翻译语言',
+                icon: TranslationLanguageIcon,
+                keepOpen: true,
+                onClick: () => setLanguageMenuOpen(true),
+              },
+            ]
+          : []),
+      ];
   const lyricsDisabled = !hasLyrics;
   const segmentButtonClass =
     'relative flex size-[calc(var(--np-toggle)*0.833)] items-center justify-center rounded-full transition-colors';
 
   return (
     <Menu as="div" style={toggleSizeStyle} className={clsx('flex items-center', className)}>
-      {({ close }) => (
+      {({ open, close }) => (
         <>
+          <ResetSubmenuOnOpen open={open} reset={resetSubmenu} />
           {/* 只动画宽度和缩放：透明度过渡会让按钮玻璃的 backdrop-filter 暂时失效。 */}
           <AnimatePresence initial={false}>
             {showTranslationToggle && (
@@ -205,11 +397,11 @@ export default function NowPlayingPanelToggles({
                   transition={translateTransition}
                 >
                   <MenuButton
-                    aria-label="翻译"
+                    aria-label="歌词翻译与发音"
                     className="group/toggle relative isolate flex size-(--np-toggle) items-center justify-center rounded-full text-white"
                   >
-                    <LiquidGlassSurface tone={nowPlayingGlassTone} visible={!translationVisible} />
-                    <NowPlayingToggleIcon selected={translationVisible} icon="translate" />
+                    <LiquidGlassSurface tone={nowPlayingGlassTone} visible={!annotationsVisible} />
+                    <NowPlayingToggleIcon selected={annotationsVisible} icon="translate" />
                   </MenuButton>
                 </motion.div>
                 <div className="w-[calc(var(--np-toggle)*0.22)] shrink-0" />
@@ -221,22 +413,23 @@ export default function NowPlayingPanelToggles({
               as={MenuSurface}
               modal={false}
               transition
-              className="menu-dropdown absolute! inset-x-0 bottom-full w-auto! origin-bottom-right whitespace-nowrap data-closed:scale-95 mb-[calc(var(--np-toggle)*0.13)] p-[calc(var(--np-toggle)*0.155)]! text-[calc(var(--np-toggle)*0.35)]! [&_button]:h-[calc(var(--np-toggle)*0.82)] [&_button]:py-0! [&_button]:px-[calc(var(--np-toggle)*0.3)]! [&_button>div]:gap-[calc(var(--np-toggle)*0.245)]! [&_svg]:size-[calc(var(--np-toggle)*0.53)]!"
+              className="menu-dropdown absolute! inset-x-0 bottom-full w-auto! origin-bottom-right whitespace-nowrap data-closed:scale-95 mb-[calc(var(--np-toggle)*0.13)] p-[calc(var(--np-toggle)*0.155)]! text-[calc(var(--np-toggle)*0.35)]! [&_button]:h-[calc(var(--np-toggle)*0.82)] [&_button]:py-0! [&_button]:px-[calc(var(--np-toggle)*0.3)]! [&_button>div]:gap-[calc(var(--np-toggle)*0.245)]! [&_svg:not([data-menu-chevron])]:size-[calc(var(--np-toggle)*0.53)]!"
             >
-              <MenuEntries
-                headless
-                onClose={close}
-                groups={[
-                  [
-                    {
-                      id: 'translation',
-                      label: translationVisible ? '隐藏翻译' : '显示翻译',
-                      icon: translationVisible ? HideTranslationIcon : ShowTranslationIcon,
-                      onClick: () => setTranslationVisible(!translationVisible),
-                    },
-                  ],
-                ]}
-              />
+              <AnimatedMenuBody key={menuSession}>
+                <AnimatePresence mode="wait" initial={false} custom={menuDirection}>
+                  <motion.div
+                    key={languageMenuOpen ? 'languages' : 'annotations'}
+                    custom={menuDirection}
+                    variants={menuVariants}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    transition={{ duration: reducedMotion ? 0 : 0.16 }}
+                  >
+                    <MenuEntries headless groups={[menuEntries]} onClose={close} />
+                  </motion.div>
+                </AnimatePresence>
+              </AnimatedMenuBody>
             </MenuItems>
           )}
           <div className="relative isolate flex h-(--np-toggle) shrink-0 items-center gap-[calc(var(--np-toggle)*0.05)] rounded-full px-[calc(var(--np-toggle)*0.083)]">

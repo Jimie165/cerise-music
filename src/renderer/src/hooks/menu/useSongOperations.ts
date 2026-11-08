@@ -41,6 +41,9 @@ export interface MenuItemData {
   onClick: () => void;
   variant?: 'default' | 'danger';
   suffix?: ReactNode;
+  disabled?: boolean;
+  keepOpen?: boolean;
+  checked?: boolean;
 }
 
 function hasLibraryIdentity(item: MusicItem) {

@@ -34,6 +34,7 @@ interface TtmlBackground {
   text: string;
   words: TtmlWord[];
   translation: string | null;
+  translations: Record<string, string>;
   romanization: string | null;
   start: number | null;
   end: number | null;
@@ -43,11 +44,13 @@ interface TtmlContent {
   text: string;
   words: TtmlWord[];
   translation: string | null;
+  translations: Record<string, string>;
   romanization: string | null;
   background: TtmlBackground | null;
 }
 
 interface TtmlSidecarText {
+  translations?: Record<string, TtmlSidecarText>;
   main: string;
   background: string | null;
 }
@@ -141,6 +144,14 @@ function stripBackgroundParens(text: string): string {
     .trim();
 }
 
+function translationLanguage(element: Element): string {
+  for (let current: Element | null = element; current; current = current.parentElement) {
+    const language = getAttr(current, NS_XML, 'lang');
+    if (language?.trim()) return language.trim().toLowerCase();
+  }
+  return 'und';
+}
+
 function isSimplifiedChinese(element: Element): boolean {
   for (let current: Element | null = element; current; current = current.parentElement) {
     const language = getAttr(current, NS_XML, 'lang');
@@ -161,6 +172,7 @@ function parseContent(element: Element): TtmlContent {
   let text = '';
   const words: TtmlWord[] = [];
   let translation: string | null = null;
+  const translations: Record<string, string> = {};
   let translationIsSimplifiedChinese = false;
   let romanization: string | null = null;
   let background: TtmlBackground | null = null;
@@ -189,6 +201,7 @@ function parseContent(element: Element): TtmlContent {
     if (role === 'x-translation') {
       const candidate = normalizeText(el.textContent, true);
       const simplifiedChinese = isSimplifiedChinese(el);
+      if (candidate) translations[translationLanguage(el)] = candidate;
       // 每行只显示一种翻译，优先简体中文，否则保留首个非空译文。
       if (
         candidate &&
@@ -218,6 +231,7 @@ function parseContent(element: Element): TtmlContent {
     text: normalizeText(text, true),
     words,
     translation,
+    translations,
     romanization,
     background,
   };
@@ -226,7 +240,7 @@ function parseContent(element: Element): TtmlContent {
 // x-bg 内部同样按 span 拆词，并去掉首尾括号。
 // 背景行时间优先取自身 word 时间，外层 span begin/end 仅作回退。
 function parseBackground(element: Element): TtmlBackground {
-  const { text, words, translation, romanization } = parseContent(element);
+  const { text, words, translation, translations, romanization } = parseContent(element);
   const { begin: bgBegin, end: bgEnd } = getTiming(element);
 
   const cleanedText = stripBackgroundParens(normalizeText(text, true));
@@ -237,12 +251,21 @@ function parseBackground(element: Element): TtmlBackground {
       text: cleanedText,
       words,
       translation,
+      translations,
       romanization,
       start: words[0].start ?? bgBegin,
       end: words[words.length - 1].end ?? bgEnd,
     };
   }
-  return { text: cleanedText, words, translation, romanization, start: bgBegin, end: bgEnd };
+  return {
+    text: cleanedText,
+    words,
+    translation,
+    translations,
+    romanization,
+    start: bgBegin,
+    end: bgEnd,
+  };
 }
 
 // Apple sidecar（translations / transliterations）中的 <text for="L1">，可内嵌 x-bg 译文
@@ -272,12 +295,24 @@ function parseHead(head: Element): TtmlParsedHead {
   const sidecarTransliterations = new Map<string, TtmlSidecarText>();
   const agents: LyricsAgent[] = [];
 
-  const collectSidecar = (container: Element, target: Map<string, TtmlSidecarText>) => {
+  const collectSidecar = (
+    container: Element,
+    target: Map<string, TtmlSidecarText>,
+    multilingual = false,
+  ) => {
     for (const textEl of descendantElements(container)) {
       if (getLocalName(textEl) !== 'text') continue;
       const forKey = getITunesAttr(textEl, 'for');
       if (!forKey) continue;
-      if (!target.has(forKey)) target.set(forKey, parseSidecarContent(textEl));
+      const content = parseSidecarContent(textEl);
+      if (!target.has(forKey)) target.set(forKey, content);
+      if (multilingual) {
+        const existing = target.get(forKey)!;
+        (existing.translations ??= {})[translationLanguage(textEl)] = {
+          main: content.main,
+          background: content.background,
+        };
+      }
     }
   };
 
@@ -294,7 +329,7 @@ function parseHead(head: Element): TtmlParsedHead {
       const name = normalizeText(el.textContent, true);
       if (name) (metadata.songwriters ??= []).push(name);
     } else if (localName === 'translation') {
-      collectSidecar(el, sidecarTranslations);
+      collectSidecar(el, sidecarTranslations, true);
     } else if (localName === 'transliteration') {
       collectSidecar(el, sidecarTransliterations);
     }
@@ -379,6 +414,14 @@ function parseBody(
       text: content.text,
       words,
       translation: content.translation ?? sidecarTranslation?.main ?? null,
+      translations: {
+        ...Object.fromEntries(
+          Object.entries(sidecarTranslation?.translations ?? {})
+            .filter(([, value]) => value.main)
+            .map(([language, value]) => [language, value.main]),
+        ),
+        ...content.translations,
+      },
       romanization: content.romanization ?? sidecarTransliteration?.main ?? null,
       agent_id: agentId ?? null,
       is_duet: isDuet,
@@ -405,6 +448,14 @@ function parseBody(
         text: background.text,
         words: bgWords,
         translation: background.translation ?? sidecarTranslation?.background ?? null,
+        translations: {
+          ...Object.fromEntries(
+            Object.entries(sidecarTranslation?.translations ?? {})
+              .filter(([, value]) => value.background)
+              .map(([language, value]) => [language, value.background!]),
+          ),
+          ...background.translations,
+        },
         romanization: background.romanization ?? sidecarTransliteration?.background ?? null,
         agent_id: null,
         // 背景和声跟随父行左右布局，避免右侧对唱行的和声跳到左侧。

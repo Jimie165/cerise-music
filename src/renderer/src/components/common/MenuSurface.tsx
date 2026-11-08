@@ -70,22 +70,33 @@ export function MenuEntries({
       {group.map((item) => {
         const button = (
           <button
+            type="button"
+            disabled={item.disabled}
+            aria-pressed={item.checked}
             onClick={(event) => {
               event.stopPropagation();
+              if (item.keepOpen) event.preventDefault();
               item.onClick();
-              onClose();
+              if (!item.keepOpen) onClose();
             }}
-            className={`group flex w-full items-center gap-3 rounded-lg py-2 px-3 text-left transition-colors hover:bg-menu-hover data-focus:bg-menu-hover ${apple ? 'font-medium' : ''} ${item.variant === 'danger' ? (apple ? 'text-red-400' : 'text-red-600 dark:text-red-400') : ''}`}
+            className={`group flex w-full items-center gap-3 rounded-lg py-2 px-3 text-left transition-colors enabled:hover:bg-menu-hover data-focus:bg-menu-hover disabled:opacity-30 disabled:cursor-default ${apple ? 'font-medium' : ''} ${item.variant === 'danger' ? (apple ? 'text-red-400' : 'text-red-600 dark:text-red-400') : ''}`}
           >
             <div className="flex flex-1 items-center gap-3">
-              {item.icon && <item.icon className={`text-lg ${apple ? '' : 'opacity-70'}`} />}
+              {item.icon && (
+                <item.icon
+                  aria-hidden="true"
+                  className={`shrink-0 text-lg ${item.checked === false ? 'invisible' : apple ? '' : 'opacity-70'}`}
+                />
+              )}
               <span>{item.label}</span>
             </div>
             {!apple && item.suffix}
           </button>
         );
         return headless ? (
-          <MenuItem key={item.id}>{button}</MenuItem>
+          <MenuItem key={item.id} disabled={item.disabled}>
+            {button}
+          </MenuItem>
         ) : (
           <div key={item.id}>{button}</div>
         );

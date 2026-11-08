@@ -18,6 +18,8 @@ interface ThemeState {
   lyricLineBlendEnabled: boolean;
   lyricsScrollbarEnabled: boolean;
   lyricsTranslationVisible: boolean;
+  lyricsTranslationLanguage: string;
+  lyricsRomanizationVisible: boolean;
   artworkBackgroundEnabled: boolean;
   moreTransitionsEnabled: boolean;
   backgroundPlaybackSync: boolean;
@@ -32,7 +34,9 @@ interface ThemeState {
   setFullScreenMode: (mode: PlayerEffectMode) => void;
   setReactiveBackgroundEnabled: (enabled: boolean) => void;
   setLyricsScrollbarEnabled: (enabled: boolean) => void;
+  setLyricsTranslationLanguage: (language: string) => void;
   setLyricsTranslationVisible: (visible: boolean) => void;
+  setLyricsRomanizationVisible: (visible: boolean) => void;
   setLyricLineBlendEnabled: (enabled: boolean) => void;
   setArtworkBackgroundEnabled: (enabled: boolean) => void;
   setBackgroundPlaybackSync: (enabled: boolean) => void;
@@ -59,6 +63,8 @@ export const useThemeStore = create<ThemeState>()(
       lyricLineBlendEnabled: false,
       lyricsScrollbarEnabled: true,
       lyricsTranslationVisible: true,
+      lyricsTranslationLanguage: 'auto',
+      lyricsRomanizationVisible: false,
       artworkBackgroundEnabled: false,
       moreTransitionsEnabled: false,
       backgroundPlaybackSync: false,
@@ -83,7 +89,9 @@ export const useThemeStore = create<ThemeState>()(
         set({ reactiveBackgroundEnabled: enabled });
       },
       setLyricsScrollbarEnabled: (enabled) => set({ lyricsScrollbarEnabled: enabled }),
+      setLyricsTranslationLanguage: (language) => set({ lyricsTranslationLanguage: language }),
       setLyricsTranslationVisible: (visible) => set({ lyricsTranslationVisible: visible }),
+      setLyricsRomanizationVisible: (visible) => set({ lyricsRomanizationVisible: visible }),
       setLyricLineBlendEnabled: (enabled) => set({ lyricLineBlendEnabled: enabled }),
       setArtworkBackgroundEnabled: (enabled) => set({ artworkBackgroundEnabled: enabled }),
       setBackgroundPlaybackSync: (enabled) => set({ backgroundPlaybackSync: enabled }),
@@ -155,6 +163,8 @@ export const useThemeStore = create<ThemeState>()(
         lyricLineBlendEnabled: state.lyricLineBlendEnabled,
         lyricsScrollbarEnabled: state.lyricsScrollbarEnabled,
         lyricsTranslationVisible: state.lyricsTranslationVisible,
+        lyricsTranslationLanguage: state.lyricsTranslationLanguage,
+        lyricsRomanizationVisible: state.lyricsRomanizationVisible,
         artworkBackgroundEnabled: state.artworkBackgroundEnabled,
         moreTransitionsEnabled: state.moreTransitionsEnabled,
         backgroundPlaybackSync: state.backgroundPlaybackSync,
@@ -178,6 +188,7 @@ export const useThemeStore = create<ThemeState>()(
           lyricLineBlendEnabled: persistedState?.lyricLineBlendEnabled === true,
           lyricsScrollbarEnabled: persistedState?.lyricsScrollbarEnabled !== false,
           lyricsTranslationVisible: persistedState?.lyricsTranslationVisible !== false,
+          lyricsRomanizationVisible: persistedState?.lyricsRomanizationVisible === true,
           artworkBackgroundEnabled: persistedState?.artworkBackgroundEnabled === true,
           moreTransitionsEnabled: persistedState?.moreTransitionsEnabled === true,
           backgroundPlaybackSync: persistedState?.backgroundPlaybackSync === true,

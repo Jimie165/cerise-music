@@ -433,6 +433,23 @@ export class AnimatedLyricsAnimator {
       previous.onVisibleIndicesChange === onVisibleIndicesChange
     )
       return;
+    if (!this.manualScroll && previous && previous.itemTops !== itemTops) {
+      // DOM top changes must become spring displacement, not an immediate visual jump.
+      // Background rows already inherit their parent's spring, so compensate only
+      // their relative layout change. Keep all existing velocities and targets.
+      this.rows.forEach((state, index) => {
+        const delta = itemTops[index] - previous.itemTops[index];
+        const parentDelta = state.parent
+          ? itemTops[state.parent.index] - previous.itemTops[state.parent.index]
+          : 0;
+        const correction = delta - parentDelta;
+        if (!Number.isFinite(correction) || correction === 0) return;
+        state.translateY.shiftPosition(-correction);
+        if (state.translateY.isAnimating()) this.animatingRows.add(index);
+      });
+      this.mountedRows.forEach((state) => this.renderState(state));
+      if (this.animatingRows.size > 0) this.start();
+    }
     if (this.manualScroll && previous && previous.itemTops !== itemTops) {
       let anchor = -1;
       let nearest = Infinity;
@@ -825,6 +842,9 @@ export function useAnimatedLyricsAnimator({
     onVisibleIndicesChange,
   });
   useInsertionEffect(() => {
+    const geometryChanged =
+      latestTargetsRef.current.modelIdentity === modelIdentity &&
+      latestTargetsRef.current.itemTops !== itemTops;
     latestTargetsRef.current = {
       modelIdentity,
       rowCount,
@@ -868,7 +888,7 @@ export function useAnimatedLyricsAnimator({
         ),
       targets.activeIndices,
       targets.springParams,
-      targets.getDelay,
+      geometryChanged ? () => 0 : targets.getDelay,
       (index, delay) =>
         getRowVisualStyle(
           index,
