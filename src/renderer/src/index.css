@@ -1097,11 +1097,11 @@ body {
 
 /*
  * Fading a whole floating group (the narrow Now Playing controls): opacity on an ancestor makes it a
- * backdrop root, so nested glass would refract an empty layer and turn black. Fade only the subtrees
- * without glass, and let each visible glass layer fade itself with the same --glass-fade.
+ * backdrop root, so nested glass would refract an empty layer and turn black. Glass-free subtrees are
+ * marked explicitly and fade themselves; each visible glass layer fades with the same --glass-fade.
+ * No :has() here: it would make every lyric line mounted under Now Playing re-run style matching.
  */
-:where([data-glass-fade-group], [data-glass-fade-group] :has(.liquid-glass-surface))
-  > :not(.liquid-glass-surface, :has(.liquid-glass-surface)) {
+[data-glass-fade-group] [data-glass-fade-item] {
   opacity: var(--glass-fade);
 }
 

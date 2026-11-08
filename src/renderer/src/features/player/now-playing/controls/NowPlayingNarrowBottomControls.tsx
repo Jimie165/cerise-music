@@ -43,7 +43,7 @@ export function NowPlayingNarrowBottomControls({
   | 'handleVolumeSeekEnd'
 >) {
   return (
-    <div className="flex flex-col gap-[calc(0.75rem_+_var(--np-fit)_*_0.176)]">
+    <div data-glass-fade-item className="flex flex-col gap-[calc(0.75rem_+_var(--np-fit)_*_0.176)]">
       {/* z-30 makes this its own blend group, so the group itself must blend with the background. */}
       <div className="relative z-30 mix-blend-plus-lighter">
         <NowPlayingProgress

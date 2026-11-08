@@ -131,6 +131,7 @@ export default function NowPlayingToggleIcon({
       <svg
         data-selected={selected}
         viewBox={artwork.viewBox}
+        data-glass-fade-item
         className="block size-full shrink-0 overflow-visible"
         aria-hidden="true"
       >

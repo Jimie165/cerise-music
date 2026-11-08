@@ -207,6 +207,7 @@ function CapsuleArtwork({
   return (
     <svg
       viewBox={`0 0 ${CAPSULE_WIDTH} 100`}
+      data-glass-fade-item
       className="pointer-events-none absolute inset-0 size-full overflow-visible"
       aria-hidden="true"
     >
@@ -442,6 +443,7 @@ export default function NowPlayingPanelToggles({
               type="button"
               aria-label="歌词"
               aria-pressed={isLyricsOpen}
+              data-glass-fade-item
               aria-disabled={lyricsDisabled}
               onClick={() => {
                 if (!lyricsDisabled) onToggleLyrics();
@@ -455,6 +457,7 @@ export default function NowPlayingPanelToggles({
               type="button"
               aria-label="播放队列"
               aria-pressed={isQueueOpen}
+              data-glass-fade-item
               onClick={onToggleQueue}
               className={clsx(segmentButtonClass, !isQueueOpen && 'hover:bg-white/10')}
             />
