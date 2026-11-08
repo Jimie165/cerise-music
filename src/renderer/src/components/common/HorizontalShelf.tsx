@@ -24,23 +24,24 @@ export default function HorizontalShelf({
   const update = useCallback(() => {
     const element = viewport.current;
     if (!element) return;
-    const previous = element.scrollLeft > 2;
-    const next = element.scrollLeft + element.clientWidth < element.scrollWidth - 2;
     const shelf = element.parentElement;
     if (shelf) {
-      const shelfRect = shelf.getBoundingClientRect();
       const style = getComputedStyle(shelf);
       const sidebarInset = parseFloat(style.getPropertyValue('--navigation-inset')) || 0;
       const queueInset = parseFloat(style.getPropertyValue('--queue-inset')) || 0;
       const scrollViewport = element.closest<HTMLElement>('[data-scroll-viewport]');
       if (scrollViewport) {
         // Page gutters vary with window width; extend to the actual viewport edge.
-        const contentRight = shelfRect.right - parseFloat(getComputedStyle(element).paddingRight);
+        const contentRight =
+          shelf.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight);
         shelf.style.setProperty(
           '--shelf-bleed-end',
           `${scrollViewport.getBoundingClientRect().right - contentRight}px`,
         );
       }
+      // Updating the bleed changes the shelf's bounds. Place arrows from the resulting
+      // layout, even when its final width is unchanged and no further resize is delivered.
+      const shelfRect = shelf.getBoundingClientRect();
       shelf.style.setProperty(
         '--shelf-arrow-start',
         `${sidebarInset + ARROW_EDGE - shelfRect.left}px`,
@@ -50,6 +51,8 @@ export default function HorizontalShelf({
         `${shelfRect.right - (window.innerWidth - queueInset - ARROW_EDGE)}px`,
       );
     }
+    const previous = element.scrollLeft > 2;
+    const next = element.scrollLeft + element.clientWidth < element.scrollWidth - 2;
     if (alignToCover) {
       const cover = element.querySelector<HTMLElement>('[data-shelf-cover]');
       if (cover)
@@ -71,6 +74,8 @@ export default function HorizontalShelf({
     observer.observe(element);
     // The page narrows when the queue opens while the shelf itself keeps its width.
     if (element.parentElement?.parentElement) observer.observe(element.parentElement.parentElement);
+    const content = element.closest('[data-scroll-viewport]')?.firstElementChild;
+    if (content) observer.observe(content);
     for (const child of element.children) observer.observe(child);
     return () => observer.disconnect();
   }, [children, update]);
