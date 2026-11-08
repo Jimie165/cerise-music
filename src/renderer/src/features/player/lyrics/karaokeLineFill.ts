@@ -48,6 +48,9 @@ export function createLineFill(
   // Word-group masks share one line-wide gradient; keep in sync with the
   // 0.5em gradient width in `.karaoke-text-word-float .karaoke-word-motion`.
   let wordFeatherPx = 0;
+  // --kfe only feeds the ::before mask gradient, so it never changes the font size or widths read
+  // below. Writing it after all reads keeps each write from forcing a style recalc on the next read.
+  const featherWrites: Array<[HTMLSpanElement, string]> = [];
   const plans: Array<WordFillPlan | null> = wordGroups.map((group, wordIndex) => {
     const voiced = group.filter(({ item }) => !/^\s+$/.test(item.char));
     const firstElement = charElements[group[0].flatIndex];
@@ -70,7 +73,7 @@ export function createLineFill(
       runtime.fillPaddingPx = padding;
       const featherPx = fontSize * (0.16 + runtime.longToneAmount * 0.1);
       runtime.fillFeatherPx = featherPx;
-      element.style.setProperty('--kfe', String((featherPx / maskWidth) * 100));
+      featherWrites.push([element, String((featherPx / maskWidth) * 100)]);
       width += advance;
     });
     lineWidth += width;
@@ -116,6 +119,7 @@ export function createLineFill(
       voiced,
     };
   });
+  for (const [element, feather] of featherWrites) element.style.setProperty('--kfe', feather);
   for (let index = 0; index < plans.length - 1; index++) {
     const current = plans[index];
     const next = plans[index + 1];

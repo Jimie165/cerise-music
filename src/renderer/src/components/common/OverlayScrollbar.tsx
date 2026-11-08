@@ -45,19 +45,23 @@ export default function OverlayScrollbar({
   const sourceRef = useRef({ virtual, onUserScroll });
   const timerRef = useRef<number | null>(null);
   const dragRef = useRef<{ pointerId: number; y: number } | null>(null);
+  // Viewport and bar clientHeight, refreshed by the ResizeObserver below where layout is already
+  // clean. Reading them live forced a synchronous layout on every frame a virtual source scrolled.
+  const heightsRef = useRef<{ viewport: number; bar: number } | null>(null);
   useLayoutEffect(() => {
     sourceRef.current = { virtual, onUserScroll };
   }, [virtual, onUserScroll]);
   const metrics = useCallback(() => {
     const viewport = viewportRef.current;
     const source = sourceRef.current.virtual;
-    const height = viewport?.clientHeight ?? 0;
+    const cached = heightsRef.current;
+    const height = cached?.viewport ?? viewport?.clientHeight ?? 0;
     const total = source?.height ?? viewport?.scrollHeight ?? 0;
     return getOverlayScrollbarGeometry(
       height,
       total,
       source?.getOffset?.() ?? source?.offset ?? viewport?.scrollTop ?? 0,
-      barRef.current?.clientHeight ?? height,
+      cached?.bar ?? barRef.current?.clientHeight ?? height,
     );
   }, [viewportRef]);
   const update = useCallback(() => {
@@ -117,9 +121,15 @@ export default function OverlayScrollbar({
       update();
       show();
     };
-    const observer = new ResizeObserver(update);
-    observer.observe(viewport);
-    observer.observe(bar);
+    // Fires on observe and after every size change, before paint, so the cache is never stale
+    // in a painted frame.
+    const observer = new ResizeObserver(() => {
+      heightsRef.current = { viewport: viewport.clientHeight, bar: bar.clientHeight };
+      update();
+    });
+    // Border box, so padding changes (part of clientHeight) also refresh the cache.
+    observer.observe(viewport, { box: 'border-box' });
+    observer.observe(bar, { box: 'border-box' });
     if (viewport.firstElementChild) {
       observer.observe(viewport.firstElementChild);
       for (const child of viewport.firstElementChild.children) observer.observe(child);
@@ -138,6 +148,7 @@ export default function OverlayScrollbar({
     update();
     return () => {
       observer.disconnect();
+      heightsRef.current = null;
       wheelScroll.cancel();
       viewport.removeEventListener('pointerdown', cancelWheelScroll);
       viewport.removeEventListener('scroll', onScroll);
