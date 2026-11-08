@@ -6,6 +6,7 @@ import type {
   OnlineTrack,
   MusicProvider,
   OnlineSearchSection,
+  OnlineArtistDetail,
 } from '@/features/online-music/types';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
@@ -41,8 +42,18 @@ export function openOnlinePlaylist(
     .push({ type: 'online_playlist_detail', data: target, transitionSource });
 }
 
-export function openOnlineArtistCollection(target: OnlineDetailTarget, tab: 'songs' | 'albums') {
-  useNavigationStore.getState().push({ type: 'online_artist_detail', data: target, tab });
+export type OnlineArtistCollectionTarget = OnlineDetailTarget & {
+  artistSnapshot?: OnlineArtistDetail;
+};
+
+export function openOnlineArtistCollection(
+  target: OnlineDetailTarget,
+  tab: 'songs' | 'albums',
+  artist?: OnlineArtistDetail,
+) {
+  const data: OnlineArtistCollectionTarget =
+    tab === 'songs' && artist ? { ...target, artistSnapshot: artist } : target;
+  useNavigationStore.getState().push({ type: 'online_artist_detail', data, tab });
 }
 
 export function openOnlineSearchCollection(

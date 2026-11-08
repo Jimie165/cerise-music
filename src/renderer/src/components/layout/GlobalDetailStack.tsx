@@ -9,7 +9,10 @@ import ArtistDetailView from '@/features/library/components/ArtistDetailView';
 import OnlineDetailPage from '@/features/online-music/OnlineDetailPage';
 import OnlineSearchResults from '@/features/online-music/OnlineSearchResults';
 import OnlinePlaylistDetail from '@/features/online-music/OnlinePlaylistDetail';
-import { isOnlineDetailTarget } from '@/features/online-music/onlineNavigation';
+import {
+  isOnlineDetailTarget,
+  type OnlineArtistCollectionTarget,
+} from '@/features/online-music/onlineNavigation';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import type { ArtistData } from '@/features/library/utils/grouping';
 import type { SongMetadata } from '@/types';
@@ -232,6 +235,9 @@ function GlobalDetailStack() {
                         <OnlineDetailPage
                           kind={activeView.type === 'online_album_detail' ? 'album' : 'artist'}
                           target={activeView.data}
+                          initialArtist={
+                            (activeView.data as OnlineArtistCollectionTarget).artistSnapshot
+                          }
                           active={isTopOverlay}
                           section={
                             activeView.tab === 'songs' || activeView.tab === 'albums'

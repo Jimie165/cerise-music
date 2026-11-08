@@ -1,5 +1,33 @@
 import type { MusicItem } from '@/utils/musicItemUtils';
 import type { MenuItemData, MusicMenuContext } from '@/hooks/menu/useSongOperations';
+import type { useNavigationStore } from '@/store/useNavigationStore';
+import type { useSelectionStore } from '@/store/useSelectionStore';
+
+export function getSelectionMenuContext({
+  activeOverlay,
+  activePlaylistDetail,
+  currentPage,
+  selectionType,
+}: Pick<
+  ReturnType<typeof useNavigationStore.getState>,
+  'activeOverlay' | 'activePlaylistDetail' | 'currentPage'
+> &
+  Pick<ReturnType<typeof useSelectionStore.getState>, 'selectionType'>): MusicMenuContext {
+  if (activeOverlay?.type === 'online_album_detail') return 'album_detail';
+  if (activeOverlay?.type === 'online_artist_detail') return 'artist_detail';
+  if (
+    activeOverlay?.type === 'online_playlist_detail' ||
+    activeOverlay?.type === 'online_search_detail'
+  )
+    return 'other';
+  if (currentPage === 'home') return 'recent';
+  if (selectionType === 'playlist') return 'playlist_list';
+  if (activeOverlay?.type === 'album_detail') return 'album_detail';
+  if (activeOverlay?.type === 'artist_detail') return 'artist_detail';
+  if (activePlaylistDetail) return 'playlist';
+  if (currentPage === 'library') return 'library';
+  return 'other';
+}
 
 function getRecord(item: MusicItem): Record<string, unknown> {
   return item as unknown as Record<string, unknown>;

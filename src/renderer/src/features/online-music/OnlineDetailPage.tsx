@@ -47,24 +47,27 @@ export default function OnlineDetailPage({
   target,
   active,
   section,
+  initialArtist,
 }: {
   kind: 'album' | 'artist';
   target: OnlineDetailTarget;
   active: boolean;
   section?: 'songs' | 'albums';
+  initialArtist?: OnlineArtistDetail;
 }) {
+  const artistSnapshot = kind === 'artist' && section === 'songs' ? initialArtist : undefined;
   const [album, setAlbum] = useState<OnlineAlbumDetail | null>(null);
-  const [artist, setArtist] = useState<OnlineArtistDetail | null>(null);
+  const [artist, setArtist] = useState<OnlineArtistDetail | null>(artistSnapshot ?? null);
   const [albums, setAlbums] = useState<OnlineAlbum[]>([]);
   const [page, setPage] = useState(1);
   const [more, setMore] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!artistSnapshot);
   const [error, setError] = useState('');
   const [albumsError, setAlbumsError] = useState('');
   const [loadingAlbums, setLoadingAlbums] = useState(kind === 'artist' && section !== 'songs');
   const albumEndRef = useRef<HTMLDivElement>(null);
   const [songPage, setSongPage] = useState(1);
-  const [songsMore, setSongsMore] = useState(false);
+  const [songsMore, setSongsMore] = useState(artistSnapshot?.songs_has_more ?? false);
   const [loadingSongs, setLoadingSongs] = useState(false);
   const [songsError, setSongsError] = useState('');
   const [songRetry, setSongRetry] = useState(0);
@@ -83,6 +86,7 @@ export default function OnlineDetailPage({
   useContentArtworkTheme(cover, active);
 
   useEffect(() => {
+    if (artistSnapshot && retry === 0) return;
     let disposed = false;
     const load = async () => {
       try {
@@ -106,7 +110,7 @@ export default function OnlineDetailPage({
     return () => {
       disposed = true;
     };
-  }, [kind, target.provider, target.id, retry]);
+  }, [kind, target.provider, target.id, retry, artistSnapshot]);
 
   useEffect(() => {
     if (kind !== 'artist' || section === 'songs') return;
@@ -479,7 +483,7 @@ export default function OnlineDetailPage({
                       <h2>
                         <button
                           type="button"
-                          onClick={() => openOnlineArtistCollection(target, 'songs')}
+                          onClick={() => openOnlineArtistCollection(target, 'songs', artist)}
                         >
                           <span>歌曲排行</span>
                           <SectionChevron />

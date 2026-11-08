@@ -162,8 +162,10 @@ export default function SongListView({
   const sortedSongs = useMemo(() => {
     return context === 'album_detail'
       ? sortAlbumSongs(visibleSongs)
-      : sortSongs(visibleSongs, sortKey ?? 'manual', sortOrder);
-  }, [visibleSongs, sortKey, sortOrder, context]);
+      : disableSort
+        ? visibleSongs
+        : sortSongs(visibleSongs, sortKey ?? 'manual', sortOrder);
+  }, [visibleSongs, sortKey, sortOrder, context, disableSort]);
 
   const showArtistUnderTitle = useMemo(
     () =>

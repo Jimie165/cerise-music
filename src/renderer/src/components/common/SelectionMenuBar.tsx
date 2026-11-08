@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useSongOperations } from '@/hooks/menu/useSongOperations';
-import type { MusicMenuContext } from '@/hooks/menu/useSongOperations';
+import { getSelectionMenuContext } from '@/hooks/menu/useMultiSelectMenuItems';
 import type { MusicItem } from '@/utils/musicItemUtils';
 import { IoClose, IoEllipseOutline, IoCheckmarkCircle } from 'react-icons/io5';
 
@@ -40,15 +40,11 @@ export default function SelectionMenuBar({ leftOffset }: { leftOffset: number })
     return true;
   }, [isSelectionMode, selectableIds, selectedIds]);
 
-  const context = useMemo<MusicMenuContext>(() => {
-    if (currentPage === 'home') return 'recent';
-    if (selectionType === 'playlist') return 'playlist_list';
-    if (activeOverlay?.type === 'album_detail') return 'album_detail';
-    if (activeOverlay?.type === 'artist_detail') return 'artist_detail';
-    if (activePlaylistDetail) return 'playlist';
-    if (currentPage === 'library') return 'library';
-    return 'other';
-  }, [activeOverlay, activePlaylistDetail, currentPage, selectionType]);
+  const context = useMemo(
+    () =>
+      getSelectionMenuContext({ activeOverlay, activePlaylistDetail, currentPage, selectionType }),
+    [activeOverlay, activePlaylistDetail, currentPage, selectionType],
+  );
 
   const playlistId = activePlaylistDetail?.id;
 
