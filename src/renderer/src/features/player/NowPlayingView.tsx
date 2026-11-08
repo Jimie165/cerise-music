@@ -19,6 +19,7 @@ import { usePlayerFullscreen } from '@/features/player/hooks/usePlayerFullscreen
 import { useImmersivePlaybackControls } from '@/features/player/now-playing/hooks/useImmersivePlaybackControls';
 import { useNarrowPanelControls } from '@/features/player/now-playing/hooks/useNarrowPanelControls';
 import { usePulseLevel } from '@/features/player/now-playing/hooks/usePulseLevel';
+import { NARROW_CONTENT_WIDTH } from '@/utils/sidebarLayout';
 
 export default function NowPlayingView({
   onClose,
@@ -57,7 +58,7 @@ export default function NowPlayingView({
   );
 
   const [marqueeResetToken, setMarqueeResetToken] = useState(0);
-  const isNarrowLayout = mainContentWidth < 560;
+  const isNarrowLayout = mainContentWidth < NARROW_CONTENT_WIDTH;
   const isNarrowPanelLayout = isNarrowLayout && (isQueueOpen || isLyricsOpen);
   const coverScale = isPlaying ? 1 : 0.85;
   // Load on first open, then reuse the paused renderer instead of recreating WebGL on every open.
@@ -102,7 +103,7 @@ export default function NowPlayingView({
     isQueueOpen,
     isLyricsOpen,
     lyricsStatus,
-    mainContentWidth,
+    isNarrowLayout,
     onBeforeNarrowClose: handleBeforeNarrowClose,
   });
 

@@ -9,7 +9,7 @@ interface UseNowPlayingPanelsArgs {
   isQueueOpen: boolean;
   isLyricsOpen: boolean;
   lyricsStatus: 'idle' | 'loading' | 'ready' | 'empty' | 'error';
-  mainContentWidth: number;
+  isNarrowLayout: boolean;
   onBeforeNarrowClose?: () => void;
 }
 
@@ -18,7 +18,7 @@ export function useNowPlayingPanels({
   isQueueOpen,
   isLyricsOpen,
   lyricsStatus,
-  mainContentWidth,
+  isNarrowLayout,
   onBeforeNarrowClose,
 }: UseNowPlayingPanelsArgs) {
   const [queueMounted, setQueueMounted] = useState(isOpen && isQueueOpen);
@@ -131,7 +131,7 @@ export function useNowPlayingPanels({
   const closePanel = useCallback(
     (panel: SidePanel) => {
       resetPanelFlipState();
-      if (mainContentWidth < 560) onBeforeNarrowClose?.();
+      if (isNarrowLayout) onBeforeNarrowClose?.();
       if (panel === 'queue') {
         setQueuePanelOpen(false);
         return;
@@ -139,7 +139,7 @@ export function useNowPlayingPanels({
       setLyricsPanelOpen(false);
     },
     [
-      mainContentWidth,
+      isNarrowLayout,
       onBeforeNarrowClose,
       resetPanelFlipState,
       setLyricsPanelOpen,

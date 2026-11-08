@@ -16,7 +16,12 @@ import { useSelectionStore } from '@/store/useSelectionStore';
 import { AnimatePresence, motion } from 'framer-motion';
 
 import Sidebar from '@/components/layout/Sidebar';
-import { SIDEBAR_COLLAPSED_OFFSET, SIDEBAR_EXPANDED_OFFSET } from '@/utils/sidebarLayout';
+import {
+  COMPACT_SIDEBAR_BREAKPOINT,
+  NARROW_CONTENT_WIDTH,
+  SIDEBAR_COLLAPSED_OFFSET,
+  SIDEBAR_EXPANDED_OFFSET,
+} from '@/utils/sidebarLayout';
 import TitleBar from '@/components/layout/TitleBar';
 import GlobalDetailStack from '@/components/layout/GlobalDetailStack';
 import RetainedMediaPage from '@/components/layout/RetainedMediaPage';
@@ -135,8 +140,12 @@ function App() {
     if (displayedPage === page) setDisplayedPage(currentPage);
   };
 
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.innerWidth < 768);
-  const [isCompactSidebar, setIsCompactSidebar] = useState(() => window.innerWidth < 768);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => window.innerWidth < COMPACT_SIDEBAR_BREAKPOINT,
+  );
+  const [isCompactSidebar, setIsCompactSidebar] = useState(
+    () => window.innerWidth < COMPACT_SIDEBAR_BREAKPOINT,
+  );
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   const [isQueueOpen, setIsQueueOpen] = useState(false);
   const {
@@ -159,7 +168,7 @@ function App() {
   useEffect(() => {
     const handleResize = (): void => {
       setWindowWidth(window.innerWidth);
-      const compact = window.innerWidth < 768;
+      const compact = window.innerWidth < COMPACT_SIDEBAR_BREAKPOINT;
       setIsCompactSidebar(compact);
       // Entering the narrow layout starts with the overlay sidebar folded.
       if (compact && !wasCompact.current) setSidebarCollapsed(true);
@@ -179,7 +188,11 @@ function App() {
   const queueOffset = isQueueOpen && canShowQueue ? CONTENT_QUEUE_WIDTH : 0;
   const playerWidth = mainContentWidth - queueOffset;
   const playerMode =
-    playerWidth < 560 ? 'mini' : playerWidth < FULL_PLAYER_MIN_WIDTH ? 'compact' : 'full';
+    playerWidth < NARROW_CONTENT_WIDTH
+      ? 'mini'
+      : playerWidth < FULL_PLAYER_MIN_WIDTH
+        ? 'compact'
+        : 'full';
 
   const handleNavigate = (page: string, tab?: string, query?: string): void => {
     const target = page as PageId;
