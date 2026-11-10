@@ -688,6 +688,19 @@ Json Library::history(std::string_view method, const Json& a) {
                row});
         return row;
     }
+    // Confirmation enriches an existing listen; it never creates or reopens one.
+    if (method == "history.updateListenContext") {
+        const auto& info = a.at("history");
+        const auto [type, ref] = origin(info);
+        query(
+            "UPDATE play_events SET trigger=?,context_type=?,context_ref=?,user_queued=?,shuffle=?,"
+            "repeat_mode=?,details=json_patch(details,?) WHERE run_id=? AND session_id=?",
+            {oneOf(info.at("trigger"), triggers, "trigger"), type, ref,
+             info.at("user_queued").get<bool>(), info.at("shuffle").get<bool>(),
+             oneOf(info.at("repeat_mode"), repeatModes, "repeat mode"),
+             Json{{"origin", info.value("origin", Json{})}}.dump(), coreRun, a.at("session")});
+        return nullptr;
+    }
     if (method == "history.updateListen") {
         return transaction([&] {
             if (query("SELECT id FROM play_events WHERE id=? AND end_reason IS NULL", {a.at("id")})

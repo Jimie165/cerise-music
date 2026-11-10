@@ -56,8 +56,8 @@ const endReasons: Record<PlaybackTrigger, PlaybackHistoryInfo['end_reason']> = {
   restore: 'switch',
 };
 
-/** Describes why `song` starts now; read when its load is issued, after the queue is updated. */
-function playbackHistory(
+/** Context for a load, or a queued fallback refreshed when native playback advances. */
+export function playbackHistory(
   song: SongMetadata,
   trigger: PlaybackTrigger,
 ): Omit<PlaybackHistoryInfo, 'expected_session'> {

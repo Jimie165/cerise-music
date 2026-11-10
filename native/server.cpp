@@ -53,7 +53,7 @@ int serve(int argc, char* argv[]) {
         std::fflush(stdout);
     };
     std::atomic_bool stopping{false};
-    std::atomic<std::uint64_t> latest{0};
+    std::atomic<std::uint64_t> latest{0}, serial{0};
     const auto emit = [&](std::string_view event, const Json& payload) {
         if (event == "audio:ended" && payload.get<std::uint64_t>() < latest.load())
             return;
@@ -144,6 +144,7 @@ int serve(int argc, char* argv[]) {
                 std::int64_t segmentStart = -1, segmentHeard = 0;
             };
             std::optional<Listen> listen;
+            std::uint64_t confirmedAdvance = 0;
             auto seenRevision = Library::historyRevision();
             const auto ms = [](double seconds) {
                 return static_cast<std::int64_t>(seconds * 1000);
@@ -199,7 +200,42 @@ int serve(int argc, char* argv[]) {
             };
             const auto current = [&] { return listen && listen->session == player.session(); };
             while (!stop.stop_requested()) {
-                if (const auto request = audioQueue.pop(stop)) {
+                const auto request = audioQueue.pop(stop);
+                const bool held =
+                    player.advanced() ||
+                    (request &&
+                     (request->method == "audio.queueNext" || request->method == "audio.load" ||
+                      request->method == "audio.play" || request->method == "audio.stop" ||
+                      request->method == "audio.seek" || request->method == "audio.setOutput"));
+                if (held)
+                    player.holdNext();
+                if (player.advanced()) {
+                    if (current()) {
+                        listen->maxMs = std::max(listen->maxMs, ms(player.position()));
+                        if (!listen->begun && player.listenedMs() > listen->heardBase)
+                            beginRow();
+                    }
+                    finish("completed");
+                    auto expected = player.session();
+                    const auto session = ++serial;
+                    latest.compare_exchange_strong(expected, session);
+                    const auto args = player.advance(session);
+                    const auto info = args.value("history", Json{{"trigger", "auto"},
+                                                                 {"context_type", nullptr},
+                                                                 {"context_ref", nullptr},
+                                                                 {"user_queued", false},
+                                                                 {"shuffle", false},
+                                                                 {"repeat_mode", "off"}});
+                    listen = Listen{player.session(),      info,
+                                    player.identity(),     0,
+                                    ms(player.duration()), ms(player.position())};
+                    if (player.listenedMs() > 0) {
+                        listen->begun = true;
+                        listen->segmentStart = 0;
+                        beginRow();
+                    }
+                }
+                if (request) {
                     try {
                         if (request->session != 0 && request->session != latest.load())
                             throw Error("CANCELLED", "Superseded audio load");
@@ -277,6 +313,15 @@ int serve(int argc, char* argv[]) {
                             player.dispatch("audio.stop", {}, 0);
                             throw Error("CANCELLED", "Superseded audio load");
                         }
+                        if (method == "audio.confirmAdvance" && result == true &&
+                            confirmedAdvance != player.session()) {
+                            confirmedAdvance = player.session();
+                            if (current())
+                                listen->info = request->args.at("history");
+                            record("history.updateListenContext",
+                                   {{"session", player.session()},
+                                    {"history", request->args.at("history")}});
+                        }
                         if (load && !current() && request->args.contains("history"))
                             listen = Listen{
                                 request->session,      request->args.at("history"),
@@ -301,6 +346,8 @@ int serve(int argc, char* argv[]) {
                     }
                 }
                 const auto outcome = player.tick();
+                if (held)
+                    player.armNext();
                 // Switching or clearing recording resets the row. Wait for new audio before
                 // beginning another listen, so a paused session cannot create an empty row.
                 if (const auto revision = Library::historyRevision(); revision != seenRevision) {
@@ -383,14 +430,16 @@ int serve(int argc, char* argv[]) {
                 break;
             }
             if (request.method == "audio.beginLoad") {
-                reply(request, ++latest);
+                const auto session = ++serial;
+                latest.store(session);
+                reply(request, session);
             } else if (request.method == "audio.load" || request.method == "audio.play") {
                 request.session = request.args.at("session").get<std::uint64_t>();
                 if (request.session == 0 || request.session > latest.load())
                     throw Error("INVALID_INPUT", "Invalid playback session");
                 audioQueue.push(std::move(request));
             } else if (request.method == "audio.stop") {
-                ++latest;
+                latest.store(++serial);
                 audioQueue.push(std::move(request));
             } else if (request.method.starts_with("audio.") && request.method != "audio.lyrics")
                 audioQueue.push(std::move(request));

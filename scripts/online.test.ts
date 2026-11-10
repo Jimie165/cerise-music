@@ -1,3 +1,4 @@
+import type * as BackendModule from '@main/local-backend.js';
 import type * as StreamModule from '@main/online/stream.js';
 import type * as ArtworkModule from '@main/online/artwork.js';
 import { get } from 'node:http';
@@ -337,10 +338,38 @@ await test('prefetch respects switches, retries failures and readiness, and refr
   const local: string[] = [];
   let ready = true;
   let onlineError: Error | undefined;
+  const eventHandlers = new Map<string, (event: { payload: unknown }) => void>();
+  const queued: Record<string, unknown>[] = [];
+  let adopted = 0;
+  let origin = 'queued-page';
+  let authoritative: Record<string, unknown> = {};
+  let snapshotReads = 0;
   const bindings = {
-    listenDesktopEvent: () => Promise.resolve(() => {}),
-    useLibraryStore: queue,
-    usePlayerStore: player,
+    invokeLocal: (_method: string, args: Record<string, unknown>) => {
+      queued.push({ ...args, method: _method });
+      return Promise.resolve(true);
+    },
+    playbackHistory: () => ({ origin }),
+    listenDesktopEvent: (name: string, handler: (event: { payload: unknown }) => void) => {
+      eventHandlers.set(name, handler);
+      return Promise.resolve(() => {});
+    },
+    useLibraryStore: {
+      ...queue,
+      getState: () => ({
+        ...queue.getState(),
+        setCurrentSongIndex: (currentSongIndex: number) => queue.patch({ currentSongIndex }),
+      }),
+    },
+    usePlayerStore: {
+      ...player,
+      getState: () => ({
+        ...player.getState(),
+        setPlaybackSnapshot: (snapshot: { session_id: number }, metadata: { path: string }) =>
+          player.patch({ metadata, playbackSessionId: snapshot.session_id }),
+        requestLyricsForPath: () => Promise.resolve(),
+      }),
+    },
     useOnlineMusicSettings: settings,
     getNextIndexFn: () => 1,
     onlineMusicService: {
@@ -352,6 +381,13 @@ await test('prefetch respects switches, retries failures and readiness, and refr
       },
     },
     audioService: {
+      getPlaybackSnapshot: () => {
+        snapshotReads++;
+        return Promise.resolve(authoritative);
+      },
+      adoptSession: (session: number) => {
+        adopted = session;
+      },
       prefetch: (path: string) => {
         local.push(path);
         return Promise.resolve(ready);
@@ -361,6 +397,8 @@ await test('prefetch respects switches, retries failures and readiness, and refr
   const globals = globalThis as unknown as Record<string, unknown>;
   globals['__audioPrefetchTestBindings'] = bindings;
   const dependencies = new Map([
+    ['@/services/localService', 'invokeLocal'],
+    ['@/hooks/playback/playbackLoading', 'playbackHistory'],
     ['@/services/eventService', 'listenDesktopEvent'],
     ['@/store/useLibraryStore', 'useLibraryStore'],
     ['@/store/usePlayerStore', 'usePlayerStore'],
@@ -435,7 +473,11 @@ await test('prefetch respects switches, retries failures and readiness, and refr
   assert.equal(sourceCalls(), beforeRetry + 3, 'ready preparation should not keep polling');
   t.mock.timers.tick(60_000);
   await flush();
-  assert.equal(sourceCalls(), beforeRetry + 4, 'long playback should reconcile the cache');
+  assert.equal(sourceCalls(), beforeRetry + 3, 'ready native queue must survive periodic refresh');
+  const queuedCount = queued.length;
+  queue.patch({ playlist: [...queue.getState().playlist] });
+  await settle();
+  assert.equal(queued.length, queuedCount, 'unchanged next track must not be cancelled');
   ready = false;
   settings.patch({ autoSwitchSource: false });
   t.mock.timers.tick(0);
@@ -467,6 +509,98 @@ await test('prefetch respects switches, retries failures and readiness, and refr
     'polling local readiness must not cancel the decoder being prepared',
   );
   assert.equal(local.length, 3);
+  const next = queued.findLast((args) => args['song'])!;
+  assert.deepEqual(
+    next['history'],
+    { origin: 'queued-page' },
+    'native needs fallback context before renderer acknowledgement',
+  );
+  origin = 'current-page';
+  authoritative = {
+    session_id: 2,
+    path: 'D:/next.flac',
+    metadata: { path: 'D:/next.flac' },
+    token: next['token'],
+    queue_index: 1,
+  };
+  const cancellations = queued.filter((args) => args['song'] === null).length;
+  eventHandlers.get('audio:advanced')!({
+    payload: { previous_session: 1, ...authoritative },
+  });
+  assert.equal(adopted, 2, 'advancement is adopted synchronously before terminal events');
+  assert.equal(snapshotReads, 0, 'normal adoption must not wait on a snapshot IPC');
+  await flush();
+  assert.equal(
+    queued.filter((args) => args['song'] === null).length,
+    cancellations + 1,
+    'adoption only invalidates once using the new session',
+  );
+  assert.equal(adopted, 2);
+  assert.equal(queue.getState().currentSongIndex, 1);
+  assert.equal(player.getState().metadata.path, 'D:/next.flac');
+  await settle();
+  assert.ok(
+    queued.some((args) => args['session'] === 2 && args['song'] !== null),
+    'same-track continuation must prepare the next repeat',
+  );
+  eventHandlers.get('audio:advanced')!({
+    payload: { previous_session: 0, session_id: 1, token: next['token'] },
+  });
+  await flush();
+  assert.equal(adopted, 2, 'stale advancement must reconcile the native session');
+  const confirmation = queued.find((args) => args['method'] === 'audio.confirmAdvance');
+  assert.deepEqual(confirmation?.['history'], { origin: 'current-page' });
+  // An unknown token and a removed queue item still carry authoritative metadata.
+  authoritative = {
+    session_id: 4,
+    path: 'D:/removed.flac',
+    metadata: { path: 'D:/removed.flac' },
+    token: 'unknown',
+    queue_index: 5,
+  };
+  eventHandlers.get('audio:advanced')!({ payload: { previous_session: 2, ...authoritative } });
+  await flush();
+  assert.equal(adopted, 4);
+  assert.equal(queue.getState().currentSongIndex, 1);
+  assert.equal(player.getState().metadata.path, 'D:/removed.flac');
+  player.patch({ audioLoadingCount: 1 });
+  authoritative = {
+    session_id: 5,
+    path: 'D:/deferred.flac',
+    metadata: { path: 'D:/deferred.flac' },
+    token: 'deferred',
+    queue_index: 8,
+  };
+  eventHandlers.get('audio:advanced')!({ payload: { previous_session: 4, ...authoritative } });
+  assert.equal(adopted, 4);
+  player.patch({ audioLoadingCount: 0 });
+  await flush();
+  assert.equal(adopted, 5);
+  assert.equal(player.getState().metadata.path, 'D:/deferred.flac');
+  const { createPlaybackSessionEvents } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/player/runtime/playbackSessionEvents.ts')).href
+  )) as {
+    createPlaybackSessionEvents: () => {
+      dispatch: (session: number, run: () => void) => void;
+      dispose: () => void;
+    };
+  };
+  const sessionEvents = createPlaybackSessionEvents();
+  const terminals: string[] = [];
+  sessionEvents.dispatch(6, () => terminals.push('ended'));
+  sessionEvents.dispatch(6, () => terminals.push('error'));
+  player.patch({ audioLoadingCount: 1, playbackSessionId: 6 });
+  await flush();
+  assert.deepEqual([...terminals], []);
+  player.patch({ audioLoadingCount: 0 });
+  await flush();
+  assert.deepEqual([...terminals], ['ended', 'error']);
+  sessionEvents.dispatch(5, () => terminals.push('stale'));
+  sessionEvents.dispatch(7, () => terminals.push('disposed'));
+  sessionEvents.dispose();
+  player.patch({ playbackSessionId: 7 });
+  await flush();
+  assert.deepEqual([...terminals], ['ended', 'error']);
 });
 const fallback = (await import(
   pathToFileURL(resolve('src/main/online/fallback.ts')).href
@@ -2322,4 +2456,113 @@ await test('Kugou Hi-Res uses its distinct resource hash and actual format', asy
     device_id: 'device',
   });
   assert.equal(spec.quality, '高解析度无损 · FLAC');
+});
+
+await test('gapless backend replaces mismatched online streams and reuses matching requests', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'cerise-gapless-backend-'));
+  const descriptor = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
+  Object.defineProperty(process, 'resourcesPath', { configurable: true, value: directory });
+  const handlers = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>();
+  const calls: { method: string; args: Record<string, unknown> }[] = [];
+  const bindings = {
+    app: { isPackaged: true, getPath: () => directory },
+    BrowserWindow: { getAllWindows: () => [], fromWebContents: () => ({}) },
+    dialog: {},
+    net: {},
+    protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {}, unhandle: () => {} },
+    ipcMain: {
+      handle: (name: string, handler: (event: unknown, ...args: unknown[]) => Promise<unknown>) =>
+        handlers.set(name, handler),
+      removeHandler: () => {},
+    },
+    LocalCore: class {
+      invoke(method: string, args: Record<string, unknown>) {
+        calls.push({ method, args });
+        return Promise.resolve(true);
+      }
+      close() {
+        return Promise.resolve();
+      }
+    },
+    localExecutable: () => 'unused',
+    resolveAudio: (track: OnlineTrack) =>
+      Promise.resolve({ url: `https://audio.test/${track.id}`, referer: '', quality: 'high' }),
+    cacheCover: () => Promise.resolve(null),
+    loadWithFallback: (track: OnlineTrack, options: { load: (track: OnlineTrack) => unknown }) =>
+      options.load(track),
+  };
+  const globals = globalThis as unknown as Record<string, unknown>;
+  globals['__gaplessBackend'] = bindings;
+  const mocked = new Map([
+    ['electron', ['app', 'BrowserWindow', 'dialog', 'net', 'protocol', 'ipcMain']],
+    ['@main/local-core.js', ['LocalCore', 'localExecutable']],
+    ['@main/online/audio.js', ['resolveAudio']],
+    ['@main/online/artwork.js', ['cacheCover']],
+    ['@main/online/fallback.js', ['loadWithFallback']],
+  ]);
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      const names = mocked.get(specifier);
+      return names
+        ? {
+            url: `data:text/javascript,${encodeURIComponent(names.map((name) => `export const ${name} = globalThis.__gaplessBackend.${name};`).join('\n'))}`,
+            shortCircuit: true,
+          }
+        : next(specifier, context);
+    },
+  });
+  t.mock.method(globalThis, 'fetch', () =>
+    Promise.resolve(
+      new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Length': '3' } }),
+    ),
+  );
+  const module = (await import(
+    pathToFileURL(resolve('src/main/local-backend.ts')).href
+  )) as typeof BackendModule;
+  const backend = await module.setupLocalBackend({
+    withSession: (_provider: string, operation: (credentials: object) => unknown) => operation({}),
+  } as unknown as Parameters<typeof module.setupLocalBackend>[0]);
+  t.after(async () => {
+    await backend.close();
+    hooks.deregister();
+    delete globals['__gaplessBackend'];
+    if (descriptor) Object.defineProperty(process, 'resourcesPath', descriptor);
+    else Reflect.deleteProperty(process, 'resourcesPath');
+    await rm(directory, { recursive: true, force: true });
+  });
+  const frame = {};
+  const event = { senderFrame: frame, sender: { mainFrame: frame } };
+  const prefetch = handlers.get('online:prefetch')!;
+  const invoke = handlers.get('local:invoke')!;
+  const a = { ...fallbackTrack, id: 'gapless-a', cover: '' };
+  const b = { ...fallbackTrack, id: 'gapless-b', cover: '' };
+  await prefetch(event, a, 'high', false);
+  const args = (track: OnlineTrack, token: string) => ({
+    song: { path: `online://${track.provider}/${track.id}`, online: track },
+    session: 1,
+    token,
+    quality: 'high',
+    autoSwitchSource: false,
+  });
+  assert.equal(await invoke(event, 'audio.queueNext', args(a, 'a')), true);
+  const first = calls.findLast((call) => call.method === 'audio.queueNext')!.args;
+  assert.equal(await invoke(event, 'audio.queueNext', args(a, 'a')), true);
+  assert.equal(
+    calls.findLast((call) => call.method === 'audio.queueNext')!.args['path'],
+    first['path'],
+  );
+  await prefetch(event, b, 'high', false);
+  // Reusing a token for another identity must still replace the audio resource.
+  assert.equal(await invoke(event, 'audio.queueNext', args(b, 'a')), true);
+  const second = calls.findLast((call) => call.method === 'audio.queueNext')!.args;
+  assert.notEqual(second['path'], first['path']);
+  assert.equal(second['identity'], `online://${b.provider}/${b.id}`);
+  assert.ok(calls.some((call) => call.method === 'audio.queueNext' && call.args['path'] === ''));
+  const beforeCancel = calls.filter((call) => call.method === 'audio.queueNext').length;
+  await invoke(event, 'audio.queueNext', { song: null, session: 1, token: '' });
+  assert.equal(
+    calls.filter((call) => call.method === 'audio.queueNext').length,
+    beforeCancel + 1,
+    'cancellation sends exactly one native command',
+  );
 });

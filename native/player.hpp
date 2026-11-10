@@ -18,8 +18,27 @@ class Player {
         Buffer();
         ~Buffer();
     };
-    std::array<Buffer, 2> buffers_;
-    std::atomic<Buffer*> active_{&buffers_[0]};
+
+    struct Deck {
+        std::array<Buffer, 2> buffers_;
+        std::atomic<Buffer*> active_{&buffers_[0]};
+        std::unique_ptr<AudioDecoder> decoder_;
+        std::vector<float> preparedPcm_;
+        // Reader progress wakes preparation waits; the audio callback never takes this mutex.
+        std::mutex progressMutex_;
+        std::condition_variable_any progress_;
+        std::atomic_bool eof_{false}, failed_{false};
+        // Output frames in this session, including playback across seeks.
+        std::atomic<std::uint64_t> listened_{0};
+        std::string failure_;
+        double start_ = 0;
+        Json args = Json::object();
+        std::jthread reader_;
+    };
+    std::unique_ptr<Deck> current_ = std::make_unique<Deck>(), next_;
+    std::atomic<Deck*> audible_{current_.get()}, queued_{nullptr};
+    void cancelNext();
+    void stopDeck(Deck& deck);
     std::atomic<std::uint64_t> callbackEpoch_{0};
     Emit emit_;
     ma_context context_{};
@@ -28,23 +47,16 @@ class Player {
     ma_pcm_rb monoRing_{};
     bool contextReady_ = false, deviceReady_ = false, monoRingReady_ = false;
     bool nullOutput_;
+    ma_pcm_rb captureRing_{};
+    bool captureReady_ = false;
     bool outputErrorReported_ = false;
-    std::unique_ptr<AudioDecoder> decoder_;
     PreparedAudio prepared_;
-    std::vector<float> preparedPcm_;
-    std::jthread reader_;
-    // Signalled by the reader whenever it writes PCM, reaches the end or fails.
-    std::mutex progressMutex_;
-    std::condition_variable_any progress_;
     std::unique_ptr<SystemMedia> systemMedia_;
-    std::atomic_bool playing_{false}, eof_{false}, failed_{false}, unavailable_{false};
-    // Frames actually sent to the device in this session, across seeks and reloads.
-    std::atomic<std::uint64_t> listened_{0};
+    std::atomic_bool playing_{false}, unavailable_{false};
     std::atomic<float> volume_{1};
     std::atomic_bool reactive_{false};
-    std::string failure_;
     std::uint64_t session_ = 0;
-    double start_ = 0, duration_ = 0;
+    double duration_ = 0;
     std::string path_, inputPath_, quality_, state_ = "idle";
     Json devices_ = Json::array();
     std::vector<ma_device_id> deviceIds_;
@@ -57,8 +69,8 @@ class Player {
     void stopDecoder();
     void createDevice();
     void startDecoder(double position);
-    void seekDecoder(double position);
-    void stopReader();
+    void seekDecoder(double position, Deck& deck);
+    void stopReader(Deck& deck);
     // Returns once no device callback is still using a buffer pointer or playing_ value it read
     // before the caller's last change.
     void waitForCallback() const;
@@ -74,6 +86,16 @@ class Player {
     ~Player();
     Player(const Player&) = delete;
     Player& operator=(const Player&) = delete;
+    void holdNext() {
+        queued_.store(nullptr);
+        waitForCallback();
+    }
+    void armNext() {
+        if (next_)
+            queued_.store(next_.get());
+    }
+    bool advanced() const { return audible_.load() != current_.get(); }
+    Json advance(std::uint64_t session);
     Json snapshot();
     std::optional<Outcome> tick();
     std::uint64_t session() const { return session_; }

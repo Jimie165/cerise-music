@@ -1,3 +1,4 @@
+import type { OnlineTrack } from '@shared/music-catalog.js';
 export const LOCAL_METHODS = [
   'lyrics.saveIfMissing',
   'onlineLyrics.get',
@@ -8,6 +9,8 @@ export const LOCAL_METHODS = [
   'file.readText',
   'audio.beginLoad',
   'audio.prefetch',
+  'audio.queueNext',
+  'audio.confirmAdvance',
   'audio.online',
   'audio.details',
   'audio.load',
@@ -85,7 +88,9 @@ export type LocalMethod = (typeof LOCAL_METHODS)[number];
 export type InternalLocalMethod =
   | 'stream.details'
   | 'history.recordPlaybackError'
-  | 'audio.prepare';
+  | 'audio.prepare'
+  | 'audio.captureStart'
+  | 'audio.captureRead';
 
 export type PlaybackTrigger =
   | 'select'
@@ -118,4 +123,10 @@ export interface FileDialogOptions {
 export interface LocalEvent {
   name: string;
   payload: unknown;
+}
+
+export interface GaplessSong {
+  path: string;
+  duration?: number;
+  online?: OnlineTrack;
 }

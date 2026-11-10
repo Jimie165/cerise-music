@@ -15,7 +15,7 @@ import { basename, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { LOCAL_METHODS } from '@shared/local-api.js';
-import type { FileDialogOptions, LocalMethod } from '@shared/local-api.js';
+import type { FileDialogOptions, LocalMethod, GaplessSong } from '@shared/local-api.js';
 import { LocalCore, localExecutable } from '@main/local-core.js';
 
 protocol.registerSchemesAsPrivileged([
@@ -50,6 +50,22 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   const executable = app.isPackaged ? built : join(native, 'cerise-core.dev.exe');
   const createCore = () =>
     new LocalCore(executable, data, (name, payload) => {
+      if (
+        name === 'audio:next-cleared' &&
+        queuedStream?.token === (payload as { token: string }).token
+      ) {
+        releaseQueued();
+      }
+      if (name === 'audio:advanced') {
+        const event = payload as { token: string; session_id: number; previous_session: number };
+        releaseCurrent();
+        currentStream = queuedStream;
+        queuedStream = null;
+        if (loadingSession === event.previous_session) {
+          loadingSession = event.session_id;
+          seeks.setSession(event.session_id);
+        }
+      }
       for (const window of BrowserWindow.getAllWindows())
         window.webContents.send('local:event', { name, payload });
     });
@@ -83,10 +99,13 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   const prefetched = new PrefetchSlot();
   const streamSources = new WeakMap<AudioStream, OnlineTrack>();
   let prefetchRevision = 0;
+  let nextRequests = Promise.resolve();
   const prefetchKey = (track: OnlineTrack, quality: OnlineQuality, fallback: boolean) =>
     `${identity(track)}:${quality}:${fallback}`;
   // The loopback address the native player currently reads; released once playback moves on.
   let currentStream: { identity: string; url: string; source: OnlineTrack } | null = null;
+  let queuedStream: { identity: string; url: string; source: OnlineTrack; token: string } | null =
+    null;
   let loadingSession = 0;
   let fallbackSearch = new AbortController();
   const identity = (track: OnlineTrack) => `online://${track.provider}/${track.id}`;
@@ -112,6 +131,10 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   const releaseCurrent = () => {
     streams.release(currentStream?.url);
     currentStream = null;
+  };
+  const releaseQueued = () => {
+    streams.release(queuedStream?.url);
+    queuedStream = null;
   };
   const seeks = new SeekQueue(
     (position, session) => core.invoke('audio.seek', { position, session }) as Promise<number>,
@@ -247,6 +270,71 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     }
     if (method === 'audio.seek')
       return seeks.request(args['position'] as number, args['session'] as number);
+    if (method === 'audio.queueNext') {
+      const task = nextRequests.then(async () => {
+        try {
+          const song = args['song'] as GaplessSong | null;
+          if (
+            song &&
+            queuedStream &&
+            (queuedStream.token !== args['token'] || queuedStream.identity !== song?.path)
+          ) {
+            const cleared = await core.invoke('audio.queueNext', {
+              session: args['session'],
+              token: '',
+              path: '',
+            });
+            if (!cleared) return false;
+            releaseQueued();
+          }
+          if (song?.online) {
+            if (!queuedStream) {
+              const track = song.online;
+              const quality = args['quality'] as OnlineQuality;
+              const task = prefetched.take(
+                prefetchKey(track, quality, args['autoSwitchSource'] === true),
+              );
+              if (!task) return false;
+              const stream = await task;
+              stream.adopt();
+              queuedStream = {
+                token: args['token'] as string,
+                identity: song.path,
+                url: streams.register(stream),
+                source: streamSources.get(stream) ?? track,
+              };
+            }
+          }
+          if (song?.online) await core.invoke('library.registerOnline', { song });
+          const path = song?.online ? queuedStream!.url : (song?.path ?? '');
+          if (!song?.online && path.includes('://')) throw new Error('Invalid local audio path');
+          const result = await core.invoke('audio.queueNext', {
+            ...args,
+            path,
+            identity: song?.path,
+            metadata: song?.online
+              ? { ...song, cover_path: await coverFile(song.online.cover, true) }
+              : song,
+            duration: song?.duration ?? 0,
+            quality: song?.online ? streams.stream(path)!.quality : '',
+          });
+          if ((!song && result) || (!result && queuedStream?.token === args['token'])) {
+            releaseQueued();
+          }
+          return result;
+        } catch (error) {
+          if (queuedStream && queuedStream.token === args['token']) {
+            releaseQueued();
+          }
+          throw error;
+        }
+      });
+      nextRequests = task.then(
+        () => undefined,
+        () => undefined,
+      );
+      return task;
+    }
     if (method === 'audio.prefetch') {
       const path = args['path'];
       if (typeof path !== 'string' || path.includes('://'))

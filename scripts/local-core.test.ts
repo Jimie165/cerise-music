@@ -1562,3 +1562,357 @@ await test('queue feedback preserves origin without a duplicate generic operatio
       page: 'search',
     });
 });
+
+await test('gapless: captured device PCM preserves every sample across track boundaries', async (t) => {
+  const heard: { name: string; payload: unknown }[] = [];
+  const player = new LocalCore(
+    executable,
+    join(root, 'gapless'),
+    (name, payload) => heard.push({ name, payload }),
+    true,
+  );
+  t.after(() => player.close());
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    player.invoke(method, args) as Promise<T>;
+  await call('audio.captureStart');
+  await call('history.setEnabled', { enabled: true });
+  const folder = join(root, 'gapless-music');
+  mkdirSync(folder);
+  const info = (trigger: string) => ({
+    trigger,
+    end_reason: 'switch',
+    context_type: null,
+    context_ref: null,
+    user_queued: false,
+    shuffle: false,
+    repeat_mode: 'off',
+  });
+  for (const [extension, codec] of formats) {
+    const paths = [0, 1].map((index) => join(folder, `gapless-${index}.${extension}`));
+    const expected: number[] = [];
+    for (const [index, path] of paths.entries()) {
+      ffmpeg([
+        '-f',
+        'lavfi',
+        '-i',
+        `sine=frequency=${index ? 731 : 293}:sample_rate=${index ? 48000 : 44100}:duration=0.501`,
+        '-ac',
+        '2',
+        '-c:a',
+        codec,
+        '-y',
+        path,
+      ]);
+      const pcm = execFileSync(
+        join(tools, 'ffmpeg.exe'),
+        ['-v', 'error', '-i', path, '-ar', '48000', '-ac', '2', '-f', 'f32le', '-'],
+        { windowsHide: true },
+      );
+      for (let offset = 0; offset < pcm.length; offset += 4) expected.push(pcm.readFloatLE(offset));
+    }
+    await call('library.addFolder', { folder });
+    await call('audio.captureRead');
+    const session = await call<number>('audio.beginLoad');
+    await call('audio.load', { path: paths[0], session, duration: 999, history: info('select') });
+    const deadline = Date.now() + 5000;
+    while (!(await call<boolean>('audio.prepare', { path: paths[1] }))) {
+      assert.ok(Date.now() < deadline, 'preparation timed out');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(
+      await call('audio.queueNext', {
+        path: paths[1],
+        session,
+        duration: 999,
+        token: extension,
+        history: info('auto'),
+      }),
+      true,
+    );
+    heard.length = 0;
+    await call('audio.resume', { session });
+    let snapshot: { status: string; session_id: number; path: string };
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      snapshot = await call('audio.snapshot');
+      assert.ok(Date.now() < deadline, 'playback timed out');
+    } while (snapshot.status !== 'ended');
+    assert.equal(snapshot.path, paths[1]);
+    assert.ok(snapshot.session_id > session);
+    assert.equal(heard.filter((event) => event.name === 'audio:advanced').length, 1);
+    assert.equal(heard.filter((event) => event.name === 'audio:ended').length, 1);
+    const actual = await call<number[]>('audio.captureRead');
+    assert.ok(actual.length >= expected.length);
+    for (let index = 0; index < expected.length; index++)
+      assert.ok(
+        Math.abs(actual[index]! - expected[index]!) < 0.000001,
+        `${extension}: PCM differs at sample ${index}: ${actual[index]} != ${expected[index]}`,
+      );
+    assert.ok(actual.slice(expected.length).every((sample) => sample === 0));
+    const history = await call<{
+      play_events: { session_id: number; listened_ms: number; end_reason: string }[];
+    }>('history.export');
+    const rows = history.play_events.filter(
+      (row) => row.session_id === session || row.session_id === snapshot.session_id,
+    );
+    assert.equal(rows.length, 2);
+    assert.ok(rows.every((row) => row.end_reason === 'completed'));
+    assert.ok(
+      Math.abs(rows.reduce((sum, row) => sum + row.listened_ms, 0) - expected.length / 96) < 2,
+    );
+    await call('audio.stop');
+  }
+});
+
+await test('gapless: cancellation, stale requests and repeated same-track sessions', async (t) => {
+  const events: { name: string; payload: unknown }[] = [];
+  const player = new LocalCore(
+    executable,
+    join(root, 'gapless-controls'),
+    (name, payload) => events.push({ name, payload }),
+    true,
+  );
+  t.after(() => player.close());
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    player.invoke(method, args) as Promise<T>;
+  const path = join(root, 'gapless-music', 'gapless-0.wav');
+  await call('history.setEnabled', { enabled: true });
+  const prepare = async () => {
+    const deadline = Date.now() + 3000;
+    while (!(await call<boolean>('audio.prepare', { path }))) {
+      assert.ok(Date.now() < deadline);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  };
+  let session = await call<number>('audio.beginLoad');
+  await call('audio.load', { path, session });
+  await prepare();
+  assert.equal(await call('audio.queueNext', { path, session, token: 'cancel' }), true);
+  assert.equal(await call('audio.queueNext', { path: '', session, token: '' }), true);
+  await call('audio.resume', { session });
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(events.filter((event) => event.name === 'audio:advanced').length, 0);
+  assert.equal((await call<{ status: string }>('audio.snapshot')).status, 'ended');
+  await call('audio.stop');
+  session = await call<number>('audio.beginLoad');
+  await call('audio.load', { path, session });
+  await prepare();
+  assert.equal(await call('audio.queueNext', { path, session, token: 'repeat-1' }), true);
+  assert.equal(await call('audio.queueNext', { path: '', session: session - 1, token: '' }), false);
+  events.length = 0;
+  await call('audio.resume', { session });
+  for (let repeat = 1; repeat <= 2; repeat++) {
+    const deadline = Date.now() + 3000;
+    while (events.filter((event) => event.name === 'audio:advanced').length < repeat) {
+      assert.ok(Date.now() < deadline);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const snapshot = await call<{ session_id: number; path: string }>('audio.snapshot');
+    assert.equal(snapshot.path, path);
+    assert.ok(snapshot.session_id > session);
+    session = snapshot.session_id;
+    if (repeat === 1) {
+      await prepare();
+      assert.equal(await call('audio.queueNext', { path, session, token: 'repeat-2' }), true);
+    }
+  }
+  assert.equal(events.filter((event) => event.name === 'audio:ended').length, 0);
+  await call('audio.stop');
+  assert.equal(
+    (await call<{ play_events: unknown[] }>('history.export')).play_events.length,
+    2,
+    'both unconfirmed repeats must be recorded',
+  );
+});
+
+await test('gapless: failed current seek silences output and cancels the queued track', async (t) => {
+  const events: string[] = [];
+  const player = new LocalCore(
+    executable,
+    join(root, 'gapless-seek-failure'),
+    (name) => events.push(name),
+    true,
+  );
+  t.after(() => player.close());
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    player.invoke(method, args) as Promise<T>;
+  const path = join(nested, '测试.wav');
+  await call('audio.captureStart');
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.play', { path, session });
+  const deadline = Date.now() + 3000;
+  while (!(await call<boolean>('audio.prepare', { path }))) {
+    assert.ok(Date.now() < deadline);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  await call('audio.queueNext', { path, session, token: 'seek-failure' });
+  await assert.rejects(call('audio.seek', { position: 1e200, session }), /timestamp range/);
+  assert.equal((await call<{ status: string }>('audio.snapshot')).status, 'paused');
+  assert.ok(events.includes('audio:next-cleared'));
+  await call('audio.captureRead');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(await call('audio.captureRead'), []);
+  assert.ok(!events.includes('audio:advanced'));
+});
+
+await test('gapless: late queue is rejected and advancement history uses confirmation-time context', async (t) => {
+  const events: { name: string; payload: unknown }[] = [];
+  const player = new LocalCore(
+    executable,
+    join(root, 'gapless-late-history'),
+    (name, payload) => events.push({ name, payload }),
+    true,
+  );
+  t.after(() => player.close());
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    player.invoke(method, args) as Promise<T>;
+  const path = join(nested, '测试.wav');
+  await call('library.addFolder', { folder: nested });
+  await call('history.setEnabled', { enabled: true });
+  const prepare = async () => {
+    const deadline = Date.now() + 3000;
+    while (!(await call<boolean>('audio.prepare', { path }))) {
+      assert.ok(Date.now() < deadline);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  };
+  let session = await call<number>('audio.beginLoad');
+  await call('audio.play', { path, session, position: 3.95 });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal((await call<{ status: string }>('audio.snapshot')).status, 'ended');
+  await prepare();
+  assert.equal(await call('audio.queueNext', { path, session, token: 'too-late' }), false);
+  await call('audio.stop');
+  session = await call<number>('audio.beginLoad');
+  await call('audio.load', { path, session, position: 3.9 });
+  await prepare();
+  await call('audio.queueNext', {
+    path,
+    session,
+    token: 'confirm',
+    metadata: { path },
+    queue_index: 1,
+  });
+  await call('audio.resume', { session });
+  const deadline = Date.now() + 3000;
+  while (!events.some((event) => event.name === 'audio:advanced')) {
+    assert.ok(Date.now() < deadline);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const advanced = events.find((event) => event.name === 'audio:advanced')!.payload as {
+    session_id: number;
+    metadata: { path: string };
+  };
+  assert.equal(advanced.metadata.path, path);
+  const history = {
+    trigger: 'auto',
+    end_reason: 'switch',
+    context_type: 'album',
+    context_ref: 'changed-at-playback',
+    user_queued: false,
+    shuffle: true,
+    repeat_mode: 'all',
+  };
+  assert.equal(
+    await call('audio.confirmAdvance', { session: session, token: 'confirm', history }),
+    false,
+  );
+  assert.equal(
+    await call('audio.confirmAdvance', { session: advanced.session_id, token: 'confirm', history }),
+    true,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await call('audio.stop');
+  const rows = await call<{ play_events: { context_ref: string; listened_ms: number }[] }>(
+    'history.export',
+  );
+  assert.equal(rows.play_events.length, 1);
+  assert.equal(rows.play_events[0]!.context_ref, 'changed-at-playback');
+  assert.ok(rows.play_events[0]!.listened_ms > 0);
+});
+
+await test('gapless: native history survives missing confirmation, stop, replacement and shutdown', async () => {
+  for (const action of ['stop', 'load', 'shutdown', 'end']) {
+    const data = join(root, `gapless-unconfirmed-${action}`);
+    let advanced = 0;
+    let player = new LocalCore(
+      executable,
+      data,
+      (name, payload) => {
+        if (name === 'audio:advanced') advanced = (payload as { session_id: number }).session_id;
+      },
+      true,
+    );
+    const call = <T>(
+      method: LocalMethod | InternalLocalMethod,
+      args: Record<string, unknown> = {},
+    ) => player.invoke(method, args) as Promise<T>;
+    try {
+      const path = join(nested, '测试.wav');
+      await call('library.addFolder', { folder: nested });
+      await call('history.setEnabled', { enabled: true });
+      const session = await call<number>('audio.beginLoad');
+      await call('audio.load', { path, session, position: 3.9 });
+      const deadline = Date.now() + 3000;
+      while (!(await call<boolean>('audio.prepare', { path }))) {
+        assert.ok(Date.now() < deadline);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      await call('audio.queueNext', { path, session, token: 'unconfirmed', metadata: { path } });
+      await call('audio.resume', { session });
+      while (!advanced) {
+        assert.ok(Date.now() < deadline);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      const slim = await call<Record<string, unknown>>('audio.snapshot');
+      assert.equal('metadata' in slim, false);
+      assert.equal('token' in slim, false);
+      if (action === 'end') {
+        await call('audio.seek', { session: advanced, position: 3.95 });
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        assert.equal((await call<{ status: string }>('audio.snapshot')).status, 'ended');
+      } else if (action === 'stop') {
+        await call('audio.stop');
+        assert.equal(
+          await call('audio.confirmAdvance', { session: advanced, token: 'unconfirmed' }),
+          false,
+        );
+      } else if (action === 'load') {
+        const replacement = await call<number>('audio.beginLoad');
+        await call('audio.load', { path, session: replacement });
+      } else {
+        await player.close();
+        player = new LocalCore(executable, data, () => {}, true);
+      }
+      const history = await call<{
+        play_events: { session_id: number; listened_ms: number; end_reason: string }[];
+      }>('history.export');
+      assert.equal(history.play_events.length, 1, action);
+      assert.equal(history.play_events[0]!.session_id, advanced);
+      assert.ok(history.play_events[0]!.listened_ms > 0);
+      assert.ok(history.play_events[0]!.end_reason);
+    } finally {
+      await player.close();
+    }
+  }
+});
+
+await test('gapless: failed initial load emits no paused state for the new session', async (t) => {
+  const states: { session_id: number; status: string }[] = [];
+  const player = new LocalCore(
+    executable,
+    join(root, 'gapless-failed-load'),
+    (name, payload) => {
+      if (name === 'audio:state-changed')
+        states.push(payload as { session_id: number; status: string });
+    },
+    true,
+  );
+  t.after(() => player.close());
+  const session = (await player.invoke('audio.beginLoad')) as number;
+  await assert.rejects(
+    player.invoke('audio.load', { path: join(nested, '测试.wav'), session, position: 1e200 }),
+    /timestamp range/,
+  );
+  assert.ok(!states.some((state) => state.session_id === session));
+});

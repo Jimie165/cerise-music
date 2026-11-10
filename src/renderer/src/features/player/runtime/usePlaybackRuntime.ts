@@ -1,3 +1,4 @@
+import { createPlaybackSessionEvents } from '@/features/player/runtime/playbackSessionEvents';
 import { useEffect, useRef } from 'react';
 import { listenDesktopEvent } from '@/services/eventService';
 import { audioService } from '@/services/audioService';
@@ -76,6 +77,7 @@ function usePlaybackRuntime() {
   useEffect(() => {
     let disposed = false;
     const unlisten: Array<() => void> = [];
+    const sessionEvents = createPlaybackSessionEvents();
 
     const register = async <T>(event: string, handler: (payload: T) => void | Promise<void>) => {
       const cleanup = await listenDesktopEvent<T>(event, (eventData) => {
@@ -98,19 +100,13 @@ function usePlaybackRuntime() {
       const time = Number(requestedTime);
       if (Number.isFinite(time)) void callbacksRef.current.seek(time);
     });
-    void register<number>('audio:ended', (endedSessionId) => {
-      const state = usePlayerStore.getState();
-      if (state.audioLoadingCount > 0 || state.audioRetryPosition !== null) return;
-      const currentSessionId = state.playbackSessionId;
-      if (
-        Number.isFinite(endedSessionId) &&
-        currentSessionId !== 0 &&
-        endedSessionId !== currentSessionId
-      ) {
-        return;
-      }
-      void callbacksRef.current.handlePlaybackEnded();
-    });
+    void register<number>('audio:ended', (endedSessionId) =>
+      sessionEvents.dispatch(endedSessionId, () => {
+        const state = usePlayerStore.getState();
+        if (state.audioRetryPosition !== null) return;
+        void callbacksRef.current.handlePlaybackEnded();
+      }),
+    );
     void register<{ session_id: number; buffering: boolean }>('audio:buffering', (event) => {
       const state = usePlayerStore.getState();
       if (
@@ -147,29 +143,28 @@ function usePlaybackRuntime() {
           .catch(console.error);
       }
     });
-    void register<{ session_id: number; message: string }>('audio:playback-error', (error) => {
-      const state = usePlayerStore.getState();
-      if (
-        state.audioLoadingCount > 0 ||
-        !state.isAudioLoaded ||
-        state.playbackSessionId !== error.session_id
-      )
-        return;
-      usePlayerStore.setState({
-        isPlaying: false,
-        isAudioLoaded: false,
-        audioBuffering: false,
-        audioRetryPosition: state.currentTime,
-      });
-      if (state.metadata) {
-        void callbacksRef.current.handlePlaybackFailure(
-          new Error(error.message),
-          state.metadata,
-          state.isPlaying,
-        );
-      }
-    });
-    void register<AudioOutputError>('audio:output-error', handleAudioOutputError);
+    void register<{ session_id: number; message: string }>('audio:playback-error', (error) =>
+      sessionEvents.dispatch(error.session_id, () => {
+        const state = usePlayerStore.getState();
+        if (!state.isAudioLoaded) return;
+        usePlayerStore.setState({
+          isPlaying: false,
+          isAudioLoaded: false,
+          audioBuffering: false,
+          audioRetryPosition: state.currentTime,
+        });
+        if (state.metadata) {
+          void callbacksRef.current.handlePlaybackFailure(
+            new Error(error.message),
+            state.metadata,
+            state.isPlaying,
+          );
+        }
+      }),
+    );
+    void register<AudioOutputError>('audio:output-error', (error) =>
+      sessionEvents.dispatch(error.session_id, () => handleAudioOutputError(error)),
+    );
     void register<{ message: string; restarting: boolean }>('local:unavailable', (error) => {
       const state = usePlayerStore.getState();
       usePlayerStore.setState({
@@ -212,6 +207,7 @@ function usePlaybackRuntime() {
 
     return () => {
       disposed = true;
+      sessionEvents.dispose();
       for (const cleanup of unlisten) cleanup();
     };
   }, []);

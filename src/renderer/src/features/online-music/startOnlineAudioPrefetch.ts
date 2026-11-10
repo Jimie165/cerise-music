@@ -1,3 +1,6 @@
+import { invokeLocal } from '@/services/localService';
+import { playbackHistory } from '@/hooks/playback/playbackLoading';
+import type { PlaybackSnapshot, SongMetadata } from '@/types';
 import { listenDesktopEvent } from '@/services/eventService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -8,6 +11,91 @@ import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 
 export function startOnlineAudioPrefetch() {
   let disposed = false;
+  type Advancement = PlaybackSnapshot & {
+    previous_session: number;
+    token: string;
+    metadata: SongMetadata;
+    queue_index: number;
+  };
+  let adopting = false;
+  let pendingAdvance: Advancement | undefined;
+  const reconcileAdvance = async (event: Advancement, verify = false) => {
+    if (disposed) return;
+    let state = usePlayerStore.getState();
+    if (state.audioLoadingCount > 0) {
+      pendingAdvance = event;
+      return;
+    }
+    const actual = verify ? { ...event, ...(await audioService.getPlaybackSnapshot()) } : event;
+    if (verify && actual.session_id !== event.session_id) return;
+    if (disposed) return;
+    state = usePlayerStore.getState();
+    if (state.audioLoadingCount > 0) {
+      pendingAdvance = event;
+      return;
+    }
+    if (actual.session_id < state.playbackSessionId) return;
+    audioService.adoptSession(actual.session_id);
+
+    const changed =
+      actual.session_id !== state.playbackSessionId || actual.path !== state.metadata?.path;
+    if (actual.status === 'idle') {
+      state.setPlaybackSnapshot(actual);
+      return;
+    }
+    const song = changed ? actual.metadata : state.metadata;
+    if (!song || song.path !== actual.path)
+      throw new Error('Native advancement is missing track metadata');
+    const queue = useLibraryStore.getState();
+    const index =
+      queue.playlist[actual.queue_index]?.path === song.path
+        ? actual.queue_index
+        : queue.playlist.findIndex((item) => item.path === song.path);
+    adopting = true;
+    try {
+      usePlayerStore.getState().setPlaybackSnapshot(actual, song);
+      if (index >= 0) queue.setCurrentSongIndex(index);
+      else if (
+        queue.playlist.length &&
+        (queue.currentSongIndex < 0 || queue.currentSongIndex >= queue.playlist.length)
+      )
+        queue.setCurrentSongIndex(
+          Math.max(0, Math.min(queue.currentSongIndex, queue.playlist.length - 1)),
+        );
+    } finally {
+      adopting = false;
+    }
+    void usePlayerStore.getState().requestLyricsForPath(song.path).catch(console.error);
+    if (changed) {
+      queuedToken = '';
+      invalidate();
+    }
+    if (actual.token)
+      await invokeLocal('audio.confirmAdvance', {
+        session: actual.session_id,
+        token: actual.token,
+        history: playbackHistory(
+          song,
+          usePlayerStore.getState().repeatMode === 'one' ? 'repeat' : 'auto',
+        ),
+      });
+  };
+  let queuedToken = '';
+  const cancelQueued = () =>
+    invokeLocal('audio.queueNext', {
+      session: usePlayerStore.getState().playbackSessionId,
+      song: null,
+      token: '',
+    });
+  let stopAdvanced: (() => void) | undefined;
+  void listenDesktopEvent<Advancement>('audio:advanced', ({ payload }) => {
+    void reconcileAdvance(payload).catch(console.error);
+  })
+    .then((cleanup) => {
+      if (disposed) cleanup();
+      else stopAdvanced = cleanup;
+    })
+    .catch(console.error);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let retries = 0;
@@ -46,6 +134,8 @@ export function startOnlineAudioPrefetch() {
     const quality = track
       ? useOnlineMusicSettings.getState().qualityFor(`online://${track.provider}/${track.id}`)
       : 'high';
+    const token = `${player.playbackSessionId}:${revision}`;
+    if (queuedToken === token) return;
     const key = `${revision}:${player.metadata?.path ?? ''}:${next?.path ?? ''}:${quality}`;
     if (key === lastKey) return;
     lastKey = key;
@@ -71,6 +161,19 @@ export function startOnlineAudioPrefetch() {
           return;
         ready = await audioService.prefetch(next.path);
       }
+      if (disposed || version !== revision) return;
+      if (ready) {
+        ready = await invokeLocal<boolean>('audio.queueNext', {
+          session: player.playbackSessionId,
+          token,
+          song: next,
+          quality,
+          autoSwitchSource: useOnlineMusicSettings.getState().autoSwitchSource,
+          queue_index: getNextIndexFn(queue, player.repeatMode),
+          history: playbackHistory(next, player.repeatMode === 'one' ? 'repeat' : 'auto'),
+        });
+        if (ready) queuedToken = token;
+      }
       if (!ready) retry(version, next.path);
     })().catch((error: unknown) => {
       if (disposed || version !== revision) return;
@@ -82,17 +185,54 @@ export function startOnlineAudioPrefetch() {
     clearTimeout(timer);
     timer = setTimeout(prepare, 0);
   };
-  const invalidate = () => {
+  let resourceKey = '';
+  const desiredResource = () => {
+    const player = usePlayerStore.getState();
+    const queue = useLibraryStore.getState();
+    const next = queue.playlist[getNextIndexFn(queue, player.repeatMode)];
+    const settings = useOnlineMusicSettings.getState();
+    return JSON.stringify([
+      player.playbackSessionId,
+      player.mediaKind,
+      player.isAudioLoaded,
+      player.audioLoadingCount > 0,
+      queue.playlist[queue.currentSongIndex]?.path,
+      player.metadata?.path,
+      next?.path,
+      next?.unique_id,
+      next?.online ? settings.qualityFor(next.path!) : '',
+      next?.online ? settings.enabled : true,
+      next?.online ? settings.autoSwitchSource : false,
+    ]);
+  };
+  const invalidate = (force = false) => {
+    const key = desiredResource();
+    if (!force && key === resourceKey) {
+      if (!queuedToken) {
+        retries = 0;
+        lastKey = '';
+        schedule();
+      }
+      return;
+    }
+    resourceKey = key;
     clearTimeout(retryTimer);
     retries = 0;
     revision++;
+    queuedToken = '';
+    void cancelQueued().catch(console.error);
     schedule();
   };
-  const clear = () => {
+  const clear = (force = false) => {
+    if (!force && desiredResource() === resourceKey) {
+      invalidate();
+      return;
+    }
     void clearCache().catch(console.error);
-    invalidate();
+    invalidate(true);
   };
   const unsubscribeQueue = useLibraryStore.subscribe((state, previous) => {
+    if (adopting) return;
     if (
       state.playlist !== previous.playlist ||
       state.currentSongIndex !== previous.currentSongIndex
@@ -100,6 +240,12 @@ export function startOnlineAudioPrefetch() {
       invalidate();
   });
   const unsubscribePlayer = usePlayerStore.subscribe((state, previous) => {
+    if (adopting) return;
+    if (state.audioLoadingCount === 0 && previous.audioLoadingCount > 0 && pendingAdvance) {
+      const event = pendingAdvance;
+      pendingAdvance = undefined;
+      void reconcileAdvance(event, true).catch(console.error);
+    }
     const duration = state.metadata?.duration ?? 0;
     const nearingEnd =
       duration > 0 && duration - state.currentTime <= 30 && duration - previous.currentTime > 30;
@@ -128,13 +274,21 @@ export function startOnlineAudioPrefetch() {
       clear();
     }
   });
+  let unlistenOutput: (() => void) | undefined;
+  void listenDesktopEvent('audio:output-changed', () => invalidate(true))
+    .then((cleanup) => {
+      if (disposed) cleanup();
+      else unlistenOutput = cleanup;
+    })
+    .catch(console.error);
   let unlisten: (() => void) | undefined;
-  void listenDesktopEvent('online-music:account-changed', clear)
+  void listenDesktopEvent('online-music:account-changed', () => clear(true))
     .then((cleanup) => {
       if (disposed) cleanup();
       else unlisten = cleanup;
     })
     .catch(console.error);
+  resourceKey = desiredResource();
   schedule();
   // Reconcile long tracks and failures after the one-shot near-end notification.
   const refresh = setInterval(() => {
@@ -148,6 +302,8 @@ export function startOnlineAudioPrefetch() {
   }, 60_000);
   return () => {
     disposed = true;
+    stopAdvanced?.();
+    void cancelQueued().catch(console.error);
     clearTimeout(timer);
     clearTimeout(retryTimer);
     clearInterval(refresh);
@@ -155,6 +311,7 @@ export function startOnlineAudioPrefetch() {
     unsubscribePlayer();
     unsubscribeSettings();
     unlisten?.();
+    unlistenOutput?.();
     void clearCache().catch(console.error);
   };
 }

@@ -51,6 +51,9 @@ async function loadLocal(
   return snapshot;
 }
 export const audioService = {
+  adoptSession: (session: number) => {
+    loadedSession = session;
+  },
   prefetch: (path: string): Promise<boolean> => invokeLocal('audio.prefetch', { path }),
   load: (
     path: string,
