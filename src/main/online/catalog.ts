@@ -208,24 +208,28 @@ export async function qqRequest(
       .find(Boolean) ?? '';
   let gtk = 5381;
   for (const byte of Buffer.from(key)) gtk = (gtk * 33 + byte) >>> 0;
+  let body = JSON.stringify({
+    comm: {
+      uin: c.user_id || '0',
+      authst: key,
+      ct: mobile ? 11 : 19,
+      cv: mobile ? 130000 : 2201,
+      g_tk: gtk & 0x7fffffff,
+      format: 'json',
+      ...(f(c.qq_refresh ?? null, 'loginType') !== null
+        ? { tmeLoginType: f(c.qq_refresh!, 'loginType') }
+        : {}),
+    },
+    req_0: { module, method, param },
+  });
+  // QQLogin rejects a string musicid (10006). Keep long WeChat IDs exact on the wire.
+  if (module === 'QQConnectLogin.LoginServer' && method === 'QQLogin')
+    body = body.replace(/("musicid":)"([1-9]\d{0,18})"/g, '$1$2');
   const v = await json('https://u.y.qq.com/cgi-bin/musicu.fcg', {
     signal: signal ?? null,
     method: 'POST',
     headers: { Referer: 'https://y.qq.com/', Cookie: c.cookie, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      comm: {
-        uin: c.user_id || '0',
-        authst: key,
-        ct: mobile ? 11 : 19,
-        cv: mobile ? 130000 : 2201,
-        g_tk: gtk & 0x7fffffff,
-        format: 'json',
-        ...(f(c.qq_refresh ?? null, 'loginType') !== null
-          ? { tmeLoginType: f(c.qq_refresh!, 'loginType') }
-          : {}),
-      },
-      req_0: { module, method, param },
-    }),
+    body,
   });
   if (f(v, 'code') !== 0 || f(v, 'req_0', 'code') !== 0 || f(v, 'req_0', 'data') === null)
     throw new Error(`QQ 音乐请求失败（${str(f(v, 'req_0', 'code') ?? f(v, 'code'))}）`);

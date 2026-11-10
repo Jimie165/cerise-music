@@ -24,7 +24,10 @@ export async function renewSession(
     const v = await neteaseWeb(c, '/api/login/token/refresh', signal);
     if (f(v, 'code') === 200 && cookie(c.cookie, 'MUSIC_U')) return c;
     if (f(v, 'code') === 301) return null;
-    throw new Error('网易云登录续期未成功');
+    const code = str(f(v, 'code')) || '缺少返回码';
+    if (f(v, 'code') === 400)
+      throw new Error('网易云拒绝刷新当前授权（400）；扫码授权可能不支持续期，到期需重新登录');
+    throw new Error(`网易云登录续期未成功（${code}）`);
   }
   if (provider === 'qq') {
     const saved = c.qq_refresh;
