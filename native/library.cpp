@@ -1162,9 +1162,11 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
     }
     if (method == "library.updatePlaylistCover") {
         validPlaylist(id());
-        const auto cover = media_.coverCopy(path(a.at("coverPath")));
-        query("UPDATE playlists SET cover_path=?,updated_at=? WHERE id=?",
-              {utf8(cover), now(), id()});
+        const auto source = path(a.at("coverPath"));
+        auto cover = Json{};
+        if (!source.empty())
+            cover = utf8(media_.coverCopy(source));
+        query("UPDATE playlists SET cover_path=?,updated_at=? WHERE id=?", {cover, now(), id()});
         return nullptr;
     }
     if (method == "library.markPlaylistAsPlayed") {
