@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { IoRefresh } from 'react-icons/io5';
 import clsx from 'clsx';
 import { toast } from 'react-hot-toast';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   SettingsGroup,
   SettingsRow,
+  SettingsSlider,
   SettingsSwitch,
 } from '@/features/settings/components/SettingsControls';
 import { libraryService } from '@/services/libraryService';
@@ -58,23 +60,31 @@ export default function GeneralSettingsSection() {
             onChange={setCrossfadeEnabled}
           />
         </SettingsRow>
-        {crossfadeEnabled && (
-          <SettingsRow label="过渡时长">
-            <input
-              type="range"
-              min={1}
-              max={12}
-              step={1}
-              value={crossfadeSeconds}
-              aria-label="交叉渐入渐出时长（秒）"
-              onChange={(event) => setCrossfadeSeconds(Number(event.target.value))}
-              className="w-32 accent-primary"
-            />
-            <output className="w-10 text-right text-sm tabular-nums text-on-surface-variant">
-              {crossfadeSeconds} 秒
-            </output>
-          </SettingsRow>
-        )}
+        <AnimatePresence initial={false}>
+          {crossfadeEnabled && (
+            <motion.div
+              key="crossfade-duration"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.22, ease: 'easeInOut' }}
+              className="overflow-hidden"
+            >
+              <SettingsRow label="过渡时长">
+                <SettingsSlider
+                  label="交叉渐入渐出时长（秒）"
+                  min={1}
+                  max={12}
+                  value={crossfadeSeconds}
+                  onChange={setCrossfadeSeconds}
+                />
+                <output className="w-10 text-right text-sm tabular-nums text-on-surface-variant">
+                  {crossfadeSeconds} 秒
+                </output>
+              </SettingsRow>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <SettingsRow
           label="获取音频失败时自动跳过"
           description="确认音频无法获取时播放下一首，缓冲时不会跳过"

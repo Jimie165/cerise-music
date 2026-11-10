@@ -4,6 +4,7 @@ import {
   animate,
   motion,
   useMotionValue,
+  useSpring,
   useTransform,
   useVelocity,
   type MotionValue,
@@ -63,15 +64,27 @@ export function SettingsRow({
 
 // After Kyant's LiquidToggle. Compose spring(ratio, stiffness) is framer's damping = 2·ratio·√stiffness.
 const SWITCH_SPRING = { type: 'spring', stiffness: 1000, damping: 63 } as const;
+// Kyant's velocity spring (ratio 0.5, stiffness 300).
+const VELOCITY_SPRING = { stiffness: 300, damping: 17 } as const;
 const SWITCH_SCALE_X_SPRING = { type: 'spring', stiffness: 250, damping: 19 } as const;
 const SWITCH_SCALE_Y_SPRING = { type: 'spring', stiffness: 250, damping: 22 } as const;
 // iOS 26 proportions scaled for desktop: 46×20 track, 26×16 thumb, 2px inset.
 const SWITCH_TRAVEL = 16;
 const SWITCH_PRESSED_SCALE = 1.5;
 
+/**
+ * Drag speed for the thumb's squash. Pointer moves land irregularly, so raw velocity flickers
+ * between a spike and zero on a slow drag; following it through Kyant's spring keeps it steady.
+ */
+function useThumbVelocity(fraction: MotionValue<number>): MotionValue<number> {
+  return useSpring(useVelocity(fraction), VELOCITY_SPRING);
+}
+
 const clampUnit = (value: number): number => Math.min(1, Math.max(0, value));
-const squash = (velocity: number, amount: number): number =>
-  Math.min(0.2, (Math.abs(velocity) / 50) * amount);
+// Kyant's squash from speed in fractions of the range per second: the toggle divides it by 50,
+// the slider by 10, so only a fast swipe reaches the 0.2 limit.
+const squash = (velocity: number, amount: number, perUnit = 1 / 50): number =>
+  Math.min(0.2, Math.abs(velocity) * perUnit * amount);
 
 function SwitchTrack({ fraction }: { fraction: MotionValue<number> }) {
   return (
@@ -98,7 +111,7 @@ export function SettingsSwitch({
   const press = useMotionValue(0);
   const scaleX = useMotionValue(1);
   const scaleY = useMotionValue(1);
-  const velocity = useVelocity(fraction);
+  const velocity = useThumbVelocity(fraction);
   const x = useTransform(fraction, (value) => 2 + SWITCH_TRAVEL * value);
   // The thumb stretches along the drag and flattens with its speed.
   const thumbScaleX = useTransform(
@@ -134,7 +147,7 @@ export function SettingsSwitch({
   );
   // The glass lens exists only while pressed; at rest the thumb is an opaque white capsule.
   const [glassMounted, setGlassMounted] = useState(false);
-  const drag = useRef<{ x: number; start: number; moved: boolean } | null>(null);
+  const drag = useRef<{ x: number; start: number; target: number; moved: boolean } | null>(null);
 
   useEffect(() => {
     if (!drag.current) void animate(fraction, checked ? 1 : 0, SWITCH_SPRING);
@@ -162,7 +175,12 @@ export function SettingsSwitch({
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { x: event.clientX, start: fraction.get(), moved: false };
+        drag.current = {
+          x: event.clientX,
+          start: fraction.get(),
+          target: fraction.get(),
+          moved: false,
+        };
         setPressed(true);
       }}
       onPointerMove={(event) => {
@@ -170,14 +188,18 @@ export function SettingsSwitch({
         if (!current) return;
         const dx = event.clientX - current.x;
         if (Math.abs(dx) > 2) current.moved = true;
-        if (current.moved) fraction.set(clampUnit(current.start + dx / SWITCH_TRAVEL));
+        // Like Kyant's updateValue, the thumb follows the drag through the value spring.
+        if (current.moved) {
+          current.target = clampUnit(current.start + dx / SWITCH_TRAVEL);
+          void animate(fraction, current.target, SWITCH_SPRING);
+        }
       }}
       onPointerUp={() => {
         const current = drag.current;
         if (!current) return;
         drag.current = null;
         setPressed(false);
-        settle(current.moved ? fraction.get() >= 0.5 : !checked);
+        settle(current.moved ? current.target >= 0.5 : !checked);
       }}
       onPointerCancel={() => {
         drag.current = null;
@@ -221,6 +243,207 @@ export function SettingsSwitch({
         />
       </motion.span>
     </button>
+  );
+}
+
+// After Kyant's LiquidSlider: a 4px track with a blue fill and the switch's 26×16 thumb.
+const SLIDER_WIDTH = 128;
+const SLIDER_THUMB_WIDTH = 26;
+const SLIDER_THUMB_HEIGHT = 16;
+const SLIDER_TRACK_TOP = 6;
+
+function SliderTrack({ width }: { width: MotionValue<number> }) {
+  return (
+    <>
+      <span className="absolute inset-0 rounded-full bg-[#787878]/20 dark:bg-[#787880]/36" />
+      <motion.span
+        className="absolute inset-y-0 left-0 rounded-full bg-[#0088ff] dark:bg-[#0091ff]"
+        style={{ width }}
+      />
+    </>
+  );
+}
+
+export function SettingsSlider({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (value: number) => void;
+}) {
+  const toFraction = (next: number): number => (next - min) / (max - min);
+  const snap = (raw: number): number =>
+    Math.min(max, Math.max(min, min + Math.round((raw - min) / step) * step));
+  const fraction = useMotionValue(toFraction(value));
+  const press = useMotionValue(0);
+  const scaleX = useMotionValue(1);
+  const scaleY = useMotionValue(1);
+  const velocity = useThumbVelocity(fraction);
+  const fillWidth = useTransform(fraction, (part) => part * SLIDER_WIDTH);
+  // Kyant keeps the thumb's centre on the value but lets it overhang each end by a quarter.
+  const left = useTransform(fraction, (part) =>
+    Math.min(
+      SLIDER_WIDTH - (SLIDER_THUMB_WIDTH * 3) / 4,
+      Math.max(-SLIDER_THUMB_WIDTH / 4, part * SLIDER_WIDTH - SLIDER_THUMB_WIDTH / 2),
+    ),
+  );
+  const thumbScaleX = useTransform(
+    [scaleX, velocity],
+    ([scale, speed]: number[]) => scale / (1 - squash(speed, 0.75, 1 / 10)),
+  );
+  const thumbScaleY = useTransform(
+    [scaleY, velocity],
+    ([scale, speed]: number[]) => scale * (1 - squash(speed, 0.25, 1 / 10)),
+  );
+  const surfaceOpacity = useTransform(press, (part) => 1 - part);
+  // The thumb is laid out at its pressed size and scaled down at rest, so its glass is computed
+  // at full resolution when pressed instead of being stretched (which jags the lens edges).
+  const layoutX = useTransform(left, (thumbLeft) => thumbLeft - SLIDER_THUMB_WIDTH / 4);
+  const layoutScaleX = useTransform(thumbScaleX, (scale) => scale / SWITCH_PRESSED_SCALE);
+  const layoutScaleY = useTransform(thumbScaleY, (scale) => scale / SWITCH_PRESSED_SCALE);
+  // As with the switch, the pressed lens hides the real track beneath it and shows the track
+  // scaled about its centre (x 2/3 → 1, y 0 → 1), fading the cut over the thumb's rounded ends.
+  const half = SLIDER_THUMB_WIDTH / 2;
+  const trackMask = useTransform(
+    [left, press, thumbScaleX],
+    ([thumbLeft, part, scale]: number[]) => {
+      const centre = thumbLeft + half;
+      const outer = half * scale;
+      const inner = Math.max(0, outer - 8);
+      const hole = `rgb(0 0 0 / ${1 - part})`;
+      return `linear-gradient(to right, #000 ${centre - outer}px, ${hole} ${centre - inner}px, ${hole} ${centre + inner}px, #000 ${centre + outer}px)`;
+    },
+  );
+  // The scaled track sits behind the thumb, clipped to its pressed outline, so the glass refracts
+  // it like Kyant's lens bends its track backdrop.
+  const lensTrackClip = useTransform(
+    [left, thumbScaleX, thumbScaleY],
+    ([thumbLeft, scaleX, scaleY]: number[]) => {
+      const centre = thumbLeft + half;
+      const rx = half * scaleX;
+      const ry = (SLIDER_THUMB_HEIGHT / 2) * scaleY;
+      // The clip box extends SLIDER_THUMB_HEIGHT above and below the 16px slider.
+      const top = SLIDER_THUMB_HEIGHT + SLIDER_THUMB_HEIGHT / 2 - ry;
+      return `inset(${top}px ${SLIDER_WIDTH - centre - rx}px ${top}px ${centre - rx}px round ${ry}px)`;
+    },
+  );
+  const lensTrackOrigin = useTransform(
+    left,
+    (thumbLeft) => `${thumbLeft + half}px ${SLIDER_THUMB_HEIGHT / 2 - SLIDER_TRACK_TOP}px`,
+  );
+  const lensTrackScaleX = useTransform(press, (part) => 2 / 3 + part / 3);
+  const [glassMounted, setGlassMounted] = useState(false);
+  const drag = useRef<{ x: number; start: number } | null>(null);
+  const emitted = useRef(value);
+
+  useEffect(() => {
+    emitted.current = value;
+    if (!drag.current) void animate(fraction, (value - min) / (max - min), SWITCH_SPRING);
+  }, [value, min, max, fraction]);
+
+  const setPressed = (pressed: boolean): void => {
+    if (pressed) setGlassMounted(true);
+    const release = animate(press, pressed ? 1 : 0, SWITCH_SPRING);
+    void animate(scaleX, pressed ? SWITCH_PRESSED_SCALE : 1, SWITCH_SCALE_X_SPRING);
+    void animate(scaleY, pressed ? SWITCH_PRESSED_SCALE : 1, SWITCH_SCALE_Y_SPRING);
+    if (!pressed) void release.then(() => press.get() === 0 && setGlassMounted(false));
+  };
+
+  // Unlike Kyant's continuous slider, this one has whole steps, so the thumb springs from step to
+  // step: a thumb floating between steps would show fill the value does not have.
+  const moveTo = (part: number): void => {
+    const next = snap(min + part * (max - min));
+    if (next === emitted.current) return;
+    emitted.current = next;
+    void animate(fraction, toFraction(next), SWITCH_SPRING);
+    onChange(next);
+  };
+
+  const release = (): void => {
+    drag.current = null;
+    setPressed(false);
+    void animate(fraction, toFraction(emitted.current), SWITCH_SPRING);
+  };
+
+  return (
+    <div
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        // A press on the track jumps there first; dragging then moves relative to it.
+        const offset = event.clientX - event.currentTarget.getBoundingClientRect().left;
+        const thumbLeft = left.get();
+        const onThumb = offset >= thumbLeft && offset <= thumbLeft + SLIDER_THUMB_WIDTH;
+        const start = onThumb ? fraction.get() : clampUnit(offset / SLIDER_WIDTH);
+        if (!onThumb) {
+          moveTo(start);
+        }
+        drag.current = { x: event.clientX, start };
+        setPressed(true);
+      }}
+      onPointerMove={(event) => {
+        const current = drag.current;
+        if (!current) return;
+        const part = clampUnit(current.start + (event.clientX - current.x) / SLIDER_WIDTH);
+        moveTo(part);
+      }}
+      onPointerUp={() => drag.current && release()}
+      onPointerCancel={() => drag.current && release()}
+      className="relative h-4 w-32 shrink-0 touch-none rounded-full has-focus-visible:ring-2 has-focus-visible:ring-primary/60"
+    >
+      {/* The native range keeps focus, keys and accessibility; the liquid track is drawn over it. */}
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-label={label}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="sr-only"
+      />
+      <motion.span
+        className="absolute inset-x-0 top-1.5 h-1"
+        style={glassMounted ? { maskImage: trackMask, WebkitMaskImage: trackMask } : undefined}
+      >
+        <SliderTrack width={fillWidth} />
+      </motion.span>
+      {glassMounted && (
+        <motion.span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 -inset-y-4"
+          style={{ clipPath: lensTrackClip }}
+        >
+          <motion.span
+            className="absolute inset-x-0 top-[22px] h-1"
+            style={{ transformOrigin: lensTrackOrigin, scaleX: lensTrackScaleX, scaleY: press }}
+          >
+            <SliderTrack width={fillWidth} />
+          </motion.span>
+        </motion.span>
+      )}
+      <motion.span
+        className="liquid-switch-thumb absolute -top-1 left-0 isolate h-6 w-[39px] rounded-full shadow-[0_0.75px_6px_rgb(0_0_0/0.18),0_0_0_0.75px_rgb(0_0_0/0.06)]"
+        style={{ x: layoutX, scaleX: layoutScaleX, scaleY: layoutScaleY }}
+      >
+        {/* Kyant's lens (10dp rim, 14dp bend on a 24dp thumb) at this thumb's pressed 24px. */}
+        {glassMounted && (
+          <LiquidGlassSurface refraction={14} maxBezel={10} chroma={0.15} mapScale={3} />
+        )}
+        <motion.span
+          className="absolute inset-0 rounded-full bg-white"
+          style={{ opacity: surfaceOpacity }}
+        />
+      </motion.span>
+    </div>
   );
 }
 
