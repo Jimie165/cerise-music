@@ -1,6 +1,7 @@
+import { useLoad } from '@/hooks/useLoad';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { pageMotion } from '@/utils/viewTransition';
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useMemo } from 'react';
 import { motion } from 'framer-motion';
 
 import PageContainer from '@/components/layout/PageContainer';
@@ -52,25 +53,7 @@ export default function Library() {
   const { push } = useNavigationStore();
 
   const [librarySongs, setLibrarySongs] = useState<SongMetadata[]>([]);
-  const loadedVersion = useRef<number | null>(null);
-  useEffect(() => {
-    if (loadedVersion.current === libraryVersion) return;
-    let cancelled = false;
-    const frame = requestAnimationFrame(() => {
-      void libraryService
-        .getLibrarySongs()
-        .then((songs) => {
-          if (cancelled) return;
-          setLibrarySongs(songs);
-          loadedVersion.current = libraryVersion;
-        })
-        .catch((error) => console.error('Failed to load library:', error));
-    });
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(frame);
-    };
-  }, [libraryVersion]);
+  useLoad(libraryVersion, () => libraryService.getLibrarySongs(), setLibrarySongs, { defer: true });
 
   const albums = useMemo(() => {
     if (activeTab !== 'albums') return [];

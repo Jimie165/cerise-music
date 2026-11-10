@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useLoad } from '@/hooks/useLoad';
+import { useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { IoClose } from 'react-icons/io5';
 import clsx from 'clsx';
@@ -23,26 +24,15 @@ export default function IgnoredDirsSection() {
   const [input, setInput] = useState('');
   const [savingIgnored, setSavingIgnored] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    libraryService
-      .getScopedIgnoredDirNames()
-      .then((list) => {
-        if (!cancelled) {
-          const names = new Map<string, string>();
-          for (const name of [...list.common, ...list.music]) names.set(name.toLowerCase(), name);
-          setIgnoredDirs({ common: [...names.values()], music: [] });
-        }
-      })
-      .catch((e) => {
-        console.error('Failed to load ignored dirs', e);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  useLoad(
+    'ignored-dirs',
+    () => libraryService.getScopedIgnoredDirNames(),
+    (list) => {
+      const names = new Map<string, string>();
+      for (const name of [...list.common, ...list.music]) names.set(name.toLowerCase(), name);
+      setIgnoredDirs({ common: [...names.values()], music: [] });
+    },
+  );
 
   const persistIgnoredDirs = async (next: ScopedIgnoredDirNames) => {
     if (savingIgnored) return;

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useLoad } from '@/hooks/useLoad';
+import { useState } from 'react';
 import { toast } from 'react-hot-toast';
 
 import {
@@ -37,23 +38,7 @@ export default function AudioOutputSection() {
     }
   };
 
-  useEffect(() => {
-    let cancelled = false;
-
-    fetchAudioOutputs()
-      .then((list) => {
-        if (!cancelled) {
-          setAudioOutputs(list);
-        }
-      })
-      .catch((e) => {
-        console.error('Failed to load audio outputs', e);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeDevice]);
+  useLoad(`device:${activeDevice}`, fetchAudioOutputs, setAudioOutputs);
 
   const handleAudioOutputChange = async (value: string) => {
     try {

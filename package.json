@@ -30,7 +30,8 @@
     "local:test": "node --test --test-concurrency=1 scripts/local-core.test.ts scripts/history-collection.test.ts",
     "online:test": "node --test scripts/online.test.ts",
     "history:dom:test": "node --test scripts/history-dom.test.ts",
-    "playback:test": "node --test scripts/playback.test.ts"
+    "playback:test": "node --test scripts/playback.test.ts",
+    "load:test": "node --test scripts/use-load.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",

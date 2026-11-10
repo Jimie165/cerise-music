@@ -1,6 +1,6 @@
 import SharedCover from '@/components/common/SharedCover';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { useIsPresent } from 'framer-motion';
 import { IoPlay, IoShuffle, IoPencil, IoRefresh } from 'react-icons/io5';
 import favoritesCover from '@/assets/favorites-cover.svg';
@@ -21,7 +21,7 @@ import CoverImage from '@/components/common/CoverImage';
 import PlaylistCoverCollage from '@/components/common/PlaylistCoverCollage';
 import PlaylistSearchControl from '@/features/playlists/detail/PlaylistSearchControl';
 import SortMenu from '@/components/common/SortMenu';
-import { runPlaylistDataRefresh } from '@/features/playlists/playlistDataRefresh';
+import { useLoad } from '@/hooks/useLoad';
 
 import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -95,7 +95,11 @@ export default function PlaylistDetail({
   const [songs, setSongs] = useState<SongMetadata[]>(() => songsCache.get(id) ?? []);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [playlistInfo, setPlaylistInfo] = useState<Playlist | null>(null);
+  const [playlistInfoResult, setPlaylistInfoResult] = useState<{
+    id: number | 'favorites';
+    info: Playlist | null;
+  } | null>(null);
+  const playlistInfo = playlistInfoResult?.id === id ? playlistInfoResult.info : null;
   const [favoritesUpdatedAt, setFavoritesUpdatedAt] = useState<string | null>(null);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [dataRefreshVersion, setDataRefreshVersion] = useState(0);
@@ -152,7 +156,6 @@ export default function PlaylistDetail({
   const favoritesVersion = useLibraryStore((state) =>
     isVisible && id === 'favorites' ? state.favoritesVersion : 0,
   );
-  const loadedDataVersionRef = useRef<string | null>(null);
   const { playSong, playList, shufflePlay } = usePlaybackActions();
 
   // Scroll Detection for Sticky Header (reusable)
@@ -160,66 +163,48 @@ export default function PlaylistDetail({
   // Load Data
 
   // Load Data
-  const loadData = useCallback(
-    async (isCurrent: () => boolean) => {
-      if (initialLoadRef.current) {
-        setLoading(true);
-      }
-      try {
-        // 1. Load Songs
-        let list: SongMetadata[] = [];
-        if (id === 'favorites') {
-          const [favorites, dates] = await Promise.all([
-            libraryService.getFavorites(sortKey === 'manual' ? sortOrder : 'asc'),
-            libraryService.getFavoritesDates(),
-          ]);
-          if (!isCurrent()) return false;
-          list = favorites;
-          setFavoritesUpdatedAt(dates.updated_at);
-        } else {
-          list = await libraryService.getPlaylistSongs(id);
-        }
-        if (!isCurrent()) return false;
-        songsCache.set(id, list);
-        setSongs(list);
-
-        // 2. Load Playlist Info (for description, cover updates)
-        if (id !== 'favorites') {
-          const playlists = await libraryService.getPlaylists();
-          if (!isCurrent()) return false;
-          const pl = playlists.find((p) => p.id === id);
-          if (pl) setPlaylistInfo(pl);
-        }
-        return true;
-      } catch (error) {
-        console.error(error);
-        return false;
-      } finally {
-        if (isCurrent()) {
-          setLoading(false);
-          initialLoadRef.current = false;
-        }
-      }
+  const endInitialLoad = (): void => {
+    setLoading(false);
+    initialLoadRef.current = false;
+  };
+  const metadataVersion = `${id}:${playlistVersion}:${id === 'favorites' ? `${favoritesLibraryVersion}:${favoritesVersion}` : ''}:${dataRefreshVersion}`;
+  const metadataKey = isVisible ? metadataVersion : null;
+  const dataVersion = `${metadataVersion}:${sortKey}:${sortOrder}`;
+  const dataKey = isVisible ? dataVersion : null;
+  useLoad(
+    dataKey,
+    async () => {
+      if (initialLoadRef.current) setLoading(true);
+      return id === 'favorites'
+        ? libraryService.getFavorites(sortKey === 'manual' ? sortOrder : 'asc')
+        : libraryService.getPlaylistSongs(id);
     },
-    [id, sortKey, sortOrder],
+    (list) => {
+      songsCache.set(id, list);
+      setSongs(list);
+      endInitialLoad();
+    },
+    { onError: endInitialLoad },
   );
-
-  const dataVersion = `${id}:${sortKey}:${sortOrder}:${playlistVersion}:${id === 'favorites' ? `${favoritesLibraryVersion}:${favoritesVersion}` : ''}:${dataRefreshVersion}`;
-  useEffect(() => {
-    let cancelled = false;
-    void runPlaylistDataRefresh({
-      isVisible,
-      loadedVersion: loadedDataVersionRef.current,
-      currentVersion: dataVersion,
-      isCurrent: () => !cancelled,
-      load: () => loadData(() => !cancelled),
-    }).then((result) => {
-      if (result?.data) loadedDataVersionRef.current = result.version;
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [dataVersion, isVisible, loadData]);
+  // Supplementary metadata must not block songs or discard a successful song load.
+  useLoad(
+    id === 'favorites' ? metadataKey : null,
+    () => libraryService.getFavoritesDates(),
+    (dates) => setFavoritesUpdatedAt(dates.updated_at),
+  );
+  useLoad(
+    id !== 'favorites' ? metadataKey : null,
+    () => libraryService.getPlaylists(),
+    (playlists) =>
+      setPlaylistInfoResult({ id, info: playlists.find((playlist) => playlist.id === id) ?? null }),
+    {
+      onError: () =>
+        setPlaylistInfoResult((previous) => ({
+          id,
+          info: previous?.id === id ? previous.info : null,
+        })),
+    },
+  );
 
   const incompleteOnlineSongs = useMemo(
     () => [
@@ -452,6 +437,7 @@ export default function PlaylistDetail({
   const displayDesc = isFavorites ? undefined : playlistInfo?.description;
   const artworkBackgroundEnabled = useThemeStore((state) => state.artworkBackgroundEnabled);
   const coverPath = isFavorites ? undefined : playlistInfo?.cover_path;
+  const playlistInfoReady = playlistInfoResult?.id === id;
   const isActive = useNavigationStore(
     (state) =>
       !state.hasOverlay &&
@@ -481,7 +467,7 @@ export default function PlaylistDetail({
                 src={coverPath}
                 className="w-full h-full object-cover blur-[100px] opacity-40 dark:opacity-20 scale-110"
               />
-            ) : sortedSongs.length > 0 && !isFavorites ? (
+            ) : playlistInfoReady && sortedSongs.length > 0 && !isFavorites ? (
               <PlaylistCoverCollage
                 songs={sortedSongs}
                 className="w-full h-full object-cover blur-[100px] opacity-40 dark:opacity-20 scale-110"
@@ -565,9 +551,9 @@ export default function PlaylistDetail({
                   decoding="sync"
                   className="w-full h-full object-cover"
                 />
-              ) : loading ? null : coverPath ? (
+              ) : !playlistInfoReady ? null : coverPath ? (
                 <CoverImage src={coverPath} className="w-full h-full object-cover" />
-              ) : (
+              ) : loading ? null : (
                 <PlaylistCoverCollage songs={sortedSongs} className="w-full h-full" />
               )}
             </SharedCover>

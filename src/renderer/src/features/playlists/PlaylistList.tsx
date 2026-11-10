@@ -17,7 +17,7 @@ import PlaylistListActions from '@/features/playlists/list/PlaylistListActions';
 import PlaylistSearchControl from '@/features/playlists/detail/PlaylistSearchControl';
 import SortMenu from '@/components/common/SortMenu';
 import PlaylistCardsGrid from '@/features/playlists/list/PlaylistCardsGrid';
-import { runPlaylistDataRefresh } from '@/features/playlists/playlistDataRefresh';
+import { useLoad } from '@/hooks/useLoad';
 
 import { sortPlaylists } from '@/features/playlists/playlistSorting';
 import type { PlaylistListItem, PlaylistSortKey } from '@/features/playlists/playlistSorting';
@@ -28,7 +28,6 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
   const [playlistCoverPaths, setPlaylistCoverPaths] = useState<Record<number, string[]>>({});
   const [loadedFavoritesCount, setFavoritesCount] = useState(0);
   const [favoritesDates, setFavoritesDates] = useState<FavoritesDates | null>(null);
-  const loadedDataVersionRef = useRef<string | null>(null);
   const loadedCoverPlaylistsRef = useRef<Playlist[] | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -96,52 +95,16 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
   } = useSelectionStore();
 
   const dataVersion = `${libraryVersion}:${playlistVersion}:${favoritesVersion}:${favoritesLastPlayed}`;
-  useEffect(() => {
-    if (!isVisible) return;
-    let cancelled = false;
-    const frame = requestAnimationFrame(() => {
-      if (cancelled) return;
-      void runPlaylistDataRefresh({
-        isVisible,
-        loadedVersion: loadedDataVersionRef.current,
-        currentVersion: dataVersion,
-        isCurrent: () => !cancelled,
-        load: () =>
-          Promise.allSettled([
-            libraryService.getPlaylists(),
-            libraryService.getFavorites(),
-            libraryService.getFavoritesDates(),
-          ]),
-      }).then((result) => {
-        if (!result) return;
-        const [playlistsResult, favoritesResult, datesResult] = result.data;
-        let loaded = true;
-        if (playlistsResult.status === 'fulfilled') {
-          setPlaylists(playlistsResult.value);
-        } else {
-          loaded = false;
-          console.error(playlistsResult.reason);
-        }
-        if (favoritesResult.status === 'fulfilled') {
-          setFavoritesCount(favoritesResult.value.length);
-        } else {
-          loaded = false;
-          console.error(favoritesResult.reason);
-        }
-        if (datesResult.status === 'fulfilled') {
-          setFavoritesDates(datesResult.value);
-        } else {
-          loaded = false;
-          console.error(datesResult.reason);
-        }
-        if (loaded) loadedDataVersionRef.current = result.version;
-      });
-    });
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(frame);
-    };
-  }, [dataVersion, isVisible]);
+  // Each part loads on its own, so one failing leaves the others shown and is retried alone.
+  const dataKey = isVisible ? dataVersion : null;
+  useLoad(dataKey, () => libraryService.getPlaylists(), setPlaylists, { defer: true });
+  useLoad(
+    dataKey,
+    () => libraryService.getFavorites(),
+    (favorites) => setFavoritesCount(favorites.length),
+    { defer: true },
+  );
+  useLoad(dataKey, () => libraryService.getFavoritesDates(), setFavoritesDates, { defer: true });
 
   useEffect(() => {
     try {

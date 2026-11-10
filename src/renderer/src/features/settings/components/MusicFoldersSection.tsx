@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useLoad } from '@/hooks/useLoad';
+import { useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { IoAdd, IoTrashOutline, IoChevronUp, IoChevronDown, IoFolder } from 'react-icons/io5';
 import { openFileDialog } from '@/services/dialogService';
@@ -25,21 +26,17 @@ export default function MusicFoldersSection() {
     songs: SongMetadata[];
   } | null>(null);
 
-  const reloadFolders = useCallback(async () => {
+  const showFolders = (all: LibraryFolder[]): void =>
+    setMusicFolders(all.filter((f) => f.folder_type === 'music' || f.folder_type === 'mixed'));
+  const reloadFolders = async () => {
     try {
-      const all = await libraryService.getFolders();
-      setMusicFolders(all.filter((f) => f.folder_type === 'music' || f.folder_type === 'mixed'));
+      showFolders(await libraryService.getFolders());
     } catch (e) {
       console.error('Failed to load folders', e);
     }
-  }, []);
+  };
 
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      void reloadFolders().catch(console.error);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [reloadFolders, libraryVersion]);
+  useLoad(libraryVersion, () => libraryService.getFolders(), showFolders, { defer: true });
 
   const handleAddFolder = async () => {
     if (isAddingFolder) return;

@@ -1,3 +1,4 @@
+import { useLoad } from '@/hooks/useLoad';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import clsx from 'clsx';
 import { IoFolder, IoCheckmarkCircle, IoEllipseOutline } from 'react-icons/io5';
@@ -26,22 +27,16 @@ function PlaylistGridCover({ item }: { item: RecentItem }) {
   const [coverPaths, setCoverPaths] = useState<string[]>([]);
   const { libraryVersion, playlistVersion } = useLibraryStore();
 
-  useEffect(() => {
-    let cancelled = false;
-    const load = async (): Promise<void> => {
-      const playlistId = Number.parseInt(item.id.replace('playlist:', ''), 10);
-      if (!Number.isInteger(playlistId)) return;
-      const paths = await libraryService.getPlaylistCoverPaths(
+  const playlistId = Number.parseInt(item.id.replace('playlist:', ''), 10);
+  useLoad(
+    Number.isInteger(playlistId) ? `${playlistId}:${libraryVersion}:${playlistVersion}` : null,
+    () =>
+      libraryService.getPlaylistCoverPaths(
         playlistId,
         useLibraryStore.getState().getPlaylistSettings(playlistId.toString()),
-      );
-      if (!cancelled) setCoverPaths(paths);
-    };
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [item.id, libraryVersion, playlistVersion]);
+      ),
+    setCoverPaths,
+  );
 
   return <PlaylistCoverCollage songs={[]} coverPaths={coverPaths} className="w-full h-full" />;
 }
