@@ -56,9 +56,12 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       ) {
         releaseQueued();
       }
+      // A crossfading track keeps reading its source until native retires its deck.
+      if (name === 'audio:retired' || name === 'local:unavailable') releaseRetiring();
       if (name === 'audio:advanced') {
         const event = payload as { token: string; session_id: number; previous_session: number };
-        releaseCurrent();
+        releaseRetiring();
+        retiringStream = currentStream;
         currentStream = queuedStream;
         queuedStream = null;
         if (loadingSession === event.previous_session) {
@@ -106,6 +109,8 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   let currentStream: { identity: string; url: string; source: OnlineTrack } | null = null;
   let queuedStream: { identity: string; url: string; source: OnlineTrack; token: string } | null =
     null;
+  // The previous track's address while its crossfade tail still decodes; native retires it.
+  let retiringStream: { url: string } | null = null;
   let loadingSession = 0;
   let fallbackSearch = new AbortController();
   const identity = (track: OnlineTrack) => `online://${track.provider}/${track.id}`;
@@ -135,6 +140,10 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   const releaseQueued = () => {
     streams.release(queuedStream?.url);
     queuedStream = null;
+  };
+  const releaseRetiring = () => {
+    streams.release(retiringStream?.url);
+    retiringStream = null;
   };
   const seeks = new SeekQueue(
     (position, session) => core.invoke('audio.seek', { position, session }) as Promise<number>,

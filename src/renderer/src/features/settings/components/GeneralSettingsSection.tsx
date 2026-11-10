@@ -13,6 +13,10 @@ import { useThemeStore } from '@/store/useThemeStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 
 export default function GeneralSettingsSection() {
+  const crossfadeEnabled = usePlayerStore((s) => s.crossfadeEnabled);
+  const crossfadeSeconds = usePlayerStore((s) => s.crossfadeSeconds);
+  const setCrossfadeEnabled = usePlayerStore((s) => s.setCrossfadeEnabled);
+  const setCrossfadeSeconds = usePlayerStore((s) => s.setCrossfadeSeconds);
   const skipUnavailableAudio = usePlayerStore((s) => s.skipUnavailableAudio);
   const setSkipUnavailableAudio = usePlayerStore((s) => s.setSkipUnavailableAudio);
   const keepScrollPosition = useThemeStore((s) => s.keepScrollPosition);
@@ -47,6 +51,30 @@ export default function GeneralSettingsSection() {
   return (
     <>
       <SettingsGroup title="播放">
+        <SettingsRow label="交叉渐入渐出">
+          <SettingsSwitch
+            label="交叉渐入渐出"
+            checked={crossfadeEnabled}
+            onChange={setCrossfadeEnabled}
+          />
+        </SettingsRow>
+        {crossfadeEnabled && (
+          <SettingsRow label="过渡时长">
+            <input
+              type="range"
+              min={1}
+              max={12}
+              step={1}
+              value={crossfadeSeconds}
+              aria-label="交叉渐入渐出时长（秒）"
+              onChange={(event) => setCrossfadeSeconds(Number(event.target.value))}
+              className="w-32 accent-primary"
+            />
+            <output className="w-10 text-right text-sm tabular-nums text-on-surface-variant">
+              {crossfadeSeconds} 秒
+            </output>
+          </SettingsRow>
+        )}
         <SettingsRow
           label="获取音频失败时自动跳过"
           description="确认音频无法获取时播放下一首，缓冲时不会跳过"

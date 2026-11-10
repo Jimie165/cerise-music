@@ -332,6 +332,8 @@ await test('prefetch respects switches, retries failures and readiness, and refr
     repeatMode: 'off',
     currentTime: 0,
     playbackSessionId: 1,
+    crossfadeEnabled: false,
+    crossfadeSeconds: 5,
   });
   const settings = store({ enabled: false, autoSwitchSource: true, qualityFor: () => 'high' });
   const online: unknown[] = [];
@@ -478,6 +480,17 @@ await test('prefetch respects switches, retries failures and readiness, and refr
   queue.patch({ playlist: [...queue.getState().playlist] });
   await settle();
   assert.equal(queued.length, queuedCount, 'unchanged next track must not be cancelled');
+  const queuedBeforeSetting = queued.filter((args) => args['method'] === 'audio.queueNext').length;
+  player.patch({ crossfadeEnabled: true, crossfadeSeconds: 8 });
+  await settle();
+  assert.equal(queued.findLast((args) => args['method'] === 'audio.setCrossfade')?.['seconds'], 8);
+  assert.equal(
+    queued.filter((args) => args['method'] === 'audio.queueNext').length,
+    queuedBeforeSetting,
+    'live transition settings must keep queued audio',
+  );
+  player.patch({ crossfadeEnabled: false });
+  await settle();
   ready = false;
   settings.patch({ autoSwitchSource: false });
   t.mock.timers.tick(0);
@@ -2464,6 +2477,7 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   Object.defineProperty(process, 'resourcesPath', { configurable: true, value: directory });
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>();
   const calls: { method: string; args: Record<string, unknown> }[] = [];
+  let emitCore: (name: string, payload: unknown) => void = () => {};
   const bindings = {
     app: { isPackaged: true, getPath: () => directory },
     BrowserWindow: { getAllWindows: () => [], fromWebContents: () => ({}) },
@@ -2476,6 +2490,9 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
       removeHandler: () => {},
     },
     LocalCore: class {
+      constructor(_executable: string, _data: string, emit: typeof emitCore) {
+        emitCore = emit;
+      }
       invoke(method: string, args: Record<string, unknown>) {
         calls.push({ method, args });
         return Promise.resolve(true);
@@ -2558,6 +2575,10 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   assert.notEqual(second['path'], first['path']);
   assert.equal(second['identity'], `online://${b.provider}/${b.id}`);
   assert.ok(calls.some((call) => call.method === 'audio.queueNext' && call.args['path'] === ''));
+  const beforeSettings = calls.filter((call) => call.method === 'audio.queueNext').length;
+  await invoke(event, 'audio.setCrossfade', { seconds: 8 });
+  assert.equal(calls.findLast((call) => call.method === 'audio.setCrossfade')!.args['seconds'], 8);
+  assert.equal(calls.filter((call) => call.method === 'audio.queueNext').length, beforeSettings);
   const beforeCancel = calls.filter((call) => call.method === 'audio.queueNext').length;
   await invoke(event, 'audio.queueNext', { song: null, session: 1, token: '' });
   assert.equal(
@@ -2565,4 +2586,26 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
     beforeCancel + 1,
     'cancellation sends exactly one native command',
   );
+  // A crossfade tail keeps reading its loopback stream until native retires its deck.
+  const status = (url: string) =>
+    new Promise<number>((done, fail) => {
+      get(url, (response) => {
+        response.resume();
+        done(response.statusCode ?? 0);
+      }).on('error', fail);
+    });
+  const queuedPath = () =>
+    calls.findLast((call) => call.method === 'audio.queueNext')!.args['path'] as string;
+  await prefetch(event, a, 'high', false);
+  assert.equal(await invoke(event, 'audio.queueNext', args(a, 'tail-a')), true);
+  const outgoing = queuedPath();
+  emitCore('audio:advanced', { token: 'tail-a', session_id: 2, previous_session: 1 });
+  await prefetch(event, b, 'high', false);
+  assert.equal(await invoke(event, 'audio.queueNext', { ...args(b, 'tail-b'), session: 2 }), true);
+  const incoming = queuedPath();
+  emitCore('audio:advanced', { token: 'tail-b', session_id: 3, previous_session: 2 });
+  assert.equal(await status(outgoing), 200, 'advancing must not close the fading track');
+  emitCore('audio:retired', {});
+  assert.equal(await status(outgoing), 404, 'retirement releases the outgoing stream');
+  assert.equal(await status(incoming), 200);
 });

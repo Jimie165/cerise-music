@@ -10,6 +10,7 @@ export const LOCAL_METHODS = [
   'audio.beginLoad',
   'audio.prefetch',
   'audio.queueNext',
+  'audio.setCrossfade',
   'audio.confirmAdvance',
   'audio.online',
   'audio.details',

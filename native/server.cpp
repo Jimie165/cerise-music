@@ -144,6 +144,12 @@ int serve(int argc, char* argv[]) {
                 std::int64_t segmentStart = -1, segmentHeard = 0;
             };
             std::optional<Listen> listen;
+            struct TailListen {
+                Json values;
+                std::int64_t base, heard, position;
+                int sequence;
+            };
+            std::optional<TailListen> tailListen;
             std::uint64_t confirmedAdvance = 0;
             auto seenRevision = Library::historyRevision();
             const auto ms = [](double seconds) {
@@ -198,7 +204,72 @@ int serve(int argc, char* argv[]) {
                 }
                 listen.reset();
             };
+            const auto updateTail = [&](const Json& tail, std::string_view reason) {
+                auto& values = tailListen->values;
+                const auto heard = tail.at("listened_ms").get<std::int64_t>();
+                const auto position = tail.at("position_ms").get<std::int64_t>();
+                values["listened_ms"] = heard - tailListen->base;
+                values["max_position_ms"] =
+                    std::max(values.at("max_position_ms").get<std::int64_t>(), position);
+                values["end_reason"] = reason;
+                values["details"]["end_position_ms"] = position;
+                if (heard > tailListen->heard)
+                    values["details"]["segments"].push_back(
+                        {{"sequence", tailListen->sequence},
+                         {"from_ms", tailListen->position},
+                         {"to_ms", position},
+                         {"output_ms", heard - tailListen->heard}});
+                record("history.updateListen", values);
+            };
+            // `force` settles a tail that must be replaced before it finished on its own.
+            const auto settleTail = [&](bool force = false) {
+                if (!force && Library::historyRevision() != seenRevision)
+                    return;
+                const auto tail = player.retiredSnapshot();
+                if (!tail || (!force && !tail->at("done").get<bool>()))
+                    return;
+                if (tailListen)
+                    updateTail(*tail, tail->at("reason").get<std::string>());
+                tailListen.reset();
+                player.releaseRetired();
+            };
             const auto current = [&] { return listen && listen->session == player.session(); };
+            const auto syncHistory = [&] {
+                // Switching or clearing recording resets the row. Wait for new audio before
+                // beginning another listen, so a paused session cannot create an empty row.
+                if (const auto revision = Library::historyRevision(); revision != seenRevision) {
+                    seenRevision = revision;
+                    const auto settings = record("history.getSettings", {});
+                    const bool enabled = settings.is_object() && settings.at("enabled").get<bool>();
+                    if (tailListen) {
+                        if (!enabled) {
+                            if (const auto tail = player.retiredSnapshot())
+                                updateTail(*tail, "history_off");
+                        }
+                        tailListen.reset();
+                    }
+                    if (current()) {
+                        if (!enabled && !listen->row.is_null()) {
+                            auto values = progress();
+                            values["end_reason"] = "history_off";
+                            record("history.updateListen", values);
+                        }
+                        if (player.advanced()) {
+                            listen.reset();
+                            return;
+                        }
+                        listen->row = nullptr;
+                        listen->begun = false;
+                        listen->heardBase = player.listenedMs();
+                        listen->startMs = listen->maxMs = ms(player.position());
+                        listen->seeks = listen->pauses = 0;
+                        listen->segments = Json::array();
+                        listen->controls = Json::array();
+                        listen->segmentStart = ms(player.position());
+                        listen->segmentHeard = player.listenedMs();
+                    }
+                }
+            };
             while (!stop.stop_requested()) {
                 const auto request = audioQueue.pop(stop);
                 const bool held =
@@ -209,13 +280,23 @@ int serve(int argc, char* argv[]) {
                       request->method == "audio.seek" || request->method == "audio.setOutput"));
                 if (held)
                     player.holdNext();
+                syncHistory();
+                settleTail();
                 if (player.advanced()) {
+                    // advance() replaces the retiring deck, so an unreleased tail closes first.
+                    settleTail(true);
                     if (current()) {
                         listen->maxMs = std::max(listen->maxMs, ms(player.position()));
                         if (!listen->begun && player.listenedMs() > listen->heardBase)
                             beginRow();
                     }
-                    finish("completed");
+                    if (listen && !listen->row.is_null()) {
+                        auto values = progress();
+                        tailListen =
+                            TailListen{std::move(values), listen->heardBase, player.listenedMs(),
+                                       ms(player.position()), listen->segmentSequence};
+                    }
+                    listen.reset();
                     auto expected = player.session();
                     const auto session = ++serial;
                     latest.compare_exchange_strong(expected, session);
@@ -338,6 +419,8 @@ int serve(int argc, char* argv[]) {
                             ++listen->pauses;
                             listen->checkpoint = {};
                         }
+                        syncHistory();
+                        settleTail();
                         reply(*request, result);
                     } catch (const Error& error) {
                         reply(*request, std::unexpected(error));
@@ -346,31 +429,10 @@ int serve(int argc, char* argv[]) {
                     }
                 }
                 const auto outcome = player.tick();
+                syncHistory();
+                settleTail();
                 if (held)
                     player.armNext();
-                // Switching or clearing recording resets the row. Wait for new audio before
-                // beginning another listen, so a paused session cannot create an empty row.
-                if (const auto revision = Library::historyRevision(); revision != seenRevision) {
-                    seenRevision = revision;
-                    const auto settings = record("history.getSettings", {});
-                    const bool enabled = settings.is_object() && settings.at("enabled").get<bool>();
-                    if (current()) {
-                        if (!enabled && !listen->row.is_null()) {
-                            auto values = progress();
-                            values["end_reason"] = "history_off";
-                            record("history.updateListen", values);
-                        }
-                        listen->row = nullptr;
-                        listen->begun = false;
-                        listen->heardBase = player.listenedMs();
-                        listen->startMs = listen->maxMs = ms(player.position());
-                        listen->seeks = listen->pauses = 0;
-                        listen->segments = Json::array();
-                        listen->controls = Json::array();
-                        listen->segmentStart = ms(player.position());
-                        listen->segmentHeard = player.listenedMs();
-                    }
-                }
                 if (current()) {
                     listen->maxMs = std::max(listen->maxMs, ms(player.position()));
                     // A listen exists only once audio has actually reached the output.
@@ -403,6 +465,9 @@ int serve(int argc, char* argv[]) {
                     }
                 }
             }
+            syncHistory();
+            player.endTransition("app_exit");
+            settleTail();
             finish("app_exit");
         } catch (const std::exception& error) {
             write({{"fatal", error.what()}});

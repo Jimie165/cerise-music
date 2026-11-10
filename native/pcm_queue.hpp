@@ -1,0 +1,71 @@
+#pragma once
+#include "audio_decoder.hpp"
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <miniaudio.h>
+namespace cerise {
+// SPSC PCM storage. Only the decoder allocates/reclaims blocks; the callback only borrows them.
+class PcmQueue {
+    static constexpr std::uint64_t blockFrames = 1024,
+                                   slots =
+                                       (AudioDecoder::rate * 14 + blockFrames - 1) / blockFrames;
+    std::array<std::unique_ptr<float[]>, slots> blocks_{};
+    std::atomic<std::uint64_t> read_{0}, written_{0};
+    std::atomic<ma_uint32> budget_{AudioDecoder::rate * 2};
+    std::uint64_t reclaimed_ = 0;
+
+  public:
+    void setBudget(ma_uint32 frames) { budget_.store(frames); }
+    ma_uint32 available() const {
+        const auto consumed = read_.load(std::memory_order_acquire);
+        return static_cast<ma_uint32>(written_.load(std::memory_order_acquire) - consumed);
+    }
+    ma_result acquireRead(ma_uint32* count, void** data) {
+        const auto position = read_.load(std::memory_order_relaxed);
+        *count = std::min(
+            {*count, available(), static_cast<ma_uint32>(blockFrames - position % blockFrames)});
+        *data = *count ? blocks_[(position / blockFrames) % slots].get() +
+                             (position % blockFrames) * AudioDecoder::channels
+                       : nullptr;
+        return MA_SUCCESS;
+    }
+    ma_result commitRead(ma_uint32 count) {
+        read_.fetch_add(count, std::memory_order_release);
+        return MA_SUCCESS;
+    }
+    ma_result acquireWrite(ma_uint32* count, void** data) {
+        const auto consumed = read_.load(std::memory_order_acquire);
+        while (reclaimed_ + blockFrames <= consumed) {
+            blocks_[(reclaimed_ / blockFrames) % slots].reset();
+            reclaimed_ += blockFrames;
+        }
+        const auto position = written_.load(std::memory_order_relaxed);
+        const auto used = position - consumed;
+        const auto budget = budget_.load();
+        *count = std::min({*count, static_cast<ma_uint32>(used < budget ? budget - used : 0),
+                           static_cast<ma_uint32>(blockFrames - position % blockFrames)});
+        *data = nullptr;
+        if (*count) {
+            auto& block = blocks_[(position / blockFrames) % slots];
+            if (!block)
+                block = std::make_unique<float[]>(blockFrames * AudioDecoder::channels);
+            *data = block.get() + (position % blockFrames) * AudioDecoder::channels;
+        }
+        return MA_SUCCESS;
+    }
+    ma_result commitWrite(ma_uint32 count) {
+        written_.fetch_add(count, std::memory_order_release);
+        return MA_SUCCESS;
+    }
+    void reset() {
+        for (auto& block : blocks_)
+            block.reset();
+        read_.store(0);
+        written_.store(0);
+        reclaimed_ = 0;
+    }
+};
+} // namespace cerise

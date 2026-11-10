@@ -11,6 +11,13 @@ import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 
 export function startOnlineAudioPrefetch() {
   let disposed = false;
+  const syncCrossfade = () => {
+    const state = usePlayerStore.getState();
+    return invokeLocal('audio.setCrossfade', {
+      seconds: state.crossfadeEnabled ? state.crossfadeSeconds : 0,
+    });
+  };
+  void syncCrossfade().catch(console.error);
   type Advancement = PlaybackSnapshot & {
     previous_session: number;
     token: string;
@@ -240,6 +247,11 @@ export function startOnlineAudioPrefetch() {
       invalidate();
   });
   const unsubscribePlayer = usePlayerStore.subscribe((state, previous) => {
+    if (
+      state.crossfadeEnabled !== previous.crossfadeEnabled ||
+      state.crossfadeSeconds !== previous.crossfadeSeconds
+    )
+      void syncCrossfade().catch(console.error);
     if (adopting) return;
     if (state.audioLoadingCount === 0 && previous.audioLoadingCount > 0 && pendingAdvance) {
       const event = pendingAdvance;

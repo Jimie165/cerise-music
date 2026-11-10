@@ -12,6 +12,10 @@ import { audioService } from '@/services/audioService';
 interface PlayerState {
   isPlaying: boolean;
   volume: number;
+  crossfadeEnabled: boolean;
+  crossfadeSeconds: number;
+  setCrossfadeEnabled: (enabled: boolean) => void;
+  setCrossfadeSeconds: (seconds: number) => void;
   metadata: SongMetadata | null;
   isAudioLoaded: boolean;
   audioLoadingCount: number;
@@ -70,6 +74,11 @@ export const usePlayerStore = create<PlayerState>()(
     (set, get) => ({
       isPlaying: false,
       volume: 70,
+      crossfadeEnabled: false,
+      crossfadeSeconds: 5,
+      setCrossfadeEnabled: (crossfadeEnabled) => set({ crossfadeEnabled }),
+      setCrossfadeSeconds: (seconds) =>
+        set({ crossfadeSeconds: Math.min(12, Math.max(1, Math.round(seconds))) }),
       metadata: null,
       isAudioLoaded: false,
       audioLoadingCount: 0,
@@ -256,6 +265,8 @@ export const usePlayerStore = create<PlayerState>()(
       name: 'player-store',
       partialize: (state) => ({
         volume: state.volume,
+        crossfadeEnabled: state.crossfadeEnabled,
+        crossfadeSeconds: state.crossfadeSeconds,
         isShuffling: state.isShuffling,
         repeatMode: state.repeatMode,
         skipUnavailableAudio: state.skipUnavailableAudio,

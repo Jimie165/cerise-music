@@ -6,17 +6,12 @@
 #include <format>
 namespace cerise {
 namespace {
-constexpr ma_uint32 rate = AudioDecoder::rate, channels = AudioDecoder::channels,
-                    capacity = rate * 2;
+constexpr ma_uint32 rate = AudioDecoder::rate, channels = AudioDecoder::channels;
 void maChecked(ma_result result) {
     if (result != MA_SUCCESS)
         throw Error("OUTPUT_UNAVAILABLE", ma_result_description(result));
 }
 } // namespace
-Player::Buffer::Buffer() {
-    maChecked(ma_pcm_rb_init(ma_format_f32, channels, capacity, nullptr, nullptr, &ring));
-}
-Player::Buffer::~Buffer() { ma_pcm_rb_uninit(&ring); }
 Player::Player(Emit emit, bool nullOutput)
     : emit_(std::move(emit)), nullOutput_(nullOutput), pulse_(rate) {
     const ma_backend backend = ma_backend_null;
@@ -45,6 +40,8 @@ Player::~Player() {
     if (next_)
         stopDeck(*next_);
     stopDeck(*current_);
+    if (retiring_)
+        stopDeck(*retiring_);
     if (deviceReady_)
         ma_device_uninit(&device_);
     if (monoRingReady_)
@@ -69,49 +66,142 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
     } const epoch(player.callbackEpoch_);
     if (!player.playing_.load())
         return;
-    auto* deck = player.audible_.load();
+    auto* deck = player.fading_.load();
+    if (!deck)
+        deck = player.audible_.load();
     ma_uint32 copied = 0;
     const bool reactive = player.reactive_.load(std::memory_order_relaxed);
     while (copied < frameCount) {
         auto& buffer = *deck->active_.load();
+        const bool fading = player.fading_.load() == deck;
+        auto* following = fading ? player.audible_.load() : player.queued_.load();
+        const auto buffered = buffer.ring.available();
+        const auto end = deck->endFrame.load();
+        const auto head = buffer.sourceStart + buffer.frames.load();
+        const auto remaining = end > head ? end - head : 0;
+        const auto requested = player.transitionFrames_.load();
+        auto fade = std::min<std::uint64_t>(requested, end / 2);
+        if (following) {
+            const auto nextEnd = following->endFrame.load();
+            if (nextEnd)
+                fade = std::min(fade, nextEnd / 2);
+        }
+        if (!fading && following && fade && end && !deck->failed_.load() &&
+            !following->failed_.load()) {
+            const auto ready = following->active_.load()->ring.available();
+            const auto preroll = std::min<std::uint64_t>(remaining, rate / 2);
+            if (!deck->fadeTotal && remaining && remaining <= fade && ready >= preroll &&
+                buffered) {
+                deck->fadeTotal = static_cast<ma_uint32>(remaining);
+                deck->fadeRequested = requested;
+                player.queued_.store(nullptr);
+                player.fading_.store(deck);
+                player.audible_.store(following);
+            }
+        }
         ma_uint32 available = frameCount - copied;
+        if (following && !deck->fadeTotal && end && fade && remaining > fade)
+            available = std::min(available, static_cast<ma_uint32>(remaining - fade));
+        const bool mixing = following && deck->fadeTotal;
+        if (mixing)
+            available = std::min(available, deck->fadeTotal - deck->fadeDone);
+        ma_uint32 oldCount = available, newCount = mixing ? available : 0;
         void* source = nullptr;
-        if (ma_pcm_rb_acquire_read(&buffer.ring, &available, &source) != MA_SUCCESS ||
-            available == 0) {
-            if (!deck->eof_.load() || deck->failed_.load())
-                break;
-            if (ma_pcm_rb_available_read(&buffer.ring) != 0)
+        void* nextSource = nullptr;
+        buffer.ring.acquireRead(&oldCount, &source);
+        if (mixing)
+            following->active_.load()->ring.acquireRead(&newCount, &nextSource);
+        if (!oldCount && (deck->eof_.load() || deck->failed_.load())) {
+            // EOF is authoritative: a short/truncated source must never hold a transition open.
+            if (buffer.ring.available())
                 continue;
-            auto* following = player.queued_.exchange(nullptr);
+            if (mixing) {
+                following->recoveryGain = deck->fadeInGain;
+                player.fading_.store(nullptr);
+            } else if (deck->failed_.load()) {
+                // A failed deck stays current so tick() reports the error instead of skipping.
+                break;
+            } else
+                following = player.queued_.exchange(nullptr);
             if (!following)
                 break;
             deck = following;
             player.audible_.store(deck);
             continue;
         }
+        if (!oldCount && !newCount)
+            break;
+        available =
+            oldCount && newCount ? std::min(oldCount, newCount) : std::max(oldCount, newCount);
         const auto* input = static_cast<const float*>(source);
+        const auto* nextInput = static_cast<const float*>(nextSource);
         const auto volume = player.volume_.load(std::memory_order_relaxed);
         // Pre-volume mono for the pulse analysis; frames that do not fit are dropped.
         ma_uint32 monoCount = reactive ? available : 0;
         void* monoTarget = nullptr;
-        if (monoCount != 0 &&
+        if (monoCount &&
             ma_pcm_rb_acquire_write(&player.monoRing_, &monoCount, &monoTarget) != MA_SUCCESS)
             monoCount = 0;
         auto* mono = static_cast<float*>(monoTarget);
+        const auto approach = [](float value, float target) {
+            constexpr float step = 1.0F / (rate * 0.01F);
+            return value + std::clamp(target - value, -step, step);
+        };
         for (ma_uint32 i = 0; i < available; ++i) {
+            float outgoing = 1, incoming = 0;
+            if (mixing) {
+                const double angle = 1.5707963267948966 * (deck->fadeDone + (newCount ? i : 0)) /
+                                     std::max(1U, deck->fadeTotal - 1);
+                const float outTarget = !oldCount   ? 0
+                                        : !newCount ? 1
+                                                    : static_cast<float>(std::cos(angle));
+                const float inTarget = !newCount   ? 0
+                                       : !oldCount ? 1
+                                                   : static_cast<float>(std::sin(angle));
+                deck->fadeOutGain = approach(deck->fadeOutGain, outTarget);
+                deck->fadeInGain = approach(deck->fadeInGain, inTarget);
+                outgoing = deck->fadeOutGain;
+                incoming = deck->fadeInGain;
+            } else {
+                deck->recoveryGain = approach(deck->recoveryGain, 1);
+                outgoing = deck->recoveryGain;
+            }
+            const auto left = (oldCount ? input[i * channels] * outgoing : 0) +
+                              (newCount ? nextInput[i * channels] * incoming : 0);
+            const auto right = (oldCount ? input[i * channels + 1] * outgoing : 0) +
+                               (newCount ? nextInput[i * channels + 1] * incoming : 0);
             if (i < monoCount)
-                mono[i] = (input[i * channels] + input[i * channels + 1]) * 0.5F;
-            samples[(copied + i) * channels] = input[i * channels] * volume;
-            samples[(copied + i) * channels + 1] = input[i * channels + 1] * volume;
+                mono[i] = (left + right) * 0.5F;
+            const auto tag =
+                newCount ? OutputTag{following, following->active_.load(),
+                                     oldCount ? deck : nullptr, oldCount ? &buffer : nullptr}
+                         : OutputTag{deck, &buffer};
+            player.outputFrame(samples + (copied + i) * channels, left * volume, right * volume,
+                               tag);
         }
-        if (monoCount != 0)
+        if (monoCount)
             ma_pcm_rb_commit_write(&player.monoRing_, monoCount);
-        if (ma_pcm_rb_commit_read(&buffer.ring, available) != MA_SUCCESS)
-            break;
-        buffer.frames.fetch_add(available, std::memory_order_relaxed);
-        deck->listened_.fetch_add(available, std::memory_order_relaxed);
+        if (oldCount) {
+            buffer.ring.commitRead(available);
+            buffer.frames.fetch_add(available, std::memory_order_relaxed);
+        }
+        if (newCount) {
+            following->active_.load()->ring.commitRead(available);
+            following->active_.load()->frames.fetch_add(available);
+        }
         copied += available;
+        // Hold the envelope while the incoming track buffers; never mute the available track.
+        if (mixing && newCount) {
+            deck->fadeDone += available;
+            if (deck->fadeDone == deck->fadeTotal) {
+                following->recoveryGain = deck->fadeInGain;
+                player.fading_.store(nullptr);
+                deck = following;
+            }
+        }
     }
+    for (ma_uint32 i = copied; i < frameCount; ++i)
+        player.outputFrame(samples + i * channels, 0, 0);
     if (player.captureReady_) {
         ma_uint32 offset = 0;
         while (offset < frameCount) {
@@ -126,6 +216,41 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
             offset += count;
         }
     }
+}
+void Player::setCrossfade(double seconds) {
+    if (!std::isfinite(seconds) || seconds < 0 || seconds > 12)
+        throw Error("INVALID_INPUT", "Crossfade must be between 0 and 12 seconds");
+    transitionFrames_.store(static_cast<ma_uint32>(seconds * rate));
+    const auto budget = static_cast<ma_uint32>(std::max(2.0, seconds + 1) * rate);
+    for (auto* deck : {current_.get(), next_.get()})
+        if (deck)
+            for (auto& buffer : deck->buffers_)
+                buffer.ring.setBudget(budget);
+}
+void Player::resetOutput() {
+    limiter_.reset([](OutputTag tag) {
+        tag.current->pendingFrames.fetch_sub(1);
+        if (tag.tail)
+            tag.tail->pendingFrames.fetch_sub(1);
+    });
+}
+void Player::outputFrame(float* output, float left, float right, OutputTag tag) noexcept {
+    if (tag.current)
+        tag.current->pendingFrames.fetch_add(1);
+    if (tag.tail)
+        tag.tail->pendingFrames.fetch_add(1);
+    const auto frame = limiter_.process({left, right, tag});
+    output[0] = frame.left;
+    output[1] = frame.right;
+    const auto account = [](Deck* deck, Buffer* buffer) {
+        if (!deck)
+            return;
+        deck->listened_.fetch_add(1);
+        buffer->outputFrames.fetch_add(1);
+        deck->pendingFrames.fetch_sub(1);
+    };
+    account(frame.tag.current, frame.tag.currentBuffer);
+    account(frame.tag.tail, frame.tag.tailBuffer);
 }
 Json Player::outputs() {
     ma_device_info* infos = nullptr;
@@ -193,6 +318,7 @@ void Player::stopDeck(Deck& deck) {
 void Player::cancelNext() {
     queued_.store(nullptr);
     waitForCallback();
+    current_->fadeTotal = current_->fadeDone = 0;
     // An already audible deck must be adopted before it can be retired.
     if (next_ && audible_.load() != next_.get()) {
         emit_("audio:next-cleared", {{"token", next_->args.at("token")}});
@@ -200,14 +326,17 @@ void Player::cancelNext() {
         next_.reset();
     }
 }
-void Player::stopDecoder() {
+void Player::stopDecoder(std::string_view tailReason, bool clearNext) {
     playing_.store(false);
+    endTransition(tailReason);
     // With playing_ cleared and no callback in flight, the callback leaves the SPSC buffers
     // alone, so they can be reset without stopping the device.
     waitForCallback();
-    cancelNext();
+    resetOutput();
+    if (clearNext)
+        cancelNext();
     stopDeck(*current_);
-    ma_pcm_rb_reset(&current_->active_.load()->ring);
+    current_->active_.load()->ring.reset();
     current_->eof_.store(false);
     current_->failed_.store(false);
     current_->failure_.clear();
@@ -251,11 +380,22 @@ void Player::seekDecoder(double position, Deck& deck) {
     deck.failed_.store(false);
     deck.failure_.clear();
     auto& next = deck.active_.load() == &deck.buffers_[0] ? deck.buffers_[1] : deck.buffers_[0];
-    ma_pcm_rb_reset(&next.ring);
+    const bool current = &deck == current_.get();
+    const bool resume = current ? playing_.exchange(false) : false;
+    if (current) {
+        waitForCallback();
+        resetOutput();
+    }
+    next.ring.reset();
     next.frames.store(0);
+    next.outputFrames.store(0);
+    if (current)
+        playing_.store(resume);
     try {
         if (alreadyReading || position > 0)
             deck.decoder_->seek(position);
+        next.sourceStart = static_cast<std::uint64_t>(std::llround(position * rate));
+        deck.endFrame.store(deck.decoder_->endFrame().value_or(0));
         deck.reader_ = std::jthread(
             [&deck, &next, initial = std::move(deck.preparedPcm_)](std::stop_token stop) {
                 // Locking before notifying keeps a waiter from missing progress between its check
@@ -268,11 +408,13 @@ void Player::seekDecoder(double position, Deck& deck) {
                 };
                 try {
                     bool first = true;
+                    std::uint64_t written = next.sourceStart;
                     while (!stop.stop_requested()) {
                         auto samples = first && !initial.empty() ? std::span<const float>(initial)
                                                                  : deck.decoder_->read();
                         first = false;
                         if (samples.empty()) {
+                            deck.endFrame.store(written);
                             deck.eof_.store(true);
                             signal();
                             return;
@@ -280,7 +422,7 @@ void Player::seekDecoder(double position, Deck& deck) {
                         while (!samples.empty() && !stop.stop_requested()) {
                             ma_uint32 count = static_cast<ma_uint32>(samples.size() / channels);
                             void* destination = nullptr;
-                            maChecked(ma_pcm_rb_acquire_write(&next.ring, &count, &destination));
+                            maChecked(next.ring.acquireWrite(&count, &destination));
                             if (count == 0) {
                                 // The callback frees space without signalling, so poll; a stop
                                 // request still wakes this wait at once.
@@ -291,7 +433,8 @@ void Player::seekDecoder(double position, Deck& deck) {
                             }
                             const auto copied = static_cast<std::size_t>(count) * channels;
                             std::memcpy(destination, samples.data(), copied * sizeof(float));
-                            maChecked(ma_pcm_rb_commit_write(&next.ring, count));
+                            maChecked(next.ring.commitWrite(count));
+                            written += count;
                             samples = samples.subspan(copied);
                             signal();
                         }
@@ -307,8 +450,7 @@ void Player::seekDecoder(double position, Deck& deck) {
         // Keep serving old PCM until at least one output period of the target is ready.
         std::unique_lock lock(deck.progressMutex_);
         if (!deck.progress_.wait_for(lock, std::chrono::seconds(10), [&] {
-                return ma_pcm_rb_available_read(&next.ring) >=
-                           device_.playback.internalPeriodSizeInFrames ||
+                return next.ring.available() >= device_.playback.internalPeriodSizeInFrames ||
                        deck.eof_.load() || deck.failed_.load();
             }))
             throw Error("DECODE", "Timed out waiting for decoded audio");
@@ -320,8 +462,18 @@ void Player::seekDecoder(double position, Deck& deck) {
             stopDeck(deck);
         throw;
     }
+    deck.fadeTotal = deck.fadeDone = 0;
+    deck.fadeOutGain = deck.recoveryGain = 1;
+    deck.fadeInGain = 0;
+    const bool restore = current ? playing_.exchange(false) : false;
+    if (current) {
+        waitForCallback();
+        resetOutput();
+    }
     deck.start_ = position;
     deck.active_.store(&next);
+    if (current)
+        playing_.store(restore);
     // A callback that borrowed the old buffer must finish before the next seek reuses it.
     waitForCallback();
     if (&deck != current_.get())
@@ -329,10 +481,43 @@ void Player::seekDecoder(double position, Deck& deck) {
     ma_pcm_rb_seek_read(&monoRing_, ma_pcm_rb_available_read(&monoRing_));
     pulse_.reset();
 }
+std::optional<Json> Player::retiredSnapshot() const {
+    if (!retiring_)
+        return std::nullopt;
+    const bool done = fading_.load() != retiring_.get() && retiring_->pendingFrames.load() == 0;
+
+    return Json{
+        {"done", done},
+        {"position_ms",
+         static_cast<std::int64_t>(
+             (retiring_->start_ +
+              static_cast<double>(retiring_->active_.load()->outputFrames.load()) / rate) *
+             1000)},
+        {"listened_ms", static_cast<std::int64_t>(retiring_->listened_.load() * 1000 / rate)},
+        {"reason", retiredReason_}};
+}
+void Player::releaseRetired() {
+    waitForCallback();
+    if (fading_.load() == retiring_.get() || retiring_->pendingFrames.load()) {
+        // Early release: the callback and the limiter's delay line must stop referencing it.
+        const bool resume = playing_.exchange(false);
+        waitForCallback();
+        if (fading_.load() == retiring_.get())
+            fading_.store(nullptr);
+        resetOutput();
+        playing_.store(resume);
+    }
+    stopDeck(*retiring_);
+    retiring_.reset();
+    // The outgoing source (e.g. an online loopback stream) may be closed only from here on.
+    emit_("audio:retired", Json::object());
+}
 Json Player::advance(std::uint64_t session) {
     const auto previous = session_;
     waitForCallback();
-    stopDeck(*current_);
+    retiredReason_ = "completed";
+    // Always hand the outgoing deck to the same retirement path, even if its delay drained.
+    retiring_ = std::move(current_);
     current_ = std::move(next_);
     session_ = session;
     const auto& args = current_->args;
@@ -348,6 +533,9 @@ Json Player::advance(std::uint64_t session) {
         }
     }
     auto result = snapshot();
+    result["transition"] = {
+        {"requested_seconds", retiring_ ? static_cast<double>(retiring_->fadeRequested) / rate : 0},
+        {"seconds", retiring_ ? static_cast<double>(retiring_->fadeTotal) / rate : 0}};
     result["metadata"] = args.value("metadata", Json{});
     result["previous_session"] = previous;
     result["token"] = args.at("token");
@@ -364,11 +552,12 @@ Json Player::snapshot() {
                 {"quality", quality_.empty() ? Json{} : Json(quality_)},
                 {"volume", volume_.load()},
                 {"buffering", playing_.load() && !current_->eof_.load() &&
-                                  ma_pcm_rb_available_read(&current_->active_.load()->ring) == 0},
+                                  current_->active_.load()->ring.available() == 0},
                 {"output_unavailable", unavailable_.load()}};
 }
 double Player::position() const {
-    return current_->start_ + static_cast<double>(current_->active_.load()->frames.load()) / rate;
+    return current_->start_ +
+           static_cast<double>(current_->active_.load()->outputFrames.load()) / rate;
 }
 std::int64_t Player::listenedMs() const {
     return static_cast<std::int64_t>(current_->listened_.load() * 1000 / rate);
@@ -400,7 +589,8 @@ std::optional<Player::Outcome> Player::tick() {
         emit_("audio:state-changed", snapshot());
     }
     if (!next_ && playing_.load() && current_->eof_.load(std::memory_order_acquire) &&
-        ma_pcm_rb_available_read(&current_->active_.load()->ring) == 0) {
+        current_->active_.load()->ring.available() == 0 && limiter_.pending() == 0 &&
+        current_->pendingFrames.load() == 0) {
         playing_.store(false);
         state_ = "ended";
         emit_("audio:state-changed", snapshot());
@@ -455,6 +645,10 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
     if (method == "audio.confirmAdvance")
         return state_ != "idle" && args.at("session").get<std::uint64_t>() == session_ &&
                current_->args.contains("token") && current_->args.at("token") == args.at("token");
+    if (method == "audio.setCrossfade") {
+        setCrossfade(args.at("seconds").get<double>());
+        return nullptr;
+    }
     if (method == "audio.queueNext") {
         if (state_ == "ended" || args.at("session").get<std::uint64_t>() != session_)
             return false;
@@ -468,8 +662,11 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         if (!ready)
             return false;
         auto deck = std::make_unique<Deck>();
+        for (auto& buffer : deck->buffers_)
+            buffer.ring.setBudget(std::max(rate * 2, transitionFrames_.load() + rate));
         deck->decoder_ = std::move(ready->decoder);
         deck->preparedPcm_ = std::move(ready->pcm);
+
         deck->args = args;
         seekDecoder(0, *deck);
         next_ = std::move(deck);
@@ -555,7 +752,7 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
     }
     if (method == "audio.stop") {
         prepared_.cancel();
-        stopDecoder();
+        stopDecoder("stop");
         // Release the output while nothing is loaded; the next load starts it again.
         if (deviceReady_)
             ma_device_stop(&device_);
@@ -566,6 +763,7 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         duration_ = 0;
         current_->start_ = 0;
         current_->active_.load()->frames.store(0);
+        current_->active_.load()->outputFrames.store(0);
         state_ = "idle";
         emit_("audio:state-changed", snapshot());
         return snapshot();
@@ -578,7 +776,8 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             localFile(file);
             input = utf8(file);
         }
-        stopDecoder();
+        const bool reload = loadSession == session_ && args.value("identity", input) == path_;
+        stopDecoder("completed", !reload);
         // Reloading the same session (quality switch) continues the same listen.
         if (loadSession != session_)
             current_->listened_.store(0);
@@ -598,7 +797,7 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         }
         try {
             startDecoder(args.value("position", 0.0));
-            if (ma_pcm_rb_available_read(&current_->active_.load()->ring) == 0)
+            if (current_->active_.load()->ring.available() == 0)
                 throw Error("DECODE", "Audio decoder produced no samples");
         } catch (...) {
             stopDecoder();
@@ -643,6 +842,7 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             playing_.store(true);
             state_ = "playing";
         } else if (method == "audio.seek") {
+            endTransition();
             const bool resume = playing_.load();
             const auto target = duration_ > 0 ? std::min(seekPosition, duration_) : seekPosition;
             if (current_->decoder_)

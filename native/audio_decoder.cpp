@@ -101,6 +101,17 @@ AudioDecoder::AudioDecoder(const std::string& input, std::stop_token preparation
 AudioDecoder::~AudioDecoder() = default;
 void AudioDecoder::finishPreparation() { state_->preparation = {}; }
 void AudioDecoder::interrupt(bool enabled) { state_->interrupted.store(enabled); }
+std::optional<std::uint64_t> AudioDecoder::endFrame() const {
+    const auto& s = *state_;
+    const auto* descriptor = avcodec_descriptor_get(s.codec->codec_id);
+    const bool pcm = descriptor && std::string_view(descriptor->name).starts_with("pcm_") &&
+                     std::string_view(s.format->iformat->name) == "wav";
+    if (s.codec->sample_rate != rate || s.stream->duration <= 0 ||
+        (!pcm && s.codec->codec_id != AV_CODEC_ID_FLAC))
+        return std::nullopt;
+    return static_cast<std::uint64_t>(
+        av_rescale_q(s.stream->duration, s.stream->time_base, AVRational{1, rate}));
+}
 void AudioDecoder::seek(double seconds) {
     auto& s = *state_;
     const auto origin = s.stream->start_time == AV_NOPTS_VALUE ? 0 : s.stream->start_time;

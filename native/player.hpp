@@ -1,6 +1,8 @@
 #pragma once
 #include "audio_decoder.hpp"
 #include "common.hpp"
+#include "output_limiter.hpp"
+#include "pcm_queue.hpp"
 #include "prepared_audio.hpp"
 #include "pulse_analysis.hpp"
 #include "system_media.hpp"
@@ -13,10 +15,10 @@
 namespace cerise {
 class Player {
     struct Buffer {
-        ma_pcm_rb ring{};
+        PcmQueue ring;
         std::atomic<std::uint64_t> frames{0};
-        Buffer();
-        ~Buffer();
+        std::atomic<std::uint64_t> outputFrames{0};
+        std::uint64_t sourceStart = 0;
     };
 
     struct Deck {
@@ -29,14 +31,17 @@ class Player {
         std::condition_variable_any progress_;
         std::atomic_bool eof_{false}, failed_{false};
         // Output frames in this session, including playback across seeks.
-        std::atomic<std::uint64_t> listened_{0};
+        std::atomic<std::uint64_t> listened_{0}, endFrame{0};
+        std::atomic<unsigned> pendingFrames{0};
         std::string failure_;
+        ma_uint32 fadeTotal = 0, fadeDone = 0, fadeRequested = 0;
+        float fadeOutGain = 1, fadeInGain = 0, recoveryGain = 1;
         double start_ = 0;
         Json args = Json::object();
         std::jthread reader_;
     };
-    std::unique_ptr<Deck> current_ = std::make_unique<Deck>(), next_;
-    std::atomic<Deck*> audible_{current_.get()}, queued_{nullptr};
+    std::unique_ptr<Deck> current_ = std::make_unique<Deck>(), next_, retiring_;
+    std::atomic<Deck*> audible_{current_.get()}, queued_{nullptr}, fading_{nullptr};
     void cancelNext();
     void stopDeck(Deck& deck);
     std::atomic<std::uint64_t> callbackEpoch_{0};
@@ -51,6 +56,21 @@ class Player {
     bool captureReady_ = false;
     bool outputErrorReported_ = false;
     PreparedAudio prepared_;
+    std::string retiredReason_ = "completed";
+    struct OutputTag {
+        Deck* current;
+        Buffer* currentBuffer;
+        Deck* tail;
+        Buffer* tailBuffer;
+        OutputTag(Deck* c = nullptr, Buffer* b = nullptr, Deck* t = nullptr,
+                  Buffer* tb = nullptr) noexcept
+            : current(c), currentBuffer(b), tail(t), tailBuffer(tb) {}
+    };
+    OutputLimiter<OutputTag> limiter_;
+    std::atomic<ma_uint32> transitionFrames_{0};
+    void setCrossfade(double seconds);
+    void resetOutput();
+    void outputFrame(float* output, float left, float right, OutputTag tag = {}) noexcept;
     std::unique_ptr<SystemMedia> systemMedia_;
     std::atomic_bool playing_{false}, unavailable_{false};
     std::atomic<float> volume_{1};
@@ -66,7 +86,7 @@ class Player {
     std::vector<float> pulseReports_;
     static void callback(ma_device* device, void* output, const void* input,
                          ma_uint32 frames) noexcept;
-    void stopDecoder();
+    void stopDecoder(std::string_view tailReason = "completed", bool clearNext = true);
     void createDevice();
     void startDecoder(double position);
     void seekDecoder(double position, Deck& deck);
@@ -95,6 +115,18 @@ class Player {
             queued_.store(next_.get());
     }
     bool advanced() const { return audible_.load() != current_.get(); }
+    void endTransition(std::string_view reason = "completed") {
+        const bool resume = playing_.exchange(false);
+        waitForCallback();
+        if (fading_.load())
+            retiredReason_ = reason;
+        fading_.store(nullptr);
+        if (reason == "app_exit")
+            resetOutput();
+        playing_.store(resume);
+    }
+    std::optional<Json> retiredSnapshot() const;
+    void releaseRetired();
     Json advance(std::uint64_t session);
     Json snapshot();
     std::optional<Outcome> tick();

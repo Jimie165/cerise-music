@@ -95,3 +95,8 @@ if(MSVC)
   set_property(TARGET cerise-core PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 cerise_configure_target(cerise-core)
+
+add_executable(cerise-audio-tests audio_pipeline.test.cpp)
+target_include_directories(cerise-audio-tests SYSTEM PRIVATE "${CERISE_DEPS}")
+cerise_configure_target(cerise-audio-tests)
+set_property(TARGET cerise-audio-tests PROPERTY CXX_SCAN_FOR_MODULES OFF)

@@ -147,7 +147,8 @@ export class LocalCore {
           if (
             method === 'audio.setVolume' ||
             method === 'audio.setOutput' ||
-            method === 'audio.setReactive'
+            method === 'audio.setReactive' ||
+            method === 'audio.setCrossfade'
           )
             this.audioSettings.set(method, { ...args });
           resolve(value);
