@@ -123,7 +123,7 @@ function KaraokeTextBase({
                 {
                   '--kfe': fillEdgeWidth,
                   '--kfem': fillEdgeMaskAlpha,
-                  '--kgb': `${Math.min(0.3, glowToneAmount * 0.3)}em`,
+                  '--kgb': `${Math.min(0.3, glowToneAmount * (wordFloat ? 0.55 : 0.3))}em`,
                 } as React.CSSProperties
               }
             >

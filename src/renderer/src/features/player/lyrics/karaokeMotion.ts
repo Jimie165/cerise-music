@@ -28,6 +28,7 @@ export type KaraokeCharRuntime = {
   wordLiftAttackMs: number;
   charDelayMs: number;
   motionAmount: number;
+  wordMotionAmount: number;
 };
 
 export type WordMotionWindow = {
@@ -41,6 +42,7 @@ const wordFillLiftDelayMs = 100;
 export const regularLiftMinDurationMs = 1000;
 const longToneThresholdMs = 1000;
 export const syllableLiftEm = 0.078;
+const wordEmphasisLiftEm = 0.03;
 export const restingCharTransform = 'translateY(0em)';
 export const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const smoothstep = (value: number) => {
@@ -137,6 +139,7 @@ export function prepareKaraokeCharRuntime(
   const charDelayMs = wordFloat
     ? getWordEmphasisDelayMs(emphasisDurationMs, charCount, charIndex)
     : (emphasisDurationMs / 2.5 / charCount) * charIndex;
+  const motionAmount = Math.min(1.2, getDurationEmphasisAmount(emphasisDurationMs, 2000) * 0.6);
 
   return {
     item: charItem,
@@ -159,7 +162,10 @@ export function prepareKaraokeCharRuntime(
       (wordFloat ? wordFillLiftDelayMs : 0) + (motionDurationMs / 2.5 / charCount) * charIndex,
     wordLiftAttackMs: getWordLiftAttackMs(motionDurationMs, charCount, emphasisDurationMs),
     charDelayMs,
-    motionAmount: Math.min(1.2, getDurationEmphasisAmount(emphasisDurationMs, 2000) * 0.6),
+    motionAmount,
+    // 同样时长下，字母越少的词每个字母鼓得越大。
+    wordMotionAmount:
+      charCount > 1 ? motionAmount * Math.min(1.3, Math.sqrt(5 / charCount)) : motionAmount,
   };
 }
 
@@ -185,8 +191,8 @@ export function getKaraokeCharStyle(
     wordLiftDelayMs,
     wordLiftAttackMs,
     charDelayMs,
-    motionAmount,
   } = runtime;
+  const motionAmount = emphasisOnly ? runtime.wordMotionAmount : runtime.motionAmount;
   const { time_ms, durationMs } = charItem;
   const elapsedMs = timeMs - time_ms;
   const hasStarted = elapsedMs > 0;
@@ -211,16 +217,18 @@ export function getKaraokeCharStyle(
   const translateX = -emphasisPulse * 0.03 * motionAmount * centerOffset;
   // Sustained words distribute the same lift across their glyphs. Moving the
   // container as well would double the lift and hide the travelling wave.
-  const translateY = emphasisOnly
-    ? charCount > 1
-      ? -syllableLiftEm *
-        Math.sin(
-          (clamp01((timeMs - motionStartMs - wordLiftDelayMs) / wordLiftAttackMs) * Math.PI) / 2,
-        )
-      : 0
-    : regularLift * -syllableLiftEm;
   const scaleAmount = emphasisOnly ? Math.min(0.16, 0.175 * motionAmount) : 0.1 * motionAmount;
   const scale = 1 + emphasisPulse * scaleAmount;
+  // 单词模式的长音字母随强调再抬高一点，并跟着缩放一起落回。
+  const translateY = emphasisOnly
+    ? (charCount > 1
+        ? -syllableLiftEm *
+          Math.sin(
+            (clamp01((timeMs - motionStartMs - wordLiftDelayMs) / wordLiftAttackMs) * Math.PI) / 2,
+          )
+        : 0) -
+      emphasisPulse * wordEmphasisLiftEm * (scaleAmount / 0.16)
+    : regularLift * -syllableLiftEm;
 
   output.transform = isLongTone
     ? `translate3d(${translateX.toFixed(4)}em, ${translateY.toFixed(4)}em, 0) scale(${scale.toFixed(4)})`
