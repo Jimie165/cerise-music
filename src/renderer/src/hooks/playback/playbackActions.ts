@@ -151,21 +151,6 @@ async function resumePlayback() {
   }
 }
 
-async function restartCurrent(song: SongMetadata) {
-  const path = song.path;
-  if (!path) return;
-  await runPlaybackTransition(async (transitionId) => {
-    usePlayerStore.setState({ pendingQueuePlayback: null });
-    try {
-      const snapshot = await loadAudio(path, song, 'select');
-      if (isActiveTransition(transitionId))
-        usePlayerStore.getState().setPlaybackSnapshot(snapshot, song);
-    } catch (error) {
-      if (isActiveTransition(transitionId)) await handlePlaybackFailure(error, song);
-    }
-  });
-}
-
 function toggleShuffle() {
   const enable = !usePlayerStore.getState().isShuffling;
   usePlayerStore.getState().toggleShuffle();
@@ -527,7 +512,6 @@ export const playbackActions = {
   setVolume,
   pausePlayback,
   resumePlayback,
-  restartCurrent,
   togglePlayback,
   toggleShuffle,
 };

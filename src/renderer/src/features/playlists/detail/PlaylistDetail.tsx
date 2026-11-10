@@ -282,77 +282,6 @@ export default function PlaylistDetail({
     isLibraryItem: true,
   });
 
-  const handlePlaySong = async (
-    song: SongMetadata,
-    index: number,
-    options?: { restartIfCurrent?: boolean },
-  ) => {
-    await playSong({
-      song,
-      index,
-      playlist: filteredSongs,
-      options: {
-        ...options,
-        buildRecentItem: buildRecentForSong,
-      },
-      context: {
-        type: 'playlist_detail',
-        name: displayName,
-        id: id.toString(),
-      },
-    });
-  };
-
-  const handlePlayAll = async () => {
-    if (songs.length > 0) {
-      await playList({
-        songs,
-        startIndex: 0,
-        options: {
-          restartIfCurrent: true,
-          recentItem: playlistRecentItem(id, displayName, coverPath, songs),
-        },
-        context: {
-          type: 'playlist_detail',
-          name: displayName,
-          id: id.toString(),
-        },
-      });
-      // Track playlist play time
-      if (id !== 'favorites' && typeof id === 'number') {
-        void libraryService
-          .markPlaylistAsPlayed(id)
-          .then(triggerPlaylistUpdate)
-          .catch(console.error);
-      }
-    }
-  };
-
-  const handleShuffle = async () => {
-    if (songs.length > 0) {
-      await shufflePlay({
-        songs,
-        options: {
-          recentItem: playlistRecentItem(id, displayName, coverPath, songs),
-        },
-        context: {
-          type: 'playlist_detail',
-          name: displayName,
-          id: id.toString(),
-        },
-      });
-
-      // Track playlist play time
-      if (id !== 'favorites' && typeof id === 'number') {
-        void libraryService
-          .markPlaylistAsPlayed(id)
-          .then(triggerPlaylistUpdate)
-          .catch(console.error);
-      }
-    }
-  };
-
-  // Modification Actions
   // Modification Actions
   const handleReorder = async (newOrder: SongMetadata[]) => {
     const previousSongs = songs;
@@ -419,7 +348,6 @@ export default function PlaylistDetail({
     return sortSongs(listToProcess, sortKey, sortOrder);
   }, [songs, sortKey, sortOrder, isFavorites, favoriteSet, favoritesLoaded]);
 
-  // eslint-disable-next-line react-hooks/preserve-manual-memoization -- 保持既有手动 useMemo 依赖边界，避免改变列表过滤的引用稳定性
   const filteredSongs = useMemo(() => {
     if (!searchQuery) return sortedSongs;
     const query = searchQuery.toLowerCase();
@@ -437,6 +365,76 @@ export default function PlaylistDetail({
   const displayDesc = isFavorites ? undefined : playlistInfo?.description;
   const artworkBackgroundEnabled = useThemeStore((state) => state.artworkBackgroundEnabled);
   const coverPath = isFavorites ? undefined : playlistInfo?.cover_path;
+
+  const handlePlaySong = async (
+    song: SongMetadata,
+    index: number,
+    options?: { restartIfCurrent?: boolean },
+  ) => {
+    await playSong({
+      song,
+      index,
+      playlist: filteredSongs,
+      options: {
+        ...options,
+        buildRecentItem: buildRecentForSong,
+      },
+      context: {
+        type: 'playlist_detail',
+        name: displayName,
+        id: id.toString(),
+      },
+    });
+  };
+
+  const handlePlayAll = async () => {
+    if (filteredSongs.length > 0) {
+      await playList({
+        songs: filteredSongs,
+        startIndex: 0,
+        options: {
+          restartIfCurrent: true,
+          recentItem: playlistRecentItem(id, displayName, coverPath, sortedSongs),
+        },
+        context: {
+          type: 'playlist_detail',
+          name: displayName,
+          id: id.toString(),
+        },
+      });
+      // Track playlist play time
+      if (id !== 'favorites' && typeof id === 'number') {
+        void libraryService
+          .markPlaylistAsPlayed(id)
+          .then(triggerPlaylistUpdate)
+          .catch(console.error);
+      }
+    }
+  };
+
+  const handleShuffle = async () => {
+    if (filteredSongs.length > 0) {
+      await shufflePlay({
+        songs: filteredSongs,
+        options: {
+          recentItem: playlistRecentItem(id, displayName, coverPath, sortedSongs),
+        },
+        context: {
+          type: 'playlist_detail',
+          name: displayName,
+          id: id.toString(),
+        },
+      });
+
+      // Track playlist play time
+      if (id !== 'favorites' && typeof id === 'number') {
+        void libraryService
+          .markPlaylistAsPlayed(id)
+          .then(triggerPlaylistUpdate)
+          .catch(console.error);
+      }
+    }
+  };
   const playlistInfoReady = playlistInfoResult?.id === id;
   const isActive = useNavigationStore(
     (state) =>

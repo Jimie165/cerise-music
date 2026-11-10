@@ -21,7 +21,7 @@ import { useLoad } from '@/hooks/useLoad';
 
 import { sortPlaylists } from '@/features/playlists/playlistSorting';
 import type { PlaylistListItem, PlaylistSortKey } from '@/features/playlists/playlistSorting';
-import type { SortOrder } from '@/utils/songSort';
+import { sortSongs, type SortOrder } from '@/utils/songSort';
 
 export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
@@ -173,11 +173,23 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
   // 完整歌曲只在播放或加入队列时按需查询，不再为卡片常驻缓存。
   const loadPlaylistSongs = useCallback(async (playlistId: number) => {
     try {
-      return await libraryService.getPlaylistSongs(playlistId);
+      const songs = await libraryService.getPlaylistSongs(playlistId);
+      const settings = useLibraryStore.getState().getPlaylistSettings(playlistId.toString());
+      return sortSongs(songs, settings.sortKey, settings.sortOrder);
     } catch (error) {
       console.warn(`Failed to load playlist songs for ${playlistId}`, error);
       return [];
     }
+  }, []);
+
+  const loadFavoriteSongs = useCallback(async () => {
+    const settings = useLibraryStore.getState().getPlaylistSettings('favorites');
+    const songs = await libraryService.getFavorites(
+      settings.sortKey === 'manual' ? settings.sortOrder : 'asc',
+    );
+    return settings.sortKey === 'manual'
+      ? songs
+      : sortSongs(songs, settings.sortKey, settings.sortOrder);
   }, []);
 
   // 卡片只查询并保存最多四条封面路径。
@@ -265,7 +277,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
   // 播放喜爱歌曲
   const handlePlayFavorites = async (shuffle = false) => {
     try {
-      const songs = await libraryService.getFavorites();
+      const songs = await loadFavoriteSongs();
       if (songs.length === 0) return;
       const recentItem = {
         id: `playlist:favorites`,
@@ -310,7 +322,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
   // 添加喜爱歌曲到播放队列
   const handleAddFavoritesToQueue = async () => {
     try {
-      const songs = await libraryService.getFavorites();
+      const songs = await loadFavoriteSongs();
       addMultipleToNext(songs, true);
     } catch (error) {
       console.error('Failed to add favorites to queue:', error);

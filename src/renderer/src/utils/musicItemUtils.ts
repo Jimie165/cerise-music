@@ -1,6 +1,8 @@
 import type { SongMetadata, RecentItem, Playlist } from '@/types';
 import { libraryService } from '@/services/libraryService';
 import { fileService } from '@/services/fileService';
+import { useLibraryStore } from '@/store/useLibraryStore';
+import { sortSongs } from '@/utils/songSort';
 import type { ArtistData } from '@/features/library/utils/grouping';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import { songMatchesAlbum } from '@/features/library/utils/grouping';
@@ -114,15 +116,22 @@ export async function resolveSongsFromItems(items: unknown[]): Promise<SongMetad
           continue;
         }
         const cleanId = idStr.replace('playlist:', '');
+        const settings = useLibraryStore.getState().getPlaylistSettings(cleanId);
 
         if (cleanId === 'favorites') {
-          const favs = await libraryService.getFavorites();
-          songs.push(...favs);
+          const favs = await libraryService.getFavorites(
+            settings.sortKey === 'manual' ? settings.sortOrder : 'asc',
+          );
+          songs.push(
+            ...(settings.sortKey === 'manual'
+              ? favs
+              : sortSongs(favs, settings.sortKey, settings.sortOrder)),
+          );
         } else {
           const plId = parseInt(cleanId, 10);
           if (!isNaN(plId)) {
             const plSongs = await libraryService.getPlaylistSongs(plId);
-            songs.push(...plSongs);
+            songs.push(...sortSongs(plSongs, settings.sortKey, settings.sortOrder));
           }
         }
       } else if (type === 'album') {

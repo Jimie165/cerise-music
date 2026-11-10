@@ -192,7 +192,14 @@ export function useRecentPlayback() {
         let songs: SongMetadata[] = [];
 
         if (plIdStr === 'favorites') {
-          songs = await libraryService.getFavorites();
+          const settings = useLibraryStore.getState().getPlaylistSettings('favorites');
+          const rawSongs = await libraryService.getFavorites(
+            settings.sortKey === 'manual' ? settings.sortOrder : 'asc',
+          );
+          songs =
+            settings.sortKey === 'manual'
+              ? rawSongs
+              : sortSongs(rawSongs, settings.sortKey, settings.sortOrder);
         } else {
           const plId = parseInt(plIdStr, 10);
           if (!isNaN(plId)) {

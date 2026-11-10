@@ -298,7 +298,6 @@ export const SongListItem = memo(
               onPlay={() =>
                 !isDragging && onPlay && onPlay(song, index, { restartIfCurrent: true })
               }
-              restartOnPlay
             />
           </div>
           <div className="min-w-0 pr-4">

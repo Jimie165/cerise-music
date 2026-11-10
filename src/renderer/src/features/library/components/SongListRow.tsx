@@ -165,7 +165,6 @@ function SongListRowImpl({
               song={song}
               className="w-full h-full"
               onPlay={() => onPlay(song, index, { restartIfCurrent: true })}
-              restartOnPlay
             />
           </div>
         )}
@@ -175,7 +174,6 @@ function SongListRowImpl({
             className="w-7 h-7"
             trackNumber={song.track_number || index + 1}
             onPlay={() => onPlay(song, index, { restartIfCurrent: true })}
-            restartOnPlay
           />
         )}
         <div className="min-w-0 pr-4">
