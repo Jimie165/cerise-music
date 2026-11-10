@@ -206,7 +206,7 @@ function LyricsLineItem({
     >
       <span
         className={clsx(
-          'block font-bold leading-[1.38] tracking-wide relative',
+          'block font-bold leading-[1.38] relative',
           mainTextClass,
           shouldRenderKaraoke
             ? isBackground
@@ -287,7 +287,7 @@ function LyricsLineItem({
                     lyricLineBlendEnabled && isBackground ? 'rgba(255,255,255,0.16)' : undefined,
                 }}
                 className={clsx(
-                  'block font-medium tracking-wide text-white/30',
+                  'block font-medium text-white/30',
                   kind === 'romanization'
                     ? clsx(
                         'leading-normal',
