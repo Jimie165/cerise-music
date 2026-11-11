@@ -5,10 +5,12 @@ import {
   interludeNextLineFocusLeadMs,
 } from '@/features/player/lyrics/constants';
 import { useLyricsFrameTaskRegistry } from '@/features/player/lyrics/lyricsFrameScheduler';
+import { useThemeStore } from '@/store/useThemeStore';
 
 const dotIndexes = [0, 1, 2];
 
-const TARGET_BREATHE_DURATION_MS = 1700;
+// 退场放大前取整数个呼吸周期，周期尽量接近 4.5s。
+const BREATH_CYCLE_TARGET_MS = 4500;
 const BREATH_SCALE_CENTER = 0.93;
 const BREATH_SCALE_AMPLITUDE = 0.15;
 const EXIT_GROWTH_DURATION_MS = 1000;
@@ -19,10 +21,11 @@ const ENTER_FADE_MS = 180;
 const DOT_ENTER_FADE_MS = 750;
 const DOT_ENTER_STAGGER_MS = 80;
 const ENTER_TOTAL_MS = DOT_ENTER_FADE_MS + DOT_ENTER_STAGGER_MS * 2;
-// 入场结束后才开始变白；每个点在自己窗口的前 74% 内线性变白，点与点之间留出停顿，
-// 三点全部变白后保持 1s 再开始退场放大。
-const WHITENING_FILL_RATIO = 0.74;
-const WHITENING_END_HOLD_MS = 1000;
+// 首个点入场完成到退场放大前 300ms 三等分，每个点在自己的整段窗口内线性变白。
+// 歌词混合模式下面板整体以 plus-lighter 叠加到背景上，未变白亮度按叠加量取值。
+const WHITENING_END_LEAD_MS = 300;
+const DOT_RESTING_OPACITY = 0.15;
+const DOT_RESTING_OPACITY_BLENDED = 0.1;
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 const clamp01 = (value: number) => clamp(value, 0, 1);
@@ -59,6 +62,7 @@ export default function InterludeItem({
   endMs,
 }: InterludeItemProps) {
   const frameRegistry = useLyricsFrameTaskRegistry();
+  const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
   const dotsContainerRef = useRef<HTMLSpanElement | null>(null);
   const dotRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const entryRef = useRef<{
@@ -96,28 +100,28 @@ export default function InterludeItem({
     }
     const entryStartedAt = entryRef.current.startedAt;
     const interludeDurationMs = Math.max(1, animationEndMs - startMs);
-    const nominalBreatheDurationMs =
-      interludeDurationMs / Math.ceil(interludeDurationMs / TARGET_BREATHE_DURATION_MS);
     const exitPeakDurationMs = Math.max(0, interludeDurationMs - EXIT_OPACITY_WINDOW_MS);
     const exitStartDurationMs = Math.max(0, exitPeakDurationMs - EXIT_GROWTH_DURATION_MS);
-    const nominalCyclePosition = exitStartDurationMs / (Math.PI * nominalBreatheDurationMs);
     // 退场放大从最小值处开始，因此退场起点对齐到整周期。
-    const breatheDurationMs =
-      exitStartDurationMs / (Math.PI * Math.max(1, Math.round(nominalCyclePosition)));
+    const breathCycleMs =
+      Math.max(1, exitStartDurationMs) /
+      Math.max(1, Math.round(exitStartDurationMs / BREATH_CYCLE_TARGET_MS));
 
     const getBreathScale = (durationMs: number) => {
-      const cycleProgress = (durationMs / (Math.PI * breatheDurationMs)) % 1;
+      const cycleProgress = (durationMs / breathCycleMs) % 1;
       const easedHalfProgress = breathEasing((cycleProgress * 2) % 1);
       const signedProgress =
         cycleProgress < 0.5 ? 2 * easedHalfProgress - 1 : 1 - 2 * easedHalfProgress;
 
       return BREATH_SCALE_CENTER + BREATH_SCALE_AMPLITUDE * signedProgress;
     };
-    const whiteningStartDurationMs = interludeGapOpenDurationMs + ENTER_TOTAL_MS;
+    const whiteningStartDurationMs = interludeGapOpenDurationMs + DOT_ENTER_FADE_MS;
     const whiteningWindowMs =
-      Math.max(1, exitStartDurationMs - WHITENING_END_HOLD_MS - whiteningStartDurationMs) /
-      (dotIndexes.length - 1 + WHITENING_FILL_RATIO);
-    const dotWhiteningDurationMs = whiteningWindowMs * WHITENING_FILL_RATIO;
+      Math.max(1, exitStartDurationMs - WHITENING_END_LEAD_MS - whiteningStartDurationMs) /
+      dotIndexes.length;
+    const restingOpacity = lyricLineBlendEnabled
+      ? DOT_RESTING_OPACITY_BLENDED
+      : DOT_RESTING_OPACITY;
     const exitMotionDurationMs = Math.max(1, exitPeakDurationMs - exitStartDurationMs);
     const exitStartScale = getBreathScale(exitStartDurationMs);
     const exitScaleDistance = EXIT_SCALE_MAX - exitStartScale;
@@ -156,9 +160,9 @@ export default function InterludeItem({
 
         const dotWhiteningProgress = clamp01(
           (currentDurationMs - whiteningStartDurationMs - dotIndex * whiteningWindowMs) /
-            dotWhiteningDurationMs,
+            whiteningWindowMs,
         );
-        const dotOpacity = 0.15 + dotWhiteningProgress * 0.85;
+        const dotOpacity = restingOpacity + dotWhiteningProgress * (1 - restingOpacity);
         const entryProgress = clamp01(
           (entryElapsedMs - dotIndex * DOT_ENTER_STAGGER_MS) / DOT_ENTER_FADE_MS,
         );
@@ -189,6 +193,7 @@ export default function InterludeItem({
     startMs,
     frameRegistry,
     isPlaying,
+    lyricLineBlendEnabled,
   ]);
 
   const shouldKeepContainer = !suppressDots && (isWithinAnimationWindow || forceExiting);
