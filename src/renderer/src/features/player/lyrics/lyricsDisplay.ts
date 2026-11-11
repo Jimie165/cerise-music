@@ -772,7 +772,11 @@ export function buildDisplayItems(
     }
 
     if (isTimelineLine) {
-      pendingEndMs = typeof line.end_time_ms === 'number' ? line.end_time_ms : null;
+      // 重叠行（如嵌在长句中的对唱）可能早于前一行结束，间隙从已开始各行的最晚结束点算起
+      pendingEndMs =
+        typeof line.end_time_ms === 'number'
+          ? Math.max(pendingEndMs ?? line.end_time_ms, line.end_time_ms)
+          : null;
       if (typeof line.start_time_ms === 'number') lastLyricLineIndex = index;
     }
   }
