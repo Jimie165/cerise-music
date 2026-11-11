@@ -9,21 +9,25 @@ import { useThemeStore } from '@/store/useThemeStore';
 
 const dotIndexes = [0, 1, 2];
 
-// 退场放大前取整数个呼吸周期，周期尽量接近 4.5s。
+// 呼吸取整数个周期，周期尽量接近 4.5s；退场放大比周期终点早 100ms 开始，
+// 最后一次最小值停顿因此略短。
 const BREATH_CYCLE_TARGET_MS = 4500;
-const BREATH_SCALE_CENTER = 0.93;
-const BREATH_SCALE_AMPLITUDE = 0.15;
+const BREATH_EXIT_LEAD_MS = 100;
+const BREATH_SCALE_CENTER = 0.91;
+const BREATH_SCALE_AMPLITUDE = 0.13;
+// 退场：放大时持续减速，速度在收缩前才趋近 0，随后收缩消失。
 const EXIT_GROWTH_DURATION_MS = 1000;
-const EXIT_OPACITY_WINDOW_MS = 250;
+const EXIT_COLLAPSE_MS = 250;
 const EXIT_SCALE_MAX = BREATH_SCALE_CENTER + BREATH_SCALE_AMPLITUDE;
 const FORCED_EXIT_DURATION_MS = 250;
 const ENTER_FADE_MS = 180;
-const DOT_ENTER_FADE_MS = 750;
+const DOT_ENTER_FADE_MS = 550;
 const DOT_ENTER_STAGGER_MS = 80;
 const ENTER_TOTAL_MS = DOT_ENTER_FADE_MS + DOT_ENTER_STAGGER_MS * 2;
-// 首个点入场完成到退场放大前 300ms 三等分，每个点在自己的整段窗口内线性变白。
+// 点出现后 670ms 到退场放大前 150ms 三等分，每个点在自己的整段窗口内线性变白。
 // 歌词混合模式下面板整体以 plus-lighter 叠加到背景上，未变白亮度按叠加量取值。
-const WHITENING_END_LEAD_MS = 300;
+const WHITENING_START_DELAY_MS = 670;
+const WHITENING_END_LEAD_MS = 150;
 const DOT_RESTING_OPACITY = 0.15;
 const DOT_RESTING_OPACITY_BLENDED = 0.1;
 
@@ -34,6 +38,7 @@ const enterFadeEasing = cubicBezier(0.59, 0.02, 0.07, 1);
 
 // 短加速、长减速：极值处速度连续归零，长尾自然形成停顿感。
 const breathEasing = cubicBezier(0.1, 0, 0.35, 1);
+const exitGrowthEasing = cubicBezier(0.16, 0, 0.25, 1);
 const easeInCubic = (value: number) => value ** 3;
 
 interface InterludeItemProps {
@@ -100,12 +105,14 @@ export default function InterludeItem({
     }
     const entryStartedAt = entryRef.current.startedAt;
     const interludeDurationMs = Math.max(1, animationEndMs - startMs);
-    const exitPeakDurationMs = Math.max(0, interludeDurationMs - EXIT_OPACITY_WINDOW_MS);
-    const exitStartDurationMs = Math.max(0, exitPeakDurationMs - EXIT_GROWTH_DURATION_MS);
-    // 退场放大从最小值处开始，因此退场起点对齐到整周期。
+    const exitStartDurationMs = Math.max(
+      0,
+      interludeDurationMs - EXIT_COLLAPSE_MS - EXIT_GROWTH_DURATION_MS,
+    );
+    // 退场放大从最小值处开始，因此周期终点对齐到退场起点之后。
+    const breathSpanMs = exitStartDurationMs + BREATH_EXIT_LEAD_MS;
     const breathCycleMs =
-      Math.max(1, exitStartDurationMs) /
-      Math.max(1, Math.round(exitStartDurationMs / BREATH_CYCLE_TARGET_MS));
+      breathSpanMs / Math.max(1, Math.round(breathSpanMs / BREATH_CYCLE_TARGET_MS));
 
     const getBreathScale = (durationMs: number) => {
       const cycleProgress = (durationMs / breathCycleMs) % 1;
@@ -115,14 +122,13 @@ export default function InterludeItem({
 
       return BREATH_SCALE_CENTER + BREATH_SCALE_AMPLITUDE * signedProgress;
     };
-    const whiteningStartDurationMs = interludeGapOpenDurationMs + DOT_ENTER_FADE_MS;
+    const whiteningStartDurationMs = interludeGapOpenDurationMs + WHITENING_START_DELAY_MS;
     const whiteningWindowMs =
       Math.max(1, exitStartDurationMs - WHITENING_END_LEAD_MS - whiteningStartDurationMs) /
       dotIndexes.length;
     const restingOpacity = lyricLineBlendEnabled
       ? DOT_RESTING_OPACITY_BLENDED
       : DOT_RESTING_OPACITY;
-    const exitMotionDurationMs = Math.max(1, exitPeakDurationMs - exitStartDurationMs);
     const exitStartScale = getBreathScale(exitStartDurationMs);
     const exitScaleDistance = EXIT_SCALE_MAX - exitStartScale;
     let frame: number | null = null;
@@ -138,17 +144,16 @@ export default function InterludeItem({
       if (currentDurationMs >= exitStartDurationMs) {
         const exitElapsedMs = currentDurationMs - exitStartDurationMs;
 
-        const exitProgress = clamp01(exitElapsedMs / exitMotionDurationMs);
-        const easedExitProgress = breathEasing(exitProgress);
+        const exitProgress = clamp01(exitElapsedMs / EXIT_GROWTH_DURATION_MS);
+        const easedExitProgress = exitGrowthEasing(exitProgress);
 
         scale = exitStartScale + exitScaleDistance * easedExitProgress;
       }
 
-      if (remainingMs < EXIT_OPACITY_WINDOW_MS) {
-        const collapseProgress = clamp01(1 - remainingMs / EXIT_OPACITY_WINDOW_MS);
-        const collapseScale = 1 - easeInCubic(collapseProgress);
+      if (remainingMs < EXIT_COLLAPSE_MS) {
+        const collapseProgress = clamp01(1 - remainingMs / EXIT_COLLAPSE_MS);
 
-        scale *= collapseScale;
+        scale *= 1 - easeInCubic(collapseProgress);
         globalOpacity *= 1 - collapseProgress;
       }
 
