@@ -19,6 +19,10 @@ const ENTER_FADE_MS = 180;
 const DOT_ENTER_FADE_MS = 750;
 const DOT_ENTER_STAGGER_MS = 80;
 const ENTER_TOTAL_MS = DOT_ENTER_FADE_MS + DOT_ENTER_STAGGER_MS * 2;
+// 入场结束后才开始变白；每个点在自己窗口的前 74% 内线性变白，点与点之间留出停顿，
+// 三点全部变白后保持 1s 再开始退场放大。
+const WHITENING_FILL_RATIO = 0.74;
+const WHITENING_END_HOLD_MS = 1000;
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 const clamp01 = (value: number) => clamp(value, 0, 1);
@@ -109,8 +113,11 @@ export default function InterludeItem({
 
       return BREATH_SCALE_CENTER + BREATH_SCALE_AMPLITUDE * signedProgress;
     };
-    const dotsVisibleStartDurationMs = interludeGapOpenDurationMs;
-    const dotsWhiteningDurationMs = Math.max(1, exitStartDurationMs - dotsVisibleStartDurationMs);
+    const whiteningStartDurationMs = interludeGapOpenDurationMs + ENTER_TOTAL_MS;
+    const whiteningWindowMs =
+      Math.max(1, exitStartDurationMs - WHITENING_END_HOLD_MS - whiteningStartDurationMs) /
+      (dotIndexes.length - 1 + WHITENING_FILL_RATIO);
+    const dotWhiteningDurationMs = whiteningWindowMs * WHITENING_FILL_RATIO;
     const exitMotionDurationMs = Math.max(1, exitPeakDurationMs - exitStartDurationMs);
     const exitStartScale = getBreathScale(exitStartDurationMs);
     const exitScaleDistance = EXIT_SCALE_MAX - exitStartScale;
@@ -147,11 +154,11 @@ export default function InterludeItem({
         const dot = dotRefs.current[dotIndex];
         if (!dot) return;
 
-        const whiteningProgress = clamp01(
-          (currentDurationMs - dotsVisibleStartDurationMs) / dotsWhiteningDurationMs,
+        const dotWhiteningProgress = clamp01(
+          (currentDurationMs - whiteningStartDurationMs - dotIndex * whiteningWindowMs) /
+            dotWhiteningDurationMs,
         );
-        const dotWhiteningProgress = clamp01(whiteningProgress * dotIndexes.length - dotIndex);
-        const dotOpacity = 0.25 + dotWhiteningProgress * 0.75;
+        const dotOpacity = 0.15 + dotWhiteningProgress * 0.85;
         const entryProgress = clamp01(
           (entryElapsedMs - dotIndex * DOT_ENTER_STAGGER_MS) / DOT_ENTER_FADE_MS,
         );
