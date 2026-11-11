@@ -1,34 +1,43 @@
 #pragma once
-#include "audio_decoder.hpp"
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 namespace cerise {
 // Five milliseconds of lookahead, with a shared stereo gain envelope.
 template <class Tag> class OutputLimiter {
   public:
-    static constexpr std::size_t latency = AudioDecoder::rate * 5 / 1000, size = latency + 1;
+    std::size_t latency = 0;
     struct Frame {
         float left = 0, right = 0;
         Tag tag{};
     };
 
   private:
-    std::array<Frame, size> frames_{};
+    std::vector<Frame> frames_;
     struct Peak {
         std::uint64_t position = 0;
         float required = 1;
     };
-    std::array<Peak, size> minima_{};
+    std::vector<Peak> minima_;
+    std::size_t size = 0;
+    double releaseStep_ = 0;
     std::size_t write_ = 0, primed_ = 0, head_ = 0, count_ = 0;
     std::uint64_t position_ = 0;
     std::atomic<unsigned> pending_{0};
     double gain_ = 1, attackStep_ = 0;
 
   public:
+    // Reset delayed tags before reconfiguring with the callback stopped.
+    void setSampleRate(unsigned rate) {
+        latency = rate * 5 / 1000;
+        size = latency + 1;
+        frames_.resize(size);
+        minima_.resize(size);
+        releaseStep_ = 1.0 / (rate * 0.05);
+    }
     unsigned pending() const { return pending_.load(); }
     Frame process(Frame input) noexcept {
         frames_[write_] = input;
@@ -54,7 +63,7 @@ template <class Tag> class OutputLimiter {
             gain_ = std::max(target, gain_ - attackStep_);
         } else {
             attackStep_ = 0;
-            gain_ = std::min(target, gain_ + 1.0 / (AudioDecoder::rate * 0.05));
+            gain_ = std::min(target, gain_ + releaseStep_);
         }
         if (primed_ < latency) {
             ++primed_;

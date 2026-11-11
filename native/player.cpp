@@ -3,24 +3,30 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <format>
 namespace cerise {
 namespace {
-constexpr ma_uint32 rate = AudioDecoder::rate, channels = AudioDecoder::channels;
+constexpr ma_uint32 channels = AudioDecoder::channels;
+std::int64_t steadyMilliseconds() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
 void maChecked(ma_result result) {
     if (result != MA_SUCCESS)
         throw Error("OUTPUT_UNAVAILABLE", ma_result_description(result));
 }
 } // namespace
 Player::Player(Emit emit, bool nullOutput)
-    : emit_(std::move(emit)), nullOutput_(nullOutput), pulse_(rate) {
+    : emit_(std::move(emit)), nullOutput_(nullOutput), pulse_(static_cast<int>(rate_)) {
     const ma_backend backend = ma_backend_null;
     maChecked(ma_context_init(nullOutput_ ? &backend : nullptr, nullOutput_ ? 1U : 0U, nullptr,
                               &context_));
     contextReady_ = true;
     const auto monoResult =
-        ma_pcm_rb_init(ma_format_f32, 1, rate / 2, nullptr, nullptr, &monoRing_);
+        ma_pcm_rb_init(ma_format_f32, 1, rate_ / 2, nullptr, nullptr, &monoRing_);
     if (monoResult != MA_SUCCESS) {
         ma_context_uninit(&context_);
         contextReady_ = false;
@@ -109,7 +115,7 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
         ma_uint32 available = frameCount - copied;
         if (player.muted_.load())
             available = std::min(
-                available, static_cast<ma_uint32>(std::ceil(player.gateGain_ / audioRampStep)));
+                available, static_cast<ma_uint32>(std::ceil(player.gateGain_ / player.rampStep_)));
         if (following && !deck->fadeTotal && end && fade && remaining > fade)
             available = std::min(available, static_cast<ma_uint32>(remaining - fade));
         const bool mixing = following && deck->fadeTotal;
@@ -152,8 +158,8 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
             ma_pcm_rb_acquire_write(&player.monoRing_, &monoCount, &monoTarget) != MA_SUCCESS)
             monoCount = 0;
         auto* mono = static_cast<float*>(monoTarget);
-        const auto approach = [](float value, float target) {
-            return value + std::clamp(target - value, -audioRampStep, audioRampStep);
+        const auto approach = [&player](float value, float target) {
+            return value + std::clamp(target - value, -player.rampStep_, player.rampStep_);
         };
         for (ma_uint32 i = 0; i < available; ++i) {
             float outgoing = 1, incoming = 0;
@@ -228,8 +234,9 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
 void Player::setCrossfade(double seconds) {
     if (!std::isfinite(seconds) || seconds < 0 || seconds > 12)
         throw Error("INVALID_INPUT", "Crossfade must be between 0 and 12 seconds");
-    transitionFrames_.store(static_cast<ma_uint32>(seconds * rate));
-    const auto budget = static_cast<ma_uint32>(std::max(2.0, seconds + 1) * rate);
+    crossfadeSeconds_ = seconds;
+    transitionFrames_.store(static_cast<ma_uint32>(seconds * rate_));
+    const auto budget = static_cast<ma_uint32>(std::max(2.0, seconds + 1) * rate_);
     for (auto* deck : {current_.get(), next_.get()})
         if (deck)
             for (auto& buffer : deck->buffers_)
@@ -243,8 +250,8 @@ void Player::resetOutput() {
     });
 }
 void Player::outputFrame(float* output, float left, float right, OutputTag tag) noexcept {
-    volumeGain_ += std::clamp(volume_.load(std::memory_order_relaxed) - volumeGain_, -audioRampStep,
-                              audioRampStep);
+    volumeGain_ +=
+        std::clamp(volume_.load(std::memory_order_relaxed) - volumeGain_, -rampStep_, rampStep_);
     if (tag.current)
         tag.current->pendingFrames.fetch_add(1);
     if (tag.tail)
@@ -252,8 +259,8 @@ void Player::outputFrame(float* output, float left, float right, OutputTag tag) 
     const auto frame = limiter_.process({left * volumeGain_, right * volumeGain_, tag});
     const bool muted = muted_.load();
     if (muted || frame.tag.current)
-        gateGain_ = muted ? std::max(0.0F, gateGain_ - audioRampStep)
-                          : std::min(1.0F, gateGain_ + audioRampStep);
+        gateGain_ =
+            muted ? std::max(0.0F, gateGain_ - rampStep_) : std::min(1.0F, gateGain_ + rampStep_);
     output[0] = frame.left * gateGain_;
     output[1] = frame.right * gateGain_;
     rampSilent_.store(gateGain_ == 0);
@@ -285,17 +292,56 @@ Json Player::outputs() {
     }
     return devices_;
 }
-void Player::createDevice() {
-    if (deviceReady_)
+bool Player::rerouteTimedOut() const { return steadyMilliseconds() - reroutedAt_.load() >= 1000; }
+ma_result Player::synchronizeDiscardedDevice(bool start) noexcept {
+    // These calls synchronize miniaudio's locks. A removed device may reject either
+    // operation; that must never prevent its release and a fresh open attempt.
+    const auto report = [](const char* operation, ma_result result) noexcept {
+        if (result == MA_SUCCESS)
+            return;
+        std::fputs("[audio-output] ", stderr);
+        std::fputs(operation, stderr);
+        std::fputs(" before release: ", stderr);
+        std::fputs(ma_result_description(result), stderr);
+        std::fputc('\n', stderr);
+    };
+    if (start)
+        report("start",
+               nullOutput_ && nullOutputFailRelease_ ? MA_ERROR : ma_device_start(&device_));
+    const auto result = nullOutput_ && nullOutputFailRelease_ ? MA_ERROR : ma_device_stop(&device_);
+    report("stop", result);
+    return result;
+}
+void Player::discardDevice() noexcept {
+    if (!deviceReady_)
         return;
+    synchronizeDiscardedDevice(deviceStale_ || rerouted_.load());
+    ma_device_uninit(&device_);
+    deviceReady_ = false;
+    deviceStale_ = false;
+}
+void Player::createDevice(bool start) {
+    if (deviceReady_) {
+        if (!deviceStale_)
+            return;
+        discardDevice();
+    }
     outputs();
     auto config = ma_device_config_init(ma_device_type_playback);
     config.playback.format = ma_format_f32;
     config.playback.channels = channels;
-    config.sampleRate = rate;
+    config.sampleRate = nullOutput_ ? nullOutputRate_ : 0;
+    config.wasapi.noAutoConvertSRC = MA_TRUE;
+    config.wasapi.noAutoStreamRouting = !start;
     config.dataCallback = callback;
     config.pUserData = this;
     config.notificationCallback = [](const ma_device_notification* notification) noexcept {
+        if (notification->type == ma_device_notification_type_rerouted) {
+            auto& player = *static_cast<Player*>(notification->pDevice->pUserData);
+            player.reroutedAt_.store(steadyMilliseconds());
+            player.reroutedRate_.store(notification->pDevice->playback.internalSampleRate);
+            player.rerouted_.store(true);
+        }
         if (notification->type == ma_device_notification_type_interruption_began)
             static_cast<Player*>(notification->pDevice->pUserData)->unavailable_.store(true);
     };
@@ -315,9 +361,40 @@ void Player::createDevice() {
                 activeDevice_ = item["id"].get<std::string>();
                 break;
             }
+    if (nullOutput_ && nullOutputFailOpen_)
+        throw Error("OUTPUT_UNAVAILABLE", "Test output cannot be opened");
     maChecked(ma_device_init(&context_, &config, &device_));
     deviceReady_ = true;
-    const auto result = ma_device_start(&device_);
+    deviceStale_ = false;
+    try {
+        const auto previousRate = rate_;
+        current_->start_ = position();
+        rate_ = device_.sampleRate;
+        prepared_.cancel();
+        current_->listened_.store(current_->listened_.load() * rate_ / previousRate);
+        current_->crossfadeSeekFrame.store(current_->crossfadeSeekFrame.load() * rate_ /
+                                           previousRate);
+        for (auto& buffer : current_->buffers_) {
+            buffer.ring.setSampleRate(rate_);
+            buffer.frames.store(0);
+            buffer.outputFrames.store(0);
+        }
+        setCrossfade(crossfadeSeconds_);
+        rampStep_ = audioRampStep(rate_);
+        limiter_.setSampleRate(rate_);
+        pulse_ = PulseAnalysis(static_cast<int>(rate_));
+        if (monoRingReady_) {
+            ma_pcm_rb_uninit(&monoRing_);
+            monoRingReady_ = false;
+        }
+        maChecked(ma_pcm_rb_init(ma_format_f32, 1, rate_ / 2, nullptr, nullptr, &monoRing_));
+        monoRingReady_ = true;
+    } catch (...) {
+        ma_device_uninit(&device_);
+        deviceReady_ = false;
+        throw;
+    }
+    const auto result = start ? ma_device_start(&device_) : MA_SUCCESS;
     if (result != MA_SUCCESS) {
         ma_device_uninit(&device_);
         deviceReady_ = false;
@@ -362,14 +439,14 @@ void Player::stopDecoder(std::string_view tailReason, bool clearNext) {
     pulse_.reset();
 }
 void Player::startDecoder(double position) {
+    createDevice();
     auto prepared = position == 0 ? prepared_.take(inputPath_) : nullptr;
     current_->preparedPcm_.clear();
     if (prepared) {
         current_->decoder_ = std::move(prepared->decoder);
         current_->preparedPcm_ = std::move(prepared->pcm);
     } else
-        current_->decoder_ = std::make_unique<AudioDecoder>(inputPath_);
-    createDevice();
+        current_->decoder_ = std::make_unique<AudioDecoder>(inputPath_, static_cast<int>(rate_));
     if (!ma_device_is_started(&device_))
         maChecked(ma_device_start(&device_));
     seekDecoder(position, *current_);
@@ -426,7 +503,7 @@ void Player::seekDecoder(double position, Deck& deck) {
     try {
         if (alreadyReading || position > 0)
             deck.decoder_->seek(position);
-        next.sourceStart = static_cast<std::uint64_t>(std::llround(position * rate));
+        next.sourceStart = static_cast<std::uint64_t>(std::llround(position * rate_));
         deck.endFrame.store(deck.decoder_->endFrame().value_or(0));
         deck.reader_ = std::jthread(
             [&deck, &next, initial = std::move(deck.preparedPcm_)](std::stop_token stop) {
@@ -502,6 +579,7 @@ void Player::seekDecoder(double position, Deck& deck) {
         waitForCallback();
         resetOutput();
     }
+    deck.sampleRate = rate_;
     deck.start_ = position;
     if (position == 0)
         deck.crossfadeSeekFrame.store(next.sourceStart);
@@ -522,12 +600,13 @@ std::optional<Json> Player::retiredSnapshot() const {
 
     return Json{
         {"done", done},
-        {"position_ms",
-         static_cast<std::int64_t>(
-             (retiring_->start_ +
-              static_cast<double>(retiring_->active_.load()->outputFrames.load()) / rate) *
-             1000)},
-        {"listened_ms", static_cast<std::int64_t>(retiring_->listened_.load() * 1000 / rate)},
+        {"position_ms", static_cast<std::int64_t>(
+                            (retiring_->start_ +
+                             static_cast<double>(retiring_->active_.load()->outputFrames.load()) /
+                                 retiring_->sampleRate) *
+                            1000)},
+        {"listened_ms",
+         static_cast<std::int64_t>(retiring_->listened_.load() * 1000 / retiring_->sampleRate)},
         {"reason", retiredReason_}};
 }
 void Player::releaseRetired() {
@@ -577,8 +656,10 @@ Json Player::advance(std::uint64_t session) {
     }
     auto result = snapshot();
     result["transition"] = {
-        {"requested_seconds", retiring_ ? static_cast<double>(retiring_->fadeRequested) / rate : 0},
-        {"seconds", retiring_ ? static_cast<double>(retiring_->fadeTotal) / rate : 0}};
+        {"requested_seconds",
+         retiring_ ? static_cast<double>(retiring_->fadeRequested) / retiring_->sampleRate : 0},
+        {"seconds",
+         retiring_ ? static_cast<double>(retiring_->fadeTotal) / retiring_->sampleRate : 0}};
     result["metadata"] = args.value("metadata", Json{});
     result["previous_session"] = previous;
     result["token"] = args.at("token");
@@ -600,13 +681,64 @@ Json Player::snapshot() {
 }
 double Player::position() const {
     return current_->start_ +
-           static_cast<double>(current_->active_.load()->outputFrames.load()) / rate;
+           static_cast<double>(current_->active_.load()->outputFrames.load()) / rate_;
 }
 std::int64_t Player::listenedMs() const {
-    return static_cast<std::int64_t>(current_->listened_.load() * 1000 / rate);
+    return static_cast<std::int64_t>(current_->listened_.load() * 1000 / rate_);
 }
 std::optional<Player::Outcome> Player::tick() {
     std::optional<Outcome> outcome;
+    // WASAPI publishes rerouted before calling ma_device_start(). Do not tear down a
+    // loaded output in that gap. If the restart fails, allow a fresh open after one second.
+    if (rerouted_.load() &&
+        (path_.empty() || ma_device_is_started(&device_) || rerouteTimedOut())) {
+        const bool rebuild =
+            !path_.empty() && (reroutedRate_.load() != rate_ || !ma_device_is_started(&device_));
+        if (rebuild)
+            holdNext();
+        if (!rebuild || !advanced()) {
+            try {
+                if (rebuild) {
+                    dispatch("audio.setOutput",
+                             {{"device", preference_ ? Json(*preference_) : Json{}}}, 0);
+                } else {
+                    rerouted_.store(false);
+                    if (path_.empty()) {
+                        prepared_.cancel();
+                        // A stopped route has no restart to wait for. Defer releasing this
+                        // device until the next load can synchronize through start/stop.
+                        deviceStale_ = true;
+                        if (deviceReady_ && ma_device_is_started(&device_) &&
+                            synchronizeDiscardedDevice(false) != MA_SUCCESS) {
+                            ma_device_uninit(&device_);
+                            deviceReady_ = false;
+                            deviceStale_ = false;
+                        }
+                    }
+                    // miniaudio already routed the stream. Retain decoded and queued audio.
+                    if (!preference_) {
+                        activeDevice_.reset();
+                        const auto devices = outputs();
+                        for (const auto& item : devices)
+                            if (item["is_system_default"].get<bool>()) {
+                                activeDevice_ = item["id"].get<std::string>();
+                                break;
+                            }
+                    }
+                    emit_("audio:output-changed", activeDevice_ ? Json(*activeDevice_) : Json{});
+                }
+            } catch (const std::exception& error) {
+                rerouted_.store(false);
+                playing_.store(false);
+                state_ = "paused";
+                unavailable_.store(true);
+                emit_("audio:output-error",
+                      {{"session_id", session_}, {"message", error.what()}, {"unavailable", true}});
+                outputErrorReported_ = true;
+                emit_("audio:state-changed", snapshot());
+            }
+        }
+    }
     if (systemMedia_) {
         try {
             systemMedia_->update(snapshot());
@@ -664,9 +796,32 @@ std::optional<Player::Outcome> Player::tick() {
     return outcome;
 }
 Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t loadSession) {
+    if (method == "audio.testOutput" && nullOutput_) {
+        if (args.contains("sample_rate")) {
+            const auto rate = args.at("sample_rate").get<ma_uint32>();
+            if (rate != 44100 && rate != 48000 && rate != 96000 && rate != 192000)
+                throw Error("INVALID_INPUT", "Unsupported test output rate");
+            nullOutputRate_ = rate;
+        }
+        if (args.contains("fail_release"))
+            nullOutputFailRelease_ = args.at("fail_release").get<bool>();
+        if (args.contains("fail_open"))
+            nullOutputFailOpen_ = args.at("fail_open").get<bool>();
+        if (args.value("suspend_reroute", false))
+            maChecked(ma_device_stop(&device_));
+        if (args.value("resume_reroute", false))
+            maChecked(ma_device_start(&device_));
+        if (args.value("reroute", false)) {
+            reroutedAt_.store(steadyMilliseconds());
+            reroutedRate_.store(nullOutputRate_);
+            rerouted_.store(true);
+        }
+        return Json{{"sample_rate", rate_},
+                    {"device_started", deviceReady_ && ma_device_is_started(&device_) != 0}};
+    }
     if (method == "audio.captureStart" && nullOutput_) {
         if (!captureReady_) {
-            maChecked(ma_pcm_rb_init(ma_format_f32, channels, rate * 10, nullptr, nullptr,
+            maChecked(ma_pcm_rb_init(ma_format_f32, channels, rate_ * 10, nullptr, nullptr,
                                      &captureRing_));
             captureReady_ = true;
         }
@@ -705,8 +860,10 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         if (!ready)
             return false;
         auto deck = std::make_unique<Deck>();
-        for (auto& buffer : deck->buffers_)
-            buffer.ring.setBudget(std::max(rate * 2, transitionFrames_.load() + rate));
+        for (auto& buffer : deck->buffers_) {
+            buffer.ring.setSampleRate(rate_);
+            buffer.ring.setBudget(std::max(rate_ * 2, transitionFrames_.load() + rate_));
+        }
         deck->decoder_ = std::move(ready->decoder);
         deck->preparedPcm_ = std::move(ready->pcm);
 
@@ -722,11 +879,12 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             prepared_.cancel();
             return false;
         }
+        createDevice();
         if (loopbackStream(input))
-            return prepared_.prepare(input);
+            return prepared_.prepare(input, static_cast<int>(rate_));
         const auto file = fs::weakly_canonical(path(input));
         localFile(file);
-        return prepared_.prepare(utf8(file));
+        return prepared_.prepare(utf8(file), static_cast<int>(rate_));
     }
     if (method == "audio.snapshot")
         return snapshot();
@@ -744,22 +902,31 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
                 return item.at("id") == *requested;
             }))
             throw Error("OUTPUT_UNAVAILABLE", "Selected audio output is unavailable");
+        if (rerouted_.load() && !path_.empty() && !ma_device_is_started(&device_) &&
+            !rerouteTimedOut())
+            throw Error("OUTPUT_UNAVAILABLE", "Audio output is still rerouting");
         const auto previous = preference_;
+        const auto previousActive = activeDevice_;
         const auto current = snapshot();
         const bool resume = playing_.load();
         stopDecoder();
-        if (deviceReady_) {
-            ma_device_uninit(&device_);
-            deviceReady_ = false;
-        }
+        discardDevice();
         preference_ = requested;
+        rerouted_.store(false);
         try {
-            createDevice();
+            createDevice(!path_.empty());
         } catch (...) {
             preference_ = previous;
-            state_ = "paused";
-            unavailable_.store(true);
+            activeDevice_ = previousActive;
+            if (!path_.empty()) {
+                state_ = "paused";
+                unavailable_.store(true);
+            }
             throw;
+        }
+        if (path_.empty()) {
+            ma_device_uninit(&device_);
+            deviceReady_ = false;
         }
         if (!path_.empty()) {
             try {
@@ -772,6 +939,7 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             playing_.store(resume);
             muted_.store(!resume);
         }
+        emit_("audio:output-reset", Json{});
         emit_("audio:output-changed", activeDevice_ ? Json(*activeDevice_) : Json{});
         return nullptr;
     }
@@ -902,7 +1070,7 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             else
                 startDecoder(target);
             current_->crossfadeSeekFrame.store(
-                static_cast<std::uint64_t>(std::llround(target * rate)));
+                static_cast<std::uint64_t>(std::llround(target * rate_)));
             state_ = resume ? "playing" : "paused";
             muted_.store(!resume);
             emit_("audio:state-changed", snapshot());

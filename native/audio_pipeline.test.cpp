@@ -1,6 +1,8 @@
 #include "audio_timing.hpp"
 #include "output_limiter.hpp"
 #include "pcm_queue.hpp"
+#include "prepared_audio.hpp"
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
@@ -13,7 +15,8 @@ void check(bool condition, const char* message) {
 }
 void queueTest() {
     cerise::PcmQueue queue;
-    constexpr std::uint32_t total = 2000000;
+    queue.setSampleRate(192000);
+    constexpr std::uint32_t total = 6000000;
     std::jthread writer([&](std::stop_token stop) {
         std::uint32_t written = 0;
         while (written < total && !stop.stop_requested()) {
@@ -36,9 +39,7 @@ void queueTest() {
     std::uint32_t read = 0, change = 0, version = 0;
     while (read < total) {
         if (read >= change) {
-            constexpr std::array<ma_uint32, 4> budgets{cerise::AudioDecoder::rate * 2,
-                                                       cerise::AudioDecoder::rate * 13, 4096,
-                                                       cerise::AudioDecoder::rate * 3};
+            constexpr std::array<ma_uint32, 4> budgets{192000 * 2, 192000 * 13, 4096, 192000 * 3};
             queue.setBudget(budgets[version++ % budgets.size()]);
             change = read + 10000;
         }
@@ -72,11 +73,12 @@ void progressTimeoutTest() {
     check(elapsed >= cerise::audioProgressTimeout, "stalled callback wait ended before deadline");
     check(elapsed < std::chrono::seconds(1), "stalled callback wait did not terminate");
     cerise::waitForAudioProgress([] { return false; });
-    check(cerise::audioRampFrames == cerise::AudioDecoder::rate / 100,
+    check(std::abs(cerise::audioRampStep(44100) - 1.0F / 441) < 0.0000001F,
           "ramp duration must be ten milliseconds");
 }
-void overloadTest() {
+void overloadTest(unsigned rate) {
     Limiter limiter;
+    limiter.setSampleRate(rate);
     constexpr std::size_t count = 100000;
     std::array<float, count> input{};
     std::uint32_t random = 7;
@@ -86,36 +88,37 @@ void overloadTest() {
     }
     input[0] = 4; // The first peak must be anticipated during priming too.
     float previousGain = 1;
-    for (std::size_t i = 0; i < count + Limiter::latency; ++i) {
+    for (std::size_t i = 0; i < count + limiter.latency; ++i) {
         const auto output = limiter.process(
             i < count ? Limiter::Frame{input[i], -input[i] / 2, {true}} : Limiter::Frame{});
         if (!output.tag.current)
             continue;
-        const auto gain = output.left / input[i - Limiter::latency];
+        const auto gain = output.left / input[i - limiter.latency];
         check(std::abs(output.left) <= 1.000001F, "dense/startup peaks exceeded full scale");
         check(output.right == -output.left / 2, "dense peaks changed stereo image");
-        if (i > Limiter::latency)
-            check(previousGain - gain <= 1.0F / static_cast<float>(Limiter::latency) + 0.00001F,
+        if (i > limiter.latency)
+            check(previousGain - gain <= 1.0F / static_cast<float>(limiter.latency) + 0.00001F,
                   "dense peaks caused an instantaneous attack");
         previousGain = gain;
     }
     check(limiter.pending() == 0, "dense peak tail failed to drain");
 }
-void limiterTest(float volume) {
+void limiterTest(float volume, unsigned rate) {
     Limiter limiter;
+    limiter.setSampleRate(rate);
     constexpr std::size_t count = 8192, peak = 1024;
     std::size_t outputCount = 0;
     float previousGain = 1;
-    for (std::size_t i = 0; i < count + Limiter::latency; ++i) {
+    for (std::size_t i = 0; i < count + limiter.latency; ++i) {
         const float input = i == peak ? 1.8F : 0.4F;
         const auto output = limiter.process(
             i < count ? Limiter::Frame{input * volume, input * volume * 0.5F, {true}}
                       : Limiter::Frame{});
         if (!output.tag.current) {
-            check(i < Limiter::latency, "lookahead dropped an audio frame");
+            check(i < limiter.latency, "lookahead dropped an audio frame");
             continue;
         }
-        check(outputCount == i - Limiter::latency, "lookahead latency changed");
+        check(outputCount == i - limiter.latency, "lookahead latency changed");
         check(std::abs(output.left) <= 1.000001F, "lookahead failed to limit a peak");
         check(std::abs(output.right - output.left * 0.5F) < 0.000001F,
               "limiter changed stereo image");
@@ -123,11 +126,11 @@ void limiterTest(float volume) {
         const float gain = output.left / original;
         if (volume < 1)
             check(std::abs(output.left - original) < 0.000001F, "low-volume audio was compressed");
-        check(previousGain - gain <= 1.0F / static_cast<float>(Limiter::latency) + 0.00001F,
+        check(previousGain - gain <= 1.0F / static_cast<float>(limiter.latency) + 0.00001F,
               "limiter attacked instantaneously");
-        check(gain - previousGain <= 1.0F / (cerise::AudioDecoder::rate * 0.05F) + 0.00001F,
+        check(gain - previousGain <= 1.0F / (static_cast<float>(rate) * 0.05F) + 0.00001F,
               "limiter release jumped");
-        if (volume == 1 && outputCount == peak - Limiter::latency / 2)
+        if (volume == 1 && outputCount == peak - limiter.latency / 2)
             check(gain < 0.9F, "limiter did not anticipate the peak");
         previousGain = gain;
         ++outputCount;
@@ -138,20 +141,53 @@ void limiterTest(float volume) {
     unsigned released = 0;
     limiter.reset([&](Tag) { ++released; });
     check(released == 100 && limiter.pending() == 0, "seek/reset left stale audio");
-    for (std::size_t i = 0; i < Limiter::latency + 1; ++i) {
+    for (std::size_t i = 0; i < limiter.latency + 1; ++i) {
         const auto frame = limiter.process({});
         check(!frame.tag.current && frame.left == 0 && frame.right == 0,
               "reset leaked stale samples");
     }
 }
+void decoderTest(const std::string& input) {
+    for (const int rate : {44100, 48000, 96000, 192000}) {
+        cerise::AudioDecoder decoder(input, rate);
+        std::size_t frames = 0;
+        for (auto pcm = decoder.read(); !pcm.empty(); pcm = decoder.read())
+            frames += pcm.size() / 2;
+        check(frames == static_cast<std::size_t>(rate),
+              "decoder did not output at the requested rate");
+        decoder.seek(0.25);
+        frames = 0;
+        for (auto pcm = decoder.read(); !pcm.empty(); pcm = decoder.read())
+            frames += pcm.size() / 2;
+        // Seeking discards the converter's sub-millisecond filter delay.
+        check(std::abs(static_cast<double>(frames) - rate * 0.75) < rate * 0.001,
+              "seek used the wrong output rate");
+    }
+    cerise::PreparedAudio prepared;
+    prepared.prepare(input, 44100);
+    prepared.prepare(input, 192000);
+    std::unique_ptr<cerise::PreparedAudio::Ready> ready;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!(ready = prepared.take(input)) && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    check(ready != nullptr, "preparation did not finish after a rate change");
+    auto frames = ready->pcm.size() / 2;
+    for (auto pcm = ready->decoder->read(); !pcm.empty(); pcm = ready->decoder->read())
+        frames += pcm.size() / 2;
+    check(frames == 192000, "preparation retained PCM from the old rate");
+}
 } // namespace
-int main() {
+int main(int argc, char** argv) {
     try {
+        for (int i = 1; i < argc; ++i)
+            decoderTest(argv[i]);
         queueTest();
         progressTimeoutTest();
-        limiterTest(1);
-        limiterTest(0.3F);
-        overloadTest();
+        for (const unsigned rate : {44100U, 48000U, 96000U, 192000U}) {
+            limiterTest(1, rate);
+            limiterTest(0.3F, rate);
+            overloadTest(rate);
+        }
         std::puts("PCM growth/wrap and lookahead tests passed");
     } catch (const std::exception& error) {
         std::fputs(error.what(), stderr);

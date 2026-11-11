@@ -10,6 +10,7 @@ PreparedAudio::PreparedAudio()
               if (stop.stop_requested())
                   return;
               const auto target = target_;
+              const auto rate = rate_;
               const auto revision = revision_;
               const auto cancellation = cancellation_.get_token();
               pending_ = false;
@@ -17,8 +18,8 @@ PreparedAudio::PreparedAudio()
               std::unique_ptr<Ready> ready;
               try {
                   ready = std::make_unique<Ready>();
-                  ready->decoder = std::make_unique<AudioDecoder>(target, cancellation);
-                  constexpr auto samples = AudioDecoder::rate * AudioDecoder::channels / 2;
+                  ready->decoder = std::make_unique<AudioDecoder>(target, rate, cancellation);
+                  const auto samples = static_cast<std::size_t>(rate * AudioDecoder::channels / 2);
                   while (ready->pcm.size() < samples && !cancellation.stop_requested()) {
                       const auto pcm = ready->decoder->read();
                       if (pcm.empty())
@@ -45,13 +46,14 @@ PreparedAudio::~PreparedAudio() {
     cancel();
     changed_.notify_all();
 }
-bool PreparedAudio::prepare(const std::string& path) {
+bool PreparedAudio::prepare(const std::string& path, int outputRate) {
     const std::lock_guard lock(mutex_);
-    if (target_ == path)
+    if (target_ == path && rate_ == outputRate)
         return ready_ != nullptr;
     cancellation_.request_stop();
     cancellation_ = std::stop_source{};
     target_ = path;
+    rate_ = outputRate;
     ++revision_;
     ready_.reset();
     pending_ = true;

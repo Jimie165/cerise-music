@@ -480,6 +480,19 @@ await test('prefetch respects switches, retries failures and readiness, and refr
   queue.patch({ playlist: [...queue.getState().playlist] });
   await settle();
   assert.equal(queued.length, queuedCount, 'unchanged next track must not be cancelled');
+  const cachedSourceCalls = sourceCalls();
+  eventHandlers.get('audio:output-changed')?.({ payload: 'new-default' });
+  await settle();
+  assert.equal(queued.length, queuedCount, 'same-rate output changes must retain queued audio');
+  assert.equal(
+    sourceCalls(),
+    cachedSourceCalls,
+    'same-rate output changes must retain online cache',
+  );
+  eventHandlers.get('audio:output-reset')!({ payload: null });
+  await settle();
+  assert.ok(queued.length > queuedCount, 'output rebuild must refresh the native queue');
+  assert.ok(sourceCalls() > cachedSourceCalls, 'output rebuild must prepare audio at the new rate');
   const queuedBeforeSetting = queued.filter((args) => args['method'] === 'audio.queueNext').length;
   player.patch({ crossfadeEnabled: true, crossfadeSeconds: 8 });
   await settle();

@@ -38,6 +38,7 @@ class Player {
         std::string failure_;
         ma_uint32 fadeTotal = 0, fadeDone = 0, fadeRequested = 0;
         float fadeOutGain = 1, fadeInGain = 0, recoveryGain = 1;
+        ma_uint32 sampleRate = 48000;
         double start_ = 0;
         Json args = Json::object();
         std::jthread reader_;
@@ -54,6 +55,14 @@ class Player {
     ma_pcm_rb monoRing_{};
     bool contextReady_ = false, deviceReady_ = false, monoRingReady_ = false;
     bool nullOutput_;
+    ma_uint32 rate_ = 48000; // Deterministic null output; replaced by the device mix rate.
+    ma_uint32 nullOutputRate_ = 48000;
+    bool nullOutputFailOpen_ = false, nullOutputFailRelease_ = false, deviceStale_ = false;
+    std::atomic<std::int64_t> reroutedAt_{0};
+    std::atomic<ma_uint32> reroutedRate_{0};
+    float rampStep_ = 0;
+    double crossfadeSeconds_ = 0;
+    std::atomic_bool rerouted_{false};
     ma_pcm_rb captureRing_{};
     bool captureReady_ = false;
     bool outputErrorReported_ = false;
@@ -92,7 +101,10 @@ class Player {
     static void callback(ma_device* device, void* output, const void* input,
                          ma_uint32 frames) noexcept;
     void stopDecoder(std::string_view tailReason = "completed", bool clearNext = true);
-    void createDevice();
+    void createDevice(bool start = true);
+    ma_result synchronizeDiscardedDevice(bool start) noexcept;
+    void discardDevice() noexcept;
+    bool rerouteTimedOut() const;
     void startDecoder(double position);
     void seekDecoder(double position, Deck& deck);
     void stopReader(Deck& deck);

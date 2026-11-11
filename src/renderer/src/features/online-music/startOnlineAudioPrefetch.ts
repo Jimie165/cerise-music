@@ -287,7 +287,7 @@ export function startOnlineAudioPrefetch() {
     }
   });
   let unlistenOutput: (() => void) | undefined;
-  void listenDesktopEvent('audio:output-changed', () => invalidate(true))
+  void listenDesktopEvent('audio:output-reset', () => invalidate(true))
     .then((cleanup) => {
       if (disposed) cleanup();
       else unlistenOutput = cleanup;

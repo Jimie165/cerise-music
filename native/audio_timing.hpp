@@ -1,11 +1,9 @@
 #pragma once
-#include "audio_decoder.hpp"
 #include <chrono>
 #include <thread>
 
 namespace cerise {
-inline constexpr auto audioRampFrames = AudioDecoder::rate * 10 / 1000;
-inline constexpr float audioRampStep = 1.0F / audioRampFrames;
+inline float audioRampStep(unsigned rate) { return 1.0F / static_cast<float>(rate / 100); }
 inline constexpr auto audioProgressTimeout = std::chrono::milliseconds(100);
 
 // Best-effort envelope/delay draining on the command thread. Device state can

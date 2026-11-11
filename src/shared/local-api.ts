@@ -91,7 +91,8 @@ export type InternalLocalMethod =
   | 'history.recordPlaybackError'
   | 'audio.prepare'
   | 'audio.captureStart'
-  | 'audio.captureRead';
+  | 'audio.captureRead'
+  | 'audio.testOutput';
 
 export type PlaybackTrigger =
   | 'select'

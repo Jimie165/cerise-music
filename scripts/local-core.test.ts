@@ -2354,6 +2354,9 @@ await test('crossfade: one-sided starvation and early outgoing EOF keep availabl
         const start = Number(/^bytes=(\d+)-/.exec(request.headers.range ?? '')?.[1] ?? 0);
         response.writeHead(206, {
           'Content-Type': 'audio/wav',
+          // The truncated body must close the connection, rather than wait for keep-alive
+          // timeout before FFmpeg can observe the outgoing stream ending.
+          ...(scenario === 'early-eof' ? { Connection: 'close' } : {}),
           'Content-Length': source.length - start,
           'Content-Range': `bytes ${start}-${source.length - 1}/${source.length}`,
         });
@@ -2376,12 +2379,14 @@ await test('crossfade: one-sided starvation and early outgoing EOF keep availabl
       const address = server.address();
       assert.ok(address && typeof address !== 'string');
       const url = `http://127.0.0.1:${address.port}/gated`;
+      let retired = false;
       let advanced: { session_id: number; transition: { seconds: number } } | undefined;
       const player = new LocalCore(
         executable,
         join(root, `starvation-${scenario}`),
         (name, payload) => {
           if (name === 'audio:advanced') advanced = payload as typeof advanced;
+          if (name === 'audio:retired') retired = true;
         },
         true,
       );
@@ -2419,21 +2424,44 @@ await test('crossfade: one-sided starvation and early outgoing EOF keep availabl
       else
         assert.ok(advanced.transition.seconds > 6.9, 'test must begin before actual EOF is known');
       await call('audio.captureRead');
-      if (scenario === 'early-eof') gate.resolve();
-      const wait = scenario === 'incoming' ? 3 : 1.3;
-      await new Promise((resolve) => setTimeout(resolve, wait * 1000));
-      const pcm = await call<number[]>('audio.captureRead');
+      if (scenario === 'early-eof') {
+        gate.resolve();
+        while (!retired) {
+          assert.ok(Date.now() < deadline, 'truncated outgoing stream was not retired at EOF');
+          await call('audio.captureRead');
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        await call('audio.captureRead');
+      }
+      const wait = scenario === 'incoming' ? 3 : scenario === 'early-eof' ? 0.25 : 1.3;
+      const chunks: number[][] = [];
+      let captured = 0;
+      // Null-backend callbacks do not advance in lockstep with wall time. Measure the
+      // window in captured frames so scheduler jitter cannot move or shorten it.
+      while (captured < Math.round(wait * 48000) * 2) {
+        assert.ok(Date.now() < deadline, 'capture did not reach the starvation window');
+        const chunk = await call<number[]>('audio.captureRead');
+        chunks.push(chunk);
+        captured += chunk.length;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      const pcm = chunks.flat();
       // Past the gate, the available side must still reach the device at full gain.
       for (
-        let frame = Math.round((wait - 0.3) * 48000);
-        frame < Math.round((wait - 0.1) * 48000);
+        // After retirement allow the 10 ms gain recovery plus 5 ms limiter lookahead.
+        let frame = scenario === 'early-eof' ? 720 : Math.round((wait - 0.3) * 48000);
+        frame < Math.round((wait - (scenario === 'early-eof' ? 0.01 : 0.1)) * 48000);
         frame++
       ) {
         assert.ok(pcm.length > frame * 2, 'capture ended before the starvation window');
-        assert.ok(pcm[frame * 2]! > 0.35, `${scenario}: available audio was muted`);
+        assert.ok(
+          pcm[frame * 2]! > 0.35,
+          `${scenario}: available audio was muted at frame ${frame}: ${pcm[frame * 2]}, captured ${pcm.length / 2} frames`,
+        );
       }
       assert.ok(requests >= 1);
       if (scenario === 'early-eof') {
+        assert.ok(retired, 'truncated outgoing stream was not retired at EOF');
         await call('audio.seek', { session: advanced.session_id, position: 13.9 });
         while ((await call<{ status: string }>('audio.snapshot')).status !== 'ended') {
           assert.ok(Date.now() < deadline, 'early EOF left the transition stuck');
@@ -2628,5 +2656,308 @@ await test('crossfade: user seeks at or past the overlap start stay gapless unti
         );
       await player.close();
     }
+  }
+});
+await test('output: same-rate rerouting preserves online decoders and the queued track', async (t) => {
+  const heard: { name: string; payload: unknown }[] = [];
+  const player = new LocalCore(
+    executable,
+    join(root, 'output-same-rate'),
+    (name, payload) => heard.push({ name, payload }),
+    true,
+  );
+  const source = join(root, 'output-same-rate.wav');
+  ffmpeg(['-f', 'lavfi', '-i', 'aevalsrc=0.3|0.3:s=48000:d=1', '-y', source]);
+  const bytes = readFileSync(source);
+  let requests = 0;
+  const platform = createServer((request, response) => {
+    requests++;
+    const start = Number(/^bytes=(\d+)-/.exec(request.headers.range ?? '')?.[1] ?? 0);
+    response.writeHead(206, {
+      'Content-Range': `bytes ${start}-${bytes.length - 1}/${bytes.length}`,
+      'Content-Length': String(bytes.length - start),
+    });
+    response.end(bytes.subarray(start));
+  });
+  t.after(async () => {
+    await player.close();
+    platform.closeAllConnections();
+    await new Promise<void>((resolve) => platform.close(() => resolve()));
+  });
+  platform.listen(0, '127.0.0.1');
+  await once(platform, 'listening');
+  const address = platform.address();
+  assert.ok(address && typeof address !== 'string');
+  const url = `http://127.0.0.1:${address.port}`;
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    player.invoke(method, args) as Promise<T>;
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.load', { path: url + '/first', session });
+  const deadline = Date.now() + 6000;
+  while (!(await call<boolean>('audio.prepare', { path: url + '/next' }))) {
+    assert.ok(Date.now() < deadline);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal(
+    await call('audio.queueNext', { path: url + '/next', session, token: 'same-rate' }),
+    true,
+  );
+  await call('audio.resume', { session });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const opens = requests;
+  await call('audio.testOutput', { sample_rate: 48000, reroute: true });
+  let snapshot: { status: string; path: string };
+  do {
+    snapshot = await call('audio.snapshot');
+    assert.ok(Date.now() < deadline, 'queued playback did not end after same-rate rerouting');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  } while (snapshot.status !== 'ended');
+  assert.equal(snapshot.path, url + '/next');
+  assert.equal(requests, opens, 'same-rate rerouting reopened an online stream');
+  assert.equal(heard.filter((event) => event.name === 'audio:output-reset').length, 0);
+  assert.equal(heard.filter((event) => event.name === 'audio:advanced').length, 1);
+  assert.equal(heard.filter((event) => event.name === 'audio:next-cleared').length, 0);
+  assert.equal(heard.filter((event) => event.name === 'audio:playback-error').length, 0);
+});
+
+await test('output: stopped rerouting and output selection stay closed until the next load', async (t) => {
+  const player = new LocalCore(executable, join(root, 'output-stopped'), () => {}, true);
+  t.after(() => player.close());
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    player.invoke(method, args) as Promise<T>;
+  const path = join(nested, '测试.wav');
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.play', { path, session });
+  await call('audio.stop');
+  await call('audio.testOutput', { sample_rate: 44100, reroute: true });
+  assert.equal((await call<{ device_started: boolean }>('audio.testOutput')).device_started, false);
+  assert.equal((await call<{ status: string }>('audio.snapshot')).status, 'idle');
+  await call('audio.setOutput', { device: null });
+  assert.equal((await call<{ device_started: boolean }>('audio.testOutput')).device_started, false);
+  const next = await call<number>('audio.beginLoad');
+  await call('audio.play', { path, session: next });
+  assert.deepEqual(await call('audio.testOutput'), { sample_rate: 44100, device_started: true });
+  await call('audio.stop');
+  await call('audio.testOutput', { sample_rate: 96000, reroute: true });
+  assert.equal((await call<{ device_started: boolean }>('audio.testOutput')).device_started, false);
+  const last = await call<number>('audio.beginLoad');
+  await call('audio.play', { path, session: last });
+  assert.deepEqual(await call('audio.testOutput'), { sample_rate: 96000, device_started: true });
+});
+
+await test('output: changing sample rates during playback preserves progress, PCM, history and EOF', async (t) => {
+  const source = join(root, 'output-rate-change.wav');
+  ffmpeg([
+    '-f',
+    'lavfi',
+    '-i',
+    'aevalsrc=0.4|0.4:s=48000:d=1.2',
+    '-c:a',
+    'pcm_f32le',
+    '-y',
+    source,
+  ]);
+  for (const [initial, target, reroute, paused] of [
+    [48000, 44100, false, false],
+    [44100, 96000, true, false],
+    [96000, 48000, false, false],
+    [48000, 192000, true, true],
+  ] as const) {
+    const heard: { name: string; payload: unknown }[] = [];
+    const player = new LocalCore(
+      executable,
+      join(root, `output-rate-${initial}-${target}`),
+      (name, payload) => heard.push({ name, payload }),
+      true,
+    );
+    t.after(() => player.close());
+    const call = <T>(
+      method: LocalMethod | InternalLocalMethod,
+      args: Record<string, unknown> = {},
+    ) => player.invoke(method, args) as Promise<T>;
+    await call('audio.testOutput', { sample_rate: initial });
+    await call('history.setEnabled', { enabled: true });
+    await call('audio.captureStart');
+    const session = await call<number>('audio.beginLoad');
+    await call('audio.play', {
+      path: source,
+      session,
+      duration: 1.2,
+      history: {
+        trigger: 'select',
+        context_type: null,
+        context_ref: null,
+        user_queued: false,
+        shuffle: false,
+        repeat_mode: 'off',
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    if (paused) await call('audio.pause', { session });
+    const before = await call<{ position: number }>('audio.snapshot');
+    assert.ok(before.position > 0, 'rate switch must occur after real output');
+    await call('audio.testOutput', { sample_rate: target, reroute });
+    if (!reroute) await call('audio.setOutput', { device: null });
+    const after = await call<{ position: number; status: string; session_id: number }>(
+      'audio.snapshot',
+    );
+    assert.equal(after.session_id, session);
+    assert.equal(after.status, paused ? 'paused' : 'playing');
+    assert.ok(
+      Math.abs(after.position - before.position) < 0.1,
+      'output rebuild moved the playhead',
+    );
+    assert.deepEqual(await call('audio.testOutput'), { sample_rate: target, device_started: true });
+    await call('audio.captureRead');
+    if (paused) await call('audio.resume', { session });
+    const deadline = Date.now() + 4000;
+    let snapshot: { position: number; status: string };
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      snapshot = await call('audio.snapshot');
+      assert.ok(Date.now() < deadline, `output rebuild ${initial}->${target} did not drain to EOF`);
+    } while (snapshot.status !== 'ended');
+    assert.ok(Math.abs(snapshot.position - 1.2) < 0.002);
+    const pcm = await call<number[]>('audio.captureRead');
+    assert.ok(pcm.length > target, 'new device produced too few PCM frames');
+    assert.ok(pcm.every((sample) => Number.isFinite(sample) && Math.abs(sample) <= 1));
+    assert.ok(
+      pcm.some((sample) => Math.abs(sample - 0.4) < 0.00001),
+      'rebuild lost the audio',
+    );
+    assert.equal(heard.filter((event) => event.name === 'audio:ended').length, 1);
+    assert.equal(heard.filter((event) => event.name === 'audio:output-error').length, 0);
+    assert.equal(heard.filter((event) => event.name === 'audio:playback-error').length, 0);
+    const history = await call<{
+      play_events: { session_id: number; listened_ms: number; end_reason: string }[];
+    }>('history.export');
+    const row = history.play_events.find((row) => row.session_id === session);
+    assert.ok(row);
+    assert.equal(row.end_reason, 'completed');
+    assert.ok(Math.abs(row.listened_ms - 1200) < 40, 'rate switch corrupted listened duration');
+    await player.close();
+  }
+});
+await test('output: rerouting waits for the backend restart before rebuilding', async (t) => {
+  const events: string[] = [];
+  const player = new LocalCore(
+    executable,
+    join(root, 'output-restart-window'),
+    (name) => events.push(name),
+    true,
+  );
+  t.after(() => player.close());
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    player.invoke(method, args) as Promise<T>;
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.play', { path: join(nested, '测试.wav'), session });
+  await call('audio.testOutput', { sample_rate: 96000, reroute: true, suspend_reroute: true });
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.deepEqual(await call('audio.testOutput'), { sample_rate: 48000, device_started: false });
+  assert.equal(events.filter((name) => name === 'audio:output-reset').length, 0);
+  assert.equal((await call<{ status: string }>('audio.snapshot')).status, 'playing');
+  await assert.rejects(call('audio.setOutput', { device: null }), /still rerouting/);
+  await call('audio.testOutput', { resume_reroute: true });
+  assert.deepEqual(await call('audio.testOutput'), { sample_rate: 96000, device_started: true });
+  assert.equal(events.filter((name) => name === 'audio:output-reset').length, 1);
+});
+
+await test('output: idle selection validates opening without starting and rolls back failures', async (t) => {
+  const player = new LocalCore(executable, join(root, 'output-idle-validation'), () => {}, true);
+  t.after(() => player.close());
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    player.invoke(method, args) as Promise<T>;
+  await call('audio.setOutput', { device: null });
+  assert.equal((await call<{ device_started: boolean }>('audio.testOutput')).device_started, false);
+  const previous = await call('audio.output');
+  const devices = await call<{ id: string }[]>('audio.outputs');
+  assert.ok(devices[0]);
+  await call('audio.testOutput', { fail_open: true });
+  await assert.rejects(call('audio.setOutput', { device: devices[0].id }), /cannot be opened/);
+  assert.deepEqual(await call('audio.output'), previous);
+  assert.equal((await call<{ status: string }>('audio.snapshot')).status, 'idle');
+  assert.equal((await call<{ device_started: boolean }>('audio.testOutput')).device_started, false);
+  await call('audio.testOutput', { fail_open: false });
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.play', { path: join(nested, '测试.wav'), session });
+  assert.equal((await call<{ status: string }>('audio.snapshot')).status, 'playing');
+});
+
+await test('output: stale-device synchronization failures never poison subsequent opens', async (t) => {
+  const player = new LocalCore(executable, join(root, 'output-release-failure'), () => {}, true);
+  t.after(() => player.close());
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    player.invoke(method, args) as Promise<T>;
+  const path = join(nested, '测试.wav');
+  let session = await call<number>('audio.beginLoad');
+  await call('audio.play', { path, session });
+  await call('audio.stop');
+  await call('audio.testOutput', { fail_release: true, sample_rate: 44100, reroute: true });
+  await call('audio.testOutput', { fail_open: true });
+  session = await call<number>('audio.beginLoad');
+  await assert.rejects(call('audio.play', { path, session }), /cannot be opened/);
+  await call('audio.testOutput', { fail_open: false });
+  session = await call<number>('audio.beginLoad');
+  await call('audio.play', { path, session });
+  assert.deepEqual(await call('audio.testOutput'), { sample_rate: 44100, device_started: true });
+  await call('audio.testOutput', { sample_rate: 96000 });
+  await call('audio.setOutput', { device: null });
+  assert.deepEqual(await call('audio.testOutput'), { sample_rate: 96000, device_started: true });
+  await call('audio.stop');
+  // Simulate a late backend restart after the user has already stopped playback.
+  await call('audio.testOutput', { resume_reroute: true, reroute: true });
+  assert.equal((await call<{ device_started: boolean }>('audio.testOutput')).device_started, false);
+  session = await call<number>('audio.beginLoad');
+  await call('audio.play', { path, session });
+  assert.equal((await call<{ status: string }>('audio.snapshot')).status, 'playing');
+});
+
+await test('output: failed backend restart times out and permits manual recovery', async (t) => {
+  for (const failOpen of [false, true]) {
+    const events: string[] = [];
+    const player = new LocalCore(
+      executable,
+      join(root, `output-restart-timeout-${failOpen}`),
+      (name) => events.push(name),
+      true,
+    );
+    t.after(() => player.close());
+    const call = <T>(
+      method: LocalMethod | InternalLocalMethod,
+      args: Record<string, unknown> = {},
+    ) => player.invoke(method, args) as Promise<T>;
+    const session = await call<number>('audio.beginLoad');
+    await call('audio.play', { path: join(nested, '测试.wav'), session });
+    await call('audio.testOutput', {
+      sample_rate: 48000,
+      reroute: true,
+      suspend_reroute: true,
+      fail_open: failOpen,
+      fail_release: true,
+    });
+    const deadline = Date.now() + 3500;
+    while (!events.includes(failOpen ? 'audio:output-error' : 'audio:output-reset')) {
+      assert.ok(Date.now() < deadline, 'failed restart was never rebuilt after its timeout');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const snapshot = await call<{
+      session_id: number;
+      status: string;
+      output_unavailable: boolean;
+    }>('audio.snapshot');
+    assert.equal(snapshot.session_id, session);
+    assert.equal(snapshot.status, failOpen ? 'paused' : 'playing');
+    assert.equal(snapshot.output_unavailable, failOpen);
+    if (failOpen) {
+      await call('audio.testOutput', { fail_open: false, sample_rate: 96000 });
+      await call('audio.setOutput', { device: null });
+      await call('audio.resume', { session });
+      assert.deepEqual(await call('audio.testOutput'), {
+        sample_rate: 96000,
+        device_started: true,
+      });
+      assert.equal((await call<{ status: string }>('audio.snapshot')).status, 'playing');
+    }
+    await player.close();
   }
 });

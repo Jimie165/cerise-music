@@ -13,8 +13,9 @@ class AudioDecoder {
     std::unique_ptr<State> state_;
 
   public:
-    static constexpr int rate = 48000, channels = 2;
-    explicit AudioDecoder(const std::string& input, std::stop_token preparation = {});
+    static constexpr int channels = 2;
+    explicit AudioDecoder(const std::string& input, int outputRate,
+                          std::stop_token preparation = {});
     ~AudioDecoder();
     void seek(double seconds);
     std::optional<std::uint64_t> endFrame() const;

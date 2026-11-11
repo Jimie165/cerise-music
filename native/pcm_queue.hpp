@@ -1,23 +1,28 @@
 #pragma once
 #include "audio_decoder.hpp"
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
 #include <miniaudio.h>
+#include <vector>
 namespace cerise {
 // SPSC PCM storage. Only the decoder allocates/reclaims blocks; the callback only borrows them.
 class PcmQueue {
-    static constexpr std::uint64_t blockFrames = 1024,
-                                   slots =
-                                       (AudioDecoder::rate * 14 + blockFrames - 1) / blockFrames;
-    std::array<std::unique_ptr<float[]>, slots> blocks_{};
+    static constexpr std::uint64_t blockFrames = 1024;
+    std::vector<std::unique_ptr<float[]>> blocks_;
     std::atomic<std::uint64_t> read_{0}, written_{0};
-    std::atomic<ma_uint32> budget_{AudioDecoder::rate * 2};
+    std::atomic<ma_uint32> budget_{0};
     std::uint64_t reclaimed_ = 0;
 
   public:
+    // Reconfigure only with the producer and consumer stopped.
+    void setSampleRate(ma_uint32 rate) {
+        reset();
+        blocks_.clear();
+        blocks_.resize((static_cast<std::uint64_t>(rate) * 14 + blockFrames - 1) / blockFrames);
+        budget_.store(rate * 2);
+    }
     void setBudget(ma_uint32 frames) { budget_.store(frames); }
     ma_uint32 available() const {
         const auto consumed = read_.load(std::memory_order_acquire);
@@ -27,7 +32,7 @@ class PcmQueue {
         const auto position = read_.load(std::memory_order_relaxed);
         *count = std::min(
             {*count, available(), static_cast<ma_uint32>(blockFrames - position % blockFrames)});
-        *data = *count ? blocks_[(position / blockFrames) % slots].get() +
+        *data = *count ? blocks_[(position / blockFrames) % blocks_.size()].get() +
                              (position % blockFrames) * AudioDecoder::channels
                        : nullptr;
         return MA_SUCCESS;
@@ -39,7 +44,7 @@ class PcmQueue {
     ma_result acquireWrite(ma_uint32* count, void** data) {
         const auto consumed = read_.load(std::memory_order_acquire);
         while (reclaimed_ + blockFrames <= consumed) {
-            blocks_[(reclaimed_ / blockFrames) % slots].reset();
+            blocks_[(reclaimed_ / blockFrames) % blocks_.size()].reset();
             reclaimed_ += blockFrames;
         }
         const auto position = written_.load(std::memory_order_relaxed);
@@ -49,7 +54,7 @@ class PcmQueue {
                            static_cast<ma_uint32>(blockFrames - position % blockFrames)});
         *data = nullptr;
         if (*count) {
-            auto& block = blocks_[(position / blockFrames) % slots];
+            auto& block = blocks_[(position / blockFrames) % blocks_.size()];
             if (!block)
                 block = std::make_unique<float[]>(blockFrames * AudioDecoder::channels);
             *data = block.get() + (position % blockFrames) * AudioDecoder::channels;

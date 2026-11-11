@@ -16,7 +16,7 @@ class PreparedAudio {
     };
     PreparedAudio();
     ~PreparedAudio();
-    bool prepare(const std::string& path);
+    bool prepare(const std::string& path, int outputRate);
     void cancel();
     std::unique_ptr<Ready> take(const std::string& path);
 
@@ -24,6 +24,7 @@ class PreparedAudio {
     std::mutex mutex_;
     std::condition_variable_any changed_;
     std::string target_;
+    int rate_ = 0;
     std::uint64_t revision_ = 0;
     bool pending_ = false;
     std::stop_source cancellation_;

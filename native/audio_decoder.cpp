@@ -18,6 +18,7 @@ struct AudioDecoder::State {
     Format format;
     AVCodecContext* codec{};
     SwrContext* converter{};
+    int rate = 0;
     // The input format the converter was built for.
     AVChannelLayout layout{};
     int sampleFormat = AV_SAMPLE_FMT_NONE, sampleRate = 0;
@@ -75,9 +76,10 @@ struct AudioDecoder::State {
                                       static_cast<std::size_t>(count - first) * channels);
     }
 };
-AudioDecoder::AudioDecoder(const std::string& input, std::stop_token preparation)
+AudioDecoder::AudioDecoder(const std::string& input, int outputRate, std::stop_token preparation)
     : state_(std::make_unique<State>()) {
     auto& s = *state_;
+    s.rate = outputRate;
     s.preparation = preparation;
     if (!s.frame || !s.packet)
         throw std::bad_alloc();
@@ -106,11 +108,11 @@ std::optional<std::uint64_t> AudioDecoder::endFrame() const {
     const auto* descriptor = avcodec_descriptor_get(s.codec->codec_id);
     const bool pcm = descriptor && std::string_view(descriptor->name).starts_with("pcm_") &&
                      std::string_view(s.format->iformat->name) == "wav";
-    if (s.codec->sample_rate != rate || s.stream->duration <= 0 ||
+    if (s.codec->sample_rate != s.rate || s.stream->duration <= 0 ||
         (!pcm && s.codec->codec_id != AV_CODEC_ID_FLAC))
         return std::nullopt;
     return static_cast<std::uint64_t>(
-        av_rescale_q(s.stream->duration, s.stream->time_base, AVRational{1, rate}));
+        av_rescale_q(s.stream->duration, s.stream->time_base, AVRational{1, s.rate}));
 }
 void AudioDecoder::seek(double seconds) {
     auto& s = *state_;
@@ -177,7 +179,7 @@ std::span<const float> AudioDecoder::read() {
         if (s.target != AV_NOPTS_VALUE && s.frame->best_effort_timestamp != AV_NOPTS_VALUE) {
             const auto delta = std::max<int64_t>(0, s.target - s.frame->best_effort_timestamp);
             skip = static_cast<int>(std::min<int64_t>(
-                INT_MAX, av_rescale_q(delta, s.stream->time_base, AVRational{1, rate})));
+                INT_MAX, av_rescale_q(delta, s.stream->time_base, AVRational{1, s.rate})));
         }
         auto output = s.convert(skip, false);
         if (!output.empty()) {
