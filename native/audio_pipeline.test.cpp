@@ -1,3 +1,4 @@
+#include "audio_timing.hpp"
 #include "output_limiter.hpp"
 #include "pcm_queue.hpp"
 #include <cmath>
@@ -64,6 +65,16 @@ struct Tag {
     bool current = false;
 };
 using Limiter = cerise::OutputLimiter<Tag>;
+void progressTimeoutTest() {
+    const auto start = std::chrono::steady_clock::now();
+    cerise::waitForAudioProgress([] { return true; });
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    check(elapsed >= cerise::audioProgressTimeout, "stalled callback wait ended before deadline");
+    check(elapsed < std::chrono::seconds(1), "stalled callback wait did not terminate");
+    cerise::waitForAudioProgress([] { return false; });
+    check(cerise::audioRampFrames == cerise::AudioDecoder::rate / 100,
+          "ramp duration must be ten milliseconds");
+}
 void overloadTest() {
     Limiter limiter;
     constexpr std::size_t count = 100000;
@@ -137,6 +148,7 @@ void limiterTest(float volume) {
 int main() {
     try {
         queueTest();
+        progressTimeoutTest();
         limiterTest(1);
         limiterTest(0.3F);
         overloadTest();

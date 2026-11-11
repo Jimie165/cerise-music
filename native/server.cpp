@@ -283,6 +283,7 @@ int serve(int argc, char* argv[]) {
                 syncHistory();
                 settleTail();
                 if (player.advanced()) {
+                    player.drainRetired();
                     // advance() replaces the retiring deck, so an unreleased tail closes first.
                     settleTail(true);
                     if (current()) {

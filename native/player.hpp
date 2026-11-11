@@ -33,6 +33,8 @@ class Player {
         // Output frames in this session, including playback across seeks.
         std::atomic<std::uint64_t> listened_{0}, endFrame{0};
         std::atomic<unsigned> pendingFrames{0};
+        // Last explicit user seek; retained across quality/output reloads.
+        std::atomic<std::uint64_t> crossfadeSeekFrame{0};
         std::string failure_;
         ma_uint32 fadeTotal = 0, fadeDone = 0, fadeRequested = 0;
         float fadeOutGain = 1, fadeInGain = 0, recoveryGain = 1;
@@ -74,6 +76,9 @@ class Player {
     std::unique_ptr<SystemMedia> systemMedia_;
     std::atomic_bool playing_{false}, unavailable_{false};
     std::atomic<float> volume_{1};
+    std::atomic<bool> muted_{true}, rampSilent_{true};
+    float gateGain_ = 0, volumeGain_ = 1;
+    void fadeOut();
     std::atomic_bool reactive_{false};
     std::uint64_t session_ = 0;
     double duration_ = 0;
@@ -116,6 +121,8 @@ class Player {
     }
     bool advanced() const { return audible_.load() != current_.get(); }
     void endTransition(std::string_view reason = "completed") {
+        if (reason == "app_exit")
+            fadeOut();
         const bool resume = playing_.exchange(false);
         waitForCallback();
         if (fading_.load())
@@ -126,6 +133,7 @@ class Player {
         playing_.store(resume);
     }
     std::optional<Json> retiredSnapshot() const;
+    void drainRetired();
     void releaseRetired();
     Json advance(std::uint64_t session);
     Json snapshot();

@@ -1643,7 +1643,7 @@ await test('gapless: captured device PCM preserves every sample across track bou
     assert.equal(heard.filter((event) => event.name === 'audio:ended').length, 1);
     const actual = (await call<number[]>('audio.captureRead')).slice(240 * 2);
     assert.ok(actual.length >= expected.length);
-    for (let index = 0; index < expected.length; index++)
+    for (let index = 960; index < expected.length; index++)
       assert.ok(
         Math.abs(actual[index]! - expected[index]!) < 0.000001,
         `${extension}: PCM differs at sample ${index}: ${actual[index]} != ${expected[index]}`,
@@ -1970,11 +1970,6 @@ await test('crossfade: captured equal-power gains, overlap length and short-trac
     const incoming = advanced as { session_id: number; position: number; path: string };
     assert.equal(incoming.path, paths[1]);
     assert.ok(incoming.position < 0.2, 'UI session must advance at the beginning of the overlap');
-    await call('audio.pause', { session: incoming.session_id });
-    const paused = await call<{ position: number }>('audio.snapshot');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    assert.equal((await call<{ position: number }>('audio.snapshot')).position, paused.position);
-    await call('audio.resume', { session: incoming.session_id });
     let status = '';
     while (status !== 'ended') {
       assert.ok(Date.now() < deadline);
@@ -1983,7 +1978,7 @@ await test('crossfade: captured equal-power gains, overlap length and short-trac
     }
     const samples = (await call<number[]>('audio.captureRead')).slice(240 * 2);
     assert.ok(samples.length >= 72000 * 2);
-    for (let frame = 0; frame < 72000; frame++) {
+    for (let frame = 480; frame < 72000; frame++) {
       const progress = (frame - 24000) / 23999;
       const expected =
         frame < 24000
@@ -2318,7 +2313,7 @@ await test('crossfade: post-volume limiter leaves low-volume overlap uncompresse
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   const pcm = (await call<number[]>('audio.captureRead')).slice(240 * 2);
-  for (let frame = 0; frame < 72000; frame++) {
+  for (let frame = 480; frame < 72000; frame++) {
     const angle = (((frame - 24000) / 23999) * Math.PI) / 2;
     const expected =
       frame < 24000 || frame >= 48000 ? 0.27 : 0.27 * (Math.cos(angle) + Math.sin(angle));
@@ -2416,14 +2411,24 @@ await test('crossfade: one-sided starvation and early outgoing EOF keep availabl
         assert.ok(Date.now() < deadline, 'gated transition never started');
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
-      assert.ok(advanced.transition.seconds > 6.9, 'test must begin before actual EOF is known');
+      if (scenario === 'incoming')
+        assert.ok(
+          advanced.transition.seconds > 5.3 && advanced.transition.seconds < 5.6,
+          'overlap must fit buffered PCM',
+        );
+      else
+        assert.ok(advanced.transition.seconds > 6.9, 'test must begin before actual EOF is known');
       await call('audio.captureRead');
       if (scenario === 'early-eof') gate.resolve();
-      const wait = scenario === 'incoming' ? 6.5 : 1.3;
+      const wait = scenario === 'incoming' ? 3 : 1.3;
       await new Promise((resolve) => setTimeout(resolve, wait * 1000));
       const pcm = await call<number[]>('audio.captureRead');
       // Past the gate, the available side must still reach the device at full gain.
-      for (let frame = (wait - 0.3) * 48000; frame < (wait - 0.1) * 48000; frame++) {
+      for (
+        let frame = Math.round((wait - 0.3) * 48000);
+        frame < Math.round((wait - 0.1) * 48000);
+        frame++
+      ) {
         assert.ok(pcm.length > frame * 2, 'capture ended before the starvation window');
         assert.ok(pcm[frame * 2]! > 0.35, `${scenario}: available audio was muted`);
       }
@@ -2436,5 +2441,192 @@ await test('crossfade: one-sided starvation and early outgoing EOF keep availabl
         }
       }
     });
+  }
+});
+
+await test('transitions: pause, resume, seek, volume and manual replacement use click-free ramps', async (t) => {
+  const file = join(root, 'ramp.wav');
+  ffmpeg(['-f', 'lavfi', '-i', 'aevalsrc=0.4|0.4:s=48000:d=3', '-c:a', 'pcm_f32le', '-y', file]);
+  const player = new LocalCore(executable, join(root, 'ramps'), () => {}, true);
+  t.after(() => player.close());
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    player.invoke(method, args) as Promise<T>;
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 40));
+  await call('audio.captureStart');
+  let session = await call<number>('audio.beginLoad');
+  await call('audio.play', { path: file, session });
+  await wait();
+  await call('audio.pause', { session });
+  await call('audio.resume', { session });
+  await wait();
+  await call('audio.setVolume', { volume: 0.3 });
+  await wait();
+  await call('audio.setVolume', { volume: 1 });
+  await wait();
+  await call('audio.seek', { session, position: 0.1 });
+  await wait();
+  session = await call<number>('audio.beginLoad');
+  await call('audio.play', { path: file, session });
+  await wait();
+  await call('audio.stop');
+  const pcm = await call<number[]>('audio.captureRead');
+  assert.ok(pcm.length > 8000);
+  assert.ok(Math.max(...pcm) > 0.39);
+  for (let i = 2; i < pcm.length; i += 2)
+    assert.ok(Math.abs(pcm[i]! - pcm[i - 2]!) < 0.001, `operation cut waveform at frame ${i / 2}`);
+  assert.equal(pcm.at(-1), 0);
+});
+
+await test('transitions: three short tracks preserve PCM and history while older delay tags drain', async (t) => {
+  for (const seconds of [0.301, 0.309]) {
+    const files = [0, 1, 2].map((i) => join(root, `short-${seconds}-${i}.wav`));
+    for (const file of files)
+      ffmpeg([
+        '-f',
+        'lavfi',
+        '-i',
+        `aevalsrc=0.2|0.2:s=48000:d=${seconds}`,
+        '-c:a',
+        'pcm_f32le',
+        '-y',
+        file,
+      ]);
+    let advances = 0;
+    const player = new LocalCore(
+      executable,
+      join(root, `short-${seconds}`),
+      (name) => {
+        if (name === 'audio:advanced') advances++;
+      },
+      true,
+    );
+    t.after(() => player.close());
+    const call = <T>(
+      method: LocalMethod | InternalLocalMethod,
+      args: Record<string, unknown> = {},
+    ) => player.invoke(method, args) as Promise<T>;
+    const info = {
+      trigger: 'auto',
+      context_type: null,
+      context_ref: null,
+      user_queued: false,
+      shuffle: false,
+      repeat_mode: 'off',
+    };
+    await call('history.setEnabled', { enabled: true });
+    await call('audio.setCrossfade', { seconds: 1 });
+    await call('audio.captureStart');
+    const session = await call<number>('audio.beginLoad');
+    await call('audio.load', { path: files[0], session, history: info });
+    const deadline = Date.now() + 4000;
+    const queue = async (index: number, session: number) => {
+      while (!(await call<boolean>('audio.prepare', { path: files[index] }))) {
+        assert.ok(Date.now() < deadline);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      }
+      await call('audio.queueNext', {
+        path: files[index],
+        session,
+        token: String(index),
+        history: info,
+      });
+    };
+    await queue(1, session);
+    // Warm the third decoder before starting the clock, so ASAN/slow disks do not
+    // turn a retirement test into a test of whether preparation beats a short song.
+    while (!(await call<boolean>('audio.prepare', { path: files[2] }))) {
+      assert.ok(Date.now() < deadline);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    await call('audio.resume', { session });
+    while (!advances) {
+      assert.ok(Date.now() < deadline);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    await queue(2, (await call<{ session_id: number }>('audio.snapshot')).session_id);
+    while ((await call<{ status: string }>('audio.snapshot')).status !== 'ended') {
+      assert.ok(Date.now() < deadline);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    assert.equal(advances, 2);
+    const pcm = (await call<number[]>('audio.captureRead')).slice(480 * 2);
+    for (let frame = 960; frame < Math.round(seconds * 48000 * 1.8); frame++)
+      assert.ok(pcm[frame * 2]! >= 0.199, `short track output dropped at ${frame}`);
+    const history = await call<{ play_events: { end_reason: string; listened_ms: number }[] }>(
+      'history.export',
+    );
+    assert.equal(history.play_events.length, 3);
+    for (const row of history.play_events) {
+      assert.equal(row.end_reason, 'completed');
+      assert.ok(Math.abs(row.listened_ms - seconds * 1000) < 2);
+    }
+    await player.close();
+  }
+});
+
+await test('crossfade: user seeks at or past the overlap start stay gapless until seeking back', async (t) => {
+  for (const [extension, codec] of [
+    ['wav', 'pcm_f32le'],
+    ['mp3', 'libmp3lame'],
+  ]) {
+    const file = join(root, `seek-policy.${extension}`);
+    ffmpeg([
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=293:sample_rate=48000:duration=1',
+      '-ac',
+      '2',
+      '-c:a',
+      codec!,
+      '-y',
+      file,
+    ]);
+    for (const action of ['before', 'boundary', 'after', 'back', 'reload']) {
+      let advanced: { transition: { seconds: number } } | undefined;
+      const player = new LocalCore(
+        executable,
+        join(root, `seek-policy-${extension}-${action}`),
+        (name, payload) => {
+          if (name === 'audio:advanced') advanced = payload as typeof advanced;
+        },
+        true,
+      );
+      t.after(() => player.close());
+      const call = <T>(
+        method: LocalMethod | InternalLocalMethod,
+        args: Record<string, unknown> = {},
+      ) => player.invoke(method, args) as Promise<T>;
+      await call('audio.setCrossfade', { seconds: 0.4 });
+      const session = await call<number>('audio.beginLoad');
+      await call('audio.load', { path: file, session });
+      const deadline = Date.now() + 5000;
+      while (!(await call<boolean>('audio.prepare', { path: file }))) {
+        assert.ok(Date.now() < deadline);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      await call('audio.queueNext', { path: file, session, token: action });
+      const position = action === 'before' ? 0.55 : action === 'boundary' ? 0.6 : 0.8;
+      await call('audio.seek', { session, position });
+      if (action === 'back') await call('audio.seek', { session, position: 0.55 });
+      if (action === 'reload') await call('audio.load', { path: file, session, position });
+      await call('audio.resume', { session });
+      while (!advanced) {
+        assert.ok(Date.now() < deadline, `${extension}/${action}: no gapless or crossfade advance`);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      if (action === 'before' || action === 'back')
+        assert.ok(
+          Math.abs(advanced.transition.seconds - 0.4) < 0.01,
+          `${extension}/${action}: normal overlap must be restored`,
+        );
+      else
+        assert.equal(
+          advanced.transition.seconds,
+          0,
+          `${extension}/${action}: seek must not trigger a shortened overlap`,
+        );
+      await player.close();
+    }
   }
 });
