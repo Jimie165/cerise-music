@@ -17,9 +17,9 @@ import NowPlayingLyricsPanel from '@/features/player/now-playing/panels/NowPlayi
 import type { SidePanel } from '@/features/player/now-playing/shared/types';
 
 const NARROW_COMPACT_COVER_SIZE = 56;
-// 参照手机端比例（相对控件区宽度）：控件、标题与歌词再向内缩进，大封面略宽于进度条。
+// 控件、标题、歌词与播放时的大封面都向内缩进到同一边缘。
 const NARROW_PROGRESS_INSET = 0.044;
-const NARROW_COVER_INSET = 0.019;
+const NARROW_COVER_MAX_CQW = (1 - 2 * NARROW_PROGRESS_INSET) * 100;
 const NARROW_GUTTER = 'clamp(1rem, 5vw, 2rem)';
 const NARROW_PROGRESS_EDGE = `calc(${NARROW_GUTTER} + (100% - 2 * ${NARROW_GUTTER}) * ${NARROW_PROGRESS_INSET})`;
 
@@ -154,7 +154,7 @@ export function NowPlayingNarrowLayout({
 
   let coverFrame: NowPlayingCoverFrame | undefined;
   if (coverArea) {
-    const size = Math.min(coverArea.width * (1 - 2 * NARROW_COVER_INSET), coverArea.height);
+    const size = Math.min(coverArea.width * (1 - 2 * NARROW_PROGRESS_INSET), coverArea.height);
     coverFrame = isPanelOpen
       ? {
           x: coverArea.width * NARROW_PROGRESS_INSET,
@@ -216,8 +216,8 @@ export function NowPlayingNarrowLayout({
             paddingBottom: 'calc(clamp(1rem, 5vw, 2rem) - 12px)',
             containerType: 'size',
             // 封面达到最大尺寸后剩余的高度（0–68px），用于等量压缩控件与标题间距；耗尽后才缩小封面。
-            // 245px / 68px 为最小 / 可压缩部分的控件与标题高度，96.2cqw 为封面最大尺寸。
-            '--np-fit': 'clamp(0px, 100cqh - 96.2cqw - 245px, 68px)',
+            // 245px / 68px 为最小 / 可压缩部分的控件与标题高度。
+            '--np-fit': `clamp(0px, 100cqh - ${NARROW_COVER_MAX_CQW}cqw - 245px, 68px)`,
           } as CSSProperties
         }
       >

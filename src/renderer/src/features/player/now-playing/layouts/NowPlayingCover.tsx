@@ -44,7 +44,8 @@ export function NowPlayingCover({
     <motion.div
       ref={coverRef}
       layoutId={frame ? undefined : 'player-cover'}
-      className={frame ? 'absolute left-0 top-0' : 'absolute inset-0'}
+      // 窄窗口下封面放大时盖在歌词/队列之上，面板从封面下方被压走。
+      className={frame ? 'absolute left-0 top-0 z-20' : 'absolute inset-0'}
       initial={false}
       animate={frame && { x: frame.x, y: frame.y, width: frame.size, height: frame.size }}
       transition={frame ? (frameAnimating ? FRAME_SPRING : { duration: 0 }) : COVER_SPRING}

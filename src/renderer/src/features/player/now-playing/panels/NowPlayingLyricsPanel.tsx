@@ -8,7 +8,11 @@ import PlainLyricsPanel from '@/features/player/lyrics/PlainLyricsPanel';
 import type { LyricsDocument } from '@/types';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import type { LyricsPanelProps } from '@/features/player/lyrics/types';
-import { getPanelMotion, type PanelFlipIn } from '@/features/player/now-playing/panels/panelMotion';
+import {
+  getPanelMotion,
+  PANEL_INITIAL,
+  type PanelFlipIn,
+} from '@/features/player/now-playing/panels/panelMotion';
 
 // 从队列切换过来时：歌词从下方滚动上来并淡入。
 const LYRICS_FLIP_IN: PanelFlipIn = {
@@ -16,10 +20,9 @@ const LYRICS_FLIP_IN: PanelFlipIn = {
   blur: 4,
   transition: {
     // 起点是瞬间跳过去的，不能继承这次跳变的速度。
-    y: { type: 'spring', stiffness: 110, damping: 21, velocity: 0 },
-    opacity: { duration: 0.35, ease: 'easeOut' },
-    filter: { duration: 0.35, ease: 'easeOut' },
-    delay: 0.1,
+    y: { type: 'spring', stiffness: 110, damping: 21, velocity: 0, delay: 0.1 },
+    opacity: { duration: 0.35, ease: 'easeOut', delay: 0.1 },
+    filter: { duration: 0.35, ease: 'easeOut', delay: 0.1 },
   },
 };
 
@@ -57,6 +60,7 @@ export default function NowPlayingLyricsPanel({
   const blendLyrics = lyricLineBlendEnabled && hasTimestamps;
   const { isVisible, animate } = getPanelMotion(
     'lyrics',
+    variant,
     isLyricsOpen,
     panelFlipTarget,
     isPanelFlipping,
@@ -86,7 +90,7 @@ export default function NowPlayingLyricsPanel({
             !blendLyrics && 'transform-gpu',
             !isVisible && 'pointer-events-none',
           )}
-          initial={{ opacity: 0, scale: 0.94, y: 40 }}
+          initial={PANEL_INITIAL[variant]}
           animate={animate}
         >
           {lyricsMounted &&

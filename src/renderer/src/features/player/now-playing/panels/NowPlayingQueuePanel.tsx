@@ -1,7 +1,11 @@
 import clsx from 'clsx';
 import { motion } from 'framer-motion';
 import NowPlayingQueue from '@/features/player/NowPlayingQueue';
-import { getPanelMotion, type PanelFlipIn } from '@/features/player/now-playing/panels/panelMotion';
+import {
+  getPanelMotion,
+  PANEL_INITIAL,
+  type PanelFlipIn,
+} from '@/features/player/now-playing/panels/panelMotion';
 
 // 从歌词切换过来时：模糊中略微上浮淡入。
 const keepMainThreadAnimation = () => {};
@@ -37,6 +41,7 @@ export default function NowPlayingQueuePanel({
 }: NowPlayingQueuePanelProps) {
   const { isVisible, animate } = getPanelMotion(
     'queue',
+    variant,
     isQueueOpen,
     panelFlipTarget,
     isPanelFlipping,
@@ -58,7 +63,7 @@ export default function NowPlayingQueuePanel({
             'absolute inset-0 origin-center transform-gpu',
             !isVisible && 'pointer-events-none',
           )}
-          initial={{ opacity: 0, scale: 0.94, y: 40 }}
+          initial={PANEL_INITIAL[variant]}
           animate={animate}
           // 提供 onUpdate 让 framer-motion 在主线程逐帧写入样式，而不是交给 WAAPI 在合成线程推进；
           // 否则队列来源文字的混合层（QueueSourceLabel）读到的总是上一帧的位置，看起来像挂了弹簧。
