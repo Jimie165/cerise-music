@@ -9,6 +9,7 @@ import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
+import { sortAlbumSongs } from '@/utils/songSort';
 import {
   onlineMusicService,
   onlineTrackMetadata,
@@ -36,7 +37,7 @@ export function OnlineAlbumCover({
     try {
       const detail = await onlineMusicService.album(provider, album.id);
       if (useNavigationStore.getState().activeOverlay !== origin) return;
-      const songs = detail.tracks.map(onlineTrackMetadata);
+      const songs = sortAlbumSongs(detail.tracks.map(onlineTrackMetadata));
       if (!songs.length) throw new Error('专辑暂无可用曲目');
       const context = { type: 'online_album', name: album.name, id: `${provider}/${album.id}` };
       if (action === 'add') {

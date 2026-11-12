@@ -23,17 +23,17 @@ import {
   loadRecommendation,
   recommendationEntry,
 } from '@/features/online-music/onlineRecommendationCache';
-import { moodPlaylistProviders, radioStations } from '@shared/music-catalog';
+import { radioStations } from '@shared/music-catalog';
 import type {
   MusicProvider,
   OnlineAlbum,
-  OnlineMoodPlaylist,
   OnlinePlaylist,
   OnlineTrack,
   OnlineRecommendationCollection,
 } from '@shared/music-catalog';
 import '@/features/search/SearchResults.css';
 import '@/features/online-music/OnlineRecommendations.css';
+import { sortAlbumSongs } from '@/utils/songSort';
 
 function useRecommendation<T>(
   key: string,
@@ -163,16 +163,6 @@ interface Highlight {
   /** A station is an endless stream rather than a fixed track list: it can only be played. */
   station?: boolean;
 }
-const moodOfHour = (hour: number): string =>
-  hour >= 6 && hour < 11
-    ? '快乐'
-    : hour >= 11 && hour < 17
-      ? '专注'
-      : hour >= 17 && hour < 20
-        ? '运动'
-        : hour >= 20 && hour < 23
-          ? '治愈'
-          : '夜晚';
 const artistsOf = (tracks: OnlineTrack[]): string => {
   const names = [...new Set(tracks.map((track) => track.artist).filter(Boolean))];
   return names.length > 3 ? `${names.slice(0, 3).join('、')} 等` : names.join('、');
@@ -274,19 +264,14 @@ export default function OnlineRecommendations({
     [provider],
   );
   const fetchReleases = useCallback(() => onlineMusicService.newReleases(provider), [provider]);
-  const hasMoods = moodPlaylistProviders.includes(provider);
-  const [currentMood, setCurrentMood] = useState(() => moodOfHour(new Date().getHours()));
-  const fetchMoods = useCallback((): Promise<OnlineMoodPlaylist[]> => {
-    setCurrentMood(moodOfHour(new Date().getHours()));
-    return hasMoods ? onlineMusicService.moodPlaylists(provider) : Promise.resolve([]);
-  }, [provider, hasMoods]);
+  const fetchHome = useCallback(() => onlineMusicService.homeRecommendations(provider), [provider]);
   const fetchArtists = useCallback(() => onlineMusicService.followedArtists(provider), [provider]);
   const scope = `${provider}:${accountId}`;
   const daily = useRecommendation(`${scope}/daily`, fetchDaily, revision, true);
   const fm = useRecommendation(`${scope}/fm`, fetchFm, revision, true);
   const collections = useRecommendation(`${scope}/collections`, fetchCollections, revision);
   const releases = useRecommendation(`${scope}/releases`, fetchReleases, revision);
-  const moods = useRecommendation(`${scope}/moods`, fetchMoods, revision);
+  const home = useRecommendation(`${scope}/home`, fetchHome, revision);
   const artists = useRecommendation(`${scope}/artists`, fetchArtists, revision);
   const [tuning, setTuning] = useState('');
   /** Plays tracks that are fetched on demand, such as a station or an album. */
@@ -317,7 +302,11 @@ export default function OnlineRecommendations({
   const [playlistArtists, setPlaylistArtists] = useState<Record<string, string>>({});
   useEffect(() => {
     let active = true;
-    for (const collection of collections.items.slice(0, 3)) {
+    const candidates = [
+      ...collections.items.slice(0, 3),
+      ...home.items.slice(0, 3).flatMap((section) => section.items.slice(0, 1)),
+    ];
+    for (const collection of candidates) {
       if (collection.kind !== 'playlist') continue;
       const { id } = collection.playlist;
       void loadRecommendation(
@@ -332,7 +321,7 @@ export default function OnlineRecommendations({
     return () => {
       active = false;
     };
-  }, [provider, scope, collections.items, revision]);
+  }, [provider, scope, collections.items, home.items, revision]);
   const [highlightMenu, setHighlightMenu] = useState<{
     item: Highlight;
     x: number;
@@ -415,13 +404,13 @@ export default function OnlineRecommendations({
       void playFetched(
         `album:${album.id}`,
         album.name,
-        async () => (await onlineMusicService.album(provider, album.id)).tracks,
+        async () => sortAlbumSongs((await onlineMusicService.album(provider, album.id)).tracks),
         mode,
       ),
   });
   // Picks the most relevant item of each shelf in a fixed priority, then tops up from the
   // runners-up. Wait for every shelf on first load; subsequent refreshes keep the cards visible.
-  const sources = [daily, fm, collections, releases, moods, artists];
+  const sources = [daily, fm, collections, releases, home, artists];
   const highlightsReady = sources.every((source) => source.ready);
   const highlights: Highlight[] = [];
   if (highlightsReady) {
@@ -442,21 +431,28 @@ export default function OnlineRecommendations({
       });
     // New releases already come from the artists in the user's playlists.
     releases.items.slice(0, 2).forEach((album) => add(albumHighlight(album)));
+    home.items.slice(0, 3).forEach((section) => {
+      const item = section.items[0];
+      if (!item) return;
+      const highlight =
+        item.kind === 'album'
+          ? albumHighlight(item.album)
+          : item.kind === 'playlist'
+            ? collectionHighlight(item)
+            : collectionHighlight({
+                kind: 'songs',
+                id: `feed-${section.id}`,
+                name: section.title,
+                tracks: section.items.flatMap((entry) =>
+                  entry.kind === 'song' ? [entry.track] : [],
+                ),
+              });
+      add({ ...highlight, reason: section.title });
+    });
     const [topCollection, ...otherCollections] = collections.items;
     if (topCollection) add(collectionHighlight(topCollection));
     const station = radioStations[provider][0];
     if (station) add({ ...stationHighlight(station, 0), subtitle: artistsOf(fm.items) });
-    const mood = moods.items.find((item) => item.mood === currentMood);
-    if (mood)
-      add({
-        key: `playlist:${mood.playlist.id}`,
-        reason: '此刻心情',
-        title: mood.playlist.name,
-        subtitle: mood.mood,
-        cover: mood.playlist.cover,
-        open: (element) => onOpenPlaylist(mood.playlist, element),
-        play: (mode) => onPlayPlaylist(mood.playlist, mode),
-      });
     otherCollections.slice(0, 2).forEach((collection) => add(collectionHighlight(collection)));
   }
   return (
@@ -491,6 +487,58 @@ export default function OnlineRecommendations({
         </section>
       )}
       {afterHighlights}
+      <SectionStatus {...home} empty={false} retry={() => void home.load()} />
+      {home.items.map((section) => {
+        const tracks = section.items.flatMap((item) => (item.kind === 'song' ? [item.track] : []));
+        const cards = section.items.filter((item) => item.kind !== 'song');
+        return (
+          <section key={section.id} aria-label={section.title}>
+            <header className="recommendation-heading">
+              <h2>{section.title}</h2>
+              {!!tracks.length && (
+                <button onClick={() => play(tracks, 0, section.title)}>
+                  <IoPlay aria-hidden="true" />
+                  播放全部
+                </button>
+              )}
+            </header>
+            {!!tracks.length && (
+              <SongShelf
+                label={section.title}
+                subtitle="artist"
+                songs={tracks.map(onlineTrackMetadata)}
+                onPlay={(index) => play(tracks, index, section.title)}
+              />
+            )}
+            {!!cards.length && (
+              <HorizontalShelf
+                label={section.title}
+                className="recommendation-collection-shelf"
+                alignToCover
+              >
+                {cards.map((item) =>
+                  item.kind === 'album' ? (
+                    <OnlineAlbumCard
+                      key={`album:${item.album.id}`}
+                      album={item.album}
+                      provider={provider}
+                      showArtists
+                    />
+                  ) : (
+                    <CollectionCard
+                      key={`playlist:${item.playlist.id}`}
+                      name={item.playlist.name}
+                      cover={item.playlist.cover}
+                      onOpen={(element) => onOpenPlaylist(item.playlist, element)}
+                      onPlay={(mode) => onPlayPlaylist(item.playlist, mode)}
+                    />
+                  ),
+                )}
+              </HorizontalShelf>
+            )}
+          </section>
+        );
+      })}
       <section aria-labelledby="daily-recommendations-title">
         <header className="recommendation-heading">
           <h2 id="daily-recommendations-title">每日推荐</h2>
@@ -530,45 +578,48 @@ export default function OnlineRecommendations({
           />
         )}
       </section>
-      <section aria-labelledby="playlist-recommendations-title">
-        <header className="recommendation-heading">
-          <h2 id="playlist-recommendations-title">
-            {provider === 'kugou' ? '为你推荐' : '推荐歌单'}
-          </h2>
-        </header>
-        <SectionStatus
-          {...collections}
-          empty={!collections.items.length}
-          retry={() => void collections.load()}
-        />
-        {!!collections.items.length && (
-          <HorizontalShelf
-            label="推荐精选"
-            className="recommendation-collection-shelf"
-            alignToCover
-          >
-            {collections.items.map((collection) => {
-              const playlist = collection.kind === 'playlist' ? collection.playlist : null;
-              const name = playlist?.name ?? (collection.kind === 'songs' ? collection.name : '');
-              const id = playlist?.id ?? (collection.kind === 'songs' ? collection.id : '');
-              const cover =
-                playlist?.cover ?? (collection.kind === 'songs' ? collection.tracks[0]?.cover : '');
-              return (
-                <CollectionCard
-                  key={id}
-                  name={name}
-                  cover={cover}
-                  onOpen={(element) => open(collection, element)}
-                  onPlay={(mode) => {
-                    if (playlist) onPlayPlaylist(playlist, mode);
-                    else if (collection.kind === 'songs') play(collection.tracks, 0, name, mode);
-                  }}
-                />
-              );
-            })}
-          </HorizontalShelf>
-        )}
-      </section>
+      {(collections.loading || !!collections.error || !!collections.items.length) && (
+        <section aria-labelledby="playlist-recommendations-title">
+          <header className="recommendation-heading">
+            <h2 id="playlist-recommendations-title">
+              {provider === 'kugou' ? '为你推荐' : '推荐歌单'}
+            </h2>
+          </header>
+          <SectionStatus
+            {...collections}
+            empty={!collections.items.length}
+            retry={() => void collections.load()}
+          />
+          {!!collections.items.length && (
+            <HorizontalShelf
+              label="推荐精选"
+              className="recommendation-collection-shelf"
+              alignToCover
+            >
+              {collections.items.map((collection) => {
+                const playlist = collection.kind === 'playlist' ? collection.playlist : null;
+                const name = playlist?.name ?? (collection.kind === 'songs' ? collection.name : '');
+                const id = playlist?.id ?? (collection.kind === 'songs' ? collection.id : '');
+                const cover =
+                  playlist?.cover ??
+                  (collection.kind === 'songs' ? collection.tracks[0]?.cover : '');
+                return (
+                  <CollectionCard
+                    key={id}
+                    name={name}
+                    cover={cover}
+                    onOpen={(element) => open(collection, element)}
+                    onPlay={(mode) => {
+                      if (playlist) onPlayPlaylist(playlist, mode);
+                      else if (collection.kind === 'songs') play(collection.tracks, 0, name, mode);
+                    }}
+                  />
+                );
+              })}
+            </HorizontalShelf>
+          )}
+        </section>
+      )}
       <section aria-labelledby="station-recommendations-title">
         <header className="recommendation-heading">
           <h2 id="station-recommendations-title">专属电台</h2>
@@ -628,32 +679,6 @@ export default function OnlineRecommendations({
             >
               {releases.items.map((album) => (
                 <OnlineAlbumCard key={album.id} album={album} provider={provider} showArtists />
-              ))}
-            </HorizontalShelf>
-          )}
-        </section>
-      )}
-      {hasMoods && (
-        <section aria-labelledby="mood-recommendations-title">
-          <header className="recommendation-heading">
-            <h2 id="mood-recommendations-title">心情主场</h2>
-          </header>
-          <SectionStatus {...moods} empty={!moods.items.length} retry={() => void moods.load()} />
-          {!!moods.items.length && (
-            <HorizontalShelf
-              label="心情主场"
-              className="recommendation-collection-shelf"
-              alignToCover
-            >
-              {moods.items.map(({ mood, playlist }) => (
-                <CollectionCard
-                  key={mood}
-                  name={mood}
-                  subtitle={playlist.name}
-                  cover={playlist.cover}
-                  onOpen={(element) => onOpenPlaylist(playlist, element)}
-                  onPlay={(mode) => onPlayPlaylist(playlist, mode)}
-                />
               ))}
             </HorizontalShelf>
           )}

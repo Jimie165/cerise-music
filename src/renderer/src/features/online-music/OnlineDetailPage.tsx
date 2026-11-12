@@ -10,6 +10,7 @@ import SongListView from '@/features/library/components/SongListView';
 import AlbumDetailHeader from '@/features/library/components/AlbumDetailHeader';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
+import { sortAlbumSongs } from '@/utils/songSort';
 import type {
   OnlineAlbum,
   OnlineAlbumDetail,
@@ -79,7 +80,10 @@ export default function OnlineDetailPage({
   const [bioOpen, setBioOpen] = useState(false);
   const { playSong, shufflePlay } = usePlaybackActions();
   const metadata = useMemo(
-    () => (album?.tracks ?? artist?.songs ?? []).map(onlineTrackMetadata),
+    () =>
+      album
+        ? sortAlbumSongs(album.tracks.map(onlineTrackMetadata))
+        : (artist?.songs ?? []).map(onlineTrackMetadata),
     [album, artist],
   );
   const cover = album?.album.cover ?? artist?.cover;

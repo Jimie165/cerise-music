@@ -3,7 +3,9 @@ import type { SongMetadata } from '@/types';
 export type SortKey = 'manual' | 'title' | 'artist' | 'album' | 'duration';
 export type SortOrder = 'asc' | 'desc';
 
-export function sortAlbumSongs(songs: SongMetadata[]): SongMetadata[] {
+export function sortAlbumSongs<T extends Pick<SongMetadata, 'disc_number' | 'track_number'>>(
+  songs: T[],
+): T[] {
   return [...songs].sort(
     (a, b) =>
       (a.disc_number || 1) - (b.disc_number || 1) ||
