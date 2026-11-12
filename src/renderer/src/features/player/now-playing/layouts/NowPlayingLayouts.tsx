@@ -21,6 +21,10 @@ const NARROW_COMPACT_COVER_SIZE = 56;
 const NARROW_PROGRESS_INSET = 0.044;
 const NARROW_COVER_MAX_CQW = (1 - 2 * NARROW_PROGRESS_INSET) * 100;
 const NARROW_GUTTER = 'clamp(1rem, 5vw, 2rem)';
+// 宽布局播放控件按窗口尺寸估算的封面宽度缩放，不读取封面实际尺寸：封面高度受控件高度影响，
+// 两者互相依赖会让控件在缩放窗口时持续变化。估算值取打开面板时的左栏内宽、扣除控件后的剩余高度
+// 与 400px 上限中的最小值；不随面板开关变化，避免切换面板时控件跳变。
+const CONTROL_BASE = 'min(41vw - 42px, 75.2vh - 235px, 400px)';
 const NARROW_PROGRESS_EDGE = `calc(${NARROW_GUTTER} + (100% - 2 * ${NARROW_GUTTER}) * ${NARROW_PROGRESS_INSET})`;
 
 interface BaseLayoutProps {
@@ -373,6 +377,7 @@ export function NowPlayingStandardLayout({
   return (
     <div className="absolute inset-0 flex w-full min-h-0 px-[clamp(1rem,3vw,2rem)] pb-[clamp(3.5rem,6vw,5rem)]">
       <div
+        style={{ '--np-control-base': CONTROL_BASE } as CSSProperties}
         className={clsx(
           'relative flex flex-col items-center justify-center mr-auto',
           'transition-[width,padding-left,padding-right] duration-500 ease-[0.32,0.72,0,1]',

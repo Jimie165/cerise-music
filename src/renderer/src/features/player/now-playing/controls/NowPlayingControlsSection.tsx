@@ -153,7 +153,7 @@ export default function NowPlayingControlsSection({
         <button
           onClick={toggleShuffle}
           className={clsx(
-            'w-[11.25%] shrink-0 aspect-square max-w-10 flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            'size-[calc(var(--np-control-base)*0.1125)] shrink-0 flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
           )}
         >
           <NowPlayingToggleIcon selected={isShuffling} icon="shuffle" />
@@ -161,14 +161,14 @@ export default function NowPlayingControlsSection({
 
         <button
           onClick={playPrev}
-          className="w-[13.5%] shrink-0 aspect-square max-w-12 flex items-center justify-center text-white hover:scale-105 transition-all"
+          className="size-[calc(var(--np-control-base)*0.135)] shrink-0 flex items-center justify-center text-white hover:scale-105 transition-all"
         >
           <NowPlayingTransportIcon icon="previous" className="w-[70%] h-[70%]" />
         </button>
 
         <button
           onClick={togglePlay}
-          className="shrink-0 w-[18%] max-w-16 aspect-square rounded-full bg-transparent text-white flex items-center justify-center hover:scale-105 active:scale-95 transition-all overflow-hidden"
+          className="shrink-0 size-[calc(var(--np-control-base)*0.18)] rounded-full bg-transparent text-white flex items-center justify-center hover:scale-105 active:scale-95 transition-all overflow-hidden"
         >
           <NowPlayingTransportIcon
             icon={isPlaying ? 'pause' : 'play'}
@@ -178,7 +178,7 @@ export default function NowPlayingControlsSection({
 
         <button
           onClick={playNext}
-          className="w-[13.5%] shrink-0 aspect-square max-w-12 flex items-center justify-center text-white hover:scale-105 transition-all"
+          className="size-[calc(var(--np-control-base)*0.135)] shrink-0 flex items-center justify-center text-white hover:scale-105 transition-all"
         >
           <NowPlayingTransportIcon icon="next" className="w-[70%] h-[70%]" />
         </button>
@@ -186,7 +186,7 @@ export default function NowPlayingControlsSection({
         <button
           onClick={toggleRepeat}
           className={clsx(
-            'w-[11.25%] shrink-0 aspect-square max-w-10 flex items-center justify-center rounded-lg transition-opacity relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            'size-[calc(var(--np-control-base)*0.1125)] shrink-0 flex items-center justify-center rounded-lg transition-opacity relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
           )}
         >
           <NowPlayingToggleIcon
@@ -197,8 +197,12 @@ export default function NowPlayingControlsSection({
         </button>
       </div>
 
+      {/* 音量图标边长约为切歌图标宽度的 0.56 倍，与 Apple Music 一致。 */}
       <div data-player-volume className="flex items-center gap-3 mt-6 px-1 mix-blend-plus-lighter">
-        <VolumeIcon volume={localVolume} className="text-white/40 text-xs" />
+        <VolumeIcon
+          volume={localVolume}
+          className="text-white/40 text-[length:calc(var(--np-control-base)*0.05)]"
+        />
         <MusicSlider
           value={localVolume}
           min={0}
@@ -211,7 +215,7 @@ export default function NowPlayingControlsSection({
           activeHeightClass="group-active:h-[clamp(6px,1.5vmin,12px)]"
           className="flex-1"
         />
-        <VolumeIcon className="text-white/40 text-xs" />
+        <VolumeIcon className="text-white/40 text-[length:calc(var(--np-control-base)*0.05)]" />
       </div>
     </div>
   );
