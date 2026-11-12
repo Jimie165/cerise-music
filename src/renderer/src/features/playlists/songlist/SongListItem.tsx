@@ -9,8 +9,6 @@ import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
 import { useSongOperations } from '@/hooks/menu/useSongOperations';
 import type { MusicMenuContext } from '@/hooks/menu/useSongOperations';
-import { usePlayerStore } from '@/store/usePlayerStore';
-import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { musicProviders } from '@/features/online-music/types';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
@@ -135,7 +133,6 @@ export const SongListItem = memo(
     isFav?: boolean;
   }) => {
     const { push } = useNavigationStore();
-    const { togglePlayback } = usePlaybackActions();
     // Songs without artist / album info have no page to open, so their names are plain text.
     const artistLinked = !isSelectionMode && canOpenSongArtist(song);
     const albumLinked = !isSelectionMode && canOpenSongAlbum(song);
@@ -243,17 +240,7 @@ export const SongListItem = memo(
         )}
         onClick={(e) => handleItemClick && handleItemClick(e, song)}
         onDoubleClick={() => {
-          if (!isSelectionMode && onPlay) {
-            const { metadata } = usePlayerStore.getState();
-            const isCurrent =
-              metadata &&
-              ((song.id !== undefined && song.id === metadata.id) || song.path === metadata.path);
-            if (isCurrent) {
-              void togglePlayback();
-            } else {
-              onPlay(song, index);
-            }
-          }
+          if (!isSelectionMode && onPlay) onPlay(song, index, { restartIfCurrent: true });
         }}
         onContextMenu={(e) => handleContextMenu && handleContextMenu(e, song, index)}
       >

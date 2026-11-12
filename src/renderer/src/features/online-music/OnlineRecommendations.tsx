@@ -345,7 +345,7 @@ export default function OnlineRecommendations({
     void (
       mode === 'shuffle'
         ? shufflePlay({ songs, context })
-        : playList({ songs, startIndex: index, context })
+        : playList({ songs, startIndex: index, options: { restartIfCurrent: true }, context })
     ).catch((reason) => toast.error(reason instanceof Error ? reason.message : String(reason)));
   };
   /** Song collections open in the playlist page too, carrying their songs with them. */

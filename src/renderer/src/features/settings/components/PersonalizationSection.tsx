@@ -254,7 +254,12 @@ function ListeningStatsGroup({ songs }: { songs: StatsSong[] | null }) {
               song={song}
               rank={index + 1}
               onPlay={() => {
-                void playSong({ song, index, playlist: sorted }).catch(console.error);
+                void playSong({
+                  song,
+                  index,
+                  playlist: sorted,
+                  options: { restartIfCurrent: true },
+                }).catch(console.error);
               }}
             />
           ))}

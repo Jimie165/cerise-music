@@ -11,8 +11,6 @@ import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import type { MusicMenuContext } from '@/hooks/menu/useSongOperations';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import { getMusicItemId } from '@/utils/musicItemUtils';
-import { usePlayerStore } from '@/store/usePlayerStore';
-import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 
 function SongListRowImpl({
   index,
@@ -72,7 +70,6 @@ function SongListRowImpl({
   onSelect: (song: SongMetadata) => void;
 }) {
   const id = getMusicItemId(song);
-  const { togglePlayback } = usePlaybackActions();
   const hasOnlineArtistLinks = Boolean(song.online?.artists?.length && !isSelectionMode);
   // Songs without artist / album info have no page to open, so their names are plain text.
   const artistLinked =
@@ -87,17 +84,7 @@ function SongListRowImpl({
       key={id || index}
       role="presentation"
       onDoubleClick={() => {
-        if (!isSelectionMode) {
-          const { metadata } = usePlayerStore.getState();
-          const isCurrent =
-            metadata &&
-            ((song.id !== undefined && song.id === metadata.id) || song.path === metadata.path);
-          if (isCurrent && !song.online) {
-            void togglePlayback();
-          } else {
-            onPlay(song, index);
-          }
-        }
+        if (!isSelectionMode) onPlay(song, index, { restartIfCurrent: true });
       }}
       onClick={(e) => onRowClick(e, song)}
       onContextMenu={(e) => onContextMenu(e, song, index)}

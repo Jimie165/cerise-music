@@ -229,7 +229,13 @@ export default function OnlineDetailPage({
     if (!metadata[index]) return;
     const task = shuffle
       ? shufflePlay({ songs: metadata, context })
-      : playSong({ song: metadata[index], index, playlist: metadata, context });
+      : playSong({
+          song: metadata[index],
+          index,
+          playlist: metadata,
+          options: { restartIfCurrent: true },
+          context,
+        });
     void task.catch((error) => toast.error(message(error)));
   };
   const openAlbum = (item: OnlineAlbum) =>

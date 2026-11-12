@@ -48,7 +48,13 @@ export function OnlineAlbumCover({
       } else if (action === 'shuffle') {
         await shufflePlay({ songs, context });
       } else {
-        await playSong({ song: songs[0], index: 0, playlist: songs, context });
+        await playSong({
+          song: songs[0],
+          index: 0,
+          playlist: songs,
+          options: { restartIfCurrent: true },
+          context,
+        });
       }
     } catch (error) {
       toast.error(

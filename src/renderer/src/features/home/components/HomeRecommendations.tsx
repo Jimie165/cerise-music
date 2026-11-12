@@ -83,6 +83,7 @@ export default function HomeRecommendations({
         id: `${provider}/${playlist.id}`,
       };
       const options = {
+        restartIfCurrent: true,
         recentItem: onlinePlaylistItem(provider, { ...playlist, count: tracks.length }),
       };
       if (mode === 'add') useAddToPlaylistStore.getState().open(songs, { fromPlaylist: true });

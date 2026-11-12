@@ -156,7 +156,9 @@ export default function OnlineSearchResults({
     const song = songs[index];
     if (!song) return;
     void searchContext(song, index)
-      .then((context) => playSong({ song, index, playlist: songs, context }))
+      .then((context) =>
+        playSong({ song, index, playlist: songs, options: { restartIfCurrent: true }, context }),
+      )
       .catch((error) => toast.error(String(error)));
   };
   const openSection = (next: Exclude<OnlineSearchSection, 'all'>) =>
