@@ -22,7 +22,7 @@ export default function SongInfo({ metadata, onToggleFullScreen, isMini = false 
   const canNavigate = !!metadata && (typeof metadata.id === 'number' || Boolean(metadata.online));
 
   return (
-    <div className="player-song-info flex min-w-0 justify-start transition-[opacity,filter] duration-200">
+    <div className="player-song-info flex min-w-0 origin-[25%_50%] justify-start [clip-path:inset(-8px)] transition-[opacity,filter,transform,clip-path] duration-450 ease-(--spring-info-out)">
       <div
         className={clsx(
           'group relative flex h-14 w-full min-w-0 items-center text-left',

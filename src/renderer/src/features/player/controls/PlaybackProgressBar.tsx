@@ -43,28 +43,30 @@ export function PlaybackProgressBar({
       data-dragging={isDragging || undefined}
     >
       <div className="playback-progress-interactive group relative flex h-5 flex-1 items-center">
-        <span className="pointer-events-none absolute -top-2.5 left-0 text-[11px] font-medium tabular-nums leading-none text-on-surface/80 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+        <span className="pointer-events-none absolute bottom-full left-0 mb-2 text-[13px] font-semibold tabular-nums leading-none text-on-surface opacity-0 transition-opacity duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in) group-hover:opacity-100">
           {formatTime(displayCurrentTime)}
         </span>
-        <span className="pointer-events-none absolute -top-2.5 right-0 text-[11px] font-medium tabular-nums leading-none text-on-surface/80 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+        <span className="pointer-events-none absolute bottom-full right-0 mb-2 text-[13px] font-semibold tabular-nums leading-none text-on-surface opacity-0 transition-opacity duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in) group-hover:opacity-100">
           -{formatTime(remainingTime)}
         </span>
-        <div
-          className={clsx(
-            'pointer-events-none absolute left-0 right-0 overflow-hidden rounded-full bg-(--player-track) transition-[height] duration-150',
-            'h-[2px] group-hover:h-1.5',
-          )}
-        >
-          {loading && <PlaybackLoadingIndicator className="text-(--player-fill)" />}
+        <div className="player-progress-bar absolute inset-x-0 top-1/2 transition-transform duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in) group-hover:-translate-y-1.5">
+          <div
+            className={clsx(
+              'pointer-events-none absolute inset-x-0 top-0 -translate-y-1/2 overflow-hidden rounded-full bg-(--player-track) transition-[height] duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in)',
+              'h-[2px] group-hover:h-2',
+            )}
+          >
+            {loading && <PlaybackLoadingIndicator className="text-(--player-fill)" />}
+          </div>
+          <div
+            className={clsx(
+              'pointer-events-none absolute left-0 top-0 h-[2px] -translate-y-1/2 rounded-full bg-(--player-fill) transition-[height] duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in)',
+              'group-hover:h-2',
+              loading && 'playback-progress-loading-fill',
+            )}
+            style={{ width: `${progressPercent}%` }}
+          />
         </div>
-        <div
-          className={clsx(
-            'pointer-events-none absolute left-0 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-(--player-fill) transition-[height] duration-150',
-            'group-hover:h-1.5',
-            loading && 'playback-progress-loading-fill',
-          )}
-          style={{ width: `${progressPercent}%` }}
-        />
         {metadata && (
           <input
             type="range"
