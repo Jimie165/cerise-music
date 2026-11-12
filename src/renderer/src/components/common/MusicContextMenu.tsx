@@ -101,7 +101,7 @@ function getMusicMenuGroups(options: MusicMenuOptions): MenuItemData[][] {
   if (onAddToPlaylist)
     group1.push({
       id: 'add-to',
-      label: '添加到',
+      label: '添加到播放列表...',
       icon: AddToPlaylistIcon,
       onClick: onAddToPlaylist,
     });

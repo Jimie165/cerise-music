@@ -10,7 +10,8 @@ export type ViewType =
   | 'online_album_detail'
   | 'online_artist_detail'
   | 'online_playlist_detail'
-  | 'online_search_detail';
+  | 'online_search_detail'
+  | 'recent_history';
 
 export interface PlaylistDetailState {
   scrollKey?: number;

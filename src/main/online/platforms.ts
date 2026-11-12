@@ -136,7 +136,7 @@ export async function kugou(
         dfid: '-',
         clienttime: timestamp,
         Cookie: c.cookie,
-        ...(!web ? { 'x-router': router } : {}),
+        ...(!web && router ? { 'x-router': router } : {}),
         ...([
           '/kmr/v2/albums',
           '/v1/album_audio/lite',

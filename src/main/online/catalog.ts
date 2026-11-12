@@ -1,4 +1,5 @@
 import { createCipheriv, createHash } from 'node:crypto';
+import { isRecommendation, recommendations } from '@main/online/recommendations.js';
 import { cookie, field as f, json, list, str, url } from '@main/online/http.js';
 import type { Json } from '@main/online/http.js';
 import { kugou } from '@main/online/platforms.js';
@@ -118,7 +119,7 @@ export function track(provider: MusicProvider, input: Json): OnlineTrack {
     disc_number: num(v, 'cd', 'index_cd') || 1,
   };
 }
-function album(provider: MusicProvider, v: Json): OnlineAlbum {
+export function album(provider: MusicProvider, v: Json): OnlineAlbum {
   const id = first(
     v,
     'mid',
@@ -146,7 +147,15 @@ function album(provider: MusicProvider, v: Json): OnlineAlbum {
       provider === 'kugou' && f(v, 'authors') !== null
         ? links(f(v, 'authors'), 'author_id', 'author_name')
         : links(f(v, 'artists') ?? f(v, 'singers') ?? f(v, 'singer_list')),
-    release_date: first(v, 'publish_date', 'publicTime', 'publishDate', 'pub_time', 'publish_time'),
+    release_date: first(
+      v,
+      'publish_date',
+      'publicTime',
+      'publishTime',
+      'publishDate',
+      'pub_time',
+      'publish_time',
+    ),
     company: first(v, 'company', 'publish_company'),
     description: first(v, 'description', 'intro'),
     kind: '',
@@ -386,6 +395,7 @@ export async function catalog(
     value.length > 500
   )
     throw new Error('无效的在线查询参数');
+  if (isRecommendation(method)) return recommendations(method, p, value, c, signal);
   const search = method === 'search' || method === 'searchArtists' || method === 'searchAlbums';
   if (method !== 'playlists' && !value.trim()) throw new Error('请输入有效查询条件');
   const offset = (page - 1) * 30;

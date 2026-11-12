@@ -31,7 +31,11 @@ export function openOnlineDetail(kind: 'album' | 'artist', target: OnlineDetailT
   });
 }
 
-export type OnlinePlaylistTarget = OnlineDetailTarget & { playlist?: OnlinePlaylist };
+export type OnlinePlaylistTarget = OnlineDetailTarget & {
+  playlist?: OnlinePlaylist;
+  /** Songs of a generated collection that has no platform playlist behind it. */
+  tracks?: OnlineTrack[];
+};
 
 export function openOnlinePlaylist(
   target: OnlinePlaylistTarget,

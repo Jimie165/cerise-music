@@ -70,7 +70,13 @@ function CategoryStatus({
   );
 }
 
-function ArtistArtwork({ artist, provider }: { artist: OnlineArtist; provider: MusicProvider }) {
+export function ArtistArtwork({
+  artist,
+  provider,
+}: {
+  artist: OnlineArtist;
+  provider: MusicProvider;
+}) {
   const open = () => openOnlineDetail('artist', { provider, id: artist.id, name: artist.name });
   return (
     <SharedCover data-shelf-cover className="search-portrait">

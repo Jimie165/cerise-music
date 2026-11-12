@@ -1,0 +1,204 @@
+.online-recommendations {
+  display: flex;
+  flex-direction: column;
+  gap: 38px;
+  margin-bottom: 40px;
+}
+.recommendation-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.recommendation-heading h2,
+.recommendation-heading h3 {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+.recommendation-heading > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--color-primary);
+}
+.recommendation-heading > button:disabled {
+  opacity: 0.4;
+}
+.recommendation-feature-shelf {
+  --shelf-item-width: clamp(200px, 21vw, 270px);
+}
+.recommendation-heading-link {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.recommendation-heading-link svg {
+  flex: none;
+  width: 10px;
+  height: 17px;
+  transform: translateY(1px);
+  color: var(--color-on-surface-variant);
+}
+.recommendation-collection-shelf,
+.recent-shelf {
+  --shelf-item-width: clamp(155px, 17vw, 215px);
+}
+.recommendation-feature {
+  flex: 0 0 clamp(200px, 21vw, 270px);
+  min-width: 0;
+}
+.recommendation-feature-cover {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--color-surface-container);
+}
+.recommendation-feature-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(transparent 35%, rgb(0 0 0 / 0.8));
+}
+.recommendation-feature-text {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  color: white;
+  text-shadow: 0 1px 6px rgb(0 0 0 / 0.35);
+}
+.recommendation-feature-text p {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+.recommendation-feature-text button {
+  text-align: left;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.35;
+  margin-top: 5px;
+}
+.recommendation-feature-text span {
+  font-size: 11px;
+  opacity: 0.75;
+  margin-top: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.recommendation-collection {
+  flex: 0 0 clamp(155px, 17vw, 215px);
+  min-width: 0;
+}
+.recommendation-collection-cover {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--color-surface-container);
+}
+.recommendation-collection-title {
+  display: block;
+  text-align: left;
+  font-size: 13px;
+  margin-top: 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  width: 100%;
+}
+.recommendation-cover-actions {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.recommendation-cover-actions > * {
+  pointer-events: auto;
+}
+.recommendation-station button:disabled {
+  cursor: progress;
+}
+.recommendation-station-play .cover-card-button {
+  width: 56px;
+  height: 56px;
+}
+.recommendation-station-play .cover-card-button > svg {
+  width: 26px;
+  height: 26px;
+}
+.station-art-0 {
+  background:
+    linear-gradient(115deg, transparent 48%, rgb(255 255 255 / 0.14) 48% 52%, transparent 52%),
+    linear-gradient(135deg, #ff9a3c, #f5365c 55%, #c2185b);
+}
+.station-art-1 {
+  background: conic-gradient(from 225deg at 70% 50%, #3b82f6, #7c3aed, #14b8a6, #3b82f6);
+}
+.station-art-2 {
+  background:
+    radial-gradient(circle at 30% 30%, rgb(255 255 255 / 0.25), transparent 45%),
+    linear-gradient(160deg, #10b981, #0e7490 60%, #1e3a8a);
+}
+.recommendation-collection-subtitle {
+  font-size: 13px;
+  color: var(--color-on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recommendation-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--color-on-surface-variant);
+  padding: 20px 0;
+}
+.recommendation-status button {
+  color: var(--color-primary);
+  flex-shrink: 0;
+}
+.recommendation-skeleton {
+  display: flex;
+  gap: 20px;
+  overflow: hidden;
+}
+.recommendation-skeleton span {
+  flex: 0 0 180px;
+  aspect-ratio: 1;
+  border-radius: 9px;
+  background: var(--color-surface-container);
+}
+.recommendation-feature-skeleton span {
+  flex-basis: clamp(200px, 21vw, 270px);
+  aspect-ratio: 3 / 4;
+  border-radius: 10px;
+}
+/* Same pointer rules as the online detail pages: links and actions show a hand. */
+.online-recommendations :is(button:not(:disabled), a[href]) {
+  cursor: pointer;
+}
+.online-recommendations button.cover-card-button {
+  cursor: default;
+}
+.online-recommendations button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+  border-radius: 5px;
+}
+@media (max-width: 700px) {
+  .recommendation-feature {
+    flex-basis: 210px;
+  }
+  .online-recommendations {
+    gap: 28px;
+  }
+}

@@ -297,8 +297,16 @@
     font-size: 32px;
   }
 }
+/* Collection pages put their title on the sidebar's first row (search), like top-level pages:
+   the content padding is dropped and the heading tucks under the 40px scroll header. */
+.online-detail-content:has(> .online-collection-heading) {
+  padding-top: 0;
+}
 .online-collection-heading {
-  margin: 24px 0 28px;
+  margin: -12px 0 28px;
+}
+.online-collection-heading:not(:has(> p)) {
+  margin-top: 14px;
 }
 .online-collection-heading p {
   margin-bottom: 6px;

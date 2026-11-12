@@ -6,6 +6,7 @@ import SharedCover from '@/components/common/SharedCover';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
+import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import {
@@ -28,7 +29,7 @@ export function OnlineAlbumCover({
   const [busy, setBusy] = useState(false);
   const { playSong, shufflePlay } = usePlaybackActions();
   const open = () => openOnlineDetail('album', { provider, id: album.id, name: album.name });
-  const play = async (action: 'play' | 'shuffle' | 'queue' = 'play') => {
+  const play = async (action: 'play' | 'shuffle' | 'queue' | 'add' = 'play') => {
     if (busy) return;
     setBusy(true);
     const origin = useNavigationStore.getState().activeOverlay;
@@ -38,7 +39,9 @@ export function OnlineAlbumCover({
       const songs = detail.tracks.map(onlineTrackMetadata);
       if (!songs.length) throw new Error('专辑暂无可用曲目');
       const context = { type: 'online_album', name: album.name, id: `${provider}/${album.id}` };
-      if (action === 'queue') {
+      if (action === 'add') {
+        useAddToPlaylistStore.getState().open(songs, { fromPlaylist: true });
+      } else if (action === 'queue') {
         useLibraryStore.getState().addMultipleToNext(songs, true, context);
         toast.success('已加入播放队列');
       } else if (action === 'shuffle') {
@@ -101,6 +104,9 @@ export function OnlineAlbumCover({
             }}
             onAddToQueue={() => {
               void play('queue');
+            }}
+            onAddToPlaylist={() => {
+              void play('add');
             }}
             onShowAlbum={open}
           />

@@ -30,6 +30,7 @@ import {
 import { getAlbumMusicItemId } from '@/utils/musicItemUtils';
 import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
 import ArtworkThemeLayer from '@/components/layout/ArtworkThemeLayer';
+import RecentHistoryPage from '@/features/home/RecentHistoryPage';
 import { getDetailMotion, getDetailStackExitMotion } from '@/utils/viewTransition';
 import type { CoverTransitionSource, DetailStackExitContext } from '@/utils/viewTransition';
 
@@ -208,6 +209,8 @@ function GlobalDetailStack() {
               <ErrorBoundary>
                 {(() => {
                   switch (activeView.type) {
+                    case 'recent_history':
+                      return <RecentHistoryPage active={isTopOverlay} />;
                     case 'online_search_detail':
                       return isOnlineDetailTarget(activeView.data) &&
                         (activeView.tab === 'top' ||

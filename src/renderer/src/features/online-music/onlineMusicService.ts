@@ -39,6 +39,18 @@ async function catalog<K extends keyof CatalogResults>(
   return result;
 }
 export const onlineMusicService = {
+  dailySongs: (provider: MusicProvider) =>
+    window.cerise.online.catalog('dailySongs', provider, '', 1),
+  personalFm: (provider: MusicProvider, station = '') =>
+    window.cerise.online.catalog('personalFm', provider, station, 1),
+  recommendedCollections: (provider: MusicProvider) =>
+    window.cerise.online.catalog('recommendedCollections', provider, '', 1),
+  newReleases: (provider: MusicProvider) =>
+    window.cerise.online.catalog('newReleases', provider, '', 1),
+  moodPlaylists: (provider: MusicProvider) =>
+    window.cerise.online.catalog('moodPlaylists', provider, '', 1),
+  followedArtists: (provider: MusicProvider) =>
+    window.cerise.online.catalog('followedArtists', provider, '', 1),
   album: (provider: MusicProvider, id: string, page = 1) => catalog('album', provider, id, page),
   artist: (provider: MusicProvider, id: string, page = 1) => catalog('artist', provider, id, page),
   artistSongs: (provider: MusicProvider, id: string, page = 1) =>
@@ -103,6 +115,11 @@ export function onlineTrackMetadata(track: OnlineTrack): SongMetadata {
     track_number: track.track_number,
     disc_number: track.disc_number,
   };
+}
+
+/** Recent entries that need online music: platform songs and platform playlists. */
+export function isOnlineRecentItem(item: RecentItem): boolean {
+  return item.online !== undefined || /^online(-playlist)?:\/\//.test(item.path);
 }
 
 export function onlinePlaylistItem(provider: MusicProvider, playlist: OnlinePlaylist): RecentItem {

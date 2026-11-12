@@ -104,6 +104,12 @@ export const musicProviders: { id: MusicProvider; name: string }[] = [
   { id: 'kugou', name: '酷狗音乐' },
 ];
 export interface CatalogResults {
+  dailySongs: OnlineTrack[];
+  personalFm: OnlineTrack[];
+  recommendedCollections: OnlineRecommendationCollection[];
+  newReleases: OnlineAlbum[];
+  moodPlaylists: OnlineMoodPlaylist[];
+  followedArtists: OnlineArtist[];
   search: OnlinePage<OnlineTrack>;
   searchArtists: OnlinePage<OnlineArtist>;
   searchAlbums: OnlinePage<OnlineAlbum>;
@@ -114,3 +120,25 @@ export interface CatalogResults {
   artistSongs: OnlinePage<OnlineTrack>;
   artistAlbums: OnlinePage<OnlineAlbum>;
 }
+export type OnlineRecommendationCollection =
+  | { kind: 'playlist'; playlist: OnlinePlaylist }
+  | { kind: 'songs'; id: string; name: string; tracks: OnlineTrack[] };
+export interface OnlineMoodPlaylist {
+  mood: string;
+  playlist: OnlinePlaylist;
+}
+/** Radio modes each platform offers; an empty id is the platform's default personal FM. */
+export const radioStations: Record<MusicProvider, { id: string; name: string }[]> = {
+  netease: [
+    { id: '', name: '私人 FM' },
+    { id: 'FAMILIAR', name: '熟悉电台' },
+    { id: 'EXPLORE', name: '探索电台' },
+  ],
+  qq: [{ id: '', name: '猜你喜欢' }],
+  kugou: [
+    { id: '', name: '私人 FM' },
+    { id: 'small', name: '小众电台' },
+  ],
+};
+/** Kugou playlists from the public catalog cannot be opened yet, so it has no mood shelf. */
+export const moodPlaylistProviders: MusicProvider[] = ['netease', 'qq'];

@@ -41,6 +41,12 @@ export async function setupOnlineBackend(): Promise<OnlineAccounts> {
       if (
         ![
           'search',
+          'dailySongs',
+          'personalFm',
+          'recommendedCollections',
+          'newReleases',
+          'moodPlaylists',
+          'followedArtists',
           'searchArtists',
           'searchAlbums',
           'playlists',

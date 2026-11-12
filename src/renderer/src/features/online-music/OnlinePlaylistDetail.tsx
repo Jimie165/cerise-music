@@ -26,6 +26,21 @@ import type { SongMetadata } from '@/types';
 
 const errorMessage = (error: unknown) =>
   typeof error === 'string' ? error : error instanceof Error ? error.message : '请求失败，请重试';
+/** A generated collection already carries its songs; a platform playlist is fetched. */
+const playlistTracks = (
+  provider: OnlinePlaylistTarget['provider'],
+  playlist: OnlinePlaylist,
+  snapshot: OnlineTrack[] | undefined,
+  refresh = false,
+) =>
+  snapshot
+    ? {
+        tracks: snapshot,
+        complete: true,
+        first: Promise.resolve({ items: snapshot, has_more: false }),
+        all: Promise.resolve(snapshot),
+      }
+    : loadOnlinePlaylistTracks(provider, playlist, refresh);
 
 export default function OnlinePlaylistDetail({
   target,
@@ -36,7 +51,7 @@ export default function OnlinePlaylistDetail({
   active: boolean;
   transitionSource?: CoverTransitionSource;
 }) {
-  const { provider } = target;
+  const { provider, tracks: snapshot } = target;
   const [playlist, setPlaylist] = useState<OnlinePlaylist | null>(target.playlist ?? null);
   const [tracks, setTracks] = useState<OnlineTrack[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,7 +67,7 @@ export default function OnlinePlaylistDetail({
     if (!playlist || adding) return;
     setAdding(true);
     try {
-      const all = await loadOnlinePlaylistTracks(provider, playlist).all;
+      const all = await playlistTracks(provider, playlist, snapshot).all;
       if (!all.length) {
         toast.error('歌单中暂无歌曲');
         return;
@@ -76,7 +91,7 @@ export default function OnlinePlaylistDetail({
         if (disposed) return;
         if (!resolved) throw new Error('未找到该歌单，请刷新平台歌单后重试');
         if (!playlist) setPlaylist(resolved);
-        const entry = loadOnlinePlaylistTracks(provider, resolved, reload > 0);
+        const entry = playlistTracks(provider, resolved, snapshot, reload > 0);
         const first = entry.complete ? entry.tracks : (await entry.first).items;
         if (disposed) return;
         setTracks(first);
@@ -96,7 +111,7 @@ export default function OnlinePlaylistDetail({
     return () => {
       disposed = true;
     };
-  }, [provider, target.id, playlist, reload]);
+  }, [provider, target.id, playlist, snapshot, reload]);
 
   const songs = useMemo(() => {
     const keyword = query.trim().toLocaleLowerCase();
@@ -128,14 +143,14 @@ export default function OnlinePlaylistDetail({
     if (!playlist || playing) return;
     setPlaying(true);
     try {
-      const complete = await loadOnlinePlaylistTracks(provider, playlist).all;
+      const complete = await playlistTracks(provider, playlist, snapshot).all;
       if (!complete.length) throw new Error('歌单中暂无歌曲');
       const context = {
         type: 'online_playlist',
         name: playlist.name,
         id: `${provider}/${playlist.id}`,
       };
-      const recentItem = whole ? onlinePlaylistItem(provider, playlist) : undefined;
+      const recentItem = whole && !snapshot ? onlinePlaylistItem(provider, playlist) : undefined;
       if (whole === 'shuffle') {
         await shufflePlay({
           songs: complete.map(onlineTrackMetadata),
@@ -193,17 +208,19 @@ export default function OnlinePlaylistDetail({
           setSuppressTooltip={setSuppressTooltip}
           placeholder="搜索歌单内..."
         />
-        <CustomTooltip text="刷新" placement="bottom">
-          <button
-            type="button"
-            aria-label="刷新歌单"
-            disabled={loading || prefetching}
-            onClick={refresh}
-            className="flex size-8 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-menu-hover hover:text-on-surface disabled:pointer-events-none disabled:opacity-40"
-          >
-            <IoRefresh className={loading ? 'animate-spin text-[18px]' : 'text-[18px]'} />
-          </button>
-        </CustomTooltip>
+        {!snapshot && (
+          <CustomTooltip text="刷新" placement="bottom">
+            <button
+              type="button"
+              aria-label="刷新歌单"
+              disabled={loading || prefetching}
+              onClick={refresh}
+              className="flex size-8 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-menu-hover hover:text-on-surface disabled:pointer-events-none disabled:opacity-40"
+            >
+              <IoRefresh className={loading ? 'animate-spin text-[18px]' : 'text-[18px]'} />
+            </button>
+          </CustomTooltip>
+        )}
       </div>
 
       <section className="page-content-inset pt-16">
@@ -226,7 +243,9 @@ export default function OnlinePlaylistDetail({
               </h1>
               {playlist && (
                 <p className="mt-1 text-xs text-on-surface-variant">
-                  {playlist.owned ? '自建歌单' : '收藏歌单'} · {playlist.count} 首歌曲
+                  {snapshot
+                    ? `为你推荐 · ${playlist.count} 首歌曲`
+                    : `${playlist.owned ? '自建歌单' : '收藏歌单'} · ${playlist.count} 首歌曲`}
                 </p>
               )}
             </div>

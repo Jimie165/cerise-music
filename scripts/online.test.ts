@@ -5,7 +5,15 @@ import { get } from 'node:http';
 import type * as AudioModule from '@main/online/audio.js';
 import type { Json } from '@main/online/http.js';
 import type * as CatalogModule from '@main/online/catalog.js';
-import type { OnlinePage, OnlineTrack, OnlinePlaylist } from '@shared/music-catalog.js';
+import type {
+  OnlinePage,
+  OnlineTrack,
+  OnlinePlaylist,
+  OnlineRecommendationCollection,
+  OnlineAlbum,
+  OnlineArtist,
+  OnlineMoodPlaylist,
+} from '@shared/music-catalog.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -43,6 +51,211 @@ const platforms = (await import(
   pathToFileURL(resolve('src/main/online/platforms.ts')).href
 )) as typeof Platforms;
 const reply = (data: unknown): Promise<Response> => Promise.resolve(Response.json(data));
+await test('personal recommendations normalize daily songs, FM and collections across all providers', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: 'token=private', user_id: '123', nickname: '', device_id: 'device' };
+  const neSong = {
+    id: 1,
+    name: 'Song',
+    ar: [{ id: 2, name: 'Artist' }],
+    al: { id: 3, name: 'Album', picUrl: 'https://p1.music.126.net/cover.jpg' },
+    dt: 200000,
+  };
+  const qqSong = {
+    mid: 'song',
+    title: 'Song',
+    singer: [{ mid: 'artist', name: 'Artist' }],
+    album: { mid: 'album', name: 'Album' },
+    interval: 200,
+  };
+  const kgSong = {
+    hash: 'hash',
+    songname: 'Song',
+    singername: 'Artist',
+    album_name: 'Album',
+    duration: 200,
+  };
+  const modules: string[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+    const endpoint = new URL(input instanceof Request ? input.url : String(input));
+    if (endpoint.hostname.includes('163.com')) {
+      if (endpoint.pathname.endsWith('/songs'))
+        return reply({ code: 200, data: { dailySongs: [neSong, neSong] } });
+      if (endpoint.pathname.endsWith('/radio/get')) return reply({ code: 200, data: [neSong] });
+      return reply({
+        code: 200,
+        recommend: [{ id: 1, name: 'For you', picUrl: 'cover', trackCount: 30 }],
+      });
+    }
+    if (endpoint.hostname.includes('qq.com')) {
+      const body = JSON.parse(init?.body as string) as Json;
+      const module = http.str(http.field(body, 'req_0', 'module'));
+      modules.push(module);
+      const data =
+        module === 'music.srfDissInfo.aiDissInfo'
+          ? { songlist: [qqSong] }
+          : module === 'music.radioProxy.MbTrackRadioSvr'
+            ? { tracks: [qqSong] }
+            : {
+                List: [
+                  {
+                    Playlist: {
+                      basic: {
+                        tid: 10,
+                        title: 'For you',
+                        song_cnt: 30,
+                        cover: { default_url: 'cover' },
+                      },
+                    },
+                  },
+                ],
+              };
+      return reply({ code: 0, req_0: { code: 0, data } });
+    }
+    assert.equal(endpoint.searchParams.get('userid'), '123');
+    assert.equal(endpoint.searchParams.get('token'), 'private');
+    if (endpoint.pathname.includes('personal_recommend')) {
+      assert.equal(new Headers(init?.headers).get('x-router'), 'persnfm.service.kugou.com');
+    }
+    return reply({ status: 1, error_code: 0, data: { song_list: [kgSong] } });
+  });
+  for (const provider of ['netease', 'qq', 'kugou'] as const) {
+    for (const kind of ['dailySongs', 'personalFm'] as const) {
+      const result = (await catalog(kind, provider, '', 1, c)) as OnlineTrack[];
+      assert.equal(result.length, 1);
+      assert.equal(result[0]?.title, 'Song');
+      assert.equal(result[0]?.provider, provider);
+    }
+    const result = (await catalog(
+      'recommendedCollections',
+      provider,
+      '',
+      1,
+      c,
+    )) as OnlineRecommendationCollection[];
+    assert.equal(result.length, provider === 'kugou' ? 3 : 1);
+    assert.equal(result[0]?.kind, provider === 'kugou' ? 'songs' : 'playlist');
+  }
+  assert.ok(modules.includes('music.srfDissInfo.aiDissInfo'));
+  assert.ok(modules.includes('music.radioProxy.MbTrackRadioSvr'));
+});
+await test('new releases rank artists across all playlists and keep their recent albums', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: '', user_id: '123', nickname: '', device_id: 'device' };
+  const day = 86_400_000;
+  const song = (id: number, artists: number[]) => ({
+    id,
+    name: `Song ${id}`,
+    ar: artists.map((artist) => ({ id: artist, name: `Artist ${artist}` })),
+    al: { id: 1, name: 'Album' },
+  });
+  const albums: Record<string, unknown[]> = {
+    '7': [
+      { id: 100, name: 'Fresh', publishTime: Date.now() - day },
+      { id: 101, name: 'Old', publishTime: Date.now() - 400 * day },
+    ],
+    '8': [
+      { id: 102, name: 'Recent', publishTime: Date.now() - 10 * day },
+      { id: 100, name: 'Fresh', publishTime: Date.now() - day },
+    ],
+  };
+  const requested: string[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+    requested.push(path);
+    if (path.endsWith('/user/playlist'))
+      return reply({ code: 200, playlist: [{ id: 10 }, { id: 11 }], more: false });
+    if (path.endsWith('/playlist/detail')) {
+      const tracks =
+        requested.filter((x) => x.endsWith('/playlist/detail')).length === 1
+          ? [song(1, [7]), song(2, [7])]
+          : [song(3, [8]), song(4, [7, 9])];
+      return reply({
+        code: 200,
+        playlist: { trackIds: tracks.map(({ id }) => ({ id })), tracks },
+      });
+    }
+    const artist = path.split('/').at(-1) ?? '';
+    return reply({ code: 200, hotAlbums: albums[artist] ?? [], more: false });
+  });
+  const result = (await catalog('newReleases', 'netease', '', 1, c)) as OnlineAlbum[];
+  assert.deepEqual(
+    result.map((album) => album.name),
+    ['Fresh', 'Recent'],
+  );
+  assert.ok(requested.some((x) => x.endsWith('/artist/albums/9')));
+  // Albums listed without artists name the artist they were queried for.
+  assert.deepEqual(result[1]?.artists, [{ id: '8', name: 'Artist 8' }]);
+});
+await test('home shelves normalize mood playlists, followed artists and stations', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: 'token=private', user_id: '123', nickname: '', device_id: 'device' };
+  const bodies: Json[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+    const endpoint = new URL(input instanceof Request ? input.url : String(input));
+    if (endpoint.hostname.includes('163.com')) {
+      if (endpoint.pathname.endsWith('/playlist/list'))
+        return reply({ code: 200, playlists: [{ id: 2, name: 'Mood', trackCount: 5 }] });
+      return reply({ code: 200, data: [{ id: 3, name: 'Artist', picUrl: 'avatar' }] });
+    }
+    if (endpoint.hostname.includes('qq.com')) {
+      const body = JSON.parse(init?.body as string) as Json;
+      const module = http.str(http.field(body, 'req_0', 'module'));
+      if (module === 'music.concern.RelationList') {
+        assert.equal(http.field(body, 'req_0', 'param', 'HostUin'), '123');
+        return reply({ code: 0, req_0: { code: 0, data: { List: [{ MID: 'mid', Name: 'S' }] } } });
+      }
+      const data = { content: { v_item: [{ basic: { tid: 7, title: 'Mood', song_cnt: 3 } }] } };
+      return reply({ code: 0, req_0: { code: 0, data } });
+    }
+    if (init?.body) bodies.push(JSON.parse(init.body as string) as Json);
+    if (endpoint.pathname.includes('follow'))
+      return reply({
+        status: 1,
+        error_code: 0,
+        data: {
+          lists: [
+            { singerid: 0, nickname: 'User' },
+            { singerid: 8, nickname: 'Singer' },
+          ],
+        },
+      });
+    return reply({ status: 1, error_code: 0, data: { song_list: [{ hash: 'h', songname: 'S' }] } });
+  });
+  for (const provider of ['netease', 'qq'] as const) {
+    const moods = (await catalog('moodPlaylists', provider, '', 1, c)) as OnlineMoodPlaylist[];
+    assert.equal(moods.length, 6);
+    assert.equal(moods[0]?.playlist.name, 'Mood');
+  }
+  await assert.rejects(catalog('moodPlaylists', 'kugou', '', 1, c), /暂不支持/);
+  const followed = await Promise.all(
+    (['netease', 'qq', 'kugou'] as const).map(
+      async (provider) => (await catalog('followedArtists', provider, '', 1, c)) as OnlineArtist[],
+    ),
+  );
+  assert.deepEqual(
+    followed.map((items) => items.map((artist) => artist.id)),
+    [['3'], ['mid'], ['8']],
+  );
+  await catalog('personalFm', 'kugou', 'small', 1, c);
+  assert.equal(http.field(bodies.at(-1) ?? null, 'mode'), 'small');
+  await assert.rejects(catalog('personalFm', 'qq', 'small', 1, c), /无效的电台/);
+});
+await test('recommendations reject missing login and malformed or refused upstream responses', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: '', user_id: '', nickname: '', device_id: '' };
+  const mock = t.mock.method(globalThis, 'fetch', () => reply({ code: 200, data: {} }));
+  await assert.rejects(catalog('dailySongs', 'netease', '', 1, c), /连接音乐账号/);
+  assert.equal(mock.mock.callCount(), 0);
+  const signed = { ...c, user_id: '123' };
+  await assert.rejects(catalog('dailySongs', 'netease', '', 1, signed), /数据格式异常/);
+  mock.mock.mockImplementation(() =>
+    reply({ code: 0, req_0: { code: 0, data: { code: 1000, songlist: [] } } }),
+  );
+  await assert.rejects(catalog('dailySongs', 'qq', '', 1, signed), /1000/);
+  mock.mock.mockImplementation(() => reply({ status: 0, error_code: 20018 }));
+  await assert.rejects(catalog('personalFm', 'kugou', '', 1, signed), /20018/);
+});
 await test('session renewal updates platform credentials without mutating the original', async (t) => {
   const { renewSession } = await import('@main/online/session.js');
   const previous = {
