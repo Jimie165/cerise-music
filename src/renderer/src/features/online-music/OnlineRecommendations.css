@@ -175,7 +175,42 @@
   flex: 0 0 180px;
   aspect-ratio: 1;
   border-radius: 9px;
-  background: var(--color-surface-container);
+}
+/* Loading placeholders and covers still on their way get a soft highlight sweeping across; a
+   cover stops once its image has decoded (or turned out to have none). */
+.online-recommendations {
+  --shimmer-base: var(--color-surface-container-high);
+  --shimmer-light: color-mix(in srgb, white 55%, var(--color-surface-container-high));
+}
+.dark .online-recommendations {
+  --shimmer-light: color-mix(in srgb, white 10%, var(--color-surface-container-high));
+}
+.recommendation-skeleton span,
+.online-recommendations
+  [data-shelf-cover]:has([data-cover-pending], img[data-cover-image]:not([data-cover-loaded])) {
+  background: linear-gradient(
+      100deg,
+      var(--shimmer-base) 35%,
+      var(--shimmer-light) 50%,
+      var(--shimmer-base) 65%
+    )
+    var(--shimmer-base);
+  background-size: 250% 100%;
+  animation: recommendation-shimmer 1.6s ease-in-out infinite;
+}
+@keyframes recommendation-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -20% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .recommendation-skeleton span,
+  .online-recommendations [data-shelf-cover] {
+    animation: none;
+  }
 }
 .recommendation-feature-skeleton span {
   flex-basis: clamp(200px, 21vw, 270px);

@@ -56,6 +56,10 @@ export default function CoverImage({
   const [imageIdentity, setImageIdentity] = useState<{ path: string; version: number } | null>(
     null,
   );
+  /** The cover path whose lookup finished, so a pending lookup is told apart from "no cover". */
+  const [resolvedPath, setResolvedPath] = useState<string | null>(null);
+  /** The image source that finished decoding; until then the card underneath shows through. */
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const libraryVersion = useLibraryStore((s) => s.libraryVersion);
   const blobUrlRef = useRef<string | null>(null);
   const artworkCache = useContext(ArtworkColorCacheContext);
@@ -87,6 +91,7 @@ export default function CoverImage({
           setImageIdentity({ path: originalPath, version: libraryVersion });
           setFallbackSrc(originalUrl);
           setImageSrc(url);
+          setResolvedPath(originalPath);
         }
         return;
       }
@@ -108,7 +113,11 @@ export default function CoverImage({
       }
     };
 
-    void loadCover().catch(console.error);
+    void loadCover().catch((error: unknown) => {
+      console.error(error);
+      // A failed lookup falls back to the placeholder icon instead of staying blank.
+      if (isMounted && originalPath) setResolvedPath(originalPath);
+    });
 
     return () => {
       isMounted = false;
@@ -128,7 +137,10 @@ export default function CoverImage({
         alt={song?.title || 'Cover'}
         loading="lazy"
         decoding="async"
+        data-cover-image
+        data-cover-loaded={loadedSrc === imageSrc ? '' : undefined}
         onLoad={(event) => {
+          setLoadedSrc(imageSrc);
           if (artworkBackgroundEnabled && imageIdentity) {
             artworkCache?.prime(imageIdentity.path, imageIdentity.version, event.currentTarget);
           }
@@ -142,6 +154,10 @@ export default function CoverImage({
       />
     );
   }
+
+  // A cover that is still being looked up stays blank instead of flashing the placeholder icon.
+  if (originalPath && resolvedPath !== originalPath)
+    return <div ref={coverRef} data-cover-pending className={clsx('w-full h-full', className)} />;
 
   return (
     <div
