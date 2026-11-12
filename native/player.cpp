@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <format>
+#include <utility>
 namespace cerise {
 namespace {
 constexpr ma_uint32 channels = AudioDecoder::channels;
@@ -320,12 +321,25 @@ void Player::discardDevice() noexcept {
     deviceReady_ = false;
     deviceStale_ = false;
 }
+bool Player::outputFormatChanged() {
+    if (nullOutput_)
+        return std::exchange(nullOutputFormatChanged_, false);
+    if (context_.backend != ma_backend_wasapi)
+        return false;
+    // WASAPI's property-change notification is ignored by miniaudio. Query the live
+    // shared mix format, rather than the format cached in the existing device.
+    ma_device_info info{};
+    if (ma_context_get_device_info(&context_, ma_device_type_playback, device_.playback.pID,
+                                   &info) != MA_SUCCESS)
+        return true; // A fresh open reports the actual output error to the caller.
+    for (ma_uint32 i = 0; i < info.nativeDataFormatCount; ++i)
+        if (!(info.nativeDataFormats[i].flags & MA_DATA_FORMAT_FLAG_EXCLUSIVE_MODE))
+            return info.nativeDataFormats[i].sampleRate != rate_;
+    return false;
+}
 void Player::createDevice(bool start) {
-    if (deviceReady_) {
-        if (!deviceStale_)
-            return;
-        discardDevice();
-    }
+    if (deviceReady_)
+        return;
     outputs();
     auto config = ma_device_config_init(ma_device_type_playback);
     config.playback.format = ma_format_f32;
@@ -400,6 +414,8 @@ void Player::createDevice(bool start) {
         deviceReady_ = false;
         maChecked(result);
     }
+    lastOutputCheck_ = steadyMilliseconds();
+    lastOutputEpoch_ = callbackEpoch_.load();
     unavailable_.store(false);
     outputErrorReported_ = false;
 }
@@ -439,7 +455,21 @@ void Player::stopDecoder(std::string_view tailReason, bool clearNext) {
     pulse_.reset();
 }
 void Player::startDecoder(double position) {
+    // Callers have stopped decoding before replacing any stale output and PCM state.
+    if (deviceReady_ && deviceStale_)
+        discardDevice();
     createDevice();
+    if (!ma_device_is_started(&device_)) {
+        const auto result = nullOutput_ && std::exchange(nullOutputFailRestart_, false)
+                                ? MA_ERROR
+                                : ma_device_start(&device_);
+        if (result != MA_SUCCESS) {
+            // A stopped WASAPI client may have been invalidated even if its sample rate
+            // is unchanged (for example, switching 16/24-bit output in Windows Settings).
+            discardDevice();
+            createDevice();
+        }
+    }
     auto prepared = position == 0 ? prepared_.take(inputPath_) : nullptr;
     current_->preparedPcm_.clear();
     if (prepared) {
@@ -447,8 +477,6 @@ void Player::startDecoder(double position) {
         current_->preparedPcm_ = std::move(prepared->pcm);
     } else
         current_->decoder_ = std::make_unique<AudioDecoder>(inputPath_, static_cast<int>(rate_));
-    if (!ma_device_is_started(&device_))
-        maChecked(ma_device_start(&device_));
     seekDecoder(position, *current_);
 }
 void Player::stopReader(Deck& deck) {
@@ -688,12 +716,28 @@ std::int64_t Player::listenedMs() const {
 }
 std::optional<Player::Outcome> Player::tick() {
     std::optional<Outcome> outcome;
+    const auto outputCheckTime = steadyMilliseconds();
+    if (deviceReady_ && !path_.empty() && !rerouted_.load() &&
+        (nullOutputFormatChanged_ ||
+         (context_.backend == ma_backend_wasapi && outputCheckTime - lastOutputCheck_ >= 1000))) {
+        const auto epoch = callbackEpoch_.load();
+        const bool changed = outputFormatChanged();
+        const bool stalled = context_.backend == ma_backend_wasapi && epoch == lastOutputEpoch_;
+        lastOutputCheck_ = outputCheckTime;
+        lastOutputEpoch_ = epoch;
+        if (changed || stalled) {
+            deviceStale_ = true;
+            reroutedAt_.store(outputCheckTime - 1000);
+            reroutedRate_.store(rate_);
+            rerouted_.store(true);
+        }
+    }
     // WASAPI publishes rerouted before calling ma_device_start(). Do not tear down a
     // loaded output in that gap. If the restart fails, allow a fresh open after one second.
     if (rerouted_.load() &&
-        (path_.empty() || ma_device_is_started(&device_) || rerouteTimedOut())) {
-        const bool rebuild =
-            !path_.empty() && (reroutedRate_.load() != rate_ || !ma_device_is_started(&device_));
+        (path_.empty() || (!deviceStale_ && ma_device_is_started(&device_)) || rerouteTimedOut())) {
+        const bool rebuild = !path_.empty() && (deviceStale_ || reroutedRate_.load() != rate_ ||
+                                                !ma_device_is_started(&device_));
         if (rebuild)
             holdNext();
         if (!rebuild || !advanced()) {
@@ -803,6 +847,10 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
                 throw Error("INVALID_INPUT", "Unsupported test output rate");
             nullOutputRate_ = rate;
         }
+        if (args.value("fail_restart", false))
+            nullOutputFailRestart_ = true;
+        if (args.value("format_changed", false))
+            nullOutputFormatChanged_ = true;
         if (args.contains("fail_release"))
             nullOutputFailRelease_ = args.at("fail_release").get<bool>();
         if (args.contains("fail_open"))
@@ -816,6 +864,8 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             reroutedRate_.store(nullOutputRate_);
             rerouted_.store(true);
         }
+        if (args.contains("prepare_path"))
+            dispatch("audio.prepare", {{"path", args.at("prepare_path")}}, 0);
         return Json{{"sample_rate", rate_},
                     {"device_started", deviceReady_ && ma_device_is_started(&device_) != 0}};
     }
@@ -879,7 +929,8 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             prepared_.cancel();
             return false;
         }
-        createDevice();
+        if (!deviceReady_)
+            createDevice();
         if (loopbackStream(input))
             return prepared_.prepare(input, static_cast<int>(rate_));
         const auto file = fs::weakly_canonical(path(input));
@@ -902,8 +953,8 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
                 return item.at("id") == *requested;
             }))
             throw Error("OUTPUT_UNAVAILABLE", "Selected audio output is unavailable");
-        if (rerouted_.load() && !path_.empty() && !ma_device_is_started(&device_) &&
-            !rerouteTimedOut())
+        if (rerouted_.load() && !path_.empty() &&
+            (deviceStale_ || !ma_device_is_started(&device_)) && !rerouteTimedOut())
             throw Error("OUTPUT_UNAVAILABLE", "Audio output is still rerouting");
         const auto previous = preference_;
         const auto previousActive = activeDevice_;

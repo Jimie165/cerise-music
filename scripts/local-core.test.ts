@@ -2961,3 +2961,122 @@ await test('output: failed backend restart times out and permits manual recovery
     await player.close();
   }
 });
+
+await test('output: format changes without a reroute notification rebuild playing and paused output', async (t) => {
+  const source = join(root, 'output-property-change.wav');
+  ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000:duration=14', '-y', source]);
+  for (const paused of [false, true]) {
+    const events: string[] = [];
+    const player = new LocalCore(
+      executable,
+      join(root, `output-format-property-${paused}`),
+      (name) => events.push(name),
+      true,
+    );
+    t.after(() => player.close());
+    const call = <T>(
+      method: LocalMethod | InternalLocalMethod,
+      args: Record<string, unknown> = {},
+    ) => player.invoke(method, args) as Promise<T>;
+    const session = await call<number>('audio.beginLoad');
+    await call('audio.play', { path: source, session });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (paused) await call('audio.pause', { session });
+    let resets = 0;
+    for (const rate of [44100, 96000, 96000, 48000]) {
+      const before = await call<{ position: number }>('audio.snapshot');
+      // The Windows property change invalidates the old client without a rerouted event.
+      await call('audio.testOutput', {
+        sample_rate: rate,
+        format_changed: true,
+        suspend_reroute: true,
+        fail_release: true,
+      });
+      const deadline = Date.now() + 3000;
+      while (events.filter((name) => name === 'audio:output-reset').length <= resets) {
+        assert.ok(Date.now() < deadline, 'format change was not recovered');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      resets++;
+      assert.deepEqual(await call('audio.testOutput'), { sample_rate: rate, device_started: true });
+      const after = await call<{ status: string; position: number; session_id: number }>(
+        'audio.snapshot',
+      );
+      assert.equal(after.session_id, session);
+      assert.equal(after.status, paused ? 'paused' : 'playing');
+      assert.ok(Math.abs(after.position - before.position) < 0.1);
+    }
+    if (paused) await call('audio.resume', { session });
+    await call('audio.seek', { session, position: 13.8 });
+    const deadline = Date.now() + 3000;
+    while ((await call<{ status: string }>('audio.snapshot')).status !== 'ended') {
+      assert.ok(Date.now() < deadline);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(events.filter((name) => name === 'audio:output-error').length, 0);
+    assert.equal(events.filter((name) => name === 'audio:output-reset').length, 4);
+    await player.close();
+  }
+});
+
+await test('output: an invalidated stopped client is reopened before decoding the next track', async (t) => {
+  const player = new LocalCore(executable, join(root, 'output-invalid-stopped'), () => {}, true);
+  t.after(() => player.close());
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    player.invoke(method, args) as Promise<T>;
+  const path = join(nested, '测试.wav');
+  let session = await call<number>('audio.beginLoad');
+  await call('audio.play', { path, session });
+  await call('audio.stop');
+  await call('audio.testOutput', { fail_restart: true });
+  session = await call<number>('audio.beginLoad');
+  await call('audio.play', { path, session });
+  assert.deepEqual(await call('audio.testOutput'), { sample_rate: 48000, device_started: true });
+  assert.equal((await call<{ status: string }>('audio.snapshot')).status, 'playing');
+});
+
+await test('output: preparation before a format check preserves the live device until tick rebuilds it', async (t) => {
+  const events: string[] = [];
+  const player = new LocalCore(
+    executable,
+    join(root, 'output-prepare-format'),
+    (name) => events.push(name),
+    true,
+  );
+  t.after(() => player.close());
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    player.invoke(method, args) as Promise<T>;
+  const path = join(nested, '测试.wav');
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.play', { path, session });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const before = await call<{ position: number }>('audio.snapshot');
+  // Deliver preparation after the format change but before the command thread's next tick.
+  // The response is captured before tick; prepare must still be using the original output.
+  assert.deepEqual(
+    await call('audio.testOutput', {
+      sample_rate: 96000,
+      format_changed: true,
+      prepare_path: path,
+    }),
+    { sample_rate: 48000, device_started: true },
+  );
+  assert.deepEqual(await call('audio.testOutput'), { sample_rate: 96000, device_started: true });
+  const after = await call<{ session_id: number; position: number; status: string }>(
+    'audio.snapshot',
+  );
+  assert.equal(after.session_id, session);
+  assert.equal(after.status, 'playing');
+  assert.ok(Math.abs(after.position - before.position) < 0.1);
+  assert.equal(events.filter((name) => name === 'audio:output-reset').length, 1);
+  const deadline = Date.now() + 6000;
+  while ((await call<{ status: string }>('audio.snapshot')).status !== 'ended') {
+    assert.ok(
+      Date.now() < deadline,
+      'preparation during a format change left PCM or limiter frames stuck',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(events.filter((name) => name === 'audio:ended').length, 1);
+  assert.equal(events.filter((name) => name === 'audio:playback-error').length, 0);
+});

@@ -58,6 +58,9 @@ class Player {
     ma_uint32 rate_ = 48000; // Deterministic null output; replaced by the device mix rate.
     ma_uint32 nullOutputRate_ = 48000;
     bool nullOutputFailOpen_ = false, nullOutputFailRelease_ = false, deviceStale_ = false;
+    bool nullOutputFormatChanged_ = false, nullOutputFailRestart_ = false;
+    std::int64_t lastOutputCheck_ = 0;
+    std::uint64_t lastOutputEpoch_ = 0;
     std::atomic<std::int64_t> reroutedAt_{0};
     std::atomic<ma_uint32> reroutedRate_{0};
     float rampStep_ = 0;
@@ -105,6 +108,7 @@ class Player {
     ma_result synchronizeDiscardedDevice(bool start) noexcept;
     void discardDevice() noexcept;
     bool rerouteTimedOut() const;
+    bool outputFormatChanged();
     void startDecoder(double position);
     void seekDecoder(double position, Deck& deck);
     void stopReader(Deck& deck);
