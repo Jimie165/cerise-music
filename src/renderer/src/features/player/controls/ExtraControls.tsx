@@ -1,13 +1,7 @@
+import VolumeIcon from '@/components/common/VolumeIcon';
 import MoreIcon from '@/components/common/MoreIcon';
 import { useState, useRef, useEffect } from 'react';
-import {
-  IoVolumeHigh,
-  IoVolumeLow,
-  IoVolumeMedium,
-  IoVolumeOff,
-  IoInformationCircleOutline,
-  IoListOutline,
-} from 'react-icons/io5';
+import { IoInformationCircleOutline, IoListOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import VolumePopup from '@/components/common/VolumePopup';
@@ -121,12 +115,7 @@ export default function ExtraControls({
               showVolumePopup && 'text-primary hover:text-primary',
             )}
           >
-            {(() => {
-              if (localVolume === 0) return <IoVolumeOff className={volumeIconClass} />;
-              if (localVolume <= 33) return <IoVolumeLow className={volumeIconClass} />;
-              if (localVolume <= 66) return <IoVolumeMedium className={volumeIconClass} />;
-              return <IoVolumeHigh className={volumeIconClass} />;
-            })()}
+            <VolumeIcon volume={localVolume} className={volumeIconClass} />
           </button>
         </CustomTooltip>
       </div>

@@ -1,10 +1,10 @@
+import VolumeIcon from '@/components/common/VolumeIcon';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import NowPlayingStarIcon from '@/features/player/now-playing/controls/NowPlayingStarIcon';
 import clsx from 'clsx';
 import NowPlayingTransportIcon from '@/features/player/now-playing/controls/NowPlayingTransportIcon';
 import NowPlayingToggleIcon from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
-import { IoVolumeOff, IoVolumeLow, IoVolumeMedium, IoVolumeHigh } from 'react-icons/io5';
 import MusicSlider from '@/components/common/MusicSlider';
 import { PlayerMenuWrapper } from '@/features/player/now-playing/controls/PlayerMenuButton';
 import OverflowMarquee from '@/components/common/OverflowMarquee';
@@ -198,12 +198,7 @@ export default function NowPlayingControlsSection({
       </div>
 
       <div data-player-volume className="flex items-center gap-3 mt-6 px-1 mix-blend-plus-lighter">
-        {(() => {
-          if (localVolume === 0) return <IoVolumeOff className="text-white/40 text-xs" />;
-          if (localVolume <= 33) return <IoVolumeLow className="text-white/40 text-xs" />;
-          if (localVolume <= 66) return <IoVolumeMedium className="text-white/40 text-xs" />;
-          return <IoVolumeHigh className="text-white/40 text-xs" />;
-        })()}
+        <VolumeIcon volume={localVolume} className="text-white/40 text-xs" />
         <MusicSlider
           value={localVolume}
           min={0}
@@ -216,7 +211,7 @@ export default function NowPlayingControlsSection({
           activeHeightClass="group-active:h-[clamp(6px,1.5vmin,12px)]"
           className="flex-1"
         />
-        <IoVolumeHigh className="text-white/40 text-xs" />
+        <VolumeIcon className="text-white/40 text-xs" />
       </div>
     </div>
   );
