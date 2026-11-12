@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import clsx from 'clsx';
 import { toast } from 'react-hot-toast';
 import {
   SettingsGroup,
@@ -68,8 +69,14 @@ export default function OnlineMusicSection() {
       >
         <SettingsSwitch checked={enabled} onChange={changeEnabled} label="显示在线音乐" />
       </SettingsRow>
-      {enabled && (
-        <>
+      <div
+        inert={!enabled}
+        className={clsx(
+          'grid motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-250 motion-safe:ease-[cubic-bezier(0.2,0,0,1)]',
+          enabled ? 'grid-rows-[1fr]' : 'grid-rows-[0fr] opacity-0',
+        )}
+      >
+        <div className="settings-row-dividers min-h-0 overflow-hidden [&>*]:relative">
           <SettingsRow
             label="自动切换音源"
             description="开始播放失败时，尝试其他已登录平台的同版本歌曲"
@@ -95,8 +102,8 @@ export default function OnlineMusicSection() {
               onChange={setPlaylistSourceColumn}
             />
           </SettingsRow>
-        </>
-      )}
+        </div>
+      </div>
     </SettingsGroup>
   );
 }

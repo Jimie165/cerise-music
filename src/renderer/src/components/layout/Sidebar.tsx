@@ -282,7 +282,13 @@ export default function Sidebar({
               collapsed={collapsedTarget}
               onClick={() => handleNavigate('home')}
             />
-            {onlineEnabled && (
+            <div
+              inert={!onlineEnabled}
+              className={clsx(
+                'overflow-hidden motion-safe:transition-[height,opacity] motion-safe:duration-250 motion-safe:ease-[cubic-bezier(0.2,0,0,1)]',
+                onlineEnabled ? 'h-10' : 'h-0 opacity-0',
+              )}
+            >
               <SidebarEntry
                 icon={<IoCloudOutline />}
                 label="在线音乐"
@@ -290,7 +296,7 @@ export default function Sidebar({
                 collapsed={collapsedTarget}
                 onClick={() => handleNavigate('online-music')}
               />
-            )}
+            </div>
           </div>
 
           {/* Library Section (.navigation-items__header) */}
