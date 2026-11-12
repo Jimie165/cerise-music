@@ -108,7 +108,7 @@ export interface CatalogResults {
   personalFm: OnlineTrack[];
   recommendedCollections: OnlineRecommendationCollection[];
   newReleases: OnlineAlbum[];
-  moodPlaylists: OnlineMoodPlaylist[];
+  homeRecommendations: OnlineRecommendationSection[];
   followedArtists: OnlineArtist[];
   search: OnlinePage<OnlineTrack>;
   searchArtists: OnlinePage<OnlineArtist>;
@@ -123,9 +123,14 @@ export interface CatalogResults {
 export type OnlineRecommendationCollection =
   | { kind: 'playlist'; playlist: OnlinePlaylist }
   | { kind: 'songs'; id: string; name: string; tracks: OnlineTrack[] };
-export interface OnlineMoodPlaylist {
-  mood: string;
-  playlist: OnlinePlaylist;
+export type OnlineRecommendationItem =
+  | { kind: 'song'; track: OnlineTrack }
+  | { kind: 'playlist'; playlist: OnlinePlaylist }
+  | { kind: 'album'; album: OnlineAlbum };
+export interface OnlineRecommendationSection {
+  id: string;
+  title: string;
+  items: OnlineRecommendationItem[];
 }
 /** Radio modes each platform offers; an empty id is the platform's default personal FM. */
 export const radioStations: Record<MusicProvider, { id: string; name: string }[]> = {
@@ -140,5 +145,3 @@ export const radioStations: Record<MusicProvider, { id: string; name: string }[]
     { id: 'small', name: '小众电台' },
   ],
 };
-/** Kugou playlists from the public catalog cannot be opened yet, so it has no mood shelf. */
-export const moodPlaylistProviders: MusicProvider[] = ['netease', 'qq'];

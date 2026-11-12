@@ -153,7 +153,13 @@ export function useRecentPlayback() {
         startIndex: 0,
         options: {
           restartIfCurrent: true,
-          recentItem: { ...item, lastPlayed: Date.now() },
+          recentItem: {
+            ...item,
+            lastPlayed: Date.now(),
+            ...(item.id.startsWith('online-playlist://')
+              ? { description: `${songs.length} 首歌曲` }
+              : {}),
+          },
         },
         context: {
           type: 'home',

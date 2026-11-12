@@ -47,8 +47,8 @@ export const onlineMusicService = {
     window.cerise.online.catalog('recommendedCollections', provider, '', 1),
   newReleases: (provider: MusicProvider) =>
     window.cerise.online.catalog('newReleases', provider, '', 1),
-  moodPlaylists: (provider: MusicProvider) =>
-    window.cerise.online.catalog('moodPlaylists', provider, '', 1),
+  homeRecommendations: (provider: MusicProvider) =>
+    window.cerise.online.catalog('homeRecommendations', provider, '', 1),
   followedArtists: (provider: MusicProvider) =>
     window.cerise.online.catalog('followedArtists', provider, '', 1),
   album: (provider: MusicProvider, id: string, page = 1) => catalog('album', provider, id, page),

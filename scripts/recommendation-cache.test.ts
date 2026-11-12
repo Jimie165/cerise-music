@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { registerHooks } from 'node:module';
 
 const { loadRecommendation, recommendationEntry, clearRecommendationCache } = (await import(
   pathToFileURL(resolve('src/renderer/src/features/online-music/onlineRecommendationCache.ts')).href
@@ -100,4 +101,59 @@ await test('home recommendations reuse content and isolate request lifetimes', a
       assert.deepEqual(await loadRecommendation('qq:alice/daily', fetch, true), [4]);
     },
   );
+});
+
+await test('playlist loading repairs recent counts only after the full list succeeds', async (t) => {
+  const updates: { id: string; description: string }[] = [];
+  const full = Promise.withResolvers<{ id: string }[]>();
+  const globals = globalThis as unknown as Record<string, unknown>;
+  globals['__playlistCountTest'] = {
+    onlineMusicService: {
+      tracks: () => Promise.resolve({ items: [{ id: 'first' }], has_more: true }),
+    },
+    fetchAllPlaylistTracks: () => full.promise,
+    useLibraryStore: {
+      getState: () => ({
+        updateRecentItemDescription: (id: string, description: string) =>
+          updates.push({ id, description }),
+      }),
+    },
+  };
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      const names =
+        specifier === '@/features/online-music/onlineMusicService'
+          ? ['onlineMusicService', 'fetchAllPlaylistTracks']
+          : specifier === '@/store/useLibraryStore'
+            ? ['useLibraryStore']
+            : null;
+      if (!names) return next(specifier, context);
+      return {
+        shortCircuit: true,
+        url: `data:text/javascript,${encodeURIComponent(names.map((name) => `export const ${name} = globalThis.__playlistCountTest.${name};`).join('\n'))}`,
+      };
+    },
+  });
+  t.after(() => {
+    hooks.deregister();
+    delete globals['__playlistCountTest'];
+  });
+  const { loadOnlinePlaylistTracks } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/online-music/onlinePlaylistCache.ts')).href
+  )) as {
+    loadOnlinePlaylistTracks: (
+      provider: string,
+      playlist: { id: string; count: number },
+    ) => {
+      first: Promise<unknown>;
+      all: Promise<{ id: string }[]>;
+    };
+  };
+  const entry = loadOnlinePlaylistTracks('qq', { id: '123', count: 0 });
+  assert.equal(loadOnlinePlaylistTracks('qq', { id: '123', count: 0 }), entry);
+  await entry.first;
+  assert.equal(updates.length, 0);
+  full.resolve([{ id: 'first' }, { id: 'second' }, { id: 'third' }]);
+  await entry.all;
+  assert.deepEqual(updates, [{ id: 'online-playlist://qq/123', description: '3 首歌曲' }]);
 });

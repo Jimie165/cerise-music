@@ -7,10 +7,12 @@ import { libraryService } from '@/services/libraryService';
 import AlbumDetailView from '@/features/library/components/AlbumDetailView';
 import ArtistDetailView from '@/features/library/components/ArtistDetailView';
 import OnlineDetailPage from '@/features/online-music/OnlineDetailPage';
+import OnlineReleasesPage from '@/features/online-music/OnlineReleasesPage';
 import OnlineSearchResults from '@/features/online-music/OnlineSearchResults';
 import OnlinePlaylistDetail from '@/features/online-music/OnlinePlaylistDetail';
 import {
   isOnlineDetailTarget,
+  isOnlineReleasesTarget,
   type OnlineArtistCollectionTarget,
 } from '@/features/online-music/onlineNavigation';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
@@ -211,6 +213,13 @@ function GlobalDetailStack() {
                   switch (activeView.type) {
                     case 'recent_history':
                       return <RecentHistoryPage active={isTopOverlay} />;
+                    case 'online_releases':
+                      return isOnlineReleasesTarget(activeView.data) ? (
+                        <OnlineReleasesPage
+                          provider={activeView.data.provider}
+                          accountId={activeView.data.accountId}
+                        />
+                      ) : null;
                     case 'online_search_detail':
                       return isOnlineDetailTarget(activeView.data) &&
                         (activeView.tab === 'top' ||

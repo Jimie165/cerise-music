@@ -208,7 +208,7 @@ export async function qqRequest(
   module: string,
   method: string,
   param: Json,
-  mobile = false,
+  mobile: boolean | 'android' = false,
   signal?: AbortSignal,
 ): Promise<Json> {
   const key =
@@ -222,7 +222,10 @@ export async function qqRequest(
       uin: c.user_id || '0',
       authst: key,
       ct: mobile ? 11 : 19,
-      cv: mobile ? 130000 : 2201,
+      cv: mobile === 'android' ? 14090008 : mobile ? 130000 : 2201,
+      ...(mobile === 'android'
+        ? { v: 14090008, qq: c.user_id, chid: '10003505', tmeAppID: 'qqmusic' }
+        : {}),
       g_tk: gtk & 0x7fffffff,
       format: 'json',
       ...(f(c.qq_refresh ?? null, 'loginType') !== null
@@ -237,7 +240,12 @@ export async function qqRequest(
   const v = await json('https://u.y.qq.com/cgi-bin/musicu.fcg', {
     signal: signal ?? null,
     method: 'POST',
-    headers: { Referer: 'https://y.qq.com/', Cookie: c.cookie, 'Content-Type': 'application/json' },
+    headers: {
+      Referer: 'https://y.qq.com/',
+      Cookie: c.cookie,
+      'Content-Type': 'application/json',
+      ...(mobile === 'android' ? { 'User-Agent': 'QQMusic 14090008(android 10)' } : {}),
+    },
     body,
   });
   if (f(v, 'code') !== 0 || f(v, 'req_0', 'code') !== 0 || f(v, 'req_0', 'data') === null)

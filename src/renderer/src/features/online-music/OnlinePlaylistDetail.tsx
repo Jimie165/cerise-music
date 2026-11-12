@@ -124,6 +124,15 @@ export default function OnlinePlaylistDetail({
       .map(onlineTrackMetadata);
   }, [tracks, query]);
 
+  // Recommendation cards may omit the total. Once loaded, the actual track list is authoritative.
+  const trackCount = error
+    ? undefined
+    : loading
+      ? snapshot?.length || playlist?.count || undefined
+      : prefetching
+        ? Math.max(playlist?.count ?? 0, tracks.length)
+        : tracks.length;
+
   const refresh = () => {
     refreshFailedOnlineCovers();
     useSelectionStore.getState().clearSelection();
@@ -150,7 +159,10 @@ export default function OnlinePlaylistDetail({
         name: playlist.name,
         id: `${provider}/${playlist.id}`,
       };
-      const recentItem = whole && !snapshot ? onlinePlaylistItem(provider, playlist) : undefined;
+      const recentItem =
+        whole && !snapshot
+          ? onlinePlaylistItem(provider, { ...playlist, count: complete.length })
+          : undefined;
       if (whole === 'shuffle') {
         await shufflePlay({
           songs: complete.map(onlineTrackMetadata),
@@ -243,9 +255,8 @@ export default function OnlinePlaylistDetail({
               </h1>
               {playlist && (
                 <p className="mt-1 text-xs text-on-surface-variant">
-                  {snapshot
-                    ? `为你推荐 · ${playlist.count} 首歌曲`
-                    : `${playlist.owned ? '自建歌单' : '收藏歌单'} · ${playlist.count} 首歌曲`}
+                  {snapshot ? '为你推荐' : playlist.owned ? '自建歌单' : '收藏歌单'}
+                  {trackCount !== undefined && ` · ${trackCount} 首歌曲`}
                 </p>
               )}
             </div>

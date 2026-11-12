@@ -45,7 +45,7 @@ export async function setupOnlineBackend(): Promise<OnlineAccounts> {
           'personalFm',
           'recommendedCollections',
           'newReleases',
-          'moodPlaylists',
+          'homeRecommendations',
           'followedArtists',
           'searchArtists',
           'searchAlbums',

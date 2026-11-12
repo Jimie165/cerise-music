@@ -4,14 +4,14 @@ import { cookie, field as f, str } from '@main/online/http.js';
 import type { Json } from '@main/online/http.js';
 import { kugou } from '@main/online/platforms.js';
 import type { Credentials } from '@main/online/platforms.js';
-import { moodPlaylistProviders, radioStations } from '@shared/music-catalog.js';
+import { radioStations } from '@shared/music-catalog.js';
+import { homeRecommendations } from '@main/online/homeRecommendations.js';
 import type {
   CatalogResults,
   MusicProvider,
   OnlineAlbum,
   OnlineArtist,
   OnlineArtistLink,
-  OnlineMoodPlaylist,
   OnlinePlaylist,
 } from '@shared/music-catalog.js';
 
@@ -20,20 +20,12 @@ const kinds = [
   'personalFm',
   'recommendedCollections',
   'newReleases',
-  'moodPlaylists',
+  'homeRecommendations',
   'followedArtists',
 ] as const;
 type Kind = (typeof kinds)[number];
 export const isRecommendation = (method: string): method is Kind =>
   (kinds as readonly string[]).includes(method);
-const moods = [
-  { name: '快乐', netease: '快乐', qq: 3142 },
-  { name: '放松', netease: '放松', qq: 3902 },
-  { name: '专注', netease: '学习', qq: 3248 },
-  { name: '运动', netease: '运动', qq: 132 },
-  { name: '治愈', netease: '治愈', qq: 7 },
-  { name: '夜晚', netease: '夜晚', qq: 27 },
-];
 /** How far back an artist's album still counts as a new release. */
 const RECENT_RELEASE_DAYS = 180;
 /** How many of the user's most frequent playlist artists are checked for new releases. */
@@ -59,6 +51,28 @@ function songs(provider: MusicProvider, values: Json[]): CatalogResults['dailySo
   if (values.length && !result.length) throw new Error('平台推荐未返回有效歌曲信息');
   return [...new Map(result.map((song) => [song.id, song])).values()];
 }
+const FM_BATCH_SIZE = 30;
+/** Radio endpoints return different batch sizes. Bound refills and stop on repeated batches. */
+async function fmSongs(
+  provider: MusicProvider,
+  fetchBatch: () => Promise<Json[]>,
+  concurrency = 1,
+): Promise<CatalogResults['personalFm']> {
+  const result = new Map<string, CatalogResults['personalFm'][number]>();
+  let unchanged = 0;
+  for (let requests = 0; requests < 60 && result.size < FM_BATCH_SIZE;) {
+    const count = Math.min(concurrency, FM_BATCH_SIZE - result.size, 60 - requests);
+    const batches = await Promise.all(Array.from({ length: count }, fetchBatch));
+    requests += count;
+    const before = result.size;
+    for (const song of songs(provider, batches.flat())) {
+      if (!result.has(song.id)) result.set(song.id, song);
+    }
+    unchanged = result.size === before ? unchanged + 1 : 0;
+    if (batches.every((batch) => !batch.length) || unchanged >= 2) break;
+  }
+  return [...result.values()].slice(0, FM_BATCH_SIZE);
+}
 export async function recommendations(
   kind: Kind,
   provider: MusicProvider,
@@ -67,6 +81,7 @@ export async function recommendations(
   signal?: AbortSignal,
 ): Promise<CatalogResults[Kind]> {
   if (!credentials.user_id) throw new Error('请先连接音乐账号以获取个人推荐');
+  if (kind === 'homeRecommendations') return homeRecommendations(provider, credentials, signal);
   if (kind === 'personalFm' && !radioStations[provider].some((station) => station.id === value))
     throw new Error('无效的电台');
   const ne = (path: string, data: Record<string, Json> = {}) =>
@@ -152,49 +167,6 @@ export async function recommendations(
     }
     return [...albums.values()].sort((a, b) => releasedAt(b) - releasedAt(a)).slice(0, 30);
   }
-  if (kind === 'moodPlaylists') {
-    if (!moodPlaylistProviders.includes(provider)) throw new Error('该平台暂不支持心情歌单');
-    const results = await Promise.all(
-      moods.map(async (mood): Promise<OnlineMoodPlaylist> => {
-        let playlist: OnlinePlaylist;
-        if (provider === 'netease') {
-          const v = await ne('/api/playlist/list', {
-            cat: mood.netease,
-            order: 'hot',
-            limit: 1,
-            offset: 0,
-            total: true,
-          });
-          const x = arrayAt(v, ['playlists'])[0] ?? null;
-          playlist = {
-            id: str(f(x, 'id')),
-            name: str(f(x, 'name')),
-            cover: str(f(x, 'coverImgUrl')),
-            count: Number(f(x, 'trackCount')) || 0,
-            owned: false,
-          };
-        } else {
-          const v = await qq('playlist.PlayListCategoryServer', 'get_category_content', {
-            caller: '0',
-            category_id: mood.qq,
-            page: 0,
-            use_page: 1,
-            size: 1,
-          });
-          const x = f(arrayAt(v, ['content', 'v_item'])[0] ?? null, 'basic');
-          playlist = {
-            id: str(f(x, 'tid')),
-            name: str(f(x, 'title')),
-            cover: str(f(x, 'cover', 'medium_url')) || str(f(x, 'cover', 'default_url')),
-            count: Number(f(x, 'song_cnt')) || 0,
-            owned: false,
-          };
-        }
-        return { mood: mood.name, playlist };
-      }),
-    );
-    return results.filter((x) => x.playlist.id);
-  }
   if (kind === 'followedArtists') {
     let artists: OnlineArtist[];
     if (provider === 'netease') {
@@ -261,33 +233,16 @@ export async function recommendations(
         }))
         .filter((x) => x.playlist.id);
     }
-    if (provider === 'qq') {
-      const v = await qq('music.playlist.PlaylistSquare', 'GetRecommendFeed', {
-        From: 0,
-        Size: 12,
-      });
-      return arrayAt(v, ['List'])
-        .map((entry) => {
-          const x = f(entry, 'Playlist', 'basic');
-          return {
-            kind: 'playlist' as const,
-            playlist: {
-              id: str(f(x, 'tid')),
-              name: str(f(x, 'title')),
-              cover: str(f(x, 'cover', 'default_url')) || str(f(x, 'cover', 'big_url')),
-              count: Number(f(x, 'song_cnt')) || 0,
-              owned: false,
-            },
-          };
-        })
-        .filter((x) => x.playlist.id);
-    }
+    if (provider === 'qq') return [];
     const cards = [
+      { id: '3006', name: 'VIP 专属推荐' },
       { id: '3001', name: '私人专属好歌' },
       { id: '3004', name: '小众宝藏佳作' },
+      { id: '3014', name: '喜欢这首歌的 TA 也喜欢' },
+      { id: '3101', name: '概念 er 新推' },
       { id: '3005', name: '潮流尝鲜' },
     ];
-    return Promise.all(
+    const results = await Promise.allSettled(
       cards.map(async (card) => {
         const v = await kg(
           '/youth/v1/song/single_card_recommend',
@@ -320,6 +275,12 @@ export async function recommendations(
         };
       }),
     );
+    const failures = results.filter((result) => result.status === 'rejected');
+    if (failures.length === results.length) throw failures[0]!.reason;
+    for (const result of failures) console.warn('酷狗推荐卡片读取失败', result.reason);
+    return results.flatMap((result) =>
+      result.status === 'fulfilled' && result.value.tracks.length ? [result.value] : [],
+    );
   }
   if (provider === 'netease') {
     if (kind === 'dailySongs')
@@ -327,15 +288,12 @@ export async function recommendations(
         provider,
         arrayAt(await ne('/api/v3/discovery/recommend/songs'), ['data', 'dailySongs']),
       );
-    // NetEase FM returns a single song per call, and parallel calls return different songs.
-    const batches = await Promise.all(
-      Array.from({ length: 10 }, () =>
-        ne('/api/v1/radio/get', value ? { mode: value, limit: 3 } : {}),
-      ),
-    );
-    return songs(
+    // NetEase can return just one song even when limit is set. Keep concurrency bounded.
+    return fmSongs(
       provider,
-      batches.flatMap((v) => arrayAt(v, ['data'])),
+      async () =>
+        arrayAt(await ne('/api/v1/radio/get', value ? { mode: value, limit: 3 } : {}), ['data']),
+      5,
     );
   }
   if (provider === 'qq') {
@@ -354,64 +312,70 @@ export async function recommendations(
       });
       return songs(provider, arrayAt(checked(v), ['songlist']));
     }
-    // The radio caps each reply at five songs; follow-up calls (firstplay 0) continue the stream.
-    const tracks: Json[] = [];
-    for (const firstplay of [1, 0, 0]) {
+    // Follow-up calls continue the stream rather than restarting the first batch.
+    let first = true;
+    return fmSongs(provider, async () => {
       const v = await qq('music.radioProxy.MbTrackRadioSvr', 'get_radio_track', {
         id: 99,
-        firstplay,
-        num: 15,
+        firstplay: first ? 1 : 0,
+        num: FM_BATCH_SIZE,
       });
-      tracks.push(...arrayAt(checked(v), ['tracks']));
-    }
-    return songs(provider, tracks);
+      first = false;
+      return arrayAt(checked(v), ['tracks']);
+    });
   }
-  const now = Date.now();
-  const v =
-    kind === 'dailySongs'
-      ? await kg(
+  if (kind === 'dailySongs')
+    return songs(
+      provider,
+      arrayAt(
+        await kg(
           '/everyday_song_recommend',
           'everydayrec.service.kugou.com',
           { platform: 'ios' },
           {},
-        )
-      : await kg(
-          '/v2/personal_recommend',
-          'persnfm.service.kugou.com',
-          {},
-          {
-            appid: 1005,
-            clientver: 20489,
-            clienttime: now,
-            mid: credentials.device_id,
-            userid: credentials.user_id,
-            kguid: credentials.user_id,
-            token: cookie(credentials.cookie, 'token'),
-            action: 'play',
-            recommend_source_locked: 0,
-            song_pool_id: 0,
-            callerid: 0,
-            m_type: 1,
-            platform: 'ios',
-            area_code: 1,
-            remain_songcnt: 0,
-            is_overplay: 0,
-            mode: value || 'normal',
-            fakem: 'ca981cfc583a4c37f28d2d49000013c16a0a',
-            key: createHash('md5')
-              .update(`1005OIlwieks28dk2k092lksi2UIkp20489${now}`)
-              .digest('hex'),
-          },
-        );
-  return songs(
-    provider,
-    arrayAt(
+        ),
+        ['data', 'song_list'],
+        ['data', 'songlist'],
+        ['data', 'songs'],
+        ['data', 'list'],
+        ['data'],
+      ),
+    );
+  return fmSongs(provider, async () => {
+    const now = Date.now();
+    const v = await kg(
+      '/v2/personal_recommend',
+      'persnfm.service.kugou.com',
+      {},
+      {
+        appid: 1005,
+        clientver: 20489,
+        clienttime: now,
+        mid: credentials.device_id,
+        userid: credentials.user_id,
+        kguid: credentials.user_id,
+        token: cookie(credentials.cookie, 'token'),
+        action: 'play',
+        recommend_source_locked: 0,
+        song_pool_id: 0,
+        callerid: 0,
+        m_type: 1,
+        platform: 'ios',
+        area_code: 1,
+        remain_songcnt: 0,
+        is_overplay: 0,
+        mode: value || 'normal',
+        fakem: 'ca981cfc583a4c37f28d2d49000013c16a0a',
+        key: createHash('md5').update(`1005OIlwieks28dk2k092lksi2UIkp20489${now}`).digest('hex'),
+      },
+    );
+    return arrayAt(
       v,
       ['data', 'song_list'],
       ['data', 'songlist'],
       ['data', 'songs'],
       ['data', 'list'],
       ['data'],
-    ),
-  );
+    );
+  });
 }

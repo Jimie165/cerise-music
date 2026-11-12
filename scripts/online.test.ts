@@ -12,7 +12,7 @@ import type {
   OnlineRecommendationCollection,
   OnlineAlbum,
   OnlineArtist,
-  OnlineMoodPlaylist,
+  OnlineRecommendationSection,
 } from '@shared/music-catalog.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -133,12 +133,424 @@ await test('personal recommendations normalize daily songs, FM and collections a
       1,
       c,
     )) as OnlineRecommendationCollection[];
-    assert.equal(result.length, provider === 'kugou' ? 3 : 1);
-    assert.equal(result[0]?.kind, provider === 'kugou' ? 'songs' : 'playlist');
+    assert.equal(result.length, provider === 'kugou' ? 6 : provider === 'qq' ? 0 : 1);
+    if (provider !== 'qq')
+      assert.equal(result[0]?.kind, provider === 'kugou' ? 'songs' : 'playlist');
   }
   assert.ok(modules.includes('music.srfDissInfo.aiDissInfo'));
   assert.ok(modules.includes('music.radioProxy.MbTrackRadioSvr'));
 });
+await test('personal FM returns thirty unique songs across providers despite small or overlapping upstream batches', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: 'token=private', user_id: '123', nickname: '', device_id: 'device' };
+  const calls = { netease: 0, qq: 0, kugou: 0 };
+  const qqStarts: Json[] = [];
+  let active = 0;
+  let peak = 0;
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+    const endpoint = new URL(input instanceof Request ? input.url : String(input));
+    if (endpoint.hostname.includes('163.com')) {
+      calls.netease++;
+      // One song per reply, including a repeated song every sixth call.
+      const id = calls.netease - Math.floor(calls.netease / 6);
+      active++;
+      peak = Math.max(peak, active);
+      return Promise.resolve().then(() => {
+        active--;
+        return Response.json({ code: 200, data: [{ id, name: `Song ${id}` }] });
+      });
+    }
+    if (endpoint.hostname.includes('qq.com')) {
+      const body = JSON.parse(init?.body as string) as Json;
+      qqStarts.push(http.field(body, 'req_0', 'param', 'firstplay'));
+      assert.equal(http.field(body, 'req_0', 'param', 'num'), 30);
+      const start = calls.qq++ * 4 + 1;
+      return reply({
+        code: 0,
+        req_0: {
+          code: 0,
+          data: {
+            tracks: Array.from({ length: 5 }, (_, i) => ({
+              mid: `mid${start + i}`,
+              title: `Song ${start + i}`,
+            })),
+          },
+        },
+      });
+    }
+    const start = calls.kugou++ * 15 + 1;
+    return reply({
+      status: 1,
+      error_code: 0,
+      data: {
+        song_list: Array.from({ length: 18 }, (_, i) => ({
+          hash: `hash${start + i}`,
+          songname: `Song ${start + i}`,
+        })),
+      },
+    });
+  });
+  for (const provider of ['netease', 'qq', 'kugou'] as const) {
+    const items = (await catalog('personalFm', provider, '', 1, c)) as OnlineTrack[];
+    assert.equal(items.length, 30, provider);
+    assert.equal(new Set(items.map((song) => song.id)).size, 30, provider);
+    assert.equal(items[0]?.title, 'Song 1');
+  }
+  assert.ok(peak <= 5);
+  assert.ok(calls.netease > 30);
+  assert.deepEqual(qqStarts, [1, ...Array.from({ length: calls.qq - 1 }, () => 0)]);
+  assert.equal(calls.kugou, 2);
+});
+
+await test('personal FM stops on repeated or empty batches and bounds even slowly advancing streams', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: 'token=private', user_id: '123', nickname: '', device_id: 'device' };
+  const mock = t.mock.method(globalThis, 'fetch', () =>
+    reply({ code: 200, data: [{ id: 1, name: 'Repeated' }] }),
+  );
+  const repeated = (await catalog('personalFm', 'netease', '', 1, c)) as OnlineTrack[];
+  assert.equal(repeated.length, 1);
+  assert.equal(mock.mock.callCount(), 15);
+  mock.mock.mockImplementation(() => reply({ code: 200, data: [] }));
+  assert.deepEqual(await catalog('personalFm', 'netease', '', 1, c), []);
+  const before = mock.mock.callCount();
+  let reads = 0;
+  mock.mock.mockImplementation(() =>
+    reply({ code: 200, data: [{ id: Math.floor(reads++ / 5) + 1, name: 'Slow stream' }] }),
+  );
+  const slow = (await catalog('personalFm', 'netease', '', 1, c)) as OnlineTrack[];
+  assert.equal(mock.mock.callCount() - before, 60);
+  assert.equal(slow.length, 12);
+});
+
+await test('native home recommendations preserve platform shelves and reject public or unsupported cards', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = {
+    cookie: 'qm_keyst=private; MUSIC_U=netease',
+    user_id: '123',
+    nickname: '',
+    device_id: 'device',
+  };
+  const neSong = {
+    id: 1,
+    name: 'Personal song',
+    ar: [{ id: 2, name: 'Artist' }],
+    al: { id: 3, name: 'Album' },
+    dt: 200000,
+  };
+  const resource = (resourceType: string, resourceId: string, title: string) => ({
+    resourceType,
+    resourceId,
+    uiElement: { mainTitle: { title }, image: { imageUrl: 'cover' } },
+    resourceExtInfo:
+      resourceType === 'song' ? { songData: neSong } : { artists: [{ id: 2, name: 'Artist' }] },
+  });
+  const block = (blockCode: string, title: string, resources: unknown[]) => ({
+    blockCode,
+    uiElement: { subTitle: { title } },
+    creatives: [{ resources }],
+  });
+  const qqModules: string[] = [];
+  const batches: number[][] = [];
+  const ids = Array.from({ length: 21 }, (_, i) => i + 1);
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+    const endpoint = new URL(input instanceof Request ? input.url : String(input));
+    assert.ok(new Headers(init?.headers).get('Cookie')?.includes('private'));
+    if (endpoint.hostname.includes('163.com')) {
+      assert.ok(endpoint.pathname.endsWith('/homepage/block/page'));
+      return reply({
+        code: 200,
+        data: {
+          blocks: [
+            block('HOMEPAGE_BLOCK_STYLE_RCMD', '你的专属推荐', [
+              resource('song', '1', 'Song'),
+              resource('song', '1', 'Duplicate'),
+              resource('list', '12', 'Personal playlist'),
+              resource('album', '13', 'Personal album'),
+              resource('video', '14', 'Video'),
+            ]),
+            block('HOMEPAGE_BLOCK_TOPLIST', '排行榜', [resource('list', '99', 'Public')]),
+            block('HOMEPAGE_BLOCK_RECENT', '最近播放', [resource('song', '1', 'History')]),
+            block('HOMEPAGE_BLOCK_NEW_ALBUM', '新碟上架', [
+              resource('album', '100', 'Public album'),
+            ]),
+            block('PODCAST', '播客', [resource('podcast', '101', 'Podcast')]),
+          ],
+        },
+      });
+    }
+    const body = JSON.parse(init?.body as string) as Json;
+    assert.equal(http.field(body, 'comm', 'qq'), '123');
+    assert.equal(http.field(body, 'comm', 'authst'), 'private');
+    assert.equal(http.field(body, 'comm', 'ct'), 11);
+    assert.equal(http.field(body, 'comm', 'cv'), 14090008);
+    const module = http.str(http.field(body, 'req_0', 'module'));
+    qqModules.push(module);
+    if (module === 'music.recommend.RecommendFeed') {
+      assert.equal(http.field(body, 'req_0', 'param', 'page'), 1);
+      const songCards = ids.map((id) => ({ id, type: 200, subtype: 0 }));
+      const playlistCard = {
+        id: 40,
+        type: 500,
+        jumptype: 3003,
+        subtype: 513,
+        title: 'Your playlist',
+        cover: 'cover',
+      };
+      return reply({
+        code: 0,
+        req_0: {
+          code: 0,
+          data: {
+            retcode: 0,
+            v_shelf: [
+              {
+                id: 'personal',
+                title_template: '{String}，这些歌适合你',
+                title_content: 'Private nickname',
+                v_niche: [
+                  {
+                    v_card: [
+                      ...songCards,
+                      songCards[0],
+                      playlistCard,
+                      playlistCard,
+                      { id: 41, type: 500, jumptype: 10014, subtype: 0, title: 'Unverified' },
+                      { id: 42, type: 200, subtype: 999 },
+                    ],
+                  },
+                ],
+              },
+              { id: 'history', title_template: '最近播放', v_niche: [{ v_card: [playlistCard] }] },
+            ],
+          },
+        },
+      });
+    }
+    assert.equal(module, 'music.trackInfo.UniformRuleCtrl');
+    const batch = http.field(body, 'req_0', 'param', 'ids') as number[];
+    batches.push(batch);
+    return reply({
+      code: 0,
+      req_0: {
+        code: 0,
+        data: {
+          tracks: batch
+            .filter((id) => id !== 21)
+            .map((id) => ({
+              id,
+              mid: `mid${id}`,
+              title: `Song ${id}`,
+              singer: [{ mid: 'artist', name: 'Artist' }],
+              album: { mid: 'album', name: 'Album' },
+            })),
+        },
+      },
+    });
+  });
+  const ne = (await catalog(
+    'homeRecommendations',
+    'netease',
+    '',
+    1,
+    c,
+  )) as OnlineRecommendationSection[];
+  assert.equal(ne.length, 1);
+  assert.equal(ne[0]?.title, '你的专属推荐');
+  assert.deepEqual(
+    ne[0]?.items.map((item) => item.kind),
+    ['song', 'playlist', 'album'],
+  );
+  assert.equal(ne[0]?.items[0]?.kind === 'song' && ne[0].items[0].track.cover, 'cover');
+  const qq = (await catalog(
+    'homeRecommendations',
+    'qq',
+    '',
+    1,
+    c,
+  )) as OnlineRecommendationSection[];
+  assert.equal(qq.length, 1);
+  assert.equal(qq[0]?.title, '这些歌适合你');
+  assert.ok(!qq[0]?.title.includes('Private nickname'));
+  assert.equal(qq[0]?.items.length, 21); // 20 resolved songs and one playlist.
+  assert.equal(qq[0]?.items.at(-1)?.kind, 'playlist');
+  assert.deepEqual(
+    batches.map((batch) => batch.length),
+    [20, 1],
+  );
+  assert.ok(!qqModules.includes('music.playlist.PlaylistSquare'));
+  assert.deepEqual(await catalog('homeRecommendations', 'kugou', '', 1, c), []);
+});
+
+await test('QQ home expands short playlist shelves to twelve unique recommendations using bounded first-screen reads', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: 'qm_keyst=private', user_id: '123', nickname: '', device_id: 'device' };
+  let reads = 0;
+  t.mock.method(globalThis, 'fetch', (_input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(init?.body as string) as Json;
+    const module = http.str(http.field(body, 'req_0', 'module'));
+    if (module === 'music.srfDissInfo.DissInfo') {
+      assert.equal(http.field(body, 'req_0', 'param', 'disstid'), 1);
+      return reply({
+        code: 0,
+        req_0: {
+          code: 0,
+          data: {
+            songlist: [
+              {
+                mid: 'song',
+                title: 'Actual playlist song',
+                singer: [{ mid: 'artist', name: 'Artist' }],
+              },
+            ],
+            total_song_num: 1,
+          },
+        },
+      });
+    }
+    assert.equal(module, 'music.recommend.RecommendFeed');
+    assert.equal(http.field(body, 'req_0', 'param', 'page'), 1);
+    reads++;
+    const first = (reads - 1) * 3 + 1;
+    const ids = reads === 1 ? [1, 2, 3] : [first - 1, first, first + 1, first + 2];
+    return reply({
+      code: 0,
+      req_0: {
+        code: 0,
+        data: {
+          retcode: 0,
+          v_shelf: [
+            {
+              id: 9001,
+              title_template: '今日为你推荐',
+              v_niche: [
+                {
+                  v_card: ids.map((id) => ({
+                    id,
+                    type: 500,
+                    jumptype: 3003,
+                    subtype: 513,
+                    title: `Playlist ${id}`,
+                    cover: 'cover',
+                  })),
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+  });
+  const sections = (await catalog(
+    'homeRecommendations',
+    'qq',
+    '',
+    1,
+    c,
+  )) as OnlineRecommendationSection[];
+  assert.equal(reads, 4);
+  assert.equal(sections.length, 1);
+  assert.deepEqual(
+    sections[0]?.items.map((item) => (item.kind === 'playlist' ? item.playlist.id : '')),
+    Array.from({ length: 12 }, (_, i) => String(i + 1)),
+  );
+  // A feed card has no total, but its real playlist ID still opens the full track endpoint.
+  const first = sections[0]?.items[0];
+  assert.equal(first?.kind, 'playlist');
+  if (first?.kind !== 'playlist') throw new Error('Expected a playlist card');
+  const page = (await catalog('tracks', 'qq', first.playlist.id, 1, c)) as OnlinePage<OnlineTrack>;
+  assert.equal(page.items.length, 1);
+  assert.equal(page.items[0]?.title, 'Actual playlist song');
+});
+
+await test('QQ home stops requesting when a repeated screen adds no usable cards', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: 'qm_keyst=private', user_id: '123', nickname: '', device_id: 'device' };
+  const mock = t.mock.method(globalThis, 'fetch', () =>
+    reply({
+      code: 0,
+      req_0: {
+        code: 0,
+        data: {
+          retcode: 0,
+          v_shelf: [
+            {
+              id: 9001,
+              title_template: '今日为你推荐',
+              v_niche: [
+                {
+                  v_card: [1, 2, 3].map((id) => ({
+                    id,
+                    type: 500,
+                    jumptype: 3003,
+                    subtype: 513,
+                    title: `Playlist ${id}`,
+                  })),
+                },
+              ],
+            },
+          ],
+        },
+      },
+    }),
+  );
+  const sections = (await catalog(
+    'homeRecommendations',
+    'qq',
+    '',
+    1,
+    c,
+  )) as OnlineRecommendationSection[];
+  assert.equal(mock.mock.callCount(), 2);
+  assert.equal(sections[0]?.items.length, 3);
+});
+
+await test('native home recommendations distinguish empty feeds, malformed data and session refusal', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: 'qm_keyst=private', user_id: '123', nickname: '', device_id: 'device' };
+  const mock = t.mock.method(globalThis, 'fetch', () =>
+    reply({ code: 0, req_0: { code: 0, data: { retcode: 0, v_shelf: [] } } }),
+  );
+  assert.deepEqual(await catalog('homeRecommendations', 'qq', '', 1, c), []);
+  mock.mock.mockImplementation(() => reply({ code: 0, req_0: { code: 0, data: { retcode: 0 } } }));
+  await assert.rejects(catalog('homeRecommendations', 'qq', '', 1, c), /格式异常/);
+  mock.mock.mockImplementation(() =>
+    reply({ code: 0, req_0: { code: 0, data: { retcode: 1000 } } }),
+  );
+  await assert.rejects(catalog('homeRecommendations', 'qq', '', 1, c), /1000/);
+  mock.mock.mockImplementation(() => reply({ code: 200, data: {} }));
+  await assert.rejects(catalog('homeRecommendations', 'netease', '', 1, c), /格式异常/);
+  mock.mock.mockImplementation(() => reply({ code: 301 }));
+  await assert.rejects(catalog('homeRecommendations', 'netease', '', 1, c), /301/);
+});
+
+await test('Kugou keeps usable recommendation cards when VIP or individual cards are refused', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: 'token=private', user_id: '123', nickname: '', device_id: 'device' };
+  t.mock.method(console, 'warn', () => {});
+  const mock = t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const endpoint = new URL(input instanceof Request ? input.url : String(input));
+    if (endpoint.searchParams.get('card_id') === '3006')
+      return reply({ status: 0, error_code: 20001 });
+    return reply({
+      status: 1,
+      error_code: 0,
+      data: { songs: [{ hash: 'h', songname: 'Personal song' }] },
+    });
+  });
+  const items = (await catalog(
+    'recommendedCollections',
+    'kugou',
+    '',
+    1,
+    c,
+  )) as OnlineRecommendationCollection[];
+  assert.equal(items.length, 5);
+  assert.ok(items.some((item) => item.kind === 'songs' && item.id === '3014'));
+  mock.mock.mockImplementation(() => reply({ status: 0, error_code: 20001 }));
+  await assert.rejects(catalog('recommendedCollections', 'kugou', '', 1, c), /20001/);
+});
+
 await test('new releases rank artists across all playlists and keep their recent albums', async (t) => {
   const { catalog } = await import('@main/online/catalog.js');
   const c = { cookie: '', user_id: '123', nickname: '', device_id: 'device' };
@@ -187,26 +599,21 @@ await test('new releases rank artists across all playlists and keep their recent
   // Albums listed without artists name the artist they were queried for.
   assert.deepEqual(result[1]?.artists, [{ id: '8', name: 'Artist 8' }]);
 });
-await test('home shelves normalize mood playlists, followed artists and stations', async (t) => {
+await test('home shelves normalize followed artists and stations', async (t) => {
   const { catalog } = await import('@main/online/catalog.js');
   const c = { cookie: 'token=private', user_id: '123', nickname: '', device_id: 'device' };
   const bodies: Json[] = [];
   t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
     const endpoint = new URL(input instanceof Request ? input.url : String(input));
     if (endpoint.hostname.includes('163.com')) {
-      if (endpoint.pathname.endsWith('/playlist/list'))
-        return reply({ code: 200, playlists: [{ id: 2, name: 'Mood', trackCount: 5 }] });
       return reply({ code: 200, data: [{ id: 3, name: 'Artist', picUrl: 'avatar' }] });
     }
     if (endpoint.hostname.includes('qq.com')) {
       const body = JSON.parse(init?.body as string) as Json;
       const module = http.str(http.field(body, 'req_0', 'module'));
-      if (module === 'music.concern.RelationList') {
-        assert.equal(http.field(body, 'req_0', 'param', 'HostUin'), '123');
-        return reply({ code: 0, req_0: { code: 0, data: { List: [{ MID: 'mid', Name: 'S' }] } } });
-      }
-      const data = { content: { v_item: [{ basic: { tid: 7, title: 'Mood', song_cnt: 3 } }] } };
-      return reply({ code: 0, req_0: { code: 0, data } });
+      assert.equal(module, 'music.concern.RelationList');
+      assert.equal(http.field(body, 'req_0', 'param', 'HostUin'), '123');
+      return reply({ code: 0, req_0: { code: 0, data: { List: [{ MID: 'mid', Name: 'S' }] } } });
     }
     if (init?.body) bodies.push(JSON.parse(init.body as string) as Json);
     if (endpoint.pathname.includes('follow'))
@@ -222,12 +629,6 @@ await test('home shelves normalize mood playlists, followed artists and stations
       });
     return reply({ status: 1, error_code: 0, data: { song_list: [{ hash: 'h', songname: 'S' }] } });
   });
-  for (const provider of ['netease', 'qq'] as const) {
-    const moods = (await catalog('moodPlaylists', provider, '', 1, c)) as OnlineMoodPlaylist[];
-    assert.equal(moods.length, 6);
-    assert.equal(moods[0]?.playlist.name, 'Mood');
-  }
-  await assert.rejects(catalog('moodPlaylists', 'kugou', '', 1, c), /暂不支持/);
   const followed = await Promise.all(
     (['netease', 'qq', 'kugou'] as const).map(
       async (provider) => (await catalog('followedArtists', provider, '', 1, c)) as OnlineArtist[],

@@ -82,7 +82,9 @@ export default function HomeRecommendations({
         name: playlist.name,
         id: `${provider}/${playlist.id}`,
       };
-      const options = { recentItem: onlinePlaylistItem(provider, playlist) };
+      const options = {
+        recentItem: onlinePlaylistItem(provider, { ...playlist, count: tracks.length }),
+      };
       if (mode === 'add') useAddToPlaylistStore.getState().open(songs, { fromPlaylist: true });
       else if (mode === 'queue') {
         useLibraryStore.getState().addMultipleToNext(songs, true, context);

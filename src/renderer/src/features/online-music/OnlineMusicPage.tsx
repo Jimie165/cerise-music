@@ -264,7 +264,7 @@ function PlatformPanel({
         name: targetPlaylist.name,
         id: `${provider}/${targetPlaylist.id}`,
       };
-      const recentItem = onlinePlaylistItem(provider, targetPlaylist);
+      const recentItem = onlinePlaylistItem(provider, { ...targetPlaylist, count: items.length });
       if (shuffle) {
         await shufflePlay({
           songs: selection.songs,

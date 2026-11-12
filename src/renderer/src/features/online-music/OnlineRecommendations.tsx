@@ -4,6 +4,7 @@ import { IoPlay, IoRefresh, IoShuffle } from 'react-icons/io5';
 import { AddToPlaylistIcon, AddToQueueIcon } from '@/components/common/PlaylistActionIcons';
 import toast from 'react-hot-toast';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
+import SectionChevron from '@/components/common/SectionChevron';
 import SongShelf from '@/components/common/SongShelf';
 import CoverImage from '@/components/common/CoverImage';
 import CardPlayButton from '@/components/common/CardPlayButton';
@@ -18,7 +19,7 @@ import {
 } from '@/features/online-music/onlineMusicService';
 import OnlineAlbumCard from '@/features/online-music/OnlineAlbumCard';
 import { ArtistArtwork } from '@/features/online-music/OnlineSearchResults';
-import { openOnlineDetail } from '@/features/online-music/onlineNavigation';
+import { openOnlineDetail, openOnlineReleases } from '@/features/online-music/onlineNavigation';
 import {
   loadRecommendation,
   recommendationEntry,
@@ -664,7 +665,20 @@ export default function OnlineRecommendations({
       {(releases.loading || !!releases.error || !!releases.items.length) && (
         <section aria-labelledby="release-recommendations-title">
           <header className="recommendation-heading">
-            <h2 id="release-recommendations-title">最新发行</h2>
+            <h2 id="release-recommendations-title">
+              {releases.items.length > 0 ? (
+                <button
+                  type="button"
+                  className="recommendation-heading-link"
+                  onClick={() => openOnlineReleases(provider, accountId)}
+                >
+                  <span>最新发行</span>
+                  <SectionChevron />
+                </button>
+              ) : (
+                '最新发行'
+              )}
+            </h2>
           </header>
           <SectionStatus
             {...releases}
@@ -677,7 +691,7 @@ export default function OnlineRecommendations({
               className="recommendation-collection-shelf"
               alignToCover
             >
-              {releases.items.map((album) => (
+              {releases.items.slice(0, 12).map((album) => (
                 <OnlineAlbumCard key={album.id} album={album} provider={provider} showArtists />
               ))}
             </HorizontalShelf>

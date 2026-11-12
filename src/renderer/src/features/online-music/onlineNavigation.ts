@@ -70,6 +70,29 @@ export function openOnlineSearchCollection(
     .push({ type: 'online_search_detail', data: { provider, id: query, name: query }, tab });
 }
 
+export type OnlineReleasesTarget = {
+  provider: MusicProvider;
+  accountId: string;
+};
+
+export function isOnlineReleasesTarget(data: unknown): data is OnlineReleasesTarget {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    'provider' in data &&
+    ['netease', 'qq', 'kugou'].includes(String(data.provider)) &&
+    'accountId' in data &&
+    typeof data.accountId === 'string'
+  );
+}
+
+export function openOnlineReleases(provider: MusicProvider, accountId: string) {
+  useNavigationStore.getState().push({
+    type: 'online_releases',
+    data: { provider, accountId, id: accountId },
+  });
+}
+
 export async function openOnlineTrackDetail(
   track: OnlineTrack,
   kind: 'album' | 'artist',

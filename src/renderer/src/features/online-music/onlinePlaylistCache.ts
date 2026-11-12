@@ -8,6 +8,7 @@ import type {
   OnlinePlaylist,
   OnlineTrack,
 } from '@/features/online-music/types';
+import { useLibraryStore } from '@/store/useLibraryStore';
 
 export type OnlinePlaylistTracks = {
   tracks: OnlineTrack[];
@@ -46,6 +47,12 @@ export function loadOnlinePlaylistTracks(
           : result.items;
         entry.tracks = tracks;
         entry.complete = true;
+        useLibraryStore
+          .getState()
+          .updateRecentItemDescription(
+            `online-playlist://${provider}/${encodeURIComponent(playlist.id)}`,
+            `${tracks.length} 首歌曲`,
+          );
         return tracks;
       })
       .catch((error) => {

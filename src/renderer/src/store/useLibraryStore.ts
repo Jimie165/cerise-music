@@ -53,6 +53,7 @@ interface LibraryState {
   addToRecent: (item: RecentItem) => void;
   removeFromRecent: (id: string) => void;
   updateRecentItemCover: (id: string, newCoverPath: string | null) => void;
+  updateRecentItemDescription: (id: string, description: string) => void;
   setPlaylist: (songs: SongMetadata[]) => void;
   updateSongInQueues: (song: SongMetadata) => void;
   setCurrentSongIndex: (index: number) => void;
@@ -291,6 +292,19 @@ export const useLibraryStore = create<LibraryState>()(
             i.id === id ? { ...i, cover_path: newCoverPath } : i,
           ),
         })),
+
+      updateRecentItemDescription: (id, description) =>
+        set((state) => {
+          if (
+            !state.recentHistory.some((item) => item.id === id && item.description !== description)
+          )
+            return state;
+          return {
+            recentHistory: state.recentHistory.map((item) =>
+              item.id === id ? { ...item, description } : item,
+            ),
+          };
+        }),
 
       setPlaylist: (songs) =>
         set({
