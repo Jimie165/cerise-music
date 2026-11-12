@@ -11,6 +11,7 @@ import {
 } from '@/components/common/MenuSurface';
 import MusicPlatformIcon from '@/features/online-music/MusicPlatformIcon';
 import { musicProviders } from '@/features/online-music/types';
+import type { MusicProvider } from '@/features/online-music/types';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import type { SearchSource } from '@/store/useNavigationStore';
@@ -21,11 +22,23 @@ const sources: { value: SearchSource; label: string }[] = [
   { value: 'library', label: '你的资料库' },
 ];
 
-function PlatformMenu() {
-  const provider = useOnlineMusicSettings((state) => state.provider);
+export function PlatformMenu({
+  provider: activeProvider,
+  providers,
+  label = '搜索平台',
+}: {
+  provider?: MusicProvider;
+  providers?: MusicProvider[];
+  label?: string;
+}) {
+  const storedProvider = useOnlineMusicSettings((state) => state.provider);
   const setProvider = useOnlineMusicSettings((state) => state.setProvider);
+  const provider = activeProvider ?? storedProvider;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const items = providers
+    ? musicProviders.filter((item) => providers.includes(item.id))
+    : musicProviders;
   const current = musicProviders.find((item) => item.id === provider);
 
   return (
@@ -35,7 +48,7 @@ function PlatformMenu() {
           <MenuDismiss open={open} menuRef={menuRef} triggerRef={triggerRef} onClose={close} />
           <MenuButton
             ref={triggerRef}
-            aria-label={`搜索平台：${current?.name ?? ''}`}
+            aria-label={`${label}：${current?.name ?? ''}`}
             title={current?.name}
             className={clsx(
               'grid size-8 place-items-center rounded-full text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary',
@@ -52,7 +65,7 @@ function PlatformMenu() {
             className={clsx('w-52', dropdownPanelClassName)}
           >
             <MenuGlass />
-            {musicProviders.map((item) => (
+            {items.map((item) => (
               <MenuItem key={item.id}>
                 <button
                   type="button"

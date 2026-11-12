@@ -19,6 +19,10 @@ import {
 import OnlineAlbumCard from '@/features/online-music/OnlineAlbumCard';
 import { ArtistArtwork } from '@/features/online-music/OnlineSearchResults';
 import { openOnlineDetail } from '@/features/online-music/onlineNavigation';
+import {
+  loadRecommendation,
+  recommendationEntry,
+} from '@/features/online-music/onlineRecommendationCache';
 import { moodPlaylistProviders, radioStations } from '@shared/music-catalog';
 import type {
   MusicProvider,
@@ -31,39 +35,67 @@ import type {
 import '@/features/search/SearchResults.css';
 import '@/features/online-music/OnlineRecommendations.css';
 
-function useRecommendation<T>(fetch: () => Promise<T[]>, revision: number) {
-  const [items, setItems] = useState<T[]>([]);
-  const [loading, setLoading] = useState(true);
+function useRecommendation<T>(
+  key: string,
+  fetch: () => Promise<T[]>,
+  revision: number,
+  daily = false,
+) {
+  const [items, setItems] = useState<T[]>(() => recommendationEntry<T>(key).items ?? []);
+  const [loading, setLoading] = useState(() => recommendationEntry(key).items === undefined);
+  const [ready, setReady] = useState(() => recommendationEntry(key).items !== undefined);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const request = useRef(0);
   const cancel = useCallback(() => {
     request.current++;
   }, []);
-  const load = useCallback(async () => {
-    const id = ++request.current;
-    setLoading(true);
-    setError('');
-    try {
-      const result = await fetch();
-      if (id === request.current) setItems(result);
-    } catch (reason) {
-      if (id === request.current)
-        setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      if (id === request.current) setLoading(false);
-    }
-  }, [fetch]);
+  const load = useCallback(
+    async (force = true) => {
+      const id = ++request.current;
+      setRefreshing(true);
+      const cached = recommendationEntry<T>(key).items;
+      if (cached !== undefined) setItems(cached);
+      setLoading(cached === undefined);
+      setError('');
+      try {
+        const result = await loadRecommendation(key, fetch, daily, force);
+        if (id === request.current) setItems(result);
+      } catch (reason) {
+        if (id === request.current) {
+          if (cached === undefined)
+            setError(reason instanceof Error ? reason.message : String(reason));
+          else console.error('推荐更新失败，保留缓存', reason);
+        }
+      } finally {
+        if (id === request.current) {
+          setReady(true);
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [key, fetch, daily],
+  );
   useEffect(() => {
     let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      await load(false);
+      if (disposed) return;
+      const remaining = recommendationEntry(key).expiresAt - Date.now();
+      timer = setTimeout(() => void refresh(), remaining > 0 ? remaining : 60 * 60 * 1000);
+    };
     void Promise.resolve().then(() => {
-      if (!disposed) void load();
+      if (!disposed) void refresh();
     });
     return () => {
       disposed = true;
+      clearTimeout(timer);
       cancel();
     };
-  }, [load, revision, cancel]);
-  return { items, loading, error, load };
+  }, [key, load, revision, cancel]);
+  return { items, loading, refreshing, ready, error, load };
 }
 /** 'add' opens the add-to-playlist sheet with the collection's songs. */
 export type PlayMode = 'play' | 'shuffle' | 'queue' | 'add';
@@ -219,13 +251,17 @@ function SectionStatus({
 }
 export default function OnlineRecommendations({
   provider,
+  accountId,
   revision,
+  headerActions,
   onOpenPlaylist,
   onPlayPlaylist,
   afterHighlights,
 }: {
   provider: MusicProvider;
+  accountId: string;
   revision: number;
+  headerActions?: ReactNode;
   /** Shown right below the highlights, as Apple Music does with recently played. */
   afterHighlights?: ReactNode;
   onOpenPlaylist: (playlist: OnlinePlaylist, card: HTMLElement, tracks?: OnlineTrack[]) => void;
@@ -239,19 +275,19 @@ export default function OnlineRecommendations({
   );
   const fetchReleases = useCallback(() => onlineMusicService.newReleases(provider), [provider]);
   const hasMoods = moodPlaylistProviders.includes(provider);
-  const [currentMood, setCurrentMood] = useState('');
+  const [currentMood, setCurrentMood] = useState(() => moodOfHour(new Date().getHours()));
   const fetchMoods = useCallback((): Promise<OnlineMoodPlaylist[]> => {
-    // Re-evaluated on every refresh so the highlighted mood follows the time of day.
     setCurrentMood(moodOfHour(new Date().getHours()));
     return hasMoods ? onlineMusicService.moodPlaylists(provider) : Promise.resolve([]);
   }, [provider, hasMoods]);
   const fetchArtists = useCallback(() => onlineMusicService.followedArtists(provider), [provider]);
-  const daily = useRecommendation(fetchDaily, revision);
-  const fm = useRecommendation(fetchFm, revision);
-  const collections = useRecommendation(fetchCollections, revision);
-  const releases = useRecommendation(fetchReleases, revision);
-  const moods = useRecommendation(fetchMoods, revision);
-  const artists = useRecommendation(fetchArtists, revision);
+  const scope = `${provider}:${accountId}`;
+  const daily = useRecommendation(`${scope}/daily`, fetchDaily, revision, true);
+  const fm = useRecommendation(`${scope}/fm`, fetchFm, revision, true);
+  const collections = useRecommendation(`${scope}/collections`, fetchCollections, revision);
+  const releases = useRecommendation(`${scope}/releases`, fetchReleases, revision);
+  const moods = useRecommendation(`${scope}/moods`, fetchMoods, revision);
+  const artists = useRecommendation(`${scope}/artists`, fetchArtists, revision);
   const [tuning, setTuning] = useState('');
   /** Plays tracks that are fetched on demand, such as a station or an album. */
   const playFetched = async (
@@ -284,18 +320,19 @@ export default function OnlineRecommendations({
     for (const collection of collections.items.slice(0, 3)) {
       if (collection.kind !== 'playlist') continue;
       const { id } = collection.playlist;
-      onlineMusicService
-        .tracks(provider, id, 1)
-        .then((page) => {
-          if (active)
-            setPlaylistArtists((current) => ({ ...current, [id]: artistsOf(page.items) }));
+      void loadRecommendation(
+        `${scope}/playlist-artists:${id}`,
+        async () => (await onlineMusicService.tracks(provider, id, 1)).items,
+      )
+        .then((tracks) => {
+          if (active) setPlaylistArtists((current) => ({ ...current, [id]: artistsOf(tracks) }));
         })
         .catch(console.error);
     }
     return () => {
       active = false;
     };
-  }, [provider, collections.items]);
+  }, [provider, scope, collections.items, revision]);
   const [highlightMenu, setHighlightMenu] = useState<{
     item: Highlight;
     x: number;
@@ -383,9 +420,9 @@ export default function OnlineRecommendations({
       ),
   });
   // Picks the most relevant item of each shelf in a fixed priority, then tops up from the
-  // runners-up. It waits for every shelf so cards never shift while requests settle.
+  // runners-up. Wait for every shelf on first load; subsequent refreshes keep the cards visible.
   const sources = [daily, fm, collections, releases, moods, artists];
-  const highlightsReady = sources.every((source) => !source.loading);
+  const highlightsReady = sources.every((source) => source.ready);
   const highlights: Highlight[] = [];
   if (highlightsReady) {
     const add = (item: Highlight | undefined) => {
@@ -428,6 +465,7 @@ export default function OnlineRecommendations({
         <section aria-labelledby="highlight-recommendations-title">
           <header className="recommendation-heading">
             <h2 id="highlight-recommendations-title">专属精选</h2>
+            {headerActions}
           </header>
           {highlightsReady ? (
             <HorizontalShelf label="专属精选" className="recommendation-feature-shelf" alignToCover>
@@ -477,8 +515,8 @@ export default function OnlineRecommendations({
       <section aria-labelledby="fm-recommendations-title">
         <header className="recommendation-heading">
           <h2 id="fm-recommendations-title">猜你喜欢</h2>
-          <button disabled={fm.loading} onClick={() => void fm.load()}>
-            <IoRefresh aria-hidden="true" className={fm.loading ? 'animate-spin' : ''} />
+          <button disabled={fm.refreshing} onClick={() => void fm.load()}>
+            <IoRefresh aria-hidden="true" className={fm.refreshing ? 'animate-spin' : ''} />
             换一批
           </button>
         </header>

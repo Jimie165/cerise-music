@@ -189,7 +189,7 @@
 .online-recommendations button.cover-card-button {
   cursor: default;
 }
-.online-recommendations button:focus-visible {
+.online-recommendations button:not(.rounded-full):focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 3px;
   border-radius: 5px;
