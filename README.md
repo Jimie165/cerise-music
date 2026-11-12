@@ -1,71 +1,114 @@
+<div align="center">
+  <img src="resources/icon.png" alt="Cerise Music" width="112" />
+
 # Cerise Music
 
-Cerise Music 是一款注重播放体验、界面设计与性能表现的现代桌面音乐播放器。
+注重播放体验、界面设计的桌面音乐播放器
 
-前端基于 Electron、React 19 和 TypeScript 7 构建，底层音频引擎与核心能力采用 C++23 编写。
+</div>
 
-将逐步接入音频播放引擎、本地媒体库、多平台在线音乐与个性化推荐/AutoMix。
+## 项目简介
 
-## 环境要求
+Cerise Music 是一款桌面音乐播放器，在同一界面中管理本地音乐库与在线音乐，并提供逐字歌词和随音乐律动的播放页。
 
-- **Node.js**：`>= 26.13.0`（见 `.node-version`）
-- **pnpm**：`12.x`（见 `package.json`）
-- **Windows C++ 工具链**：Visual Studio 2022（需安装“使用 C++ 的桌面开发”工作负载，包含 MSVC、Windows SDK、CMake、Ninja 和 C++ AddressSanitizer）
-- **代码检查工具**：clang-format 22 与 clang-tidy 22（Visual Studio 已自带；CI 中统一通过 uv 隔离管理）
-- **Python / 命令行工具**：统一使用 [uv](https://docs.astral.sh/uv/) 管理
+界面基于 Electron、React 和 TypeScript 构建，音频解码、播放与音乐库索引由独立的 C++23 进程 `cerise-core` 负责。
 
-构建脚本会自动通过 `vswhere` 定位 Visual Studio 并加载 x64 开发环境，无需手动将 MSVC 或 Ninja 添加到全局 PATH。也可以通过 `CMAKE_EXECUTABLE` 或 `CLANG_FORMAT` 环境变量自定义工具路径。
+## 展示
 
-## 快速起步
+### 播放页
+
+<img src="docs/screenshots/now-playing.png" alt="播放页：封面、动态背景与逐字歌词" width="100%" />
+
+<p><strong>播放队列</strong></p>
+<img src="docs/screenshots/now-playing-queue.png" alt="播放页中的播放队列面板" width="100%" />
+
+### 音乐库与在线音乐
+
+<table>
+  <tr>
+    <th width="50%">首页</th>
+    <th width="50%">音乐库</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/home.png" alt="首页" width="100%" /></td>
+    <td><img src="docs/screenshots/library.png" alt="音乐库" width="100%" /></td>
+  </tr>
+  <tr>
+    <th>在线音乐</th>
+    <th>播放列表</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/online-search.png" alt="在线音乐搜索" width="100%" /></td>
+    <td><img src="docs/screenshots/playlist.png" alt="播放列表详情" width="100%" /></td>
+  </tr>
+</table>
+
+### 窄窗口布局
+
+<table>
+  <tr>
+    <th width="50%">首页</th>
+    <th width="50%">播放页</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/home-narrow.png" alt="窄窗口下的首页" width="280" /></td>
+    <td align="center"><img src="docs/screenshots/now-playing-narrow.png" alt="窄窗口下的播放页" width="280" /></td>
+  </tr>
+</table>
+
+## 核心能力
+
+| 模块       | 说明                                                                                                                |
+| :--------- | :------------------------------------------------------------------------------------------------------------------ |
+| 逐字歌词   | 支持 TTML 与 LRC 格式，提供逐字符、逐词组两种上浮动画；无时间轴的歌词以纯文本显示。                                 |
+| 播放页     | 背景由专辑封面生成，并随低频与鼓点律动；歌词与播放队列面板可分别开关，窄窗口下自动切换为单栏布局。                  |
+| 音频播放   | 基于 FFmpeg 解码，支持 MP3、FLAC、WAV、OGG、Opus、M4A/AAC、ALAC、AIFF、WMA、APE；可选择输出设备，支持交叉渐入渐出。 |
+| 本地音乐库 | 扫描指定文件夹并建立索引，按歌曲、专辑、艺人浏览；支持设置忽略目录，可在应用内编辑标签、封面与歌词。                |
+| 在线音乐   | 登录网易云音乐、QQ 音乐、酷狗音乐，支持搜索、歌单与推荐内容；可设置默认音质，播放失败时自动切换音源。               |
+| 歌词获取   | 播放时自动匹配并保存歌词，来源包括 AMLL TTML DB、QQ 音乐、酷狗音乐、网易云音乐与 LRCLIB，优先级可调，支持手动搜索。 |
+| 播放列表   | 支持创建、编辑与拖拽排序，可同时收录本地与在线歌曲。                                                                |
+| 收听历史   | 播放记录仅保存在本机，用于首页推荐与收听统计，支持导出、清除或关闭记录。                                            |
+| 系统集成   | 接入 Windows 系统媒体控件，支持媒体键与系统浮层控制。                                                               |
+
+在线音乐功能可在设置中整体关闭。
+
+## 开发
+
+### 环境要求
+
+- Node.js 26.13 及以上（见 `.node-version`）、pnpm 12
+- Visual Studio 2022，并安装“使用 C++ 的桌面开发”工作负载（包含 MSVC、Windows SDK、CMake 和 Ninja）
+
+### 构建与运行
 
 ```powershell
-# 安装依赖（会自动下载 Electron 并配置本地 Git hooks）
 pnpm install
-
-# 启动开发服务器与桌面窗口
-pnpm native:build release
 pnpm dev
 ```
 
-### 常用命令
+`pnpm dev` 会先构建 `cerise-core` 再启动应用，并在 `native/` 源码变更时自动重新构建。首次构建会将 FFmpeg、SQLite 等依赖下载到 `build/deps`，依赖清单见 [native/DEPENDENCIES.md](native/DEPENDENCIES.md)。构建脚本通过 `vswhere` 定位 Visual Studio，无需手动配置 PATH。
 
-| 类别                 | 命令                        | 说明                                         |
-| :------------------- | :-------------------------- | :------------------------------------------- |
-| **开发与运行**       | `pnpm dev`                  | 启动开发服务器并运行桌面应用                 |
-|                      | `pnpm start`                | 预览并运行已构建的产物                       |
-| **代码检查与格式化** | `pnpm check`                | 统一运行格式化、TS 类型与 C++ 静态检查       |
-|                      | `pnpm lint`                 | 运行 Oxlint 静态分析与类型检查               |
-|                      | `pnpm lint:fix`             | 自动修复 Oxlint 规则问题                     |
-|                      | `pnpm format`               | 运行 Oxfmt 与 clang-format 格式化代码        |
-| **C++ 原生模块**     | `pnpm native:configure`     | 生成 C++ Debug 构建配置                      |
-|                      | `pnpm native:build`         | 构建 C++ Debug 目标（首次会自动配置）        |
-|                      | `pnpm native:build release` | 构建 C++ Release 目标                        |
-|                      | `pnpm native:lint`          | 执行 clang-tidy 静态代码分析                 |
-|                      | `pnpm native:asan`          | 构建启用 AddressSanitizer 的内存安全检测版本 |
-| **应用打包**         | `pnpm build`                | 编译 TypeScript 与打包 Electron 各入口       |
-|                      | `pnpm package:dir`          | 生成免安装的可执行程序目录                   |
-|                      | `pnpm package:win`          | 构建 Windows x64 NSIS 安装包                 |
+| 命令                                | 说明                                              |
+| :---------------------------------- | :------------------------------------------------ |
+| `pnpm check`                        | 格式检查、Oxlint（含类型检查）与 clang-tidy       |
+| `pnpm format`                       | 使用 Oxfmt 与 clang-format 格式化代码             |
+| `pnpm native:build [release\|asan]` | 单独构建 C++ 核心，默认为 Debug                   |
+| `pnpm local:test`、`playback:test`  | 本地核心与播放逻辑测试，其余测试见 `package.json` |
+| `pnpm package:win`                  | 构建 Windows x64 安装包，输出至 `dist/`           |
 
-## 项目结构
+### 项目结构
 
 ```text
-src/
-  main/             # Electron 主进程与窗口生命周期管理
-  preload/          # 隔离的预加载桥接层（仅暴露具名桌面 API）
-  renderer/         # React 界面与交互逻辑
-  shared/           # 跨进程数据契约与共享类型定义
-native/             # C++23 原生核心与音频引擎（CMake 工程）
-scripts/            # 工程与自动化构建脚本
-.github/            # GitHub Actions CI 工作流
+src/main/       Electron 主进程，包含在线音乐平台的请求实现
+src/preload/    向渲染进程暴露的桌面 API
+src/renderer/   React 界面
+src/shared/     跨进程共享的类型定义
+native/         cerise-core：解码、播放与音乐库（C++23，CMake）
+scripts/        构建脚本与测试
 ```
 
-### 架构原则
+渲染进程启用 `sandbox` 与 `contextIsolation`，仅通过 preload 暴露的具名接口与主进程通信。代码规范与提交约定见 [CONTRIBUTING.md](CONTRIBUTING.md)，C++ 部分另见 [native/SAFETY.md](native/SAFETY.md)。
 
-- **进程沙箱与隔离**：渲染进程强制开启 `sandbox` 与 `contextIsolation`，禁止直接访问 Node.js API；跨进程通信仅通过 `preload` 暴露具名、受限且强类型的接口。
-- **严格类型与模块规范**：TypeScript 按运行环境（Node/Electron vs 浏览器）分别配置。全工程禁止相对路径（如 `../`）跨层导入，统一使用 `@/`、`@main/`、`@preload/` 和 `@shared/` 别名。
-- **原生安全与性能**：C++ 原生模块使用 Modern C++23，静态分析接入 clang-tidy，内存安全配置 AddressSanitizer（ASan）。详细规范请阅读 [native/SAFETY.md](native/SAFETY.md)。
+## 许可证
 
-## 开发规范与协议
-
-- 详细开发规范与架构说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。
-- 本项目采用 [GPL-3.0-only](LICENSE) 许可证。
+[GPL-3.0-only](LICENSE)
