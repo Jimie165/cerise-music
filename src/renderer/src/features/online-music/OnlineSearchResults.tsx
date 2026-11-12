@@ -34,6 +34,7 @@ import { useNavigationStore } from '@/store/useNavigationStore';
 import { historyService } from '@/services/historyService';
 import type { QueueContext } from '@/utils/historyContext';
 import type { SongMetadata } from '@/types';
+import { rememberSearchSong, useSearchHistory } from '@/features/search/useSearchHistory';
 import '@/features/online-music/OnlineDetailPage.css';
 import '@/features/search/SearchResults.css';
 
@@ -73,11 +74,16 @@ function CategoryStatus({
 export function ArtistArtwork({
   artist,
   provider,
+  onOpen,
 }: {
   artist: OnlineArtist;
   provider: MusicProvider;
+  onOpen?: () => void;
 }) {
-  const open = () => openOnlineDetail('artist', { provider, id: artist.id, name: artist.name });
+  const open = () => {
+    if (onOpen) onOpen();
+    else openOnlineDetail('artist', { provider, id: artist.id, name: artist.name });
+  };
   return (
     <SharedCover data-shelf-cover className="search-portrait">
       <CoverImage src={artist.cover} fallback="artist" className="absolute inset-0 size-full" />
@@ -137,6 +143,7 @@ export default function OnlineSearchResults({
   const end = useRef<HTMLDivElement>(null);
   /** Records the played result and returns the queue context that links its plays to it. */
   const searchContext = async (song: SongMetadata, index: number): Promise<QueueContext> => {
+    rememberSearchSong(song);
     const searchInteractionId = await historyService
       .recordSearch({
         query,
@@ -201,18 +208,30 @@ export default function OnlineSearchResults({
       )}
     </h2>
   );
+  const rememberEntity = (
+    kind: 'artist' | 'album',
+    item: { id: string; name: string; cover: string; artists?: { name: string }[] },
+  ) =>
+    useSearchHistory.getState().remember({
+      kind,
+      source: provider,
+      id: item.id,
+      name: item.name,
+      cover: item.cover,
+      artist: item.artists?.map((artist) => artist.name).join(' / ') ?? '',
+    });
+  const openArtist = (artist: OnlineArtist) => {
+    rememberEntity('artist', artist);
+    openOnlineDetail('artist', { provider, id: artist.id, name: artist.name });
+  };
   const artistCard = (artist: OnlineArtist) => (
     <article
       data-history-target={`${provider}:artist:${artist.id}`}
       key={artist.id}
       className="search-artist"
     >
-      <ArtistArtwork artist={artist} provider={provider} />
-      <button
-        type="button"
-        className="search-artist-name"
-        onClick={() => openOnlineDetail('artist', { provider, id: artist.id, name: artist.name })}
-      >
+      <ArtistArtwork artist={artist} provider={provider} onOpen={() => openArtist(artist)} />
+      <button type="button" className="search-artist-name" onClick={() => openArtist(artist)}>
         {artist.name}
       </button>
     </article>
@@ -222,7 +241,10 @@ export default function OnlineSearchResults({
     const open = () => {
       if (result.kind === 'song')
         play(tracks.items.findIndex((track) => track.id === result.item.id));
-      else openOnlineDetail(result.kind, { provider, id: result.item.id, name: result.item.name });
+      else {
+        rememberEntity(result.kind, result.item);
+        openOnlineDetail(result.kind, { provider, id: result.item.id, name: result.item.name });
+      }
     };
     return (
       <article
@@ -237,9 +259,14 @@ export default function OnlineSearchResults({
       >
         <div className="search-top-artwork">
           {result.kind === 'artist' ? (
-            <ArtistArtwork artist={result.item} provider={provider} />
+            <ArtistArtwork artist={result.item} provider={provider} onOpen={open} />
           ) : result.kind === 'album' ? (
-            <OnlineAlbumCover album={result.item} provider={provider} compact />
+            <OnlineAlbumCover
+              album={result.item}
+              provider={provider}
+              compact
+              onInteract={() => rememberEntity('album', result.item)}
+            />
           ) : (
             <SongCoverOverlay
               song={onlineTrackMetadata(result.item)}
@@ -328,13 +355,25 @@ export default function OnlineSearchResults({
             {section === 'all' ? (
               <HorizontalShelf label="专辑" className="album-shelf" alignToCover>
                 {albums.items.slice(0, 20).map((album) => (
-                  <OnlineAlbumCard key={album.id} album={album} provider={provider} showArtists />
+                  <OnlineAlbumCard
+                    key={album.id}
+                    album={album}
+                    provider={provider}
+                    showArtists
+                    onInteract={() => rememberEntity('album', album)}
+                  />
                 ))}
               </HorizontalShelf>
             ) : (
               <div className="album-grid">
                 {albums.items.map((album) => (
-                  <OnlineAlbumCard key={album.id} album={album} provider={provider} showArtists />
+                  <OnlineAlbumCard
+                    key={album.id}
+                    album={album}
+                    provider={provider}
+                    showArtists
+                    onInteract={() => rememberEntity('album', album)}
+                  />
                 ))}
               </div>
             )}

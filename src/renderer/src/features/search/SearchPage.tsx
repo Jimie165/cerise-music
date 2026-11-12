@@ -19,6 +19,8 @@ import { buildAlbums } from '@/features/library/utils/grouping';
 import OnlineSearchResults from '@/features/online-music/OnlineSearchResults';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import SearchSourceSwitch from '@/features/search/SearchSourceSwitch';
+import RecentSearches from '@/features/search/RecentSearches';
+import { rememberSearchSong, useSearchHistory } from '@/features/search/useSearchHistory';
 import { historyService, type SearchInteraction } from '@/services/historyService';
 import type { QueueContext } from '@/utils/historyContext';
 import '@/features/search/SearchResults.css';
@@ -200,6 +202,7 @@ export default function SearchPage() {
     index: number,
     options?: { restartIfCurrent?: boolean },
   ): Promise<void> => {
+    rememberSearchSong(song);
     await playSong({
       song,
       index,
@@ -214,6 +217,11 @@ export default function SearchPage() {
 
   const playGroup = async (kind: 'artist' | 'album', name: string, songs: SongMetadata[]) => {
     if (songs.length === 0) return;
+    const entity =
+      kind === 'artist'
+        ? matchingArtists.find((item) => item.name === name)
+        : matchingAlbums.find((item) => item.name === name && item.artist === songs[0].artist);
+    if (entity) rememberGroup(kind, entity);
     await playSong({
       song: songs[0],
       index: 0,
@@ -222,11 +230,22 @@ export default function SearchPage() {
     });
   };
 
+  const rememberGroup = (kind: 'artist' | 'album', entity: ArtistData | AlbumData) =>
+    useSearchHistory.getState().remember({
+      kind,
+      source: 'local',
+      name: entity.name,
+      artist: 'artist' in entity ? entity.artist : '',
+      cover: entity.cover,
+    });
+
   const openArtist = (artist: ArtistData): void => {
+    rememberGroup('artist', artist);
     void searchContext('open_detail', `artist:${artist.name}`, null);
     push({ type: 'artist_detail', data: artist });
   };
   const openAlbum = (album: AlbumData): void => {
+    rememberGroup('album', album);
     void searchContext('open_detail', `album:${album.name}`, null);
     push({ type: 'album_detail', data: album });
   };
@@ -282,12 +301,15 @@ export default function SearchPage() {
       actions={onlineEnabled && <SearchSourceSwitch />}
     >
       {!query.trim() ? (
-        <div className="flex h-72 flex-col items-center justify-center text-center">
-          <IoSearch aria-hidden="true" className="mb-3 text-[56px] text-on-surface-variant/45" />
-          <p className="text-[22px] leading-7 font-bold tracking-[-0.015em] text-on-surface">
-            {online ? '搜索在线音乐' : '搜索你的资料库'}
-          </p>
-        </div>
+        <>
+          <RecentSearches />
+          <div className="flex flex-col items-center gap-5 pt-16 pb-6 text-center text-on-surface-variant">
+            <IoSearch aria-hidden="true" className="size-12" />
+            <p className="text-base leading-6 font-semibold">
+              {online ? '搜索在线音乐' : '在资料库中搜索'}
+            </p>
+          </div>
+        </>
       ) : online ? (
         onlineQuery && (
           <div className="pt-4">

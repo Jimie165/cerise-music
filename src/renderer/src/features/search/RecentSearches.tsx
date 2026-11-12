@@ -1,0 +1,257 @@
+import { toast } from 'react-hot-toast';
+import { useEffect, useRef, useState } from 'react';
+import CoverImage from '@/components/common/CoverImage';
+import SongCoverOverlay from '@/components/common/SongCoverOverlay';
+import CardPlayButton from '@/components/common/CardPlayButton';
+import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
+import MusicContextMenu from '@/components/common/MusicContextMenu';
+import { useSearchHistory, searchHistorySource } from '@/features/search/useSearchHistory';
+import type { SearchHistoryItem } from '@/features/search/useSearchHistory';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import { openOnlineDetail } from '@/features/online-music/onlineNavigation';
+import { useNavigationStore } from '@/store/useNavigationStore';
+import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
+import { libraryService } from '@/services/libraryService';
+import { buildAlbums, songMatchesAlbum } from '@/features/library/utils/grouping';
+import { musicProviders } from '@shared/music-catalog';
+import {
+  onlineMusicService,
+  onlineTrackMetadata,
+} from '@/features/online-music/onlineMusicService';
+import { useLibraryStore } from '@/store/useLibraryStore';
+import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
+import { sortAlbumSongs } from '@/utils/songSort';
+import type { SongMetadata } from '@/types';
+
+type Action = 'play' | 'shuffle' | 'queue' | 'add';
+const menuButtonClass =
+  'w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!';
+
+export default function RecentSearches() {
+  const items = useSearchHistory((state) => state.items);
+  const enabled = useOnlineMusicSettings((state) => state.enabled);
+  const visible = items.filter((item) => enabled || searchHistorySource(item) === 'local');
+  const { playList, shufflePlay } = usePlaybackActions();
+  const request = useRef(0);
+  const inFlight = useRef(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(
+    () => () => {
+      request.current++;
+    },
+    [],
+  );
+  const act = async (item: SearchHistoryItem, action: Action) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    const id = ++request.current;
+    const origin = useNavigationStore.getState();
+    useSearchHistory.getState().remember(item);
+    try {
+      let songs: SongMetadata[];
+      if (item.kind === 'song') songs = [item.song];
+      else if (item.source === 'local') {
+        const library = await libraryService.scanLibrary();
+        songs = library.filter((song) =>
+          item.kind === 'album'
+            ? songMatchesAlbum(song, item.name, item.artist)
+            : song.artist === item.name,
+        );
+      } else if (item.kind === 'album') {
+        songs = (await onlineMusicService.album(item.source, item.id)).tracks.map(
+          onlineTrackMetadata,
+        );
+      } else {
+        songs = (await onlineMusicService.artist(item.source, item.id)).songs.map(
+          onlineTrackMetadata,
+        );
+      }
+      const current = useNavigationStore.getState();
+      if (
+        id !== request.current ||
+        current.scrollKey !== origin.scrollKey ||
+        current.activeOverlay !== origin.activeOverlay ||
+        current.searchQuery !== origin.searchQuery
+      )
+        return;
+      if (!songs.length) throw new Error('暂无可播放的歌曲');
+      if (item.kind === 'album') songs = sortAlbumSongs(songs);
+      const context = { type: 'search', name: '最近搜索' };
+      if (action === 'queue') {
+        useLibraryStore.getState().addMultipleToNext(songs, true, context);
+        toast.success('已加入播放队列');
+      } else if (action === 'add') {
+        useAddToPlaylistStore.getState().open(songs);
+      } else if (action === 'shuffle') {
+        await shufflePlay({ songs, context });
+      } else {
+        await playList({ songs, context, options: { restartIfCurrent: true } });
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  };
+  const open = async (item: SearchHistoryItem) => {
+    if (item.kind === 'song') {
+      await act(item, 'play');
+      return;
+    }
+    const id = ++request.current;
+    const origin = useNavigationStore.getState();
+    useSearchHistory.getState().remember(item);
+    try {
+      if (item.source !== 'local') {
+        openOnlineDetail(item.kind, { provider: item.source, id: item.id, name: item.name });
+      } else {
+        const songs = await libraryService.scanLibrary();
+        const current = useNavigationStore.getState();
+        if (
+          id !== request.current ||
+          current.scrollKey !== origin.scrollKey ||
+          current.activeOverlay !== origin.activeOverlay ||
+          current.searchQuery !== origin.searchQuery
+        )
+          return;
+        if (item.kind === 'album') {
+          const album = buildAlbums(
+            songs.filter((song) => songMatchesAlbum(song, item.name, item.artist)),
+            'name',
+          )[0];
+          if (!album) throw new Error('资料库中已找不到这张专辑');
+          useNavigationStore.getState().push({ type: 'album_detail', data: album });
+        } else {
+          const matches = songs.filter((song) => song.artist === item.name);
+          if (!matches.length) throw new Error('资料库中已找不到这位艺人');
+          useNavigationStore.getState().push({
+            type: 'artist_detail',
+            data: {
+              name: item.name,
+              cover: item.cover,
+              count: matches.length,
+              albumCount: new Set(matches.map((song) => song.album)).size,
+              songs: matches,
+            },
+          });
+        }
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    }
+  };
+  if (!visible.length) return null;
+  return (
+    <section className="recent-searches" aria-labelledby="recent-searches-title">
+      <header>
+        <h2 id="recent-searches-title">最近搜索</h2>
+        <button type="button" onClick={() => useSearchHistory.getState().clear()}>
+          清除
+        </button>
+      </header>
+      <div className="recent-search-grid" aria-busy={busy}>
+        {visible.map((item) => {
+          const song = item.kind === 'song' ? item.song : undefined;
+          const source = searchHistorySource(item);
+          const title = item.kind === 'song' ? item.song.title : item.name;
+          const subtitle =
+            item.kind === 'song'
+              ? `歌曲 · ${item.song.artist}`
+              : item.kind === 'album'
+                ? `专辑 · ${item.artist}`
+                : '艺人';
+          const key =
+            item.kind === 'song'
+              ? item.song.path
+              : `${source}:${item.kind}:${item.source === 'local' ? `${item.artist}:${item.name}` : item.id}`;
+          return (
+            <article
+              key={key}
+              data-music-context-target
+              className="search-top-card recent-search-card"
+            >
+              <div
+                className={`search-top-artwork recent-search-cover group/cover relative ${item.kind === 'artist' ? 'rounded-full' : 'rounded-md'}`}
+              >
+                {song ? (
+                  <SongCoverOverlay
+                    song={song}
+                    className="size-full rounded-md"
+                    onPlay={() => void act(item, 'play')}
+                  />
+                ) : (
+                  <>
+                    <CoverImage
+                      song={song}
+                      src={item.kind === 'song' ? item.song.cover_path : item.cover}
+                      fallback={item.kind === 'artist' ? 'artist' : 'media'}
+                      className="absolute inset-0 size-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      aria-label={`打开${title}`}
+                      className="absolute inset-0 rounded-[inherit]"
+                      onClick={() => void open(item)}
+                    />
+                    {item.kind === 'album' && (
+                      <>
+                        <div className="pointer-events-none absolute inset-0 bg-black/20 opacity-0 transition-opacity group-hover/cover:opacity-100 group-focus-within/cover:opacity-100" />
+                        <div className="opacity-0 transition-opacity group-hover/cover:opacity-100 group-focus-within/cover:opacity-100">
+                          <CardPlayButton
+                            variant="cover"
+                            className="bottom-1/2! left-1/2! -translate-x-1/2 translate-y-1/2"
+                            onClick={() => void act(item, 'play')}
+                          />
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+              <span className="min-w-0 text-left">
+                <button type="button" className="search-top-title" onClick={() => void open(item)}>
+                  {title}
+                </button>
+                <span className="search-top-subtitle block">{subtitle}</span>
+                <span className="recent-search-origin">
+                  {source === 'local'
+                    ? '搜索资料库'
+                    : musicProviders.find((provider) => provider.id === source)?.name}
+                </span>
+              </span>
+              {song ? (
+                <SmartMusicContextMenu
+                  className="search-top-menu"
+                  items={song}
+                  context="other"
+                  hideSelect
+                  variant="clean"
+                  buttonClassName={menuButtonClass}
+                  onPlay={() => void act(item, 'play')}
+                  tooltipText="更多操作"
+                />
+              ) : (
+                <MusicContextMenu
+                  className="search-top-menu"
+                  type={item.kind}
+                  hideSelect
+                  variant="clean"
+                  buttonClassName={menuButtonClass}
+                  tooltipText="更多操作"
+                  onPlay={item.kind === 'album' ? () => void act(item, 'play') : undefined}
+                  onShuffle={item.kind === 'album' ? () => void act(item, 'shuffle') : undefined}
+                  onAddToQueue={item.kind === 'album' ? () => void act(item, 'queue') : undefined}
+                  onAddToPlaylist={item.kind === 'album' ? () => void act(item, 'add') : undefined}
+                  onShowAlbum={item.kind === 'album' ? () => void open(item) : undefined}
+                  onShowArtist={item.kind === 'artist' ? () => void open(item) : undefined}
+                />
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

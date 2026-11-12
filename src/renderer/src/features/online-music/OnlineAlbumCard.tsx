@@ -22,16 +22,22 @@ export function OnlineAlbumCover({
   album,
   provider,
   compact = false,
+  onInteract,
 }: {
   album: OnlineAlbum;
   provider: MusicProvider;
   compact?: boolean;
+  onInteract?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const { playSong, shufflePlay } = usePlaybackActions();
-  const open = () => openOnlineDetail('album', { provider, id: album.id, name: album.name });
+  const open = () => {
+    onInteract?.();
+    openOnlineDetail('album', { provider, id: album.id, name: album.name });
+  };
   const play = async (action: 'play' | 'shuffle' | 'queue' | 'add' = 'play') => {
     if (busy) return;
+    onInteract?.();
     setBusy(true);
     const origin = useNavigationStore.getState().activeOverlay;
     try {
@@ -127,10 +133,12 @@ export default function OnlineAlbumCard({
   album,
   provider,
   showArtists = false,
+  onInteract,
 }: {
   album: OnlineAlbum;
   provider: MusicProvider;
   showArtists?: boolean;
+  onInteract?: () => void;
 }) {
   const date = /^\d{11,}$/.test(album.release_date)
     ? new Date(Number(album.release_date)).getFullYear().toString()
@@ -141,10 +149,13 @@ export default function OnlineAlbumCard({
       data-music-context-target
       className="album-card"
     >
-      <OnlineAlbumCover album={album} provider={provider} />
+      <OnlineAlbumCover album={album} provider={provider} onInteract={onInteract} />
       <button
         type="button"
-        onClick={() => openOnlineDetail('album', { provider, id: album.id, name: album.name })}
+        onClick={() => {
+          onInteract?.();
+          openOnlineDetail('album', { provider, id: album.id, name: album.name });
+        }}
         className="album-card-name"
       >
         {album.name}
