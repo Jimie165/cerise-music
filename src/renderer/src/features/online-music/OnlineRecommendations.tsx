@@ -660,11 +660,14 @@ export default function OnlineRecommendations({
               <div
                 data-shelf-cover
                 role="presentation"
-                className={`recommendation-collection-cover recommendation-station station-art-${index}`}
+                className={`recommendation-collection-cover recommendation-station station-art-${station.id === 'FAMILIAR' ? 2 : station.id === 'EXPLORE' ? 1 : index}`}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   setHighlightMenu({
-                    item: stationHighlight(station, index),
+                    item: stationHighlight(
+                      station,
+                      station.id === 'FAMILIAR' ? 2 : station.id === 'EXPLORE' ? 1 : index,
+                    ),
                     x: event.clientX,
                     y: event.clientY,
                   });

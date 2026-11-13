@@ -135,17 +135,13 @@
   height: 26px;
 }
 .station-art-0 {
-  background:
-    linear-gradient(115deg, transparent 48%, rgb(255 255 255 / 0.14) 48% 52%, transparent 52%),
-    linear-gradient(135deg, #ff9a3c, #f5365c 55%, #c2185b);
+  background: url('../../assets/radio-0.svg') center / cover;
 }
 .station-art-1 {
-  background: conic-gradient(from 225deg at 70% 50%, #3b82f6, #7c3aed, #14b8a6, #3b82f6);
+  background: url('../../assets/radio-1.svg') center / cover;
 }
 .station-art-2 {
-  background:
-    radial-gradient(circle at 30% 30%, rgb(255 255 255 / 0.25), transparent 45%),
-    linear-gradient(160deg, #10b981, #0e7490 60%, #1e3a8a);
+  background: url('../../assets/radio-2.svg') center / cover;
 }
 .recommendation-collection-subtitle {
   font-size: 13px;
