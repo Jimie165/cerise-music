@@ -2,7 +2,7 @@ import SharedCover from '@/components/common/SharedCover';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useIsPresent } from 'framer-motion';
-import { IoPlay, IoShuffle, IoPencil, IoRefresh } from 'react-icons/io5';
+import { IoPlay, IoShuffle, IoPencil } from 'react-icons/io5';
 import favoritesCover from '@/assets/favorites-cover.svg';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -28,6 +28,7 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import type { RecentItem, SongMetadata, Playlist } from '@/types';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
+import RefreshIcon from '@/components/common/RefreshIcon';
 
 interface PlaylistDetailProps {
   id: number | 'favorites';
@@ -496,7 +497,7 @@ export default function PlaylistDetail({
                 onClick={() => void handleRefreshOnlineSongs()}
                 className="grid size-8 place-items-center rounded-full text-on-surface-variant hover:bg-menu-hover hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40"
               >
-                <IoRefresh className={clsx('text-[18px]', refreshing && 'animate-spin')} />
+                <RefreshIcon spinning={refreshing} className="text-[18px]" />
               </button>
             </CustomTooltip>
           )}

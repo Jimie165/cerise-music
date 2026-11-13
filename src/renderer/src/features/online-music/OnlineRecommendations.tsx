@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { IoPlay, IoRefresh, IoShuffle } from 'react-icons/io5';
+import { IoPlay, IoShuffle } from 'react-icons/io5';
 import { AddToPlaylistIcon, AddToQueueIcon } from '@/components/common/PlaylistActionIcons';
 import toast from 'react-hot-toast';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
@@ -36,6 +36,7 @@ import '@/features/search/SearchResults.css';
 import '@/features/online-music/OnlineRecommendations.css';
 import type { QueueContext } from '@/utils/historyContext';
 import { sortAlbumSongs } from '@/utils/songSort';
+import RefreshIcon from '@/components/common/RefreshIcon';
 
 function useRecommendation<T>(
   key: string,
@@ -253,7 +254,8 @@ export default function OnlineRecommendations({
   provider: MusicProvider;
   accountId: string;
   revision: number;
-  headerActions?: ReactNode;
+  /** Receives whether any shelf is still fetching, so a refresh control can show progress. */
+  headerActions?: (refreshing: boolean) => ReactNode;
   /** Shown right below the highlights, as Apple Music does with recently played. */
   afterHighlights?: ReactNode;
   onOpenPlaylist: (playlist: OnlinePlaylist, card: HTMLElement, tracks?: OnlineTrack[]) => void;
@@ -471,7 +473,7 @@ export default function OnlineRecommendations({
         <section aria-labelledby="highlight-recommendations-title">
           <header className="recommendation-heading">
             <h2 id="highlight-recommendations-title">专属精选</h2>
-            {headerActions}
+            {headerActions?.(sources.some((source) => source.refreshing))}
           </header>
           {highlightsReady ? (
             <HorizontalShelf label="专属精选" className="recommendation-feature-shelf" alignToCover>
@@ -574,7 +576,7 @@ export default function OnlineRecommendations({
         <header className="recommendation-heading">
           <h2 id="fm-recommendations-title">猜你喜欢</h2>
           <button disabled={fm.refreshing} onClick={() => void fm.load()}>
-            <IoRefresh aria-hidden="true" className={fm.refreshing ? 'animate-spin' : ''} />
+            <RefreshIcon spinning={fm.refreshing} />
             换一批
           </button>
         </header>

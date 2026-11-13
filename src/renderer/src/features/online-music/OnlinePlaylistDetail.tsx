@@ -1,6 +1,6 @@
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { useEffect, useMemo, useState } from 'react';
-import { IoPlay, IoRefresh, IoShuffle, IoAdd } from 'react-icons/io5';
+import { IoPlay, IoShuffle, IoAdd } from 'react-icons/io5';
 import { toast } from 'react-hot-toast';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import CustomTooltip from '@/components/common/CustomTooltip';
@@ -23,6 +23,7 @@ import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import type { SongMetadata } from '@/types';
+import RefreshIcon from '@/components/common/RefreshIcon';
 
 const errorMessage = (error: unknown) =>
   typeof error === 'string' ? error : error instanceof Error ? error.message : '请求失败，请重试';
@@ -229,7 +230,7 @@ export default function OnlinePlaylistDetail({
               onClick={refresh}
               className="flex size-8 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-menu-hover hover:text-on-surface disabled:pointer-events-none disabled:opacity-40"
             >
-              <IoRefresh className={loading ? 'animate-spin text-[18px]' : 'text-[18px]'} />
+              <RefreshIcon spinning={loading} className="text-[18px]" />
             </button>
           </CustomTooltip>
         )}

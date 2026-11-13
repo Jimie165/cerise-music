@@ -1,6 +1,4 @@
 import { useState } from 'react';
-import { IoRefresh } from 'react-icons/io5';
-import clsx from 'clsx';
 import { toast } from 'react-hot-toast';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -13,6 +11,7 @@ import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
+import RefreshIcon from '@/components/common/RefreshIcon';
 
 export default function GeneralSettingsSection() {
   const crossfadeEnabled = usePlayerStore((s) => s.crossfadeEnabled);
@@ -114,7 +113,7 @@ export default function GeneralSettingsSection() {
             disabled={isRefreshingMusic}
             className="settings-control flex items-center gap-1.5 rounded-md px-3 py-1 text-[13px] font-medium text-on-surface transition-transform active:scale-[0.97] disabled:cursor-wait disabled:text-on-surface-variant"
           >
-            <IoRefresh className={clsx('text-base', isRefreshingMusic && 'animate-spin')} />
+            <RefreshIcon spinning={isRefreshingMusic} className="text-base" />
             {isRefreshingMusic ? '刷新中…' : '刷新'}
           </button>
         </SettingsRow>

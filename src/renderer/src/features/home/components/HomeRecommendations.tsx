@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import toast from 'react-hot-toast';
-import { IoRefresh } from 'react-icons/io5';
 import OnlineRecommendations from '@/features/online-music/OnlineRecommendations';
 import type { PlayMode } from '@/features/online-music/OnlineRecommendations';
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
@@ -21,6 +20,7 @@ import { listenDesktopEvent } from '@/services/eventService';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import type { OnlineAccount, OnlinePlaylist } from '@/features/online-music/types';
+import RefreshIcon from '@/components/common/RefreshIcon';
 
 /**
  * Online recommendations for the home page. Recent history sits inside them as a shelf under the
@@ -102,20 +102,22 @@ export default function HomeRecommendations({
       provider={provider}
       accountId={account.user_id}
       revision={revision}
-      headerActions={
+      headerActions={(refreshing) => (
         <div className="flex items-center gap-2">
           <button
             type="button"
-            aria-label="刷新推荐"
-            title="刷新推荐"
+            aria-label={refreshing ? '正在刷新推荐' : '刷新推荐'}
+            title={refreshing ? '正在刷新推荐' : '刷新推荐'}
+            aria-busy={refreshing}
+            disabled={refreshing}
             onClick={() => {
               refreshFailedOnlineCovers();
               clearRecommendationCache(`${provider}:${account.user_id}`);
               setRevision((value) => value + 1);
             }}
-            className="grid size-8 place-items-center rounded-full text-on-surface-variant hover:bg-menu-hover"
+            className="grid size-8 place-items-center rounded-full text-on-surface-variant enabled:hover:bg-menu-hover disabled:cursor-default"
           >
-            <IoRefresh />
+            <RefreshIcon spinning={refreshing} />
           </button>
           <PlatformMenu
             provider={provider}
@@ -123,7 +125,7 @@ export default function HomeRecommendations({
             label="推荐音乐平台"
           />
         </div>
-      }
+      )}
       onOpenPlaylist={(playlist, card, tracks) =>
         openOnlinePlaylist(
           { provider, id: playlist.id, name: playlist.name, playlist, tracks },

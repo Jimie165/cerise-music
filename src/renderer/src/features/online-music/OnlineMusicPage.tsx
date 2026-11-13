@@ -7,7 +7,6 @@ import {
   IoLogInOutline,
   IoLogOutOutline,
   IoQrCodeOutline,
-  IoRefresh,
 } from 'react-icons/io5';
 import {
   Dialog,
@@ -53,6 +52,7 @@ import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSe
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import { listenDesktopEvent } from '@/services/eventService';
 import MusicPlatformIcon from '@/features/online-music/MusicPlatformIcon';
+import RefreshIcon from '@/components/common/RefreshIcon';
 
 const errorMessage = (error: unknown) =>
   typeof error === 'string' ? error : error instanceof Error ? error.message : '请求失败，请重试';
@@ -319,7 +319,7 @@ function PlatformPanel({
         onClick={() => void load(1, true)}
         className={circleButtonClass}
       >
-        <IoRefresh className={loading ? 'animate-spin' : undefined} />
+        <RefreshIcon spinning={loading} />
       </button>
       <Popover className="relative">
         <PopoverButton
@@ -601,7 +601,7 @@ function PlatformPanel({
               onClick={() => void load(page + 1)}
               className="inline-flex items-center gap-2 px-6 py-2 rounded-full border border-black/10 dark:border-white/10 bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface transition-all disabled:opacity-40 select-none shadow-xs"
             >
-              {loading && <IoRefresh className="animate-spin text-sm" />}
+              {loading && <RefreshIcon spinning className="text-sm" />}
               <span>{loading ? '正在加载…' : '加载更多'}</span>
             </button>
           </div>
