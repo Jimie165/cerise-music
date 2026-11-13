@@ -15,16 +15,13 @@ import NowPlayingQueuePanel from '@/features/player/now-playing/panels/NowPlayin
 import NowPlayingPanelToggles from '@/features/player/now-playing/toolbar/NowPlayingPanelToggles';
 import NowPlayingLyricsPanel from '@/features/player/now-playing/panels/NowPlayingLyricsPanel';
 import type { SidePanel } from '@/features/player/now-playing/shared/types';
+import '@/features/player/now-playing/layouts/NowPlayingLayouts.css';
 
-const NARROW_COMPACT_COVER_SIZE = 56;
+const NARROW_COMPACT_COVER_SIZE = 64;
 // 控件、标题、歌词与播放时的大封面都向内缩进到同一边缘。
 const NARROW_PROGRESS_INSET = 0.044;
 const NARROW_COVER_MAX_CQW = (1 - 2 * NARROW_PROGRESS_INSET) * 100;
 const NARROW_GUTTER = 'clamp(1rem, 5vw, 2rem)';
-// 宽布局播放控件按窗口尺寸估算的封面宽度缩放，不读取封面实际尺寸：封面高度受控件高度影响，
-// 两者互相依赖会让控件在缩放窗口时持续变化。估算值取打开面板时的左栏内宽、扣除控件后的剩余高度
-// 与 400px 上限中的最小值；不随面板开关变化，避免切换面板时控件跳变。
-const CONTROL_BASE = 'min(41vw - 42px, 75.2vh - 235px, 400px)';
 const NARROW_PROGRESS_EDGE = `calc(${NARROW_GUTTER} + (100% - 2 * ${NARROW_GUTTER}) * ${NARROW_PROGRESS_INSET})`;
 
 interface BaseLayoutProps {
@@ -42,10 +39,6 @@ interface BaseLayoutProps {
   handleSeekChange: (value: number) => void;
   handleSeekStart: () => void;
   handleSeekEnd: () => void;
-  localVolume: number;
-  handleVolumeChange: (value: number) => void;
-  handleVolumeSeekStart: () => void;
-  handleVolumeSeekEnd: () => void;
   marqueeResetToken: number;
   onClose: () => void;
   push: (entry: ViewState) => void;
@@ -80,10 +73,6 @@ export function NowPlayingNarrowLayout({
   handleSeekChange,
   handleSeekStart,
   handleSeekEnd,
-  localVolume,
-  handleVolumeChange,
-  handleVolumeSeekStart,
-  handleVolumeSeekEnd,
   marqueeResetToken,
   onClose,
   push,
@@ -179,12 +168,16 @@ export function NowPlayingNarrowLayout({
   // 布局包装层不建立独立堆叠上下文，让控制区直接与播放器背景混合。
   return (
     <div ref={rootRef} className="absolute inset-0">
-      {/* 顶部与紧凑封面行（pt-1 + 56px + 8px）对齐，左右与进度条对齐。 */}
+      {/* 顶部留出紧凑封面行（pt-1 + 封面高度 + 8px），左右与进度条对齐。 */}
       <div
         ref={panelViewportRef}
         data-narrow-panel-viewport
-        className="absolute top-[68px] bottom-5"
-        style={{ left: NARROW_PROGRESS_EDGE, right: NARROW_PROGRESS_EDGE }}
+        className="absolute bottom-5"
+        style={{
+          top: NARROW_COMPACT_COVER_SIZE + 12,
+          left: NARROW_PROGRESS_EDGE,
+          right: NARROW_PROGRESS_EDGE,
+        }}
       >
         <NowPlayingQueuePanel
           variant="narrow"
@@ -257,9 +250,13 @@ export function NowPlayingNarrowLayout({
 
           <motion.div
             className={clsx(
-              'absolute top-1 left-[calc(4.4cqw_+_68px)] right-[4.4cqw] h-14 flex items-center',
+              'absolute top-1 right-[4.4cqw] flex items-center',
               isPanelOpen && 'pointer-events-auto',
             )}
+            style={{
+              left: `calc(4.4cqw + ${NARROW_COMPACT_COVER_SIZE + 12}px)`,
+              height: NARROW_COMPACT_COVER_SIZE,
+            }}
             initial={false}
             animate={{ opacity: isPanelOpen ? 1 : 0 }}
             transition={
@@ -307,10 +304,6 @@ export function NowPlayingNarrowLayout({
             playNext={playNext}
             toggleRepeat={toggleRepeat}
             repeatMode={repeatMode}
-            localVolume={localVolume}
-            handleVolumeChange={handleVolumeChange}
-            handleVolumeSeekStart={handleVolumeSeekStart}
-            handleVolumeSeekEnd={handleVolumeSeekEnd}
           />
           <div className="relative z-30 flex items-center justify-end mt-2">
             <NowPlayingPanelToggles
@@ -344,10 +337,6 @@ export function NowPlayingStandardLayout({
   handleSeekChange,
   handleSeekStart,
   handleSeekEnd,
-  localVolume,
-  handleVolumeChange,
-  handleVolumeSeekStart,
-  handleVolumeSeekEnd,
   marqueeResetToken,
   onClose,
   push,
@@ -375,28 +364,19 @@ export function NowPlayingStandardLayout({
 }) {
   // 布局包装层不建立独立堆叠上下文，让控制区直接与播放器背景混合。
   return (
-    <div className="absolute inset-0 flex w-full min-h-0 px-[clamp(1rem,3vw,2rem)] pb-[clamp(3.5rem,6vw,5rem)]">
+    <div className="now-playing-standard-layout absolute inset-0 flex w-full min-h-0 px-[clamp(1rem,3vw,2rem)] py-16">
       <div
-        style={{ '--np-control-base': CONTROL_BASE } as CSSProperties}
         className={clsx(
           'relative flex flex-col items-center justify-center mr-auto',
           'transition-[width,padding-left,padding-right] duration-500 ease-[0.32,0.72,0,1]',
           isQueueOpen || isLyricsOpen
-            ? 'w-[41%] pr-[clamp(0.5rem,1.5vw,1rem)]'
+            ? 'w-[49%] pr-[clamp(0.5rem,1.5vw,1rem)]'
             : 'w-full px-[clamp(1rem,4vw,3rem)]',
         )}
       >
-        <div className="w-full h-full max-w-125 flex flex-col gap-8 justify-center items-center mx-auto">
-          <div className="flex-1 min-h-0 flex items-center justify-center w-full">
-            <div
-              ref={coverShellRef}
-              className="relative aspect-square h-auto w-auto max-h-full max-w-full shrink-0"
-            >
-              <img
-                src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAwIiBoZWlnaHQ9IjEwMDAiPjwvc3ZnPg=="
-                alt=""
-                className="invisible block h-auto w-auto max-w-full max-h-full pointer-events-none"
-              />
+        <div className="grid w-full h-full max-w-[var(--np-control-base)] grid-rows-[minmax(0,var(--np-control-base))_auto] content-center justify-items-center gap-[2vh] mx-auto">
+          <div className="min-h-0 flex items-center justify-center w-full h-full [container-type:size]">
+            <div ref={coverShellRef} className="relative size-[min(100cqw,100cqh)] shrink-0">
               <NowPlayingCover
                 metadata={metadata}
                 bgImageSrc={bgImageSrc}
@@ -425,10 +405,6 @@ export function NowPlayingStandardLayout({
             playNext={playNext}
             toggleRepeat={toggleRepeat}
             repeatMode={repeatMode}
-            localVolume={localVolume}
-            handleVolumeChange={handleVolumeChange}
-            handleVolumeSeekStart={handleVolumeSeekStart}
-            handleVolumeSeekEnd={handleVolumeSeekEnd}
           />
         </div>
       </div>

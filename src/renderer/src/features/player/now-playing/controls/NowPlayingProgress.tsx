@@ -54,7 +54,7 @@ export default function NowPlayingProgress({
         }
         className="mix-blend-plus-lighter"
       />
-      <div className="grid min-h-5 grid-cols-[1fr_auto_1fr] items-center text-[11px] font-medium select-none">
+      <div className="grid min-h-5 grid-cols-[1fr_auto_1fr] items-center font-medium select-none text-[length:max(1.2vh,0.8em)]">
         <span
           className={`col-start-1 row-start-1 text-white mix-blend-plus-lighter ${isNarrow ? 'opacity-50' : 'opacity-40'}`}
         >

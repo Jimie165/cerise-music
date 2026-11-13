@@ -30,24 +30,26 @@ export default function OnlineAudioQuality({
       aria-label={`当前播放音质：${quality}`}
       className={clsx(
         variant === 'badge' &&
-          'inline-flex rounded-[5px] bg-white/10 px-2 py-0.5 text-[11px] font-medium leading-4 whitespace-nowrap mix-blend-plus-lighter',
+          'inline-flex rounded-[0.45em] bg-white/10 px-[0.75em] py-[0.1875em] text-[length:var(--np-quality-font-size,clamp(0.5625rem,calc(var(--np-play-button-size)*0.171875),0.6875rem))] font-medium leading-[1.45] whitespace-nowrap mix-blend-plus-lighter',
         className,
       )}
     >
       <span
         className={
-          variant === 'badge' ? 'inline-flex items-center gap-1 text-white opacity-45' : undefined
+          variant === 'badge'
+            ? 'inline-flex items-center gap-[0.375em] text-white opacity-45'
+            : undefined
         }
       >
         {variant === 'badge' && (label === '无损' || label === '高解析度无损') && (
           <span
             aria-hidden="true"
-            className="h-3 w-4 shrink-0 bg-current mask-contain mask-no-repeat mask-center"
+            className="h-[1.1em] w-[1.45em] shrink-0 bg-current mask-contain mask-no-repeat mask-center"
             style={{ maskImage: `url(${losslessIcon})` }}
           />
         )}
         {variant === 'badge' && label === '高品质' && (
-          <span aria-hidden="true" className="text-[10px] font-bold tracking-tight">
+          <span aria-hidden="true" className="text-[0.9em] font-bold tracking-tight">
             HQ
           </span>
         )}

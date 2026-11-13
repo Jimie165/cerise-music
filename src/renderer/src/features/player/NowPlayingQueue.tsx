@@ -164,47 +164,6 @@ export default function NowPlayingQueue({
     lastScrollTopRef.current = 0;
   }, [isOpen, scrollParent, scrollToTopSignal]);
 
-  useLayoutEffect(() => {
-    if (variant !== 'side' || !scrollParent) return;
-    const root = scrollParent.closest<HTMLElement>('[data-now-playing-root]');
-    const volume = root?.querySelector<HTMLElement>('[data-player-volume]');
-    if (!root || !volume) return;
-    let frame: number | null = null;
-    let animateUntil = 0;
-    const update = () => {
-      const viewportRect = scrollParent.getBoundingClientRect();
-      const volumeRect = volume.getBoundingClientRect();
-      const end = Math.max(
-        0,
-        Math.min(viewportRect.height, viewportRect.bottom - volumeRect.top - volumeRect.height / 2),
-      );
-      scrollParent.style.setProperty('--queue-mask-end', `${end}px`);
-      scrollParent.style.setProperty('--queue-mask-start', `${end + 64}px`);
-    };
-    const tick = () => {
-      frame = null;
-      update();
-      if (performance.now() < animateUntil) frame = requestAnimationFrame(tick);
-    };
-    const refresh = () => {
-      animateUntil = performance.now() + 1000;
-      if (frame === null) frame = requestAnimationFrame(tick);
-    };
-    const observer = new ResizeObserver(refresh);
-    observer.observe(scrollParent);
-    observer.observe(root);
-    observer.observe(volume);
-    if (volume.parentElement) observer.observe(volume.parentElement);
-    update();
-    refresh();
-    return () => {
-      if (frame !== null) cancelAnimationFrame(frame);
-      observer.disconnect();
-      scrollParent.style.removeProperty('--queue-mask-end');
-      scrollParent.style.removeProperty('--queue-mask-start');
-    };
-  }, [isOpen, scrollParent, variant]);
-
   const sensors = useSensors(
     useSensor(MouseSensor, {
       activationConstraint: {
@@ -750,7 +709,7 @@ export default function NowPlayingQueue({
                 overflowAnchor: 'none',
                 paddingBottom:
                   variant === 'side'
-                    ? 'var(--queue-mask-start, 96px)'
+                    ? '6rem'
                     : narrowControlsVisible
                       ? 'var(--np-controls-fade)'
                       : '2rem',
@@ -760,19 +719,19 @@ export default function NowPlayingQueue({
                     ? narrowControlsVisible
                       ? 'inset(0 0 min(var(--np-controls-clip), 100%) 0)'
                       : 'inset(0)'
-                    : 'inset(0 0 clamp(0px, var(--queue-mask-end, 32px), 100%) 0)',
+                    : undefined,
                 maskImage:
                   variant === 'narrow'
                     ? narrowControlsVisible
                       ? 'linear-gradient(to bottom, black 0%, black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
                       : 'linear-gradient(to bottom, black 0%, black calc(100% - 1.5rem), transparent 100%)'
-                    : 'linear-gradient(to bottom, black calc(100% - var(--queue-mask-start, 96px)), transparent calc(100% - var(--queue-mask-end, 32px)))',
+                    : undefined,
                 WebkitMaskImage:
                   variant === 'narrow'
                     ? narrowControlsVisible
                       ? 'linear-gradient(to bottom, black 0%, black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
                       : 'linear-gradient(to bottom, black 0%, black calc(100% - 1.5rem), transparent 100%)'
-                    : 'linear-gradient(to bottom, black calc(100% - var(--queue-mask-start, 96px)), transparent calc(100% - var(--queue-mask-end, 32px)))',
+                    : undefined,
                 transition: 'mask-image 0.3s ease-out, -webkit-mask-image 0.3s ease-out',
               }}
             >

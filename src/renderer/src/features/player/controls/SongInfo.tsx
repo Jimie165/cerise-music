@@ -42,7 +42,7 @@ export default function SongInfo({ metadata, onToggleFullScreen, isMini = false 
             iconClassName="text-2xl text-on-surface-variant"
           />
           <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-white opacity-0 transition-opacity duration-150 group-hover/cover:opacity-100 group-focus-visible/cover:opacity-100">
-            <FiMaximize2 className="rotate-90 text-base" />
+            <FiMaximize2 className="text-base" />
           </span>
         </button>
 

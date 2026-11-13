@@ -1,6 +1,6 @@
-export default function SectionChevron() {
+export default function SectionChevron({ className }: { className?: string }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 12 20" fill="none">
+    <svg aria-hidden="true" viewBox="0 0 12 20" fill="none" className={className}>
       <path
         d="m3 4 6 6-6 6"
         stroke="currentColor"

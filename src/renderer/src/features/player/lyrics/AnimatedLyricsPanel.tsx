@@ -51,18 +51,11 @@ import LyricsLineItem from '@/features/player/lyrics/LyricsLineItem';
 import type { LyricsPanelProps } from '@/features/player/lyrics/types';
 import { createAnimatedLyricsTimeline } from '@/features/player/lyrics/animatedLyricsTimeline';
 
-const sideScrollMaskStyle = {
-  maskImage:
-    'linear-gradient(to bottom, transparent 0px, black 3.5rem, black calc(100% - 40px), transparent 100%)',
-  WebkitMaskImage:
-    'linear-gradient(to bottom, transparent 0px, black 3.5rem, black calc(100% - 40px), transparent 100%)',
-};
-
 const narrowScrollMaskStyle = {
   maskImage:
-    'linear-gradient(to bottom, transparent 0px, black clamp(1.5rem, calc(6.5vh - 0.5rem), 3.5rem), black calc(100% - 40px), transparent 100%)',
+    'linear-gradient(to bottom, transparent 0px, black clamp(1rem, calc(4vh - 0.25rem), 2rem), black calc(100% - 24px), transparent 100%)',
   WebkitMaskImage:
-    'linear-gradient(to bottom, transparent 0px, black clamp(1.5rem, calc(6.5vh - 0.5rem), 3.5rem), black calc(100% - 40px), transparent 100%)',
+    'linear-gradient(to bottom, transparent 0px, black clamp(1rem, calc(4vh - 0.25rem), 2rem), black calc(100% - 24px), transparent 100%)',
 };
 
 const INTERLUDE_FOCUS_OFFSET_RATIO = 0.9;
@@ -78,7 +71,7 @@ function AnimatedLyricsPanel({
   narrowControlsVisible = true,
 }: LyricsPanelProps) {
   const narrowMaskImage = narrowControlsVisible
-    ? 'linear-gradient(to bottom, transparent 0px, black clamp(1.5rem, calc(6.5vh - 0.5rem), 3.5rem), black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
+    ? 'linear-gradient(to bottom, transparent 0px, black clamp(1rem, calc(4vh - 0.25rem), 2rem), black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
     : narrowScrollMaskStyle.maskImage;
   const isPlaying = usePlayerStore(selectPlaybackAdvancing);
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
@@ -551,7 +544,7 @@ function AnimatedLyricsPanel({
             className={clsx(
               'relative mt-0 overflow-hidden touch-none',
               !lyricLineBlendEnabled && 'z-10',
-              variant === 'narrow' ? 'h-full mb-0' : 'h-[calc(100%-3.5rem)] mb-6',
+              'h-full',
             )}
             style={
               variant === 'narrow'
@@ -562,7 +555,7 @@ function AnimatedLyricsPanel({
                       ? 'inset(0 0 min(var(--np-controls-clip), 100%) 0)'
                       : 'inset(0)',
                   }
-                : sideScrollMaskStyle
+                : undefined
             }
             onPan={(_event: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) =>
               handleManualDelta(-info.delta.y, true)
@@ -668,7 +661,7 @@ function AnimatedLyricsPanel({
                       bottom: narrowControlsVisible ? 'var(--np-controls-fade)' : '1.5rem',
                       transition: 'bottom 300ms ease-out, opacity 250ms ease',
                     }
-                  : { bottom: 56, ...sideScrollMaskStyle }
+                  : { bottom: 0 }
               }
               virtual={{
                 height: contentHeight,

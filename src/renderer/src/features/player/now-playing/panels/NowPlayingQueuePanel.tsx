@@ -1,3 +1,4 @@
+import { sidePanelBottomMaskStyle } from '@/features/player/now-playing/shared/panelMask';
 import clsx from 'clsx';
 import { motion } from 'framer-motion';
 import NowPlayingQueue from '@/features/player/NowPlayingQueue';
@@ -50,9 +51,10 @@ export default function NowPlayingQueuePanel({
 
   return (
     <div
+      style={variant === 'side' ? sidePanelBottomMaskStyle : undefined}
       className={clsx(
         variant === 'side'
-          ? 'absolute inset-y-0 right-0 w-[56%] h-full max-h-[95%] flex flex-col z-10 overflow-hidden justify-center pl-[clamp(1rem,3vw,2.25rem)] pr-[clamp(1rem,3vw,2rem)]'
+          ? 'absolute top-16 bottom-[5%] right-0 w-[56%] flex flex-col z-10 overflow-hidden justify-center pl-[clamp(1rem,3vw,2.25rem)] pr-[clamp(1rem,3vw,2rem)]'
           : 'absolute inset-0 w-full h-full flex flex-col z-10 overflow-hidden',
         isQueueOpen ? 'pointer-events-auto' : 'pointer-events-none',
       )}

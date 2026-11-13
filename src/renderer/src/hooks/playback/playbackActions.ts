@@ -374,8 +374,8 @@ async function seek(time: number) {
 
 async function setVolume(volume: number) {
   const clamped = Math.round(Math.max(0, Math.min(100, volume)));
-  await audioService.setVolume(clamped / 100);
   usePlayerStore.getState().setVolume(clamped);
+  await audioService.setVolume(clamped / 100);
 }
 
 async function playNext() {

@@ -252,12 +252,23 @@ const SLIDER_THUMB_WIDTH = 26;
 const SLIDER_THUMB_HEIGHT = 16;
 const SLIDER_TRACK_TOP = 6;
 
-function SliderTrack({ width }: { width: MotionValue<number> }) {
+const SLIDER_TRACK_CLASS = 'bg-[#787878]/20 dark:bg-[#787880]/36';
+const SLIDER_FILL_CLASS = 'bg-[#0088ff] dark:bg-[#0091ff]';
+
+function SliderTrack({
+  width,
+  trackClassName,
+  fillClassName,
+}: {
+  width: MotionValue<number>;
+  trackClassName: string;
+  fillClassName: string;
+}) {
   return (
     <>
-      <span className="absolute inset-0 rounded-full bg-[#787878]/20 dark:bg-[#787880]/36" />
+      <span className={clsx('absolute inset-0 rounded-full', trackClassName)} />
       <motion.span
-        className="absolute inset-y-0 left-0 rounded-full bg-[#0088ff] dark:bg-[#0091ff]"
+        className={clsx('absolute inset-y-0 left-0 rounded-full', fillClassName)}
         style={{ width }}
       />
     </>
@@ -271,6 +282,8 @@ export function SettingsSlider({
   max,
   step = 1,
   onChange,
+  trackClassName = SLIDER_TRACK_CLASS,
+  fillClassName = SLIDER_FILL_CLASS,
 }: {
   label: string;
   value: number;
@@ -278,6 +291,8 @@ export function SettingsSlider({
   max: number;
   step?: number;
   onChange: (value: number) => void;
+  trackClassName?: string;
+  fillClassName?: string;
 }) {
   const toFraction = (next: number): number => (next - min) / (max - min);
   const snap = (raw: number): number =>
@@ -341,12 +356,13 @@ export function SettingsSlider({
   );
   const lensTrackScaleX = useTransform(press, (part) => 2 / 3 + part / 3);
   const [glassMounted, setGlassMounted] = useState(false);
-  const drag = useRef<{ x: number; start: number } | null>(null);
+  const drag = useRef<{ x: number; start: number; width: number } | null>(null);
   const emitted = useRef(value);
 
   useEffect(() => {
+    if (drag.current) return;
     emitted.current = value;
-    if (!drag.current) void animate(fraction, (value - min) / (max - min), SWITCH_SPRING);
+    void animate(fraction, (value - min) / (max - min), SWITCH_SPRING);
   }, [value, min, max, fraction]);
 
   const setPressed = (pressed: boolean): void => {
@@ -357,13 +373,12 @@ export function SettingsSlider({
     if (!pressed) void release.then(() => press.get() === 0 && setGlassMounted(false));
   };
 
-  // Unlike Kyant's continuous slider, this one has whole steps, so the thumb springs from step to
-  // step: a thumb floating between steps would show fill the value does not have.
+  // Pointer movement follows snapped values directly; external updates can still spring into place.
   const moveTo = (part: number): void => {
     const next = snap(min + part * (max - min));
     if (next === emitted.current) return;
     emitted.current = next;
-    void animate(fraction, toFraction(next), SWITCH_SPRING);
+    fraction.set(toFraction(next));
     onChange(next);
   };
 
@@ -376,27 +391,30 @@ export function SettingsSlider({
   return (
     <div
       onPointerDown={(event) => {
-        if (event.button !== 0) return;
+        if (!event.isPrimary || event.button !== 0 || drag.current) return;
         event.currentTarget.setPointerCapture(event.pointerId);
+        fraction.stop();
         // A press on the track jumps there first; dragging then moves relative to it.
-        const offset = event.clientX - event.currentTarget.getBoundingClientRect().left;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        const offset = ((event.clientX - bounds.left) / bounds.width) * SLIDER_WIDTH;
         const thumbLeft = left.get();
         const onThumb = offset >= thumbLeft && offset <= thumbLeft + SLIDER_THUMB_WIDTH;
         const start = onThumb ? fraction.get() : clampUnit(offset / SLIDER_WIDTH);
         if (!onThumb) {
           moveTo(start);
         }
-        drag.current = { x: event.clientX, start };
+        drag.current = { x: event.clientX, start, width: bounds.width };
         setPressed(true);
       }}
       onPointerMove={(event) => {
         const current = drag.current;
         if (!current) return;
-        const part = clampUnit(current.start + (event.clientX - current.x) / SLIDER_WIDTH);
+        const part = clampUnit(current.start + (event.clientX - current.x) / current.width);
         moveTo(part);
       }}
       onPointerUp={() => drag.current && release()}
       onPointerCancel={() => drag.current && release()}
+      onLostPointerCapture={() => drag.current && release()}
       className="relative h-4 w-32 shrink-0 touch-none rounded-full has-focus-visible:ring-2 has-focus-visible:ring-primary/60"
     >
       {/* The native range keeps focus, keys and accessibility; the liquid track is drawn over it. */}
@@ -414,7 +432,11 @@ export function SettingsSlider({
         className="absolute inset-x-0 top-1.5 h-1"
         style={glassMounted ? { maskImage: trackMask, WebkitMaskImage: trackMask } : undefined}
       >
-        <SliderTrack width={fillWidth} />
+        <SliderTrack
+          width={fillWidth}
+          trackClassName={trackClassName}
+          fillClassName={fillClassName}
+        />
       </motion.span>
       {glassMounted && (
         <motion.span
@@ -426,7 +448,11 @@ export function SettingsSlider({
             className="absolute inset-x-0 top-[22px] h-1"
             style={{ transformOrigin: lensTrackOrigin, scaleX: lensTrackScaleX, scaleY: press }}
           >
-            <SliderTrack width={fillWidth} />
+            <SliderTrack
+              width={fillWidth}
+              trackClassName={trackClassName}
+              fillClassName={fillClassName}
+            />
           </motion.span>
         </motion.span>
       )}

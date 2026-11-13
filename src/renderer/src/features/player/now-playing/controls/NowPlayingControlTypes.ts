@@ -19,8 +19,4 @@ export interface NowPlayingControlsSectionProps {
   playNext: () => void;
   toggleRepeat: () => void;
   repeatMode: 'off' | 'all' | 'one';
-  localVolume: number;
-  handleVolumeChange: (value: number) => void;
-  handleVolumeSeekStart: () => void;
-  handleVolumeSeekEnd: () => void;
 }

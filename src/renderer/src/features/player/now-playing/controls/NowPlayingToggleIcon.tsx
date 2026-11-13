@@ -210,7 +210,7 @@ export default function NowPlayingToggleIcon({
     <svg
       data-selected={selected}
       viewBox={artwork.viewBox}
-      className={`block shrink-0 overflow-visible opacity-45 transition-opacity ${icon === 'shuffle' || icon === 'repeat' ? 'w-3/5 h-3/5' : 'w-4/5 h-4/5'}`}
+      className={`block shrink-0 overflow-visible opacity-45 transition-opacity ${icon === 'shuffle' || icon === 'repeat' ? 'w-[49.6375%] h-[49.6375%]' : 'w-4/5 h-4/5'}`}
       aria-hidden="true"
     >
       {!selected && (

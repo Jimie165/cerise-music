@@ -3,6 +3,7 @@ import { useRangePointerDrag } from '@/hooks/useRangePointerDrag';
 import PlaybackLoadingIndicator from '@/features/player/controls/PlaybackLoadingIndicator';
 
 interface MusicSliderProps {
+  ariaLabel?: string;
   value: number;
   min: number;
   max: number;
@@ -29,6 +30,7 @@ interface MusicSliderProps {
  * 特点：悬停时加粗，不显示滑块圆点 (Thumb)
  */
 export default function MusicSlider({
+  ariaLabel,
   value,
   min,
   max,
@@ -96,6 +98,7 @@ export default function MusicSlider({
 
       {/* 原生 Input 用于交互 (完全透明) */}
       <input
+        aria-label={ariaLabel}
         type="range"
         min={min}
         max={max}

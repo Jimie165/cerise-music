@@ -29,18 +29,11 @@ import { PerformanceLyricsScroll } from '@/features/player/lyrics/performanceLyr
 import type { DisplayItem, LyricsPanelProps } from '@/features/player/lyrics/types';
 import { usePrecisePlaybackTime } from '@/features/player/lyrics/usePrecisePlaybackTime';
 
-const sideScrollMaskStyle = {
-  maskImage:
-    'linear-gradient(to bottom, transparent 0px, black 3.5rem, black calc(100% - 40px), transparent 100%)',
-  WebkitMaskImage:
-    'linear-gradient(to bottom, transparent 0px, black 3.5rem, black calc(100% - 40px), transparent 100%)',
-};
-
 const narrowScrollMaskStyle = {
   maskImage:
-    'linear-gradient(to bottom, transparent 0px, black clamp(1.5rem, calc(6.5vh - 0.5rem), 3.5rem), black calc(100% - 40px), transparent 100%)',
+    'linear-gradient(to bottom, transparent 0px, black clamp(1rem, calc(4vh - 0.25rem), 2rem), black calc(100% - 24px), transparent 100%)',
   WebkitMaskImage:
-    'linear-gradient(to bottom, transparent 0px, black clamp(1.5rem, calc(6.5vh - 0.5rem), 3.5rem), black calc(100% - 40px), transparent 100%)',
+    'linear-gradient(to bottom, transparent 0px, black clamp(1rem, calc(4vh - 0.25rem), 2rem), black calc(100% - 24px), transparent 100%)',
 };
 
 const NARROW_LYRICS_FOCUS_ALPHA = 0.15;
@@ -57,7 +50,7 @@ export default function LyricsPanel({
   narrowControlsVisible = true,
 }: LyricsPanelProps) {
   const narrowMaskImage = narrowControlsVisible
-    ? 'linear-gradient(to bottom, transparent 0px, black clamp(1.5rem, calc(6.5vh - 0.5rem), 3.5rem), black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
+    ? 'linear-gradient(to bottom, transparent 0px, black clamp(1rem, calc(4vh - 0.25rem), 2rem), black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
     : narrowScrollMaskStyle.maskImage;
   const isPlaying = usePlayerStore(selectPlaybackAdvancing);
   const lines = useMemo(() => lyricsDocument?.lines ?? [], [lyricsDocument]);
@@ -528,10 +521,7 @@ export default function LyricsPanel({
     <div className="relative h-full w-full rounded-[22px] overflow-hidden">
       <div
         ref={scrollAreaRef}
-        className={clsx(
-          'relative z-10 mt-0',
-          variant === 'narrow' ? 'h-full mb-0' : 'h-[calc(100%-3.5rem)] mb-6',
-        )}
+        className={clsx('relative z-10 mt-0', 'h-full')}
         style={
           variant === 'narrow'
             ? {
@@ -541,7 +531,7 @@ export default function LyricsPanel({
                   ? 'inset(0 0 min(var(--np-controls-clip), 100%) 0)'
                   : 'inset(0)',
               }
-            : sideScrollMaskStyle
+            : undefined
         }
         onWheel={(event) =>
           handleUserInteraction(event.deltaY > 0 ? 'down' : 'up', Math.abs(event.deltaY))
@@ -667,7 +657,7 @@ export default function LyricsPanel({
                   bottom: narrowControlsVisible ? 'var(--np-controls-fade)' : '1.5rem',
                   transition: 'bottom 300ms ease-out, opacity 250ms ease',
                 }
-              : { bottom: 56, ...sideScrollMaskStyle }
+              : { bottom: 0 }
           }
           onUserScroll={(delta) =>
             handleUserInteraction(delta > 0 ? 'down' : 'up', Math.abs(delta))

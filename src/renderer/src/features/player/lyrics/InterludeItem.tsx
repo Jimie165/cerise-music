@@ -228,7 +228,7 @@ export default function InterludeItem({
             so the spacing stays proportional at every window size. */}
         <span
           ref={dotsContainerRef}
-          className="flex items-center gap-[0.18em] origin-center text-[clamp(1.76rem,4.73vmin,3.26rem)]"
+          className="flex items-center gap-[0.18em] origin-center text-[length:var(--np-lyric-font-size,clamp(1.76rem,4.73vmin,3.26rem))]"
         >
           {dotIndexes.map((dotIndex) => (
             <span

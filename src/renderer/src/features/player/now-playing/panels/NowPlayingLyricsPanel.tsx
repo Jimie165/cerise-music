@@ -1,3 +1,4 @@
+import { sideLyricsPanelMaskStyle } from '@/features/player/now-playing/shared/panelMask';
 import clsx from 'clsx';
 import type { RefObject } from 'react';
 import { motion } from 'framer-motion';
@@ -69,13 +70,15 @@ export default function NowPlayingLyricsPanel({
 
   return (
     <div
+      style={variant === 'side' ? sideLyricsPanelMaskStyle : undefined}
       data-lyrics-panel
       aria-busy={lyricsStatus === 'loading'}
       className={clsx(
         variant === 'side'
-          ? 'absolute inset-y-0 right-0 w-[56%] h-full max-h-[95%] flex flex-col overflow-hidden justify-center pl-[clamp(1rem,3vw,2.25rem)] pr-[clamp(1rem,3vw,2rem)]'
+          ? 'absolute top-[5%] bottom-[5%] right-0 w-[56%] flex flex-col overflow-hidden justify-center pl-[clamp(1rem,3vw,2.25rem)] pr-[clamp(1rem,3vw,2rem)]'
           : // 抵消歌词行的左右内边距，使歌词栏与进度条等宽，悬停背景延伸到页边距中。
             'absolute inset-y-0 -left-[clamp(1.2rem,2.2vw,2rem)] -right-[clamp(1.7rem,3vw,2.9rem)] flex flex-col overflow-hidden',
+        blendLyrics && variant === 'side' && 'isolate mix-blend-plus-lighter',
         !blendLyrics && 'z-10',
         isLyricsOpen ? 'pointer-events-auto' : 'pointer-events-none',
       )}
@@ -84,9 +87,9 @@ export default function NowPlayingLyricsPanel({
         <motion.div
           className={clsx(
             'absolute inset-0 origin-center',
-            // Blend the lyric group with the backdrop throughout
-            // the reveal, keeping its child blend scope stable at opacity 1.
-            blendLyrics && 'isolate mix-blend-plus-lighter',
+            // 宽布局的遮罩会隔离内部混合，统一由遮罩层与播放器背景混合。
+            blendLyrics && 'isolate',
+            blendLyrics && variant === 'narrow' && 'mix-blend-plus-lighter',
             !blendLyrics && 'transform-gpu',
             !isVisible && 'pointer-events-none',
           )}

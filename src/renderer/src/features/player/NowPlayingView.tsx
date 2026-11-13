@@ -107,21 +107,13 @@ export default function NowPlayingView({
     onBeforeNarrowClose: handleBeforeNarrowClose,
   });
 
-  const {
-    displayVolume,
-    handleSeekChange,
-    handleSeekStart,
-    handleSeekEnd,
-    handleVolumeChange,
-    handleVolumeSeekStart,
-    handleVolumeSeekEnd,
-  } = useImmersivePlaybackControls({
-    volume,
-    setVolume,
-    setPlaybackTime,
-    seek,
-    onNarrowActivity: handleNarrowActivity,
-  });
+  const { handleSeekChange, handleSeekStart, handleSeekEnd, handleVolumeChange } =
+    useImmersivePlaybackControls({
+      setVolume,
+      setPlaybackTime,
+      seek,
+      onNarrowActivity: handleNarrowActivity,
+    });
 
   const { isFullscreen, toggleFullscreen } = usePlayerFullscreen(isOpen);
   const handlePlayPrev = useCallback(() => {
@@ -173,10 +165,6 @@ export default function NowPlayingView({
     handleSeekChange,
     handleSeekStart,
     handleSeekEnd,
-    localVolume: displayVolume,
-    handleVolumeChange,
-    handleVolumeSeekStart,
-    handleVolumeSeekEnd,
     marqueeResetToken,
     onClose,
     push,
@@ -225,13 +213,22 @@ export default function NowPlayingView({
 
       <NowPlayingTopBar
         isFullscreen={isFullscreen}
+        volume={volume}
+        onVolumeChange={handleVolumeChange}
+        compactVolume={isNarrowLayout}
         onClose={onClose}
         toggleFullscreen={() => {
           void toggleFullscreen().catch(console.error);
         }}
       />
 
-      <div className="relative flex-1 min-h-0 w-full overflow-hidden">
+      <div
+        className={
+          isNarrowLayout
+            ? 'relative flex-1 min-h-0 w-full overflow-hidden'
+            : 'absolute inset-0 w-full overflow-hidden'
+        }
+      >
         {isNarrowLayout ? (
           <NowPlayingNarrowLayout
             {...layoutProps}

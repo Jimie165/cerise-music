@@ -1,11 +1,9 @@
-import VolumeIcon from '@/components/common/VolumeIcon';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import NowPlayingStarIcon from '@/features/player/now-playing/controls/NowPlayingStarIcon';
 import clsx from 'clsx';
 import NowPlayingTransportIcon from '@/features/player/now-playing/controls/NowPlayingTransportIcon';
 import NowPlayingToggleIcon from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
-import MusicSlider from '@/components/common/MusicSlider';
 import { PlayerMenuWrapper } from '@/features/player/now-playing/controls/PlayerMenuButton';
 import OverflowMarquee from '@/components/common/OverflowMarquee';
 import type { NowPlayingControlsSectionProps } from '@/features/player/now-playing/controls/NowPlayingControlTypes';
@@ -34,10 +32,6 @@ export default function NowPlayingControlsSection({
   playNext,
   toggleRepeat,
   repeatMode,
-  localVolume,
-  handleVolumeChange,
-  handleVolumeSeekStart,
-  handleVolumeSeekEnd,
 }: NowPlayingControlsSectionProps) {
   const favorite = useLibraryStore((state) =>
     metadata && state.favoritesLoaded ? state.isFavorite(metadata) : Boolean(metadata?.is_favorite),
@@ -51,23 +45,23 @@ export default function NowPlayingControlsSection({
   return (
     <div
       ref={controlsRef}
-      className="flex flex-col gap-2 shrink-0 transition-[width] duration-0 ease-linear"
+      className="flex flex-col gap-2 shrink-0 transition-[width] duration-0 ease-linear [--np-play-button-size:calc(var(--np-control-base)*0.14)] [--np-mode-icon-size:calc(var(--np-control-base)*0.045)]"
       style={{ width: '100%' }}
     >
-      {/* 与播放按钮共用尺寸基准，歌名比艺人行大一号，并设下限保证小窗口下可读、可点。 */}
+      {/* 按窗口高度缩放字号，以继承字号保底，不设大窗口上限。 */}
       <div className="flex items-center justify-between px-0.5 mt-2">
         <div className="flex flex-col min-w-0 flex-1 pr-[clamp(0.125rem,0.3vmin,0.25rem)]">
           <OverflowMarquee
             resetToken={`title-${marqueeResetToken}-${metadata?.path || metadata?.title || 'empty'}`}
             behavior="auto-then-hover"
-            className="text-[length:max(0.875rem,calc(var(--np-control-base)*0.063))] font-bold text-white leading-tight"
+            className="text-[length:max(1.1875rem,2vh)] font-bold text-white leading-tight"
           >
             <h1 className="whitespace-nowrap">{metadata?.title || '未播放音乐'}</h1>
           </OverflowMarquee>
           <OverflowMarquee
             resetToken={`meta-${marqueeResetToken}-${metadata?.path || metadata?.artist || 'empty'}`}
             behavior="auto-then-hover"
-            className="mt-1 text-[length:max(0.75rem,calc(var(--np-control-base)*0.0525))] font-medium leading-tight text-white opacity-45 mix-blend-plus-lighter"
+            className="mt-1 text-[length:max(1rem,1.8vh)] font-medium leading-tight text-white opacity-45 mix-blend-plus-lighter"
             contentClassName="flex w-max items-center gap-1 whitespace-nowrap"
           >
             <span
@@ -127,7 +121,7 @@ export default function NowPlayingControlsSection({
             aria-pressed={favorite}
             disabled={!metadata || (typeof metadata.id !== 'number' && !metadata.online)}
             className={clsx(
-              'size-[max(1.5rem,calc(var(--np-control-base)*0.079))] shrink-0 rounded-full flex items-center justify-center text-white',
+              'size-[var(--np-metadata-action-size)] shrink-0 rounded-full flex items-center justify-center text-white',
               metadata && (typeof metadata.id === 'number' || Boolean(metadata.online))
                 ? 'group/favorite cursor-pointer'
                 : 'opacity-30 cursor-default',
@@ -139,7 +133,7 @@ export default function NowPlayingControlsSection({
           <PlayerMenuWrapper
             metadata={metadata}
             onClose={onClose}
-            sizeClassName="size-[max(1.5rem,calc(var(--np-control-base)*0.079))]"
+            sizeClassName="size-[var(--np-metadata-action-size)]"
           />
         </div>
       </div>
@@ -158,7 +152,7 @@ export default function NowPlayingControlsSection({
         <button
           onClick={toggleShuffle}
           className={clsx(
-            'size-[calc(var(--np-control-base)*0.1125)] shrink-0 flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            'size-[calc(var(--np-control-base)*0.14)] shrink-0 flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
           )}
         >
           <NowPlayingToggleIcon selected={isShuffling} icon="shuffle" />
@@ -166,14 +160,14 @@ export default function NowPlayingControlsSection({
 
         <button
           onClick={playPrev}
-          className="size-[calc(var(--np-control-base)*0.135)] shrink-0 flex items-center justify-center text-white hover:scale-105 transition-all"
+          className="size-[calc(var(--np-control-base)*0.115)] shrink-0 flex items-center justify-center text-white hover:scale-105 transition-transform"
         >
-          <NowPlayingTransportIcon icon="previous" className="w-[70%] h-[70%]" />
+          <NowPlayingTransportIcon icon="previous" className="w-[75%] h-[75%]" />
         </button>
 
         <button
           onClick={togglePlay}
-          className="shrink-0 size-[calc(var(--np-control-base)*0.18)] rounded-full bg-transparent text-white flex items-center justify-center hover:scale-105 active:scale-95 transition-all overflow-hidden"
+          className="shrink-0 size-[var(--np-play-button-size)] rounded-full bg-transparent text-white flex items-center justify-center hover:scale-105 active:scale-95 transition-transform overflow-hidden"
         >
           <NowPlayingTransportIcon
             icon={isPlaying ? 'pause' : 'play'}
@@ -183,15 +177,15 @@ export default function NowPlayingControlsSection({
 
         <button
           onClick={playNext}
-          className="size-[calc(var(--np-control-base)*0.135)] shrink-0 flex items-center justify-center text-white hover:scale-105 transition-all"
+          className="size-[calc(var(--np-control-base)*0.115)] shrink-0 flex items-center justify-center text-white hover:scale-105 transition-transform"
         >
-          <NowPlayingTransportIcon icon="next" className="w-[70%] h-[70%]" />
+          <NowPlayingTransportIcon icon="next" className="w-[75%] h-[75%]" />
         </button>
 
         <button
           onClick={toggleRepeat}
           className={clsx(
-            'size-[calc(var(--np-control-base)*0.1125)] shrink-0 flex items-center justify-center rounded-lg transition-opacity relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            'size-[calc(var(--np-control-base)*0.14)] shrink-0 flex items-center justify-center rounded-lg transition-opacity relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
           )}
         >
           <NowPlayingToggleIcon
@@ -200,27 +194,6 @@ export default function NowPlayingControlsSection({
             repeatOne={repeatMode === 'one'}
           />
         </button>
-      </div>
-
-      {/* 音量图标边长约为切歌图标宽度的 0.56 倍。 */}
-      <div data-player-volume className="flex items-center gap-3 mt-6 px-1 mix-blend-plus-lighter">
-        <VolumeIcon
-          volume={localVolume}
-          className="text-white/40 text-[length:calc(var(--np-control-base)*0.05)]"
-        />
-        <MusicSlider
-          value={localVolume}
-          min={0}
-          max={100}
-          onChange={handleVolumeChange}
-          onMouseDown={handleVolumeSeekStart}
-          onMouseUp={handleVolumeSeekEnd}
-          trackHeightClass="h-[clamp(3px,0.75vmin,6px)]"
-          hoverHeightClass="group-hover:h-[clamp(5px,1.25vmin,10px)]"
-          activeHeightClass="group-active:h-[clamp(6px,1.5vmin,12px)]"
-          className="flex-1"
-        />
-        <VolumeIcon className="text-white/40 text-[length:calc(var(--np-control-base)*0.05)]" />
       </div>
     </div>
   );

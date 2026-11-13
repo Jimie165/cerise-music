@@ -1,41 +1,161 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type TransitionEvent,
+} from 'react';
+import clsx from 'clsx';
 import { FiMaximize2, FiMinimize2 } from 'react-icons/fi';
+import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
+import SectionChevron from '@/components/common/SectionChevron';
+import VolumeIcon from '@/components/common/VolumeIcon';
+import { SettingsSlider } from '@/features/settings/components/SettingsControls';
+import { nowPlayingGlassTone } from '@/features/player/now-playing/shared/glass';
 
 interface NowPlayingTopBarProps {
   isFullscreen: boolean;
   onClose: () => void;
   toggleFullscreen: () => void;
+  volume: number;
+  onVolumeChange: (value: number) => void;
+  /** 窄窗口下音量收起为圆形按钮，点击展开，一段时间无操作后自动收起。 */
+  compactVolume: boolean;
+}
+
+const VOLUME_COLLAPSE_DELAY = 3000;
+
+// 与右下角歌词/队列胶囊同尺寸：--np-toggle 为胶囊高度，内边距、间距和按钮直径按其等比计算。
+const toggleSizeStyle = { '--np-toggle': 'var(--np-panel-toggle-size)' } as CSSProperties;
+
+function GlassCapsule({ className, children }: { className?: string; children: ReactNode }) {
+  return (
+    <div
+      data-tauri-drag-region="false"
+      className={clsx('relative isolate flex h-(--np-toggle) items-center rounded-full', className)}
+    >
+      <LiquidGlassSurface tone={nowPlayingGlassTone} />
+      {children}
+    </div>
+  );
 }
 
 export default function NowPlayingTopBar({
   isFullscreen,
   onClose,
   toggleFullscreen,
+  volume,
+  onVolumeChange,
+  compactVolume,
 }: NowPlayingTopBarProps) {
-  return (
-    <div className="w-full h-16 z-50 flex justify-center items-center flex-shrink-0 relative mix-blend-plus-lighter">
-      {!isFullscreen && (
-        <div data-tauri-drag-region aria-hidden="true" className="absolute inset-0 z-0" />
-      )}
-      <button
-        data-tauri-drag-region="false"
-        onClick={onClose}
-        aria-label="关闭正在播放"
-        className="group/close relative z-10 flex h-12 w-24 items-center justify-center cursor-pointer touch-manipulation"
-      >
-        <span
-          aria-hidden="true"
-          className="h-1.5 w-12 rounded-full bg-white/20 transition-colors group-hover/close:bg-white/60 group-focus-visible/close:bg-white/60"
-        />
-      </button>
+  const [volumeExpanded, setVolumeExpanded] = useState(false);
+  // 只有点击展开/自动收起时才过渡宽度。玻璃透镜贴图随尺寸逐帧重建，跨窄窗口断点缩放窗口时
+  // 重建跟不上，旧的圆形贴图会被拉伸成扁椭圆，因此布局切换时直接跳到目标宽度。
+  const [volumeMorphing, setVolumeMorphing] = useState(false);
+  const collapseTimerRef = useRef<number | undefined>(undefined);
+  const volumeOpen = !compactVolume || volumeExpanded;
 
-      <button
-        data-tauri-drag-region="false"
-        onClick={toggleFullscreen}
-        aria-label={isFullscreen ? '退出全屏' : '进入全屏'}
-        className="absolute right-6 z-10 p-2 rounded-full text-white/20 hover:text-white hover:bg-white/10 focus-visible:text-white transition-colors backdrop-blur-md touch-manipulation"
-      >
-        {isFullscreen ? <FiMinimize2 className="text-xl" /> : <FiMaximize2 className="text-xl" />}
-      </button>
+  const morphVolume = useCallback((expanded: boolean) => {
+    setVolumeMorphing(true);
+    setVolumeExpanded(expanded);
+  }, []);
+
+  const scheduleCollapse = useCallback(() => {
+    window.clearTimeout(collapseTimerRef.current);
+    collapseTimerRef.current = window.setTimeout(() => morphVolume(false), VOLUME_COLLAPSE_DELAY);
+  }, [morphVolume]);
+
+  const endVolumeMorph = (event: TransitionEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget && event.propertyName === 'width') {
+      setVolumeMorphing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (compactVolume && volumeExpanded) scheduleCollapse();
+    return () => window.clearTimeout(collapseTimerRef.current);
+  }, [compactVolume, volumeExpanded, scheduleCollapse]);
+
+  const buttonClass =
+    'flex size-[calc(var(--np-toggle)*0.833)] items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/70';
+  const volumeIconClass =
+    'flex size-(--np-toggle) shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/70';
+  const volumeIcon = (
+    <VolumeIcon volume={volume} className="text-[calc(var(--np-toggle)*0.55)] text-white/90" />
+  );
+  return (
+    <div
+      style={toggleSizeStyle}
+      className="relative z-50 flex h-16 w-full shrink-0 items-center justify-between px-4"
+    >
+      {!isFullscreen && (
+        <div data-tauri-drag-region aria-hidden="true" className="absolute inset-0" />
+      )}
+      <GlassCapsule className="gap-[calc(var(--np-toggle)*0.05)] px-[calc(var(--np-toggle)*0.083)]">
+        <button onClick={onClose} aria-label="关闭正在播放" className={buttonClass}>
+          <SectionChevron className="h-[65%] rotate-90" />
+        </button>
+        <button
+          onClick={toggleFullscreen}
+          aria-label={isFullscreen ? '退出全屏' : '进入全屏'}
+          className={buttonClass}
+        >
+          {isFullscreen ? (
+            <FiMinimize2 className="size-[52%] rotate-90" />
+          ) : (
+            <FiMaximize2 className="size-[52%] rotate-90" />
+          )}
+        </button>
+      </GlassCapsule>
+      <GlassCapsule>
+        {/* 收起时宽度归零，滑块向右侧图标收拢；拖动期间暂停自动收起。 */}
+        <div
+          inert={!volumeOpen}
+          aria-hidden={!volumeOpen}
+          className={clsx(
+            'flex justify-end',
+            // 只在收起和过渡时裁剪；展开后放开，让滑块按下放大时能伸出轨道末端。
+            (!volumeOpen || volumeMorphing) && 'overflow-hidden',
+            volumeMorphing && 'transition-[width,opacity] duration-300 ease-out',
+            volumeOpen ? 'w-[calc(var(--np-toggle)*0.616+8rem)] opacity-100' : 'w-0 opacity-0',
+          )}
+          onTransitionEnd={endVolumeMorph}
+          onTransitionCancel={endVolumeMorph}
+          onPointerDown={() => window.clearTimeout(collapseTimerRef.current)}
+          onPointerUp={() => compactVolume && scheduleCollapse()}
+          onPointerCancel={() => compactVolume && scheduleCollapse()}
+        >
+          <div className="flex shrink-0 items-center pl-[calc(var(--np-toggle)*0.4)] pr-[calc(var(--np-toggle)*0.216)]">
+            <SettingsSlider
+              label="音量"
+              value={volume}
+              min={0}
+              max={100}
+              onChange={(value) => {
+                onVolumeChange(value);
+                if (compactVolume) scheduleCollapse();
+              }}
+              trackClassName="bg-white/25"
+              fillClassName="bg-white"
+            />
+          </div>
+        </div>
+        {/* 图标占满胶囊高度的圆：窄窗口收起时与右下角翻译按钮同形，悬停整圆提亮。 */}
+        {compactVolume ? (
+          <button
+            onClick={() => morphVolume(!volumeExpanded)}
+            aria-label="音量"
+            aria-expanded={volumeExpanded}
+            className={clsx(volumeIconClass, 'transition-colors hover:bg-white/10')}
+          >
+            {volumeIcon}
+          </button>
+        ) : (
+          <span className={volumeIconClass}>{volumeIcon}</span>
+        )}
+      </GlassCapsule>
     </div>
   );
 }

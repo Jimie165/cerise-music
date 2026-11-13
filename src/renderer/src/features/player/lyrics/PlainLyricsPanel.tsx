@@ -52,7 +52,9 @@ export default function PlainLyricsPanel({
   const maskImage =
     variant === 'narrow' && narrowControlsVisible
       ? 'linear-gradient(to bottom, rgba(0, 0, 0, var(--plain-lyrics-top-alpha, 1)), black 32px, black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
-      : 'linear-gradient(to bottom, rgba(0, 0, 0, var(--plain-lyrics-top-alpha, 1)), black 32px, black calc(100% - clamp(8rem, 20vh, 14rem)), rgba(0, 0, 0, 0.5) calc(100% - clamp(4rem, 10vh, 7rem)), transparent calc(100% - 1rem))';
+      : variant === 'side'
+        ? undefined
+        : 'linear-gradient(to bottom, rgba(0, 0, 0, var(--plain-lyrics-top-alpha, 1)), black 32px, black calc(100% - clamp(4rem, 10vh, 7rem)), rgba(0, 0, 0, 0.5) calc(100% - clamp(2rem, 5vh, 3.5rem)), transparent calc(100% - 1rem))';
 
   return (
     <div ref={containerRef} className="relative h-full w-full overflow-hidden">

@@ -27,19 +27,19 @@ export function NowPlayingNarrowHeader({
   });
 
   return (
-    <div className="flex items-center gap-[clamp(0.125rem,0.3vmin,0.25rem)] min-w-0">
+    <div className="flex items-center gap-[clamp(0.125rem,0.3vmin,0.25rem)] min-w-0 [--np-metadata-action-size:clamp(1.625rem,4.18vmin,2.475rem)]">
       <div className="flex flex-col min-w-0 flex-1">
         <OverflowMarquee
           resetToken={`narrow-title-${marqueeResetToken}-${metadata?.path || metadata?.title || 'empty'}`}
           behavior="auto-then-hover"
-          className="text-[clamp(0.85rem,3.8vw,1.1rem)] font-bold text-white leading-tight"
+          className="text-[clamp(1.0625rem,2.4vh,1.25rem)] font-bold text-white leading-tight"
         >
           <h1 className="whitespace-nowrap">{metadata?.title || '未播放音乐'}</h1>
         </OverflowMarquee>
         <OverflowMarquee
           resetToken={`narrow-meta-${marqueeResetToken}-${metadata?.path || metadata?.artist || 'empty'}`}
           behavior="auto-then-hover"
-          className="mt-1 text-[clamp(0.72rem,3vw,0.85rem)] font-medium leading-tight text-white opacity-45 mix-blend-plus-lighter"
+          className="mt-1 text-[clamp(0.875rem,2vh,1.0625rem)] font-medium leading-tight text-white opacity-45 mix-blend-plus-lighter"
           contentClassName="flex w-max items-center gap-1 whitespace-nowrap"
         >
           <span
@@ -100,7 +100,7 @@ export function NowPlayingNarrowHeader({
           aria-pressed={favorite}
           disabled={!metadata || (typeof metadata.id !== 'number' && !metadata.online)}
           className={clsx(
-            'w-[clamp(1.5rem,3.8vmin,2.25rem)] h-[clamp(1.5rem,3.8vmin,2.25rem)] shrink-0 rounded-full flex items-center justify-center text-white',
+            'size-[var(--np-metadata-action-size)] shrink-0 rounded-full flex items-center justify-center text-white',
             metadata && (typeof metadata.id === 'number' || Boolean(metadata.online))
               ? 'group/favorite cursor-pointer'
               : 'opacity-30 cursor-default',
@@ -108,7 +108,11 @@ export function NowPlayingNarrowHeader({
         >
           <NowPlayingStarIcon selected={favorite} />
         </button>
-        <PlayerMenuWrapper metadata={metadata} onClose={onClose} />
+        <PlayerMenuWrapper
+          metadata={metadata}
+          onClose={onClose}
+          sizeClassName="size-[var(--np-metadata-action-size)]"
+        />
       </div>
     </div>
   );

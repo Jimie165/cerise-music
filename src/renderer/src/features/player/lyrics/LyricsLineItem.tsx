@@ -141,11 +141,11 @@ function LyricsLineItem({
   // 背景和声：主行 70% 字号；暗层按 40% 控制，刷白只略微提亮。
   // 此处 text-white/30 仅作继承兜底（无词时被 inline color 覆盖）
   const mainTextClass = isBackground
-    ? 'text-[clamp(1.24rem,3.32vmin,2.3rem)] text-white/30'
-    : 'text-[clamp(1.76rem,4.73vmin,3.26rem)]';
+    ? 'text-[length:var(--np-background-lyric-font-size,clamp(1.24rem,3.32vmin,2.3rem))] text-white/30'
+    : 'text-[length:var(--np-lyric-font-size,clamp(1.76rem,4.73vmin,3.26rem))]';
   const translationTextClass = isBackground
-    ? 'text-[clamp(0.9rem,2.4vmin,1.62rem)]'
-    : 'text-[clamp(1.13rem,2.94vmin,2.02rem)]';
+    ? 'text-[length:var(--np-background-translation-font-size,clamp(0.9rem,2.4vmin,1.62rem))]'
+    : 'text-[length:var(--np-translation-font-size,clamp(1.13rem,2.94vmin,2.02rem))]';
   // 对唱左右分屏：存在对唱行时主行右缩进 15%，对唱行左缩进 15% 并右对齐
   const isDuetRow = line.is_duet === true;
   useEffect(() => {
@@ -361,8 +361,8 @@ function LyricsLineItem({
                     ? clsx(
                         'leading-normal',
                         isBackground
-                          ? 'text-[clamp(0.62rem,1.66vmin,1.15rem)]'
-                          : 'text-[clamp(0.88rem,2.365vmin,1.63rem)]',
+                          ? 'text-[length:var(--np-background-annotation-font-size,clamp(0.62rem,1.66vmin,1.15rem))]'
+                          : 'text-[length:var(--np-annotation-font-size,clamp(0.88rem,2.365vmin,1.63rem))]',
                       )
                     : clsx('leading-[1.34] mt-1', translationTextClass),
                   // 译文不单独高亮；和声仍需随主文字出现和退出，避免残留。
