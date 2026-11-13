@@ -63,7 +63,6 @@ function CurrentQueueRow({
   const closeCursor = useCallback(() => setCursorPosition(null), []);
   return (
     <section className="pb-4">
-      <h3 className="px-2 pt-3 pb-2 text-sm font-bold text-on-surface">当前播放</h3>
       <div
         className="group flex items-center gap-3 rounded-md p-2 hover:bg-on-surface/5"
         onContextMenu={(event) => {
@@ -231,6 +230,15 @@ export default function NowPlayingQueue({
   const queueSortableItems = useMemo(() => queueList.map(getQueueItemId), [queueList]);
   const nextFromSortableItems = useMemo(() => nextFromList.map(getQueueItemId), [nextFromList]);
   const allQueueEntries = useMemo(() => [...queueList, ...nextFromList], [queueList, nextFromList]);
+  const hasContextSection = nextFromList.length > 0 || Boolean(queueContext?.radio);
+  // 分区标题固定在列表上方：首个分区的标题不进入列表，滚过后续分区的标题后切换为它。
+  const sections = useMemo(() => {
+    const list: Array<'current' | 'user' | 'context'> = [];
+    if (isContent && currentSong) list.push('current');
+    if (queueList.length > 0) list.push('user');
+    if (hasContextSection) list.push('context');
+    return list;
+  }, [isContent, currentSong, queueList.length, hasContextSection]);
   const virtualItems = useMemo(() => {
     const items: Array<
       | { kind: 'user-header' }
@@ -240,24 +248,54 @@ export default function NowPlayingQueue({
       | { kind: 'current'; entry: QueueEntry }
     > = [];
 
-    if (isContent && currentSong) {
+    if (sections.includes('current') && currentSong) {
       items.push({
         kind: 'current',
         entry: { song: currentSong, originalIndex: currentSongIndex },
       });
     }
-    if (queueList.length > 0) {
-      items.push({ kind: 'user-header' });
+    if (sections.includes('user')) {
+      if (sections[0] !== 'user') items.push({ kind: 'user-header' });
       queueList.forEach((entry) => items.push({ kind: 'entry', entry }));
     }
-    if (nextFromList.length > 0 || queueContext?.radio) {
-      items.push({ kind: 'context-header', source: queueContext });
+    if (sections.includes('context')) {
+      if (sections[0] !== 'context') items.push({ kind: 'context-header', source: queueContext });
       nextFromList.forEach((entry) => items.push({ kind: 'entry', entry }));
     } else if (queueList.length === 0) {
       items.push({ kind: 'empty' });
     }
     return items;
-  }, [queueList, nextFromList, isContent, currentSong, currentSongIndex, queueContext]);
+  }, [sections, queueList, nextFromList, currentSong, currentSongIndex, queueContext]);
+
+  // 已完全滚出视口顶部的列表内分区标题数量，对应当前固定显示的分区。
+  const [passedHeaders, setPassedHeaders] = useState(0);
+  const headerIndices = useMemo(
+    () =>
+      virtualItems.flatMap((item, index) =>
+        item.kind === 'user-header' || item.kind === 'context-header' ? [index] : [],
+      ),
+    [virtualItems],
+  );
+  const updatePinnedHeader = useCallback(() => {
+    const viewport = scrollContainerRef.current;
+    if (!viewport) return;
+    const top = viewport.getBoundingClientRect().top;
+    const firstVisible = Array.from(viewport.querySelectorAll<HTMLElement>('[data-index]')).find(
+      (element) => element.getBoundingClientRect().bottom > top,
+    );
+    // 快速拖动滚动条时，虚拟列表要到下一次渲染才补上视口顶部的行：此时 DOM 中没有跨过顶边的行，
+    // 找到的要么不存在、要么是下方的旧行，据此判断会让标题来回跳，所以保留上一次的结果。
+    if (!firstVisible || firstVisible.getBoundingClientRect().top > top) return;
+    const firstIndex = Number(firstVisible.dataset.index);
+    setPassedHeaders(headerIndices.filter((index) => index < firstIndex).length);
+  }, [headerIndices]);
+  useLayoutEffect(updatePinnedHeader, [updatePinnedHeader]);
+  useEffect(() => {
+    if (!scrollParent) return;
+    scrollParent.addEventListener('scroll', updatePinnedHeader, { passive: true });
+    return () => scrollParent.removeEventListener('scroll', updatePinnedHeader);
+  }, [scrollParent, updatePinnedHeader]);
+  const pinnedSection = sections[Math.min(passedHeaders, sections.length - 1)];
 
   const allSortableItems = useMemo(
     () => [...queueSortableItems, ...nextFromSortableItems],
@@ -334,6 +372,130 @@ export default function NowPlayingQueue({
     };
   };
 
+  const renderUserHeader = useCallback(
+    () => (
+      <div
+        className={clsx(
+          'h-10 flex items-center justify-between',
+          isContent ? 'px-2' : 'px-[clamp(0.5rem,1.5vw,0.75rem)]',
+        )}
+      >
+        <span
+          className={clsx(
+            'font-bold',
+            isContent
+              ? 'text-sm text-on-surface'
+              : 'text-[clamp(0.75rem,1.5vw,0.875rem)] text-white',
+          )}
+        >
+          队列中的下一首歌
+        </span>
+        <button
+          onClick={() => {
+            clearUserQueue();
+            // 清空后列表变短，保留原滚动位置会停在后续歌曲中间。
+            scrollContainerRef.current?.scrollTo({ top: 0 });
+          }}
+          className={clsx(
+            'font-bold transition-colors',
+            isContent
+              ? 'text-xs text-on-surface-variant hover:text-primary'
+              : 'text-[clamp(0.625rem,1.2vw,0.75rem)] text-white/60 hover:text-white',
+          )}
+        >
+          清空队列
+        </button>
+      </div>
+    ),
+    [clearUserQueue, isContent],
+  );
+
+  const renderContextHeader = useCallback(
+    (source: QueueContext | null) => (
+      <div
+        className={clsx(
+          'flex items-center gap-1 font-bold',
+          isContent
+            ? 'h-10 px-2 text-sm text-on-surface'
+            : 'h-10 px-[clamp(0.5rem,1.5vw,0.75rem)] text-[clamp(0.75rem,1.5vw,0.875rem)] text-white',
+        )}
+      >
+        {source?.radio ? (
+          <>
+            <span className="min-w-0 flex-1 truncate" title={source.radio.error}>
+              {source.name}
+              {source.radio.disabled
+                ? ''
+                : source.radio.loading
+                  ? ' · 正在续歌…'
+                  : source.radio.error
+                    ? ' · 续歌失败'
+                    : ' · 电台播放中'}
+            </span>
+            {source.radio.error && (
+              <button
+                type="button"
+                onClick={retryRadioPlayback}
+                className="shrink-0 text-xs cursor-pointer"
+              >
+                重试
+              </button>
+            )}
+            <CustomTooltip text={source.radio.disabled ? '开启自动连播' : '关闭自动连播'}>
+              <button
+                type="button"
+                onClick={toggleRadioPlayback}
+                aria-label={source.radio.disabled ? '开启自动连播' : '关闭自动连播'}
+                aria-pressed={!source.radio.disabled}
+                className={clsx(
+                  'group/toggle flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[7px] p-1 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2',
+                  isContent
+                    ? '[&_svg]:opacity-100 hover:opacity-80'
+                    : 'text-white [&:hover_svg[data-selected=false]]:opacity-60',
+                  isContent && (source.radio.disabled ? 'text-on-surface-variant' : 'text-primary'),
+                )}
+              >
+                <QueueSourceLabel
+                  label={source.radio.disabled ? '开启自动连播' : '关闭自动连播'}
+                  blend={!isContent}
+                  className={clsx(
+                    'block',
+                    isContent ? 'size-full' : 'size-[clamp(1.25rem,2.5vw,1.5rem)]',
+                  )}
+                >
+                  <NowPlayingToggleIcon
+                    selected={!isContent && !source.radio.disabled}
+                    icon="autoplay"
+                  />
+                </QueueSourceLabel>
+              </button>
+            </CustomTooltip>
+          </>
+        ) : !onNavigate || !canNavigateFromQueueContext(source) ? (
+          <span>下一首</span>
+        ) : (
+          <>
+            <span className="shrink-0 whitespace-nowrap">下一首歌来自:</span>
+            <QueueSourceLabel
+              label={source?.name || '播放列表'}
+              blend={!isContent}
+              onClick={() => navigateFromQueueContext(source, onNavigate)}
+              className={clsx(
+                'min-w-0 truncate',
+                isContent
+                  ? 'text-on-surface'
+                  : 'text-white opacity-45 mix-blend-plus-lighter transition-opacity',
+                'cursor-pointer hover:underline',
+                isContent ? 'hover:text-primary' : 'hover:opacity-35 active:opacity-25',
+              )}
+            />
+          </>
+        )}
+      </div>
+    ),
+    [isContent, onNavigate],
+  );
+
   const renderVirtualItem = useCallback(
     (_: number, item: (typeof virtualItems)[number]) => {
       if (item.kind === 'current') {
@@ -347,120 +509,9 @@ export default function NowPlayingQueue({
         );
       }
 
-      if (item.kind === 'user-header') {
-        return (
-          <div className="h-10 px-[clamp(0.5rem,1.5vw,0.75rem)] flex items-center justify-between">
-            <span
-              className={clsx(
-                'font-bold',
-                isContent
-                  ? 'text-sm text-on-surface'
-                  : 'text-[clamp(0.75rem,1.5vw,0.875rem)] text-white',
-              )}
-            >
-              队列中的下一首歌
-            </span>
-            <button
-              onClick={clearUserQueue}
-              className={clsx(
-                'font-bold transition-colors',
-                isContent
-                  ? 'text-xs text-on-surface-variant hover:text-primary'
-                  : 'text-[clamp(0.625rem,1.2vw,0.75rem)] text-white/60 hover:text-white',
-              )}
-            >
-              清空队列
-            </button>
-          </div>
-        );
-      }
+      if (item.kind === 'user-header') return renderUserHeader();
 
-      if (item.kind === 'context-header') {
-        const source = item.source;
-        return (
-          <div
-            className={clsx(
-              'flex items-center gap-1 font-bold',
-              isContent
-                ? 'h-12 px-2 text-sm text-on-surface'
-                : 'h-8 px-[clamp(0.5rem,1.5vw,0.75rem)] text-[clamp(0.75rem,1.5vw,0.875rem)] text-white',
-            )}
-          >
-            {source?.radio ? (
-              <>
-                <span className="min-w-0 flex-1 truncate" title={source.radio.error}>
-                  {source.name}
-                  {source.radio.disabled
-                    ? ''
-                    : source.radio.loading
-                      ? ' · 正在续歌…'
-                      : source.radio.error
-                        ? ' · 续歌失败'
-                        : ' · 电台播放中'}
-                </span>
-                {source.radio.error && (
-                  <button
-                    type="button"
-                    onClick={retryRadioPlayback}
-                    className="shrink-0 text-xs cursor-pointer"
-                  >
-                    重试
-                  </button>
-                )}
-                <CustomTooltip text={source.radio.disabled ? '开启自动连播' : '关闭自动连播'}>
-                  <button
-                    type="button"
-                    onClick={toggleRadioPlayback}
-                    aria-label={source.radio.disabled ? '开启自动连播' : '关闭自动连播'}
-                    aria-pressed={!source.radio.disabled}
-                    className={clsx(
-                      'group/toggle flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[7px] p-1 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2',
-                      isContent
-                        ? '[&_svg]:opacity-100 hover:opacity-80'
-                        : 'text-white [&:hover_svg[data-selected=false]]:opacity-60',
-                      isContent &&
-                        (source.radio.disabled ? 'text-on-surface-variant' : 'text-primary'),
-                    )}
-                  >
-                    <QueueSourceLabel
-                      label={source.radio.disabled ? '开启自动连播' : '关闭自动连播'}
-                      blend={!isContent}
-                      className={clsx(
-                        'block',
-                        isContent ? 'size-full' : 'size-[clamp(1.25rem,2.5vw,1.5rem)]',
-                      )}
-                    >
-                      <NowPlayingToggleIcon
-                        selected={!isContent && !source.radio.disabled}
-                        icon="autoplay"
-                      />
-                    </QueueSourceLabel>
-                  </button>
-                </CustomTooltip>
-              </>
-            ) : !onNavigate || !canNavigateFromQueueContext(source) ? (
-              <span>下一首</span>
-            ) : (
-              <>
-                <span className="shrink-0 whitespace-nowrap">下一首歌来自:</span>
-                <QueueSourceLabel
-                  label={source?.name || '播放列表'}
-                  blend={!isContent}
-                  onClick={() => navigateFromQueueContext(source, onNavigate)}
-                  className={clsx(
-                    'min-w-0 flex-1 truncate',
-                    isContent
-                      ? 'text-on-surface'
-                      : 'text-white opacity-45 mix-blend-plus-lighter transition-opacity',
-                    'cursor-pointer hover:underline',
-                    isContent ? 'hover:text-primary' : 'hover:opacity-35 active:opacity-25',
-                  )}
-                />
-              </>
-            )}
-          </div>
-        );
-      }
+      if (item.kind === 'context-header') return renderContextHeader(item.source);
 
       if (item.kind === 'empty') {
         return (
@@ -488,7 +539,7 @@ export default function NowPlayingQueue({
         />
       );
     },
-    [clearUserQueue, handlePlay, handleRemove, onNavigate, isContent],
+    [handlePlay, handleRemove, onNavigate, isContent, renderUserHeader, renderContextHeader],
   );
 
   const activeDragEntry = useMemo(() => {
@@ -523,6 +574,7 @@ export default function NowPlayingQueue({
               return item.kind;
             }}
             itemContent={renderVirtualItem}
+            rangeChanged={updatePinnedHeader}
           />
         ) : (
           <div className="flex flex-col opacity-0" />
@@ -605,6 +657,17 @@ export default function NowPlayingQueue({
         )}
     </DndContext>
   );
+  const pinnedHeaderSlot = pinnedSection && (
+    <div className="shrink-0" data-queue-blend-frame={isContent ? undefined : ''}>
+      {pinnedSection === 'current' ? (
+        <h3 className="h-10 px-2 flex items-center text-sm font-bold text-on-surface">当前播放</h3>
+      ) : pinnedSection === 'user' ? (
+        renderUserHeader()
+      ) : (
+        renderContextHeader(queueContext)
+      )}
+    </div>
+  );
   return (
     <div
       data-history-root
@@ -643,85 +706,92 @@ export default function NowPlayingQueue({
 
       {/* Sortable List */}
       {isContent ? (
-        <ScrollArea viewportRef={scrollContainerRef} className="z-10">
-          <div className="pb-6">{queueContent}</div>
-        </ScrollArea>
+        <>
+          {pinnedHeaderSlot}
+          <ScrollArea viewportRef={scrollContainerRef} className="z-10">
+            <div className="pb-6">{queueContent}</div>
+          </ScrollArea>
+        </>
       ) : (
-        <div className="relative flex-1 min-h-0">
-          <div
-            ref={scrollContainerRef}
-            data-queue-viewport
-            data-queue-variant={variant}
-            data-controls-visible={narrowControlsVisible}
-            className={clsx(
-              'h-full min-h-0 overflow-y-auto overflow-x-hidden relative z-10 block',
-              variant === 'narrow'
-                ? 'scrollbar-hidden pr-3'
-                : 'immersive-scrollbar queue-immersive-scrollbar',
-              variant === 'narrow' ? (narrowControlsVisible ? 'pb-24' : 'pb-8') : 'pb-24',
-            )}
-            onWheel={
-              variant === 'narrow'
-                ? undefined
-                : (event) =>
-                    onUserScrollDirection?.(
-                      event.deltaY > 0 ? 'down' : 'up',
-                      Math.abs(event.deltaY),
-                    )
-            }
-            onScroll={(event) => {
-              const nextScrollTop = event.currentTarget.scrollTop;
-              const delta = nextScrollTop - lastScrollTopRef.current;
-              if (Math.abs(delta) > 2) {
-                onUserScrollDirection?.(delta > 0 ? 'down' : 'up', Math.abs(delta));
+        <>
+          {pinnedHeaderSlot}
+          <div className="relative flex-1 min-h-0">
+            <div
+              ref={scrollContainerRef}
+              data-queue-viewport
+              data-queue-blend-frame
+              data-queue-variant={variant}
+              data-controls-visible={narrowControlsVisible}
+              className={clsx(
+                'h-full min-h-0 overflow-y-auto overflow-x-hidden relative z-10 block',
+                variant === 'narrow'
+                  ? 'scrollbar-hidden pr-3'
+                  : 'immersive-scrollbar queue-immersive-scrollbar',
+                variant === 'narrow' ? (narrowControlsVisible ? 'pb-24' : 'pb-8') : 'pb-24',
+              )}
+              onWheel={
+                variant === 'narrow'
+                  ? undefined
+                  : (event) =>
+                      onUserScrollDirection?.(
+                        event.deltaY > 0 ? 'down' : 'up',
+                        Math.abs(event.deltaY),
+                      )
               }
-              lastScrollTopRef.current = nextScrollTop;
-            }}
-            style={{
-              overflowAnchor: 'none',
-              paddingBottom:
-                variant === 'side'
-                  ? 'var(--queue-mask-start, 96px)'
-                  : narrowControlsVisible
-                    ? 'var(--np-controls-fade)'
-                    : '2rem',
-              // 渐变遮罩不影响命中测试，裁掉完全透明的区域以阻止隐藏行交互。
-              clipPath:
-                variant === 'narrow'
-                  ? narrowControlsVisible
-                    ? 'inset(0 0 min(var(--np-controls-clip), 100%) 0)'
-                    : 'inset(0)'
-                  : 'inset(0 0 clamp(0px, var(--queue-mask-end, 32px), 100%) 0)',
-              maskImage:
-                variant === 'narrow'
-                  ? narrowControlsVisible
-                    ? 'linear-gradient(to bottom, black 0%, black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
-                    : 'linear-gradient(to bottom, black 0%, black calc(100% - 1.5rem), transparent 100%)'
-                  : 'linear-gradient(to bottom, black calc(100% - var(--queue-mask-start, 96px)), transparent calc(100% - var(--queue-mask-end, 32px)))',
-              WebkitMaskImage:
-                variant === 'narrow'
-                  ? narrowControlsVisible
-                    ? 'linear-gradient(to bottom, black 0%, black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
-                    : 'linear-gradient(to bottom, black 0%, black calc(100% - 1.5rem), transparent 100%)'
-                  : 'linear-gradient(to bottom, black calc(100% - var(--queue-mask-start, 96px)), transparent calc(100% - var(--queue-mask-end, 32px)))',
-              transition: 'mask-image 0.3s ease-out, -webkit-mask-image 0.3s ease-out',
-            }}
-          >
-            {queueContent}
-          </div>
-          {variant === 'narrow' && (
-            <OverlayScrollbar
-              viewportRef={scrollContainerRef}
-              onUserScroll={(delta) =>
-                onUserScrollDirection?.(delta > 0 ? 'down' : 'up', Math.abs(delta))
-              }
-              style={{
-                bottom: narrowControlsVisible ? 'var(--np-controls-fade)' : '1.5rem',
-                transition: 'bottom 300ms ease-out, opacity 250ms ease',
+              onScroll={(event) => {
+                const nextScrollTop = event.currentTarget.scrollTop;
+                const delta = nextScrollTop - lastScrollTopRef.current;
+                if (Math.abs(delta) > 2) {
+                  onUserScrollDirection?.(delta > 0 ? 'down' : 'up', Math.abs(delta));
+                }
+                lastScrollTopRef.current = nextScrollTop;
               }}
-            />
-          )}
-        </div>
+              style={{
+                overflowAnchor: 'none',
+                paddingBottom:
+                  variant === 'side'
+                    ? 'var(--queue-mask-start, 96px)'
+                    : narrowControlsVisible
+                      ? 'var(--np-controls-fade)'
+                      : '2rem',
+                // 渐变遮罩不影响命中测试，裁掉完全透明的区域以阻止隐藏行交互。
+                clipPath:
+                  variant === 'narrow'
+                    ? narrowControlsVisible
+                      ? 'inset(0 0 min(var(--np-controls-clip), 100%) 0)'
+                      : 'inset(0)'
+                    : 'inset(0 0 clamp(0px, var(--queue-mask-end, 32px), 100%) 0)',
+                maskImage:
+                  variant === 'narrow'
+                    ? narrowControlsVisible
+                      ? 'linear-gradient(to bottom, black 0%, black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
+                      : 'linear-gradient(to bottom, black 0%, black calc(100% - 1.5rem), transparent 100%)'
+                    : 'linear-gradient(to bottom, black calc(100% - var(--queue-mask-start, 96px)), transparent calc(100% - var(--queue-mask-end, 32px)))',
+                WebkitMaskImage:
+                  variant === 'narrow'
+                    ? narrowControlsVisible
+                      ? 'linear-gradient(to bottom, black 0%, black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
+                      : 'linear-gradient(to bottom, black 0%, black calc(100% - 1.5rem), transparent 100%)'
+                    : 'linear-gradient(to bottom, black calc(100% - var(--queue-mask-start, 96px)), transparent calc(100% - var(--queue-mask-end, 32px)))',
+                transition: 'mask-image 0.3s ease-out, -webkit-mask-image 0.3s ease-out',
+              }}
+            >
+              {queueContent}
+            </div>
+            {variant === 'narrow' && (
+              <OverlayScrollbar
+                viewportRef={scrollContainerRef}
+                onUserScroll={(delta) =>
+                  onUserScrollDirection?.(delta > 0 ? 'down' : 'up', Math.abs(delta))
+                }
+                style={{
+                  bottom: narrowControlsVisible ? 'var(--np-controls-fade)' : '1.5rem',
+                  transition: 'bottom 300ms ease-out, opacity 250ms ease',
+                }}
+              />
+            )}
+          </div>
+        </>
       )}
     </div>
   );

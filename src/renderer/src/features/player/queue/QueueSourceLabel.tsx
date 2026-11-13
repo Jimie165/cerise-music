@@ -21,7 +21,8 @@ export default function QueueSourceLabel({
   useLayoutEffect(() => {
     const source = sourceRef.current;
     const root = source?.closest<HTMLElement>('[data-now-playing-root]');
-    const viewport = source?.closest<HTMLElement>('[data-queue-viewport]');
+    // 混合层按所在的裁剪框（列表视口或固定的分区标题）定位并复制其遮罩。
+    const viewport = source?.closest<HTMLElement>('[data-queue-blend-frame]');
     if (!blend || !source || !root || !viewport) return;
     const layer = document.createElement('div');
     const text = document.createElement('span');
