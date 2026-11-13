@@ -54,19 +54,20 @@ export default function NowPlayingControlsSection({
       className="flex flex-col gap-2 shrink-0 transition-[width] duration-0 ease-linear"
       style={{ width: '100%' }}
     >
+      {/* 与播放按钮共用尺寸基准，歌名比艺人行大一号，并设下限保证小窗口下可读、可点。 */}
       <div className="flex items-center justify-between px-0.5 mt-2">
         <div className="flex flex-col min-w-0 flex-1 pr-[clamp(0.125rem,0.3vmin,0.25rem)]">
           <OverflowMarquee
             resetToken={`title-${marqueeResetToken}-${metadata?.path || metadata?.title || 'empty'}`}
             behavior="auto-then-hover"
-            className="text-[clamp(0.875rem,2.8vmin,1.75rem)] font-bold text-white leading-tight"
+            className="text-[length:max(0.875rem,calc(var(--np-control-base)*0.063))] font-bold text-white leading-tight"
           >
             <h1 className="whitespace-nowrap">{metadata?.title || '未播放音乐'}</h1>
           </OverflowMarquee>
           <OverflowMarquee
             resetToken={`meta-${marqueeResetToken}-${metadata?.path || metadata?.artist || 'empty'}`}
             behavior="auto-then-hover"
-            className="mt-1 text-[clamp(0.75rem,2vmin,1.25rem)] font-medium leading-tight text-white opacity-45 mix-blend-plus-lighter"
+            className="mt-1 text-[length:max(0.75rem,calc(var(--np-control-base)*0.0525))] font-medium leading-tight text-white opacity-45 mix-blend-plus-lighter"
             contentClassName="flex w-max items-center gap-1 whitespace-nowrap"
           >
             <span
@@ -126,7 +127,7 @@ export default function NowPlayingControlsSection({
             aria-pressed={favorite}
             disabled={!metadata || (typeof metadata.id !== 'number' && !metadata.online)}
             className={clsx(
-              'w-[clamp(1.5rem,3.8vmin,2.25rem)] h-[clamp(1.5rem,3.8vmin,2.25rem)] shrink-0 rounded-full flex items-center justify-center text-white',
+              'size-[max(1.5rem,calc(var(--np-control-base)*0.079))] shrink-0 rounded-full flex items-center justify-center text-white',
               metadata && (typeof metadata.id === 'number' || Boolean(metadata.online))
                 ? 'group/favorite cursor-pointer'
                 : 'opacity-30 cursor-default',
@@ -135,7 +136,11 @@ export default function NowPlayingControlsSection({
             <NowPlayingStarIcon selected={favorite} />
           </button>
 
-          <PlayerMenuWrapper metadata={metadata} onClose={onClose} />
+          <PlayerMenuWrapper
+            metadata={metadata}
+            onClose={onClose}
+            sizeClassName="size-[max(1.5rem,calc(var(--np-control-base)*0.079))]"
+          />
         </div>
       </div>
 
@@ -197,7 +202,7 @@ export default function NowPlayingControlsSection({
         </button>
       </div>
 
-      {/* 音量图标边长约为切歌图标宽度的 0.56 倍，与 Apple Music 一致。 */}
+      {/* 音量图标边长约为切歌图标宽度的 0.56 倍。 */}
       <div data-player-volume className="flex items-center gap-3 mt-6 px-1 mix-blend-plus-lighter">
         <VolumeIcon
           volume={localVolume}

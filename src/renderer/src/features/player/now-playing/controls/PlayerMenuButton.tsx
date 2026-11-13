@@ -8,9 +8,11 @@ import { useDialogStore } from '@/store/useDialogStore';
 export function PlayerMenuButton({
   metadata,
   onClose,
+  sizeClassName = 'w-[clamp(1.5rem,3.8vmin,2.25rem)] h-[clamp(1.5rem,3.8vmin,2.25rem)]',
 }: {
   metadata: SongMetadata;
   onClose: () => void;
+  sizeClassName?: string;
 }) {
   const openEditSong = useDialogStore((state) => state.openEditSong);
   const ops = useSongOperations({
@@ -31,7 +33,7 @@ export function PlayerMenuButton({
     <MusicContextMenu
       groups={filteredGroups}
       variant="clean"
-      buttonClassName="group/player-menu w-[clamp(1.5rem,3.8vmin,2.25rem)] h-[clamp(1.5rem,3.8vmin,2.25rem)] shrink-0 rounded-full flex items-center justify-center hover:opacity-100!"
+      buttonClassName={`group/player-menu ${sizeClassName} shrink-0 rounded-full flex items-center justify-center hover:opacity-100!`}
     >
       <svg
         viewBox="0 0 36 36"
@@ -53,10 +55,12 @@ export function PlayerMenuButton({
 export function PlayerMenuWrapper({
   metadata,
   onClose,
+  sizeClassName,
 }: {
   metadata: SongMetadata | null;
   onClose: () => void;
+  sizeClassName?: string;
 }) {
   if (!metadata) return null;
-  return <PlayerMenuButton metadata={metadata} onClose={onClose} />;
+  return <PlayerMenuButton metadata={metadata} onClose={onClose} sizeClassName={sizeClassName} />;
 }
