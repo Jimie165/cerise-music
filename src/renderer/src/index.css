@@ -1072,13 +1072,13 @@ body {
 
 .cover-card-button {
   opacity: var(--cover-reveal);
-  @apply relative isolate flex size-7 shrink-0 items-center justify-center rounded-full border-0 bg-[#787880]/60 text-white transition-[background-color,scale] duration-150 hover:bg-[#8e8e95]/70 hover:scale-105 active:scale-95;
+  @apply relative isolate flex size-7 shrink-0 items-center justify-center rounded-full border-0 p-px bg-clip-content bg-[#787880]/60 text-white transition-[background-color,scale] duration-150 hover:bg-[#8e8e95]/70 hover:scale-105 active:scale-95;
 }
 
 .cover-card-button::before {
   content: '';
   position: absolute;
-  inset: 0.5px;
+  inset: 0;
   z-index: -1;
   border-radius: inherit;
   pointer-events: none;
