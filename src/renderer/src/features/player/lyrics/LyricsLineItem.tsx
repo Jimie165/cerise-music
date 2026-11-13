@@ -1,9 +1,12 @@
 import clsx from 'clsx';
-import { memo, useEffect, useRef, type CSSProperties, type RefObject } from 'react';
+import { memo, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { LyricsLine } from '@/types';
 import KaraokeText from '@/features/player/lyrics/KaraokeText';
+import StaticKaraokeText from '@/features/player/lyrics/StaticKaraokeText';
 import LyricsAnnotation from '@/features/player/lyrics/LyricsAnnotation';
 import { useThemeStore } from '@/store/useThemeStore';
+
+const performanceLyricsFadeDurationMs = 450;
 
 interface LyricsLineItemProps {
   line: LyricsLine;
@@ -78,18 +81,33 @@ function LyricsLineItem({
   const rowRef = useRef<HTMLButtonElement | null>(null);
   const interactionRef = useRef<HTMLDivElement | null>(null);
   const pressAnimationRef = useRef<Animation | null>(null);
+  const [retainKaraoke, setRetainKaraoke] = useState(isKaraokeActive);
+  if (!animatedMotion && isKaraokeActive && line.words.length > 0 && !retainKaraoke) {
+    setRetainKaraoke(true);
+  }
+  useEffect(() => {
+    if (animatedMotion || isKaraokeActive || !retainKaraoke) return;
+    const timer = window.setTimeout(() => setRetainKaraoke(false), performanceLyricsFadeDurationMs);
+    return () => window.clearTimeout(timer);
+  }, [animatedMotion, isKaraokeActive, retainKaraoke]);
   useEffect(() => () => pressAnimationRef.current?.cancel(), []);
   const currentMs = currentTime * 1000;
-  const rowOpacity = isActive
-    ? 1
-    : isUserScrolling || pausedScroll
+  const restingTextAlpha = lyricLineBlendEnabled ? 0.3 : 0.4;
+  const inactiveOpacity =
+    isUserScrolling || pausedScroll
       ? lyricLineBlendEnabled
         ? 0.28
         : 0.35
-      : Math.max(0.05, 0.28 * 0.6 ** (Math.max(0, distanceFromActive - 1) + (isPast ? 1 : 0)));
+      : Math.max(0.05, 0.17 * 0.77 ** (Math.max(0, distanceFromActive - 1) + (isPast ? 1 : 0)));
+  // 抵消静态文字的基础透明度，避免未激活行重复减淡。
+  const rowOpacity = isActive
+    ? 1
+    : inactiveOpacity /
+      (!animatedMotion && !isBackground && line.words.length > 0 ? restingTextAlpha : 1);
   const canSeek = line.start_time_ms !== null;
   const karaokeWords = line.words ?? [];
-  const shouldRenderKaraoke = karaokeWords.length > 0 && (animatedMotion || isKaraokeActive);
+  const shouldRenderKaraoke =
+    karaokeWords.length > 0 && (animatedMotion || isKaraokeActive || retainKaraoke);
   // 背景和声只在主句激活时显示，未激活完全不可见。
   // 行保持完整高度（内容常驻），由面板的 visualShifts 在未激活时上移后续行补偿，
   // 与间奏三点同一机制：出现时撑开距离 + 淡入，消失时淡出 + 后续行顶上来。
@@ -195,9 +213,9 @@ function LyricsLineItem({
               opacity: rowOpacity,
               transform: 'scale(' + targetScale + ')',
               transformOrigin: rowTransformOrigin,
-              // 切换逐字树时同步文字亮度，交互背景不参与距离减淡。
+              // 保留退出中的逐字树，行透明度过渡结束后再切换为普通文本。
               transition:
-                (karaokeWords.length > 0 ? '' : 'opacity 300ms, ') +
+                `opacity ${performanceLyricsFadeDurationMs}ms, ` +
                 'transform ' +
                 interludeShiftDurationMs +
                 'ms cubic-bezier(0.25, 1, 0.5, 1)',
@@ -226,7 +244,7 @@ function LyricsLineItem({
         )}
         style={{
           ...(!shouldRenderKaraoke ? { transitionDelay: `${motionDelay}s` } : {}),
-          ...(!shouldRenderKaraoke && karaokeWords.length > 0
+          ...(!animatedMotion && karaokeWords.length > 0
             ? ({
                 whiteSpace: 'pre-wrap',
                 fontKerning: 'none',
@@ -234,10 +252,61 @@ function LyricsLineItem({
               } as const)
             : {}),
           // 没有逐字时间的和声保留纯文本透明度。
-          color: isBackground && !shouldRenderKaraoke ? 'rgba(255,255,255,0.3)' : undefined,
+          color:
+            isBackground && (!shouldRenderKaraoke || !animatedMotion)
+              ? 'rgba(255,255,255,0.3)'
+              : undefined,
         }}
       >
-        {shouldRenderKaraoke ? (
+        {!animatedMotion && karaokeWords.length > 0 ? (
+          <>
+            <span
+              style={{
+                display: 'block',
+                // 与逐字层未唱部分同亮度，层切换不改变基础亮度。
+                color: isBackground
+                  ? 'rgba(255,255,255,0.3)'
+                  : `rgba(255,255,255,${restingTextAlpha})`,
+                opacity: isKaraokeActive ? 0 : 1,
+                // 激活时立即交给逐字层，避免白色底文盖住尚未唱到的字符。
+                transition: isKaraokeActive
+                  ? 'none'
+                  : `opacity ${performanceLyricsFadeDurationMs}ms`,
+              }}
+            >
+              <StaticKaraokeText words={karaokeWords} />
+            </span>
+            {shouldRenderKaraoke && (
+              <span
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  opacity: isKaraokeActive ? 1 : 0,
+                  transition: isKaraokeActive
+                    ? 'none'
+                    : `opacity ${performanceLyricsFadeDurationMs}ms`,
+                }}
+              >
+                <KaraokeText
+                  words={karaokeWords}
+                  lineEndMs={lineEndMs}
+                  nextLineStartMs={nextLineStartMs}
+                  enableTightHandoffTailCompression={enableTightHandoffTailCompression}
+                  currentMs={currentMs}
+                  preciseMsRef={preciseMsRef}
+                  isPlaying={isPlaying}
+                  playbackSyncKey={playbackSyncKey}
+                  isActive={isKaraokeActive}
+                  isFocused={isActive}
+                  isSeekExiting={isSeekExiting}
+                  glowDisabled={isBackground}
+                  fillAlpha={isBackground ? 0.3 : 1}
+                />
+              </span>
+            )}
+          </>
+        ) : shouldRenderKaraoke ? (
           <KaraokeText
             words={karaokeWords}
             lineEndMs={lineEndMs}
