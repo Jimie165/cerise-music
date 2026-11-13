@@ -6,6 +6,7 @@ export interface RadioSession {
   provider: MusicProvider;
   accountId: string;
   stationId: string;
+  disabled?: boolean;
   loading?: boolean;
   error?: string;
   retryAfter?: number;

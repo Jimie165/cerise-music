@@ -442,7 +442,11 @@ async function handlePlaybackEnded() {
       usePlayerStore.getState().playbackSessionId === endedSessionId;
     try {
       const queue = useLibraryStore.getState();
-      if (queue.queueContext?.radio && queue.currentSongIndex >= queue.playlist.length - 1) {
+      if (
+        queue.queueContext?.radio &&
+        !queue.queueContext.radio.disabled &&
+        queue.currentSongIndex >= queue.playlist.length - 1
+      ) {
         const radioId = queue.queueContext.radio.sessionId;
         const wasPlaying = usePlayerStore.getState().isPlaying;
         await waitForRadioRefill(radioId);

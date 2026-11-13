@@ -30,6 +30,22 @@ export function retryRadioPlayback() {
     .setQueueContext({ ...context, radio: { ...context.radio, error: undefined, retryAfter: 0 } });
 }
 
+export function toggleRadioPlayback() {
+  const context = useLibraryStore.getState().queueContext;
+  if (!context?.radio) return;
+  useLibraryStore.getState().setQueueContext({
+    ...context,
+    radio: {
+      ...context.radio,
+      sessionId: crypto.randomUUID(),
+      disabled: !context.radio.disabled,
+      loading: false,
+      error: undefined,
+      retryAfter: 0,
+    },
+  });
+}
+
 /** One application-wide worker, so radio keeps going after leaving the home page. */
 export function startRadioRuntime() {
   let disposed = false;
@@ -53,6 +69,7 @@ export function startRadioRuntime() {
       stopRadioPlayback();
       return;
     }
+    if (radio.disabled) return;
     if (pending) return;
     if (
       queue.playlist.slice(queue.currentSongIndex + 1).filter((song) => !song.is_queue_item)

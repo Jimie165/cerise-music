@@ -1,9 +1,10 @@
 import MoreIcon from '@/components/common/MoreIcon';
+import CustomTooltip from '@/components/common/CustomTooltip';
 import type { SongMetadata } from '@/types';
 import type { QueueContext } from '@/utils/historyContext';
 import {
   retryRadioPlayback,
-  stopRadioPlayback,
+  toggleRadioPlayback,
 } from '@/features/online-music/radioPlaybackRuntime';
 import QueueSourceLabel from '@/features/player/queue/QueueSourceLabel';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -32,6 +33,7 @@ import {
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { IoClose } from 'react-icons/io5';
+import NowPlayingToggleIcon from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import CoverImage from '@/components/common/CoverImage';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import ScrollArea from '@/components/common/ScrollArea';
@@ -381,18 +383,20 @@ export default function NowPlayingQueue({
               'flex items-center gap-1 font-bold',
               isContent
                 ? 'h-12 px-2 text-sm text-on-surface'
-                : 'h-10 px-[clamp(0.5rem,1.5vw,0.75rem)] text-[clamp(0.75rem,1.5vw,0.875rem)] text-white',
+                : 'h-8 px-[clamp(0.5rem,1.5vw,0.75rem)] text-[clamp(0.75rem,1.5vw,0.875rem)] text-white',
             )}
           >
             {source?.radio ? (
               <>
                 <span className="min-w-0 flex-1 truncate" title={source.radio.error}>
                   {source.name}
-                  {source.radio.loading
-                    ? ' · 正在续歌…'
-                    : source.radio.error
-                      ? ' · 续歌失败'
-                      : ' · 电台播放中'}
+                  {source.radio.disabled
+                    ? ''
+                    : source.radio.loading
+                      ? ' · 正在续歌…'
+                      : source.radio.error
+                        ? ' · 续歌失败'
+                        : ' · 电台播放中'}
                 </span>
                 {source.radio.error && (
                   <button
@@ -403,13 +407,36 @@ export default function NowPlayingQueue({
                     重试
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={stopRadioPlayback}
-                  className="shrink-0 text-xs cursor-pointer"
-                >
-                  停止电台
-                </button>
+                <CustomTooltip text={source.radio.disabled ? '开启自动连播' : '关闭自动连播'}>
+                  <button
+                    type="button"
+                    onClick={toggleRadioPlayback}
+                    aria-label={source.radio.disabled ? '开启自动连播' : '关闭自动连播'}
+                    aria-pressed={!source.radio.disabled}
+                    className={clsx(
+                      'group/toggle flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[7px] p-1 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2',
+                      isContent
+                        ? '[&_svg]:opacity-100 hover:opacity-80'
+                        : 'text-white [&:hover_svg[data-selected=false]]:opacity-60',
+                      isContent &&
+                        (source.radio.disabled ? 'text-on-surface-variant' : 'text-primary'),
+                    )}
+                  >
+                    <QueueSourceLabel
+                      label={source.radio.disabled ? '开启自动连播' : '关闭自动连播'}
+                      blend={!isContent}
+                      className={clsx(
+                        'block',
+                        isContent ? 'size-full' : 'size-[clamp(1.25rem,2.5vw,1.5rem)]',
+                      )}
+                    >
+                      <NowPlayingToggleIcon
+                        selected={!isContent && !source.radio.disabled}
+                        icon="autoplay"
+                      />
+                    </QueueSourceLabel>
+                  </button>
+                </CustomTooltip>
               </>
             ) : !onNavigate || !canNavigateFromQueueContext(source) ? (
               <span>下一首</span>
@@ -590,9 +617,7 @@ export default function NowPlayingQueue({
       <div
         className={clsx(
           'w-full z-50 shrink-0 flex items-center justify-between',
-          isContent
-            ? 'h-14 px-2'
-            : 'h-[clamp(2.5rem,4.5vw,3.5rem)] px-[clamp(0.5rem,1.5vw,0.75rem)]',
+          isContent ? 'h-14 px-2' : 'h-[clamp(1.75rem,3vw,2rem)] px-[clamp(0.5rem,1.5vw,0.75rem)]',
         )}
       >
         <span

@@ -1,11 +1,12 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { cancelFrame, frame } from 'framer-motion';
 
 interface QueueSourceLabelProps {
   label: string;
   className: string;
   blend: boolean;
-  onClick: () => void;
+  onClick?: () => void;
+  children?: ReactNode;
 }
 
 export default function QueueSourceLabel({
@@ -13,6 +14,7 @@ export default function QueueSourceLabel({
   className,
   blend,
   onClick,
+  children,
 }: QueueSourceLabelProps) {
   const sourceRef = useRef<HTMLSpanElement>(null);
 
@@ -41,7 +43,19 @@ export default function QueueSourceLabel({
       overflow: 'hidden',
       textOverflow: 'ellipsis',
     });
-    text.textContent = label;
+    const artwork = source.querySelector('svg');
+    const artworkCopy = artwork?.cloneNode(true) as SVGElement | undefined;
+    if (artworkCopy) {
+      // Keep SVG mask references unique when mirroring the icon outside the masked queue.
+      for (const element of artworkCopy.querySelectorAll('[id]')) {
+        const id = element.id;
+        const copyId = `${id}-blend`;
+        element.id = copyId;
+        for (const masked of artworkCopy.querySelectorAll(`[mask="url(#${id})"]`))
+          masked.setAttribute('mask', `url(#${copyId})`);
+      }
+      text.append(artworkCopy);
+    } else text.textContent = label;
     layer.append(text);
     root.append(layer);
     const originalColor = source.style.color;
@@ -103,6 +117,7 @@ export default function QueueSourceLabel({
         textDecorationThickness: sourceStyle.textDecorationThickness,
         textUnderlineOffset: sourceStyle.textUnderlineOffset,
       });
+      if (artwork && artworkCopy) artworkCopy.style.opacity = getComputedStyle(artwork).opacity;
     };
     // 在 framer-motion 写入本帧样式之后再同步，否则面板动画时混合层会落后一帧而显得弹跳。
     const tick = () => {
@@ -147,11 +162,11 @@ export default function QueueSourceLabel({
       layer.remove();
       source.style.color = originalColor;
     };
-  }, [blend, label]);
+  }, [blend, label, children]);
 
   return (
     <span role="presentation" ref={sourceRef} className={className} onClick={onClick}>
-      {label}
+      {children ?? label}
     </span>
   );
 }

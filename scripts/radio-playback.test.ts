@@ -15,6 +15,7 @@ await test(
       stationId: string;
       loading?: boolean;
       error?: string;
+      disabled?: boolean;
     }
     interface Context {
       type: string;
@@ -120,16 +121,21 @@ await test(
         return next(specifier, context);
       },
     });
-    const { startRadioRuntime, stopRadioPlayback, retryRadioPlayback, waitForRadioRefill } =
-      (await import(
-        pathToFileURL(resolve('src/renderer/src/features/online-music/radioPlaybackRuntime.ts'))
-          .href
-      )) as {
-        startRadioRuntime: () => () => void;
-        stopRadioPlayback: () => void;
-        retryRadioPlayback: () => void;
-        waitForRadioRefill: (id: string) => Promise<void>;
-      };
+    const {
+      startRadioRuntime,
+      stopRadioPlayback,
+      toggleRadioPlayback,
+      retryRadioPlayback,
+      waitForRadioRefill,
+    } = (await import(
+      pathToFileURL(resolve('src/renderer/src/features/online-music/radioPlaybackRuntime.ts')).href
+    )) as {
+      startRadioRuntime: () => () => void;
+      stopRadioPlayback: () => void;
+      toggleRadioPlayback: () => void;
+      retryRadioPlayback: () => void;
+      waitForRadioRefill: (id: string) => Promise<void>;
+    };
     const { startRadioPlayback } = (await import(
       pathToFileURL(resolve('src/renderer/src/features/online-music/startRadioPlayback.ts')).href
     )) as {
@@ -191,9 +197,20 @@ await test(
     update({ currentSongIndex: state.playlist.length - 2 });
     await settle();
     assert.equal(refills.length, 5);
+    toggleRadioPlayback();
+    assert.equal(state.queueContext?.radio?.disabled, true);
+    const disabledLength = state.playlist.length;
+    refills[4]!.resolve(songs(91, 30));
+    await settle();
+    assert.equal(state.playlist.length, disabledLength);
+    assert.equal(refills.length, 5);
+    toggleRadioPlayback();
+    await settle();
+    assert.equal(state.queueContext?.radio?.disabled, false);
+    assert.equal(refills.length, 6);
     stopRadioPlayback();
     const length = state.playlist.length;
-    refills[4]!.resolve(songs(91, 30));
+    refills[5]!.resolve(songs(91, 30));
     await settle();
     assert.equal(state.queueContext?.radio, undefined);
     assert.equal(state.playlist.length, length);
@@ -212,7 +229,7 @@ await test(
       originalPlaylist: [{ path: 'other.flac' }],
       queueContext: { type: 'playlist_detail', name: 'Other' },
     });
-    refills[5]!.resolve(songs(101, 30));
+    refills[6]!.resolve(songs(101, 30));
     await settle();
     assert.deepEqual(state.playlist, [{ path: 'other.flac' }]);
     update({

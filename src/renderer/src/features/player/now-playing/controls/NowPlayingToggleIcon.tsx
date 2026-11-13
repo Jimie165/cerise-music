@@ -113,7 +113,7 @@ export function NowPlayingPanelGlyph({
 
 interface NowPlayingToggleIconProps {
   selected: boolean;
-  icon: keyof typeof icons;
+  icon: keyof typeof icons | 'autoplay';
   repeatOne?: boolean;
 }
 
@@ -122,8 +122,41 @@ export default function NowPlayingToggleIcon({
   icon,
   repeatOne = false,
 }: NowPlayingToggleIconProps) {
-  const artwork = icons[icon];
   const maskId = useId();
+
+  if (icon === 'autoplay') {
+    const glyph = (
+      <path
+        d="M16 16C12.5 11.5 11 11 9 11a5 5 0 0 0 0 10c2 0 3.5-.5 7-5s5-5 7-5a5 5 0 0 1 0 10c-2 0-3.5-.5-7-5Z"
+        fill="none"
+        strokeWidth="2.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    );
+    return (
+      <svg
+        data-selected={selected}
+        viewBox="0 0 32 32"
+        className="block size-full shrink-0 opacity-45 transition-opacity"
+        aria-hidden="true"
+      >
+        <defs>
+          <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
+            <rect width="32" height="32" rx="7" fill="white" />
+            <g stroke="black">{glyph}</g>
+          </mask>
+        </defs>
+        {selected ? (
+          <rect width="32" height="32" rx="7" fill="currentColor" mask={`url(#${maskId})`} />
+        ) : (
+          <g stroke="currentColor">{glyph}</g>
+        )}
+      </svg>
+    );
+  }
+
+  const artwork = icons[icon];
 
   // 面板按钮：选中时为半透明实心圆并镂空图标，切换时淡入缩放。
   if ('glyphScale' in artwork) {
