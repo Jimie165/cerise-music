@@ -9,6 +9,7 @@ import { audioService } from '@/services/audioService';
 import type { RecentItem, SongMetadata } from '@/types';
 import { onlineTrackItem } from '@/features/online-music/onlineMusicService';
 import type { QueueContext } from '@/utils/historyContext';
+import { waitForRadioRefill } from '@/features/online-music/radioPlaybackRuntime';
 import type { PlaybackTrigger } from '@shared/local-api';
 import {
   applyQueueItemPlayback,
@@ -440,6 +441,18 @@ async function handlePlaybackEnded() {
       isActiveTransition(transitionId) &&
       usePlayerStore.getState().playbackSessionId === endedSessionId;
     try {
+      const queue = useLibraryStore.getState();
+      if (queue.queueContext?.radio && queue.currentSongIndex >= queue.playlist.length - 1) {
+        const radioId = queue.queueContext.radio.sessionId;
+        const wasPlaying = usePlayerStore.getState().isPlaying;
+        await waitForRadioRefill(radioId);
+        if (
+          !isEndedSession() ||
+          useLibraryStore.getState().queueContext?.radio?.sessionId !== radioId ||
+          (wasPlaying && !usePlayerStore.getState().isPlaying)
+        )
+          return;
+      }
       const { playlist, currentSongIndex, getNextIndex } = useLibraryStore.getState();
       const { repeatMode, metadata } = usePlayerStore.getState();
       if (playlist.length === 0 || currentSongIndex < 0 || currentSongIndex >= playlist.length) {

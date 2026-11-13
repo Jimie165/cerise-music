@@ -35,6 +35,7 @@ import type {
 import '@/features/search/SearchResults.css';
 import '@/features/online-music/OnlineRecommendations.css';
 import type { QueueContext } from '@/utils/historyContext';
+import { createRadioPlaybackController } from '@/features/online-music/startRadioPlayback';
 import { sortAlbumSongs } from '@/utils/songSort';
 import RefreshIcon from '@/components/common/RefreshIcon';
 
@@ -278,6 +279,13 @@ export default function OnlineRecommendations({
   const home = useRecommendation(`${scope}/home`, fetchHome, revision);
   const artists = useRecommendation(`${scope}/artists`, fetchArtists, revision);
   const [tuning, setTuning] = useState('');
+  const [radio] = useState(createRadioPlaybackController);
+  useEffect(
+    () => () => {
+      radio.cancel();
+    },
+    [scope, radio],
+  );
   /** Plays tracks that are fetched on demand, such as a station or an album. */
   const playFetched = async (
     busy: string,
@@ -298,10 +306,20 @@ export default function OnlineRecommendations({
       setTuning('');
     }
   };
-  const playStation = (station: { id: string; name: string }) =>
-    playFetched(station.id, station.name, () =>
-      onlineMusicService.personalFm(provider, station.id),
-    );
+  const playStation = useCallback(
+    async (station: { id: string; name: string }) => {
+      if (radio.busy || tuning) return;
+      setTuning(`station:${station.id}`);
+      try {
+        await radio.play(provider, accountId, station);
+      } catch (reason) {
+        toast.error(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        setTuning('');
+      }
+    },
+    [provider, accountId, tuning, radio],
+  );
   // Recommended playlists come without their songs; the first page of each playlist that can be
   // highlighted is read so its card can name the artists inside, like the other highlights.
   const [playlistArtists, setPlaylistArtists] = useState<Record<string, string>>({});
@@ -654,7 +672,7 @@ export default function OnlineRecommendations({
               >
                 <button
                   aria-label={`播放${station.name}`}
-                  aria-busy={tuning === station.id}
+                  aria-busy={tuning === `station:${station.id}`}
                   disabled={!!tuning}
                   onClick={() => void playStation(station)}
                   className="size-full"

@@ -106,6 +106,8 @@ export const musicProviders: { id: MusicProvider; name: string }[] = [
 export interface CatalogResults {
   dailySongs: OnlineTrack[];
   personalFm: OnlineTrack[];
+  stationPreview: OnlineTrack[];
+  radioNext: OnlineTrack[];
   recommendedCollections: OnlineRecommendationCollection[];
   newReleases: OnlineAlbum[];
   homeRecommendations: OnlineRecommendationSection[];
@@ -134,14 +136,18 @@ export interface OnlineRecommendationSection {
 }
 /** Radio modes each platform offers; an empty id is the platform's default personal FM. */
 export const radioStations: Record<MusicProvider, { id: string; name: string }[]> = {
+  // Names follow each platform's own wording for the stream behind it.
   netease: [
-    { id: '', name: '私人 FM' },
-    { id: 'FAMILIAR', name: '熟悉电台' },
-    { id: 'EXPLORE', name: '探索电台' },
+    // NetEase's personal FM, now called 私人漫游, and its "familiar" and "explore" modes.
+    { id: '', name: '私人漫游' },
+    { id: 'FAMILIAR', name: '熟悉漫游' },
+    { id: 'EXPLORE', name: '探索漫游' },
   ],
-  qq: [{ id: '', name: '猜你喜欢' }],
+  // QQ radio 99 is the personalised station QQ lists as 个性电台.
+  qq: [{ id: '', name: '个性电台' }],
   kugou: [
-    { id: '', name: '私人 FM' },
+    // Kugou's personal FM in its "normal" (发现) and "small" (小众) modes.
+    { id: '', name: '发现电台' },
     { id: 'small', name: '小众电台' },
   ],
 };

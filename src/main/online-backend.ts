@@ -43,6 +43,8 @@ export async function setupOnlineBackend(): Promise<OnlineAccounts> {
           'search',
           'dailySongs',
           'personalFm',
+          'stationPreview',
+          'radioNext',
           'recommendedCollections',
           'newReleases',
           'homeRecommendations',

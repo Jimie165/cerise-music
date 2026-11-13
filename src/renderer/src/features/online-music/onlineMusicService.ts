@@ -43,6 +43,10 @@ export const onlineMusicService = {
     window.cerise.online.catalog('dailySongs', provider, '', 1),
   personalFm: (provider: MusicProvider, station = '') =>
     window.cerise.online.catalog('personalFm', provider, station, 1),
+  stationPreview: (provider: MusicProvider, station: string) =>
+    window.cerise.online.catalog('stationPreview', provider, station, 1),
+  radioNext: (provider: MusicProvider, station: string) =>
+    window.cerise.online.catalog('radioNext', provider, station, 1),
   recommendedCollections: (provider: MusicProvider) =>
     window.cerise.online.catalog('recommendedCollections', provider, '', 1),
   newReleases: (provider: MusicProvider) =>

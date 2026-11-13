@@ -1,6 +1,10 @@
 import MoreIcon from '@/components/common/MoreIcon';
 import type { SongMetadata } from '@/types';
 import type { QueueContext } from '@/utils/historyContext';
+import {
+  retryRadioPlayback,
+  stopRadioPlayback,
+} from '@/features/online-music/radioPlaybackRuntime';
 import QueueSourceLabel from '@/features/player/queue/QueueSourceLabel';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -244,7 +248,7 @@ export default function NowPlayingQueue({
       items.push({ kind: 'user-header' });
       queueList.forEach((entry) => items.push({ kind: 'entry', entry }));
     }
-    if (nextFromList.length > 0) {
+    if (nextFromList.length > 0 || queueContext?.radio) {
       items.push({ kind: 'context-header', source: queueContext });
       nextFromList.forEach((entry) => items.push({ kind: 'entry', entry }));
     } else if (queueList.length === 0) {
@@ -380,7 +384,34 @@ export default function NowPlayingQueue({
                 : 'h-10 px-[clamp(0.5rem,1.5vw,0.75rem)] text-[clamp(0.75rem,1.5vw,0.875rem)] text-white',
             )}
           >
-            {!onNavigate || !canNavigateFromQueueContext(source) ? (
+            {source?.radio ? (
+              <>
+                <span className="min-w-0 flex-1 truncate" title={source.radio.error}>
+                  {source.name}
+                  {source.radio.loading
+                    ? ' · 正在续歌…'
+                    : source.radio.error
+                      ? ' · 续歌失败'
+                      : ' · 电台播放中'}
+                </span>
+                {source.radio.error && (
+                  <button
+                    type="button"
+                    onClick={retryRadioPlayback}
+                    className="shrink-0 text-xs cursor-pointer"
+                  >
+                    重试
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={stopRadioPlayback}
+                  className="shrink-0 text-xs cursor-pointer"
+                >
+                  停止电台
+                </button>
+              </>
+            ) : !onNavigate || !canNavigateFromQueueContext(source) ? (
               <span>下一首</span>
             ) : (
               <>

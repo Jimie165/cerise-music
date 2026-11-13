@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { registerHooks } from 'node:module';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+await test(
+  'radio continuously refills, deduplicates, retries and stops without touching replacement queues',
+  { timeout: 5000 },
+  async (t) => {
+    interface Radio {
+      sessionId: string;
+      provider: string;
+      accountId: string;
+      stationId: string;
+      loading?: boolean;
+      error?: string;
+    }
+    interface Context {
+      type: string;
+      name: string;
+      radio?: Radio;
+    }
+    interface Song {
+      path: string;
+      is_queue_item?: boolean;
+    }
+    interface State {
+      playlist: Song[];
+      originalPlaylist: Song[];
+      currentSongIndex: number;
+      queueContext: Context | null;
+    }
+    type Track = { provider: string; id: string };
+    let state: State = {
+      playlist: [],
+      originalPlaylist: [],
+      currentSongIndex: -1,
+      queueContext: null,
+    };
+    const listeners = new Set<() => void>();
+    const update = (patch: Partial<State>) => {
+      state = { ...state, ...patch };
+      listeners.forEach((listener) => listener());
+    };
+    let preview = Promise.withResolvers<Track[]>();
+    const refills: ReturnType<typeof Promise.withResolvers<Track[]>>[] = [];
+    let plays = 0;
+    let repeat = 'one';
+    let accountChanged = () => {};
+    const bindings = {
+      onlineMusicService: {
+        stationPreview: () => preview.promise,
+        radioNext: () => {
+          const request = Promise.withResolvers<Track[]>();
+          refills.push(request);
+          return request.promise;
+        },
+      },
+      onlineTrackMetadata: (track: Track) => ({ path: `online://${track.provider}/${track.id}` }),
+      playbackActions: {
+        playList: (args: { songs: Song[]; context: Context }) => {
+          plays++;
+          update({
+            playlist: args.songs,
+            originalPlaylist: args.songs,
+            currentSongIndex: 0,
+            queueContext: args.context,
+          });
+          return Promise.resolve();
+        },
+      },
+      usePlayerStore: {
+        getState: () => ({
+          setRepeatState: (value: string) => {
+            repeat = value;
+          },
+        }),
+      },
+      useLibraryStore: {
+        getState: () => ({
+          ...state,
+          setQueueContext: (context: Context | null) => update({ queueContext: context }),
+        }),
+        setState: (apply: (value: State) => Partial<State>) => update(apply(state)),
+        subscribe: (listener: () => void) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      },
+      useOnlineMusicSettings: { getState: () => ({ enabled: true }), subscribe: () => () => {} },
+      listenDesktopEvent: (_event: string, handler: () => void) => {
+        accountChanged = handler;
+        return Promise.resolve(() => {});
+      },
+    };
+    const globals = globalThis as unknown as Record<string, unknown>;
+    globals['__radioModeTest'] = bindings;
+    const exports: Record<string, string[]> = {
+      '@/features/online-music/onlineMusicService': ['onlineMusicService', 'onlineTrackMetadata'],
+      '@/hooks/playback/playbackActions': ['playbackActions'],
+      '@/store/usePlayerStore': ['usePlayerStore'],
+      '@/store/useLibraryStore': ['useLibraryStore'],
+      '@/features/online-music/useOnlineMusicSettings': ['useOnlineMusicSettings'],
+      '@/services/eventService': ['listenDesktopEvent'],
+    };
+    const hooks = registerHooks({
+      resolve(specifier, context, next) {
+        const names = exports[specifier];
+        if (names)
+          return {
+            shortCircuit: true,
+            url: `data:text/javascript,${encodeURIComponent(names.map((name) => `export const ${name}=globalThis.__radioModeTest.${name};`).join('\n'))}`,
+          };
+        if (specifier.startsWith('@/'))
+          return next(
+            pathToFileURL(resolve('src/renderer/src', specifier.slice(2) + '.ts')).href,
+            context,
+          );
+        return next(specifier, context);
+      },
+    });
+    const { startRadioRuntime, stopRadioPlayback, retryRadioPlayback, waitForRadioRefill } =
+      (await import(
+        pathToFileURL(resolve('src/renderer/src/features/online-music/radioPlaybackRuntime.ts'))
+          .href
+      )) as {
+        startRadioRuntime: () => () => void;
+        stopRadioPlayback: () => void;
+        retryRadioPlayback: () => void;
+        waitForRadioRefill: (id: string) => Promise<void>;
+      };
+    const { startRadioPlayback } = (await import(
+      pathToFileURL(resolve('src/renderer/src/features/online-music/startRadioPlayback.ts')).href
+    )) as {
+      startRadioPlayback: (
+        provider: string,
+        account: string,
+        station: { id: string; name: string },
+        current: () => boolean,
+      ) => Promise<void>;
+    };
+    const stop = startRadioRuntime();
+    t.after(() => {
+      stop();
+      hooks.deregister();
+      delete globals['__radioModeTest'];
+    });
+    const settle = () => new Promise<void>((done) => setImmediate(done));
+    const songs = (first: number, count: number) =>
+      Array.from({ length: count }, (_, i) => ({ provider: 'netease', id: String(first + i) }));
+    const start = startRadioPlayback('netease', 'alice', { id: '', name: '私人 FM' }, () => true);
+    preview.resolve(songs(1, 1));
+    await start;
+    await settle();
+    assert.equal(plays, 1);
+    assert.equal(repeat, 'off');
+    assert.equal(state.playlist.length, 1); // The full batch is still pending, audio has started.
+    assert.equal(refills.length, 1);
+    const waited = waitForRadioRefill(state.queueContext!.radio!.sessionId);
+    refills[0]!.resolve(songs(1, 30));
+    await waited;
+    await settle();
+    assert.equal(state.playlist.length, 30);
+    assert.equal(refills.length, 1); // Do not keep fetching while enough songs remain.
+    const manual = { path: 'manual.flac', is_queue_item: true };
+    update({
+      playlist: [...state.playlist, manual],
+      originalPlaylist: [...state.originalPlaylist, manual],
+      currentSongIndex: 27,
+    });
+    await settle();
+    assert.equal(refills.length, 2);
+    refills[1]!.resolve([...songs(30, 31), ...songs(31, 1)]);
+    await settle();
+    assert.equal(state.playlist.filter((song) => !song.is_queue_item).length, 60);
+    assert.ok(state.playlist.includes(manual));
+    assert.equal(new Set(state.playlist.map((song) => song.path)).size, 61);
+    update({ currentSongIndex: state.playlist.length - 3 });
+    await settle();
+    refills[2]!.reject(new Error('offline'));
+    await settle();
+    assert.equal(state.queueContext?.radio?.error, 'offline');
+    assert.equal(refills.length, 3);
+    retryRadioPlayback();
+    await settle();
+    assert.equal(refills.length, 4);
+    refills[3]!.resolve(songs(61, 30));
+    await settle();
+    assert.equal(state.queueContext?.radio?.error, undefined);
+    update({ currentSongIndex: state.playlist.length - 2 });
+    await settle();
+    assert.equal(refills.length, 5);
+    stopRadioPlayback();
+    const length = state.playlist.length;
+    refills[4]!.resolve(songs(91, 30));
+    await settle();
+    assert.equal(state.queueContext?.radio, undefined);
+    assert.equal(state.playlist.length, length);
+    preview = Promise.withResolvers<Track[]>();
+    const next = startRadioPlayback(
+      'netease',
+      'alice',
+      { id: 'EXPLORE', name: '探索电台' },
+      () => true,
+    );
+    preview.resolve(songs(100, 1));
+    await next;
+    await settle();
+    update({
+      playlist: [{ path: 'other.flac' }],
+      originalPlaylist: [{ path: 'other.flac' }],
+      queueContext: { type: 'playlist_detail', name: 'Other' },
+    });
+    refills[5]!.resolve(songs(101, 30));
+    await settle();
+    assert.deepEqual(state.playlist, [{ path: 'other.flac' }]);
+    update({
+      queueContext: {
+        type: 'online-music',
+        name: 'Restored radio',
+        radio: { sessionId: 'restored', provider: 'qq', accountId: 'alice', stationId: '' },
+      },
+    });
+    accountChanged();
+    await settle();
+    assert.equal(state.queueContext?.radio, undefined);
+  },
+);

@@ -18,6 +18,8 @@ import type {
 const kinds = [
   'dailySongs',
   'personalFm',
+  'stationPreview',
+  'radioNext',
   'recommendedCollections',
   'newReleases',
   'homeRecommendations',
@@ -57,11 +59,12 @@ async function fmSongs(
   provider: MusicProvider,
   fetchBatch: () => Promise<Json[]>,
   concurrency = 1,
+  preview = false,
 ): Promise<CatalogResults['personalFm']> {
   const result = new Map<string, CatalogResults['personalFm'][number]>();
   let unchanged = 0;
   for (let requests = 0; requests < 60 && result.size < FM_BATCH_SIZE;) {
-    const count = Math.min(concurrency, FM_BATCH_SIZE - result.size, 60 - requests);
+    const count = preview ? 1 : Math.min(concurrency, FM_BATCH_SIZE - result.size, 60 - requests);
     const batches = await Promise.all(Array.from({ length: count }, fetchBatch));
     requests += count;
     const before = result.size;
@@ -69,9 +72,9 @@ async function fmSongs(
       if (!result.has(song.id)) result.set(song.id, song);
     }
     unchanged = result.size === before ? unchanged + 1 : 0;
-    if (batches.every((batch) => !batch.length) || unchanged >= 2) break;
+    if (preview || batches.every((batch) => !batch.length) || unchanged >= 2) break;
   }
-  return [...result.values()].slice(0, FM_BATCH_SIZE);
+  return [...result.values()].slice(0, preview ? 5 : FM_BATCH_SIZE);
 }
 export async function recommendations(
   kind: Kind,
@@ -82,7 +85,11 @@ export async function recommendations(
 ): Promise<CatalogResults[Kind]> {
   if (!credentials.user_id) throw new Error('请先连接音乐账号以获取个人推荐');
   if (kind === 'homeRecommendations') return homeRecommendations(provider, credentials, signal);
-  if (kind === 'personalFm' && !radioStations[provider].some((station) => station.id === value))
+  const preview = kind === 'stationPreview';
+  if (
+    (kind === 'personalFm' || kind === 'radioNext' || preview) &&
+    !radioStations[provider].some((station) => station.id === value)
+  )
     throw new Error('无效的电台');
   const ne = (path: string, data: Record<string, Json> = {}) =>
     neRequest(credentials, path, data, signal);
@@ -294,6 +301,7 @@ export async function recommendations(
       async () =>
         arrayAt(await ne('/api/v1/radio/get', value ? { mode: value, limit: 3 } : {}), ['data']),
       5,
+      preview,
     );
   }
   if (provider === 'qq') {
@@ -313,16 +321,21 @@ export async function recommendations(
       return songs(provider, arrayAt(checked(v), ['songlist']));
     }
     // Follow-up calls continue the stream rather than restarting the first batch.
-    let first = true;
-    return fmSongs(provider, async () => {
-      const v = await qq('music.radioProxy.MbTrackRadioSvr', 'get_radio_track', {
-        id: 99,
-        firstplay: first ? 1 : 0,
-        num: FM_BATCH_SIZE,
-      });
-      first = false;
-      return arrayAt(checked(v), ['tracks']);
-    });
+    let first = kind !== 'radioNext';
+    return fmSongs(
+      provider,
+      async () => {
+        const v = await qq('music.radioProxy.MbTrackRadioSvr', 'get_radio_track', {
+          id: 99,
+          firstplay: first ? 1 : 0,
+          num: FM_BATCH_SIZE,
+        });
+        first = false;
+        return arrayAt(checked(v), ['tracks']);
+      },
+      1,
+      preview,
+    );
   }
   if (kind === 'dailySongs')
     return songs(
@@ -341,41 +354,46 @@ export async function recommendations(
         ['data'],
       ),
     );
-  return fmSongs(provider, async () => {
-    const now = Date.now();
-    const v = await kg(
-      '/v2/personal_recommend',
-      'persnfm.service.kugou.com',
-      {},
-      {
-        appid: 1005,
-        clientver: 20489,
-        clienttime: now,
-        mid: credentials.device_id,
-        userid: credentials.user_id,
-        kguid: credentials.user_id,
-        token: cookie(credentials.cookie, 'token'),
-        action: 'play',
-        recommend_source_locked: 0,
-        song_pool_id: 0,
-        callerid: 0,
-        m_type: 1,
-        platform: 'ios',
-        area_code: 1,
-        remain_songcnt: 0,
-        is_overplay: 0,
-        mode: value || 'normal',
-        fakem: 'ca981cfc583a4c37f28d2d49000013c16a0a',
-        key: createHash('md5').update(`1005OIlwieks28dk2k092lksi2UIkp20489${now}`).digest('hex'),
-      },
-    );
-    return arrayAt(
-      v,
-      ['data', 'song_list'],
-      ['data', 'songlist'],
-      ['data', 'songs'],
-      ['data', 'list'],
-      ['data'],
-    );
-  });
+  return fmSongs(
+    provider,
+    async () => {
+      const now = Date.now();
+      const v = await kg(
+        '/v2/personal_recommend',
+        'persnfm.service.kugou.com',
+        {},
+        {
+          appid: 1005,
+          clientver: 20489,
+          clienttime: now,
+          mid: credentials.device_id,
+          userid: credentials.user_id,
+          kguid: credentials.user_id,
+          token: cookie(credentials.cookie, 'token'),
+          action: 'play',
+          recommend_source_locked: 0,
+          song_pool_id: 0,
+          callerid: 0,
+          m_type: 1,
+          platform: 'ios',
+          area_code: 1,
+          remain_songcnt: 0,
+          is_overplay: 0,
+          mode: value || 'normal',
+          fakem: 'ca981cfc583a4c37f28d2d49000013c16a0a',
+          key: createHash('md5').update(`1005OIlwieks28dk2k092lksi2UIkp20489${now}`).digest('hex'),
+        },
+      );
+      return arrayAt(
+        v,
+        ['data', 'song_list'],
+        ['data', 'songlist'],
+        ['data', 'songs'],
+        ['data', 'list'],
+        ['data'],
+      );
+    },
+    1,
+    preview,
+  );
 }

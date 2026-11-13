@@ -39,7 +39,7 @@ interface Player {
 interface Library {
   playlist: Song[];
   currentSongIndex: number;
-  queueContext: { type: string; name: string; id?: string } | null;
+  queueContext: { type: string; name: string; id?: string; radio?: { sessionId: string } } | null;
 }
 interface Actions {
   playList: (params: {
@@ -118,6 +118,11 @@ const toastStub =
 
 const hooks = registerHooks({
   resolve(specifier, context, next) {
+    if (specifier === '@/features/online-music/radioPlaybackRuntime')
+      return {
+        shortCircuit: true,
+        url: 'data:text/javascript,export const waitForRadioRefill=()=>globalThis.__radioEndWait ?? Promise.resolve();',
+      };
     if (specifier === 'react-hot-toast') return { url: toastStub, shortCircuit: true };
     const root = specifier.startsWith('@/')
       ? 'src/renderer/src'
@@ -305,4 +310,25 @@ await test('starting a saved playlist clears manual queue flags without mutating
   await actions.playNext();
   assert.equal(player().metadata?.path, queued[1]?.path);
   assert.deepEqual(useLibraryStore.getState().queueContext, context);
+});
+
+await test('radio waits for an in-flight refill at the end and continues into its new songs', async (t) => {
+  await start([a]);
+  const wait = Promise.withResolvers<void>();
+  const globals = globalThis as unknown as Record<string, unknown>;
+  globals['__radioEndWait'] = wait.promise;
+  t.after(() => {
+    delete globals['__radioEndWait'];
+  });
+  useLibraryStore.setState({
+    queueContext: { type: 'online-music', name: 'Radio', radio: { sessionId: 'radio' } },
+  });
+  const ended = actions.handlePlaybackEnded();
+  await new Promise<void>((done) => setImmediate(done));
+  assert.equal(player().metadata?.path, a.path);
+  useLibraryStore.setState({ playlist: [a, b] });
+  wait.resolve();
+  await ended;
+  assert.equal(player().metadata?.path, b.path);
+  assert.equal(player().isPlaying, true);
 });

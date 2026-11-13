@@ -1,4 +1,15 @@
 import type { HistoryContextType } from '@shared/local-api';
+import type { MusicProvider } from '@shared/music-catalog';
+
+export interface RadioSession {
+  sessionId: string;
+  provider: MusicProvider;
+  accountId: string;
+  stationId: string;
+  loading?: boolean;
+  error?: string;
+  retryAfter?: number;
+}
 
 /** Where a queue was started; also drives "go to source" navigation in the queue panel. */
 export interface QueueContext {
@@ -7,6 +18,7 @@ export interface QueueContext {
   id?: string;
   /** Set when the queue was started from a search result, linking plays to that interaction. */
   searchInteractionId?: number | null;
+  radio?: RadioSession;
 }
 
 const kinds: Record<string, HistoryContextType> = {

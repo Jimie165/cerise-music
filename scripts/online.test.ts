@@ -202,6 +202,61 @@ await test('personal FM returns thirty unique songs across providers despite sma
   assert.equal(calls.kugou, 2);
 });
 
+await test('station startup reads only one batch on every provider while full FM still targets thirty', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: 'token=private', user_id: '123', nickname: '', device_id: 'device' };
+  const mock = t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const host = new URL(input instanceof Request ? input.url : String(input)).hostname;
+    if (host.includes('163.com'))
+      return reply({ code: 200, data: [{ id: 1, name: 'First song' }] });
+    if (host.includes('qq.com'))
+      return reply({
+        code: 0,
+        req_0: { code: 0, data: { tracks: [{ mid: 'song', title: 'First song' }] } },
+      });
+    return reply({
+      status: 1,
+      error_code: 0,
+      data: {
+        songs: Array.from({ length: 30 }, (_, i) => ({ hash: `h${i}`, songname: `Song ${i}` })),
+      },
+    });
+  });
+  for (const provider of ['netease', 'qq', 'kugou'] as const) {
+    const before = mock.mock.callCount();
+    const items = (await catalog('stationPreview', provider, '', 1, c)) as OnlineTrack[];
+    assert.equal(mock.mock.callCount() - before, 1);
+    assert.ok(items.length >= 1 && items.length <= 5);
+  }
+  await assert.rejects(catalog('stationPreview', 'qq', 'invalid', 1, c), /无效的电台/);
+});
+
+await test('QQ radio continuation never restarts the stream', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: 'qm_keyst=private', user_id: '123', nickname: '', device_id: 'device' };
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', (_input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(init?.body as string) as Json;
+    assert.equal(http.field(body, 'req_0', 'param', 'firstplay'), 0);
+    const first = calls++ * 5;
+    return reply({
+      code: 0,
+      req_0: {
+        code: 0,
+        data: {
+          tracks: Array.from({ length: 5 }, (_, i) => ({
+            mid: `song${first + i}`,
+            title: 'Radio song',
+          })),
+        },
+      },
+    });
+  });
+  const items = (await catalog('radioNext', 'qq', '', 1, c)) as OnlineTrack[];
+  assert.equal(items.length, 30);
+  assert.equal(calls, 6);
+});
+
 await test('personal FM stops on repeated or empty batches and bounds even slowly advancing streams', async (t) => {
   const { catalog } = await import('@main/online/catalog.js');
   const c = { cookie: 'token=private', user_id: '123', nickname: '', device_id: 'device' };

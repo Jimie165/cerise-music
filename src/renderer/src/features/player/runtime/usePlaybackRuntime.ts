@@ -10,6 +10,7 @@ import { toast } from 'react-hot-toast';
 import { handleAudioOutputError } from '@/features/player/runtime/handleAudioOutputError';
 import type { AudioOutputError } from '@/features/player/runtime/handleAudioOutputError';
 import { startOnlineAudioPrefetch } from '@/features/online-music/startOnlineAudioPrefetch';
+import { startRadioRuntime } from '@/features/online-music/radioPlaybackRuntime';
 
 function usePlaybackRuntime() {
   const isPlaying = usePlayerStore((state) => state.isPlaying);
@@ -308,5 +309,6 @@ export function PlaybackRuntime() {
   usePlaybackRuntime();
   useAutoOnlineLyrics();
   useEffect(startOnlineAudioPrefetch, []);
+  useEffect(startRadioRuntime, []);
   return null;
 }
