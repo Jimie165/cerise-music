@@ -7,6 +7,15 @@ export interface QueueStateSlice {
   currentSongIndex: number;
 }
 
+/** A fresh source queue must not inherit flags from a previous manual queue. */
+export function withoutQueueMetadata(song: SongMetadata): SongMetadata {
+  if (!('is_queue_item' in song) && !('queue_context' in song)) return song;
+  const metadata = { ...song };
+  delete metadata.is_queue_item;
+  delete metadata.queue_context;
+  return metadata;
+}
+
 export function toggleShuffleListFn(
   state: QueueStateSlice,
   enable: boolean,

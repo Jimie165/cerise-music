@@ -854,11 +854,16 @@ await test('online favorites and playlist membership survive scans and registrat
     online,
     lyrics_text: 'saved lyrics',
     lyrics_offset_ms: 125,
+    is_queue_item: true,
+    queue_context: { type: 'search', name: 'Previous queue' },
+    unique_id: 999,
   };
   const saved = await invoke<Song>('library.registerOnline', { song });
   const again = await invoke<Song>('library.registerOnline', { song });
   assert.equal(saved.id, again.id);
   assert.equal(saved.path, song.path);
+  assert.equal('is_queue_item' in saved, false);
+  assert.equal('queue_context' in saved, false);
   assert.equal((await invoke<Song[]>('library.getLibrarySongs')).length, 0);
   assert.equal((await invoke<Song[]>('library.search', { query: 'Online Song' })).length, 0);
   await invoke('library.toggleFavorite', { id: saved.id });
@@ -889,12 +894,33 @@ await test('online favorites and playlist membership survive scans and registrat
   await invoke('library.scanLibrary');
   await invoke('library.removeFolder', { folder: music });
   await core.close();
+  const { DatabaseSync } = await import('node:sqlite');
+  const database = new DatabaseSync(join(root, '在线收藏数据库', 'library.sqlite3'));
+  try {
+    const row = database.prepare('SELECT data FROM songs WHERE id=?').get(saved.id) as {
+      data: string;
+    };
+    const stored = JSON.parse(row.data) as Record<string, unknown>;
+    assert.equal('is_queue_item' in stored, false);
+    assert.equal('queue_context' in stored, false);
+    assert.equal('unique_id' in stored, false);
+    // Reproduce metadata persisted by previous versions, without a migration or re-import.
+    stored['is_queue_item'] = true;
+    stored['queue_context'] = { type: 'search', name: 'Stale queue' };
+    database.prepare('UPDATE songs SET data=? WHERE id=?').run(JSON.stringify(stored), saved.id);
+  } finally {
+    database.close();
+  }
   core = new LocalCore(executable, join(root, '在线收藏数据库'), () => undefined, true);
   assert.equal((await invoke<Song[]>('library.getFavorites'))[0]?.path, song.path);
   assert.equal(
     (await invoke<Song[]>('library.getPlaylistSongs', { id: playlist.id }))[0]?.path,
     song.path,
   );
+  const restored = (await invoke<Song[]>('library.getPlaylistSongs', { id: playlist.id }))[0]!;
+  assert.equal('is_queue_item' in restored, false);
+  assert.equal('queue_context' in restored, false);
+  assert.ok(restored.unique_id > 0); // Keep the real playlist-entry identity used for ordering.
   await invoke('library.toggleFavorite', { id: saved.id });
   assert.equal((await invoke<Song[]>('library.getFavorites')).length, 0);
 });

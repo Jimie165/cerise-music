@@ -11,6 +11,8 @@ interface Song {
   album: string;
   duration: number;
   path: string;
+  is_queue_item?: boolean;
+  queue_context?: { type: string; name: string } | null;
 }
 interface Snapshot {
   session_id: number;
@@ -23,6 +25,7 @@ interface Snapshot {
 interface Store<T> {
   getState: () => T;
   setState: (state: Partial<T>) => void;
+  subscribe: (listener: (state: T) => void) => () => void;
 }
 interface Player {
   metadata: Song | null;
@@ -36,9 +39,14 @@ interface Player {
 interface Library {
   playlist: Song[];
   currentSongIndex: number;
+  queueContext: { type: string; name: string; id?: string } | null;
 }
 interface Actions {
-  playList: (params: { songs: Song[]; startIndex?: number }) => Promise<void>;
+  playList: (params: {
+    songs: Song[];
+    startIndex?: number;
+    context?: NonNullable<Library['queueContext']>;
+  }) => Promise<void>;
   playNext: () => Promise<void>;
   togglePlayback: () => Promise<void>;
   seek: (time: number) => Promise<number>;
@@ -248,4 +256,53 @@ await test('toggling resumes and pauses the loaded song without reloading it', a
   await actions.togglePlayback();
   assert.deepEqual([player().isPlaying, current().status], [true, 'playing']);
   assert.ok(!calls.includes('audio.load'));
+});
+
+await test('a directly started playlist publishes its source together with its songs', async () => {
+  await start([a, b]);
+  const context = { type: 'playlist_detail', name: 'My playlist', id: '42' };
+  const next = [song('new-first'), song('new-second')];
+  const observed: Library['queueContext'][] = [];
+  const stop = useLibraryStore.subscribe((state) => {
+    if (state.playlist[0] === next[0]) observed.push(state.queueContext);
+  });
+  try {
+    await actions.playList({ songs: next, context });
+    assert.ok(observed.length > 0);
+    assert.ok(observed.every((source) => source === context));
+    await actions.playNext();
+    assert.deepEqual(useLibraryStore.getState().queueContext, context);
+  } finally {
+    stop();
+  }
+});
+
+await test('starting a saved playlist clears manual queue flags without mutating its saved songs', async () => {
+  await start([a]);
+  const queued = [song('queued-one'), song('queued-two')].map((song) => ({
+    ...song,
+    is_queue_item: true,
+    queue_context: { type: 'search', name: 'Old search' },
+  }));
+  const context = { type: 'playlist_detail', name: 'Saved playlist', id: '5' };
+  await actions.playList({ songs: queued, context });
+  assert.ok(
+    useLibraryStore
+      .getState()
+      .playlist.every((song) => !song.is_queue_item && song.queue_context === undefined),
+  );
+  assert.deepEqual(useLibraryStore.getState().queueContext, context);
+  assert.ok(queued.every((song) => song.is_queue_item));
+  const { splitQueueEntries } = (await load('features/player/queue/queueHelpers.ts')) as {
+    splitQueueEntries: (
+      playlist: Song[],
+      index: number,
+    ) => { queueList: unknown[]; nextFromList: unknown[] };
+  };
+  const sections = splitQueueEntries(useLibraryStore.getState().playlist, 0);
+  assert.equal(sections.queueList.length, 0);
+  assert.equal(sections.nextFromList.length, 1);
+  await actions.playNext();
+  assert.equal(player().metadata?.path, queued[1]?.path);
+  assert.deepEqual(useLibraryStore.getState().queueContext, context);
 });

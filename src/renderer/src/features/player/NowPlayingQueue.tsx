@@ -1,5 +1,6 @@
 import MoreIcon from '@/components/common/MoreIcon';
 import type { SongMetadata } from '@/types';
+import type { QueueContext } from '@/utils/historyContext';
 import QueueSourceLabel from '@/features/player/queue/QueueSourceLabel';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -227,7 +228,7 @@ export default function NowPlayingQueue({
   const virtualItems = useMemo(() => {
     const items: Array<
       | { kind: 'user-header' }
-      | { kind: 'context-header' }
+      | { kind: 'context-header'; source: QueueContext | null }
       | { kind: 'empty' }
       | { kind: 'entry'; entry: QueueEntry }
       | { kind: 'current'; entry: QueueEntry }
@@ -244,13 +245,13 @@ export default function NowPlayingQueue({
       queueList.forEach((entry) => items.push({ kind: 'entry', entry }));
     }
     if (nextFromList.length > 0) {
-      items.push({ kind: 'context-header' });
+      items.push({ kind: 'context-header', source: queueContext });
       nextFromList.forEach((entry) => items.push({ kind: 'entry', entry }));
     } else if (queueList.length === 0) {
       items.push({ kind: 'empty' });
     }
     return items;
-  }, [queueList, nextFromList, isContent, currentSong, currentSongIndex]);
+  }, [queueList, nextFromList, isContent, currentSong, currentSongIndex, queueContext]);
 
   const allSortableItems = useMemo(
     () => [...queueSortableItems, ...nextFromSortableItems],
@@ -369,6 +370,7 @@ export default function NowPlayingQueue({
       }
 
       if (item.kind === 'context-header') {
+        const source = item.source;
         return (
           <div
             className={clsx(
@@ -378,15 +380,15 @@ export default function NowPlayingQueue({
                 : 'h-10 px-[clamp(0.5rem,1.5vw,0.75rem)] text-[clamp(0.75rem,1.5vw,0.875rem)] text-white',
             )}
           >
-            {!onNavigate || !canNavigateFromQueueContext(queueContext) ? (
+            {!onNavigate || !canNavigateFromQueueContext(source) ? (
               <span>下一首</span>
             ) : (
               <>
                 <span className="shrink-0 whitespace-nowrap">下一首歌来自:</span>
                 <QueueSourceLabel
-                  label={queueContext?.name || '播放列表'}
+                  label={source?.name || '播放列表'}
                   blend={!isContent}
-                  onClick={() => navigateFromQueueContext(queueContext, onNavigate)}
+                  onClick={() => navigateFromQueueContext(source, onNavigate)}
                   className={clsx(
                     'min-w-0 flex-1 truncate',
                     isContent
@@ -428,7 +430,7 @@ export default function NowPlayingQueue({
         />
       );
     },
-    [clearUserQueue, handlePlay, handleRemove, onNavigate, queueContext, isContent],
+    [clearUserQueue, handlePlay, handleRemove, onNavigate, isContent],
   );
 
   const activeDragEntry = useMemo(() => {

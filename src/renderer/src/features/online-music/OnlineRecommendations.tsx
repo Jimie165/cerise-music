@@ -34,6 +34,7 @@ import type {
 } from '@shared/music-catalog';
 import '@/features/search/SearchResults.css';
 import '@/features/online-music/OnlineRecommendations.css';
+import type { QueueContext } from '@/utils/historyContext';
 import { sortAlbumSongs } from '@/utils/songSort';
 
 function useRecommendation<T>(
@@ -281,13 +282,14 @@ export default function OnlineRecommendations({
     name: string,
     load: () => Promise<OnlineTrack[]>,
     mode: PlayMode = 'play',
+    context?: QueueContext,
   ) => {
     if (tuning) return;
     setTuning(busy);
     try {
       const tracks = await load();
       if (!tracks.length) throw new Error('暂无可播放的歌曲');
-      play(tracks, 0, name, mode);
+      play(tracks, 0, name, mode, context);
     } catch (reason) {
       toast.error(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -329,10 +331,16 @@ export default function OnlineRecommendations({
     y: number;
   } | null>(null);
   const { playList, shufflePlay } = usePlaybackActions();
-  const play = (tracks: OnlineTrack[], index: number, name: string, mode: PlayMode = 'play') => {
+  const play = (
+    tracks: OnlineTrack[],
+    index: number,
+    name: string,
+    mode: PlayMode = 'play',
+    source?: QueueContext,
+  ) => {
     if (!tracks.length) return;
     const songs = tracks.map(onlineTrackMetadata);
-    const context = { type: 'online-music', name, id: provider };
+    const context = source ?? { type: 'online-music', name, id: provider };
     if (mode === 'add') {
       useAddToPlaylistStore.getState().open(songs, { fromPlaylist: true });
       return;
@@ -407,6 +415,7 @@ export default function OnlineRecommendations({
         album.name,
         async () => sortAlbumSongs((await onlineMusicService.album(provider, album.id)).tracks),
         mode,
+        { type: 'online_album', name: album.name, id: `${provider}/${album.id}` },
       ),
   });
   // Picks the most relevant item of each shelf in a fixed priority, then tops up from the

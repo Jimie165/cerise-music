@@ -1,6 +1,10 @@
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
-import { getManualNextIndexFn, getPreviousIndexFn } from '@/store/actions/queueActions';
+import {
+  getManualNextIndexFn,
+  getPreviousIndexFn,
+  withoutQueueMetadata,
+} from '@/store/actions/queueActions';
 import { audioService } from '@/services/audioService';
 import type { RecentItem, SongMetadata } from '@/types';
 import { onlineTrackItem } from '@/features/online-music/onlineMusicService';
@@ -185,13 +189,11 @@ async function playSongInternal(
       // A new queue without a context must not inherit the previous queue's source.
       if (options?.disableShuffle) {
         usePlayerStore.getState().setShuffleState(false);
-        library.setPlaylist(playlist);
-        library.setQueueContext(context ?? null);
+        library.setPlaylist(playlist, context ?? null);
         library.setCurrentSongIndex(index);
         library.toggleShuffleList(false);
       } else {
-        library.setPlaylist(playlist);
-        library.setQueueContext(context ?? null);
+        library.setPlaylist(playlist, context ?? null);
         library.setCurrentSongIndex(index);
         if (isShuffling) library.toggleShuffleList(true);
       }
@@ -233,7 +235,7 @@ async function playSongInternal(
 
 async function playSong(params: PlaySongParams) {
   await runPlaybackTransition(async (transitionId) => {
-    await playSongInternal(params, transitionId);
+    await playSongInternal({ ...params, song: withoutQueueMetadata(params.song) }, transitionId);
   }, !isSameSong(usePlayerStore.getState().metadata, params.song));
 }
 
@@ -249,8 +251,7 @@ async function shufflePlay({ songs, options, context }: ShufflePlayParams) {
   }
 
   const library = useLibraryStore.getState();
-  library.setPlaylist(songs);
-  library.setQueueContext(context ?? null);
+  library.setPlaylist(songs, context ?? null);
   library.setCurrentSongIndex(randomIndex);
   library.toggleShuffleList(true);
   player.setShuffleState(true);

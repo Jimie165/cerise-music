@@ -282,6 +282,9 @@ Json Library::songs(std::string_view sql, std::initializer_list<Json> bindings) 
     auto result = Json::array();
     for (const auto& row : query(sql, bindings)) {
         auto value = Json::parse(row.at("data").get<std::string>());
+        // Queue flags belong to a playback instance, including for previously stored online songs.
+        value.erase("is_queue_item");
+        value.erase("queue_context");
         value["id"] = row.at("id");
         value["path"] = row.at("path").get<std::string>().starts_with("online://")
                             ? row.at("path")
@@ -904,6 +907,9 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
     }
     if (method == "library.registerOnline") {
         auto item = a.at("song");
+        item.erase("is_queue_item");
+        item.erase("queue_context");
+        item.erase("unique_id");
         const auto online = item.at("online");
         const auto provider = online.at("provider").get<std::string>();
         const auto onlineId = online.at("id").get<std::string>();

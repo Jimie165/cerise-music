@@ -10,6 +10,7 @@ import {
   removeSongFromPlaylistFn,
   reorderPlaylistFn,
   toggleShuffleListFn,
+  withoutQueueMetadata,
 } from '@/store/actions/queueActions';
 import {
   isFavoriteFn,
@@ -54,7 +55,7 @@ interface LibraryState {
   removeFromRecent: (id: string) => void;
   updateRecentItemCover: (id: string, newCoverPath: string | null) => void;
   updateRecentItemDescription: (id: string, description: string) => void;
-  setPlaylist: (songs: SongMetadata[]) => void;
+  setPlaylist: (songs: SongMetadata[], context: QueueContext | null) => void;
   updateSongInQueues: (song: SongMetadata) => void;
   setCurrentSongIndex: (index: number) => void;
 
@@ -306,11 +307,10 @@ export const useLibraryStore = create<LibraryState>()(
           };
         }),
 
-      setPlaylist: (songs) =>
-        set({
-          playlist: songs,
-          originalPlaylist: songs,
-        }),
+      setPlaylist: (songs, context) => {
+        const playlist = songs.map(withoutQueueMetadata);
+        set({ playlist, originalPlaylist: playlist, queueContext: context });
+      },
 
       updateSongInQueues: (song) =>
         set((state) => {

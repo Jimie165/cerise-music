@@ -11,6 +11,7 @@ import { useSelectionStore } from '@/store/useSelectionStore';
 import { resolveSongsFromItems, getMusicItemType } from '@/utils/musicItemUtils';
 import type { MusicItem } from '@/utils/musicItemUtils';
 import type { SongMetadata } from '@/types';
+import type { QueueContext } from '@/utils/historyContext';
 import {
   handleDeleteFromLibraryAction,
   handleDeleteOrRemoveAction,
@@ -100,6 +101,15 @@ export function useSongOperations(options: UseSongOperationsOptions) {
   const { openDeleteConfirm, openProperties, openEditSong } = useDialogStore();
   const { push } = useNavigationStore();
   const { clearSelection } = useSelectionStore();
+  const playlistSource = useCallback((): QueueContext | undefined => {
+    if (context !== 'playlist' || playlistId === undefined) return undefined;
+    const detail = useNavigationStore.getState().activePlaylistDetail;
+    return {
+      type: 'playlist_detail',
+      id: String(playlistId),
+      name: detail?.id === playlistId ? detail.name : '播放列表',
+    };
+  }, [context, playlistId]);
 
   const count = items.length;
   const isSingle = count === 1;
@@ -133,8 +143,9 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       songs,
       startIndex: 0,
       options: { restartIfCurrent: true },
+      context: playlistSource(),
     });
-  }, [items, onPlay, playList, isShuffling, setShuffleState]);
+  }, [items, onPlay, playList, isShuffling, setShuffleState, playlistSource]);
 
   const handleShufflePlay = useCallback(async () => {
     if (onShuffle) {
@@ -147,8 +158,9 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     await shufflePlay({
       songs,
       options: { restartIfCurrent: true },
+      context: playlistSource(),
     });
-  }, [items, onShuffle, shufflePlay]);
+  }, [items, onShuffle, shufflePlay, playlistSource]);
 
   const handleAddToQueue = useCallback(async () => {
     if (onAddToQueue) {
@@ -158,9 +170,9 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     const songs = await resolveSongsFromItems(items);
     if (songs.length === 0) return;
 
-    useLibraryStore.getState().addMultipleToNext(songs, true);
+    useLibraryStore.getState().addMultipleToNext(songs, true, playlistSource());
     clearSelection();
-  }, [items, onAddToQueue, clearSelection]);
+  }, [items, onAddToQueue, clearSelection, playlistSource]);
 
   const handleAddToPlaylist = useCallback(async () => {
     const loading = toast.loading('正在读取歌曲…');

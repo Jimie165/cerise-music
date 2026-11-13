@@ -12,6 +12,7 @@ import { getSelectedPath } from '@/utils/dialogSelection';
 import { songMatchesAlbum } from '@/features/library/utils/grouping';
 import { onlineTrackMetadata } from '@/features/online-music/onlineMusicService';
 import { resolveSongsFromItems } from '@/utils/musicItemUtils';
+import type { QueueContext } from '@/utils/historyContext';
 
 export function useRecentPlayback() {
   const { playSong, playList } = usePlaybackActions();
@@ -148,6 +149,25 @@ export function useRecentPlayback() {
 
     const playListHelper = async (songs: SongMetadata[]) => {
       if (songs.length === 0) return;
+      let context: QueueContext = { type: 'home', name: '主页', id: 'home' };
+      if (item.type === 'playlist') {
+        if (item.id.startsWith('online-playlist://')) {
+          const url = new URL(item.id);
+          context = {
+            type: 'online_playlist',
+            name: item.title,
+            id: `${url.hostname}/${decodeURIComponent(url.pathname.slice(1))}`,
+          };
+        } else {
+          context = {
+            type: 'playlist_detail',
+            name: item.title,
+            id: item.id.replace(/^playlist:/, ''),
+          };
+        }
+      } else if (item.type === 'album') {
+        context = { type: 'album_detail', name: item.title, id: item.title };
+      }
       await playList({
         songs,
         startIndex: 0,
@@ -161,11 +181,7 @@ export function useRecentPlayback() {
               : {}),
           },
         },
-        context: {
-          type: 'home',
-          name: '主页',
-          id: 'home',
-        },
+        context,
       });
     };
 

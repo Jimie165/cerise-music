@@ -22,6 +22,7 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { sortAlbumSongs } from '@/utils/songSort';
 import type { SongMetadata } from '@/types';
+import type { QueueContext } from '@/utils/historyContext';
 
 type Action = 'play' | 'shuffle' | 'queue' | 'add';
 const menuButtonClass =
@@ -77,7 +78,12 @@ export default function RecentSearches() {
         return;
       if (!songs.length) throw new Error('暂无可播放的歌曲');
       if (item.kind === 'album') songs = sortAlbumSongs(songs);
-      const context = { type: 'search', name: '最近搜索' };
+      const context: QueueContext =
+        item.kind === 'song'
+          ? { type: 'search', name: '最近搜索' }
+          : item.source === 'local'
+            ? { type: `${item.kind}_detail`, name: item.name, id: item.name }
+            : { type: `online_${item.kind}`, name: item.name, id: `${item.source}/${item.id}` };
       if (action === 'queue') {
         useLibraryStore.getState().addMultipleToNext(songs, true, context);
         toast.success('已加入播放队列');
