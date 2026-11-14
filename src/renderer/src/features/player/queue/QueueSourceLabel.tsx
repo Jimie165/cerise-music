@@ -105,10 +105,14 @@ export default function QueueSourceLabel({
         WebkitMaskImage: viewportStyle.maskImage,
         clipPath: viewportStyle.clipPath,
       });
+      // 字号随窗口宽度取到小数像素时，副本可能比原文宽出亚像素而被误加省略号；
+      // 因此只在原文确实被截断时才限制副本宽度。图标副本按容器尺寸绘制，始终使用原宽度。
+      // scrollWidth/clientWidth 均取整，留 1px 容差。
+      const truncated = source.scrollWidth - source.clientWidth > 1;
       Object.assign(text.style, {
         left: `${(rect.left - viewportRect.left) / scaleX}px`,
         top: `${(rect.top - viewportRect.top) / scaleY}px`,
-        width: `${rect.width / scaleX}px`,
+        width: artwork || truncated ? `${rect.width / scaleX}px` : 'auto',
         height: `${rect.height / scaleY}px`,
         font: sourceStyle.font,
         letterSpacing: sourceStyle.letterSpacing,
