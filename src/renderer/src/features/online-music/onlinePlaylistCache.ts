@@ -20,6 +20,19 @@ export type OnlinePlaylistTracks = {
 // Shared by the playlist grid (quick play) and the playlist detail overlay,
 // so opening a playlist after previewing it doesn't refetch every page.
 const cache = new Map<string, OnlinePlaylistTracks>();
+const listeners = new Set<() => void>();
+
+export function subscribeOnlinePlaylistTracks(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function onlinePlaylistTrackCount(provider: MusicProvider, id: string) {
+  const entry = cache.get(`${provider}/${id}`);
+  return entry?.complete ? entry.tracks.length : undefined;
+}
 
 export function loadOnlinePlaylistTracks(
   provider: MusicProvider,
@@ -47,6 +60,7 @@ export function loadOnlinePlaylistTracks(
           : result.items;
         entry.tracks = tracks;
         entry.complete = true;
+        if (cache.get(key) === entry) listeners.forEach((listener) => listener());
         useLibraryStore
           .getState()
           .updateRecentItemDescription(
@@ -67,4 +81,5 @@ export function loadOnlinePlaylistTracks(
 
 export function clearOnlinePlaylistCache(provider: MusicProvider) {
   for (const key of cache.keys()) if (key.startsWith(`${provider}/`)) cache.delete(key);
+  listeners.forEach((listener) => listener());
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { IoCheckmark } from 'react-icons/io5';
 import clsx from 'clsx';
 import CardPlayButton from '@/components/common/CardPlayButton';
@@ -12,6 +12,10 @@ import { useSelectionStore } from '@/store/useSelectionStore';
 import { onlinePlaylistItem } from '@/features/online-music/onlineMusicService';
 import { useMainContentWidth } from '@/hooks/useMainContentWidth';
 import { getSparseGridBreakpoints, getSparseGridStyle } from '@/utils/gridLayout';
+import {
+  onlinePlaylistTrackCount,
+  subscribeOnlinePlaylistTracks,
+} from '@/features/online-music/onlinePlaylistCache';
 
 interface OnlinePlaylistGridProps {
   playlists: OnlinePlaylist[];
@@ -30,9 +34,16 @@ function OnlinePlaylistCard({
   onPlay,
   onAddToQueue,
 }: Omit<OnlinePlaylistGridProps, 'playlists'> & { playlist: OnlinePlaylist }) {
+  const loadedCount = useSyncExternalStore(subscribeOnlinePlaylistTracks, () =>
+    onlinePlaylistTrackCount(provider, playlist.id),
+  );
+  const count = loadedCount ?? playlist.count;
   const { isSelectionMode, selectedIds, toggleSelection, toggleSelectionMode } =
     useSelectionStore();
-  const item = useMemo(() => onlinePlaylistItem(provider, playlist), [provider, playlist]);
+  const item = useMemo(
+    () => onlinePlaylistItem(provider, { ...playlist, count }),
+    [provider, playlist, count],
+  );
   const selected = selectedIds.has(item.id);
   const select = () => {
     if (isSelectionMode) toggleSelection(item.id, 'playlist', item);
@@ -111,7 +122,7 @@ function OnlinePlaylistCard({
       </SharedCover>
       <h3 className="mt-2 truncate text-[13px] leading-snug text-on-surface">{playlist.name}</h3>
       <p className="truncate text-xs leading-snug text-on-surface-variant">
-        {playlist.owned ? '自建歌单' : '收藏歌单'} · {playlist.count} 首
+        {playlist.owned ? '自建歌单' : '收藏歌单'} · {count} 首
       </p>
     </div>
   );
