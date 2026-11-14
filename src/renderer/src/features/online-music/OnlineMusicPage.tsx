@@ -53,11 +53,10 @@ import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import { listenDesktopEvent } from '@/services/eventService';
 import MusicPlatformIcon from '@/features/online-music/MusicPlatformIcon';
 import RefreshIcon from '@/components/common/RefreshIcon';
+import RefreshButton from '@/components/common/RefreshButton';
 
 const errorMessage = (error: unknown) =>
   typeof error === 'string' ? error : error instanceof Error ? error.message : '请求失败，请重试';
-const circleButtonClass =
-  'grid size-8 place-items-center rounded-full bg-on-surface/6 text-lg text-primary transition-[background-color,scale] duration-150 hover:bg-on-surface/10 active:scale-95 disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none';
 
 function PlatformPanel({
   provider,
@@ -311,16 +310,12 @@ function PlatformPanel({
 
   const actions = (
     <div className="flex items-center gap-2.5">
-      <button
-        type="button"
-        aria-label="刷新"
-        title="刷新"
-        disabled={loading || !connected}
+      <RefreshButton
+        label="刷新歌单列表"
+        refreshing={loading}
+        disabled={!connected}
         onClick={() => void load(1, true)}
-        className={circleButtonClass}
-      >
-        <RefreshIcon spinning={loading} />
-      </button>
+      />
       <Popover className="relative">
         <PopoverButton
           aria-label="账号与音乐平台"

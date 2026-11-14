@@ -15,7 +15,10 @@ export default function RefreshIcon({
   return (
     <span
       aria-hidden="true"
-      className={clsx('inline-grid place-items-center', spinning && 'animate-spin')}
+      className={clsx(
+        'inline-grid place-items-center',
+        spinning && 'animate-spin motion-reduce:animate-none',
+      )}
     >
       <IoRefresh className={className} />
     </span>

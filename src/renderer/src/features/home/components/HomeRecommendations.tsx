@@ -20,7 +20,7 @@ import { listenDesktopEvent } from '@/services/eventService';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import type { OnlineAccount, OnlinePlaylist } from '@/features/online-music/types';
-import RefreshIcon from '@/components/common/RefreshIcon';
+import RefreshButton from '@/components/common/RefreshButton';
 
 /**
  * Online recommendations for the home page. Recent history sits inside them as a shelf under the
@@ -104,21 +104,15 @@ export default function HomeRecommendations({
       revision={revision}
       headerActions={(refreshing) => (
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            aria-label={refreshing ? '正在刷新推荐' : '刷新推荐'}
-            title={refreshing ? '正在刷新推荐' : '刷新推荐'}
-            aria-busy={refreshing}
-            disabled={refreshing}
+          <RefreshButton
+            label="刷新推荐"
+            refreshing={refreshing}
             onClick={() => {
               refreshFailedOnlineCovers();
               clearRecommendationCache(`${provider}:${account.user_id}`);
               setRevision((value) => value + 1);
             }}
-            className="grid size-8 place-items-center rounded-full text-on-surface-variant enabled:hover:bg-menu-hover disabled:cursor-default"
-          >
-            <RefreshIcon spinning={refreshing} />
-          </button>
+          />
           <PlatformMenu
             provider={provider}
             providers={connected.map((item) => item.provider)}

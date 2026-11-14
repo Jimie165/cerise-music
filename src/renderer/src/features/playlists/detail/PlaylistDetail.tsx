@@ -28,7 +28,7 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import type { RecentItem, SongMetadata, Playlist } from '@/types';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
-import RefreshIcon from '@/components/common/RefreshIcon';
+import RefreshButton from '@/components/common/RefreshButton';
 
 interface PlaylistDetailProps {
   id: number | 'favorites';
@@ -489,17 +489,12 @@ export default function PlaylistDetail({
       <div className="relative w-full z-20 -mt-10">
         <div className="absolute top-12 right-6 z-50 flex items-center gap-1">
           {incompleteOnlineSongs.length > 0 && (
-            <CustomTooltip text="补全歌曲信息" placement="bottom">
-              <button
-                type="button"
-                aria-label="补全歌曲信息"
-                disabled={loading || refreshing}
-                onClick={() => void handleRefreshOnlineSongs()}
-                className="grid size-8 place-items-center rounded-full text-on-surface-variant hover:bg-menu-hover hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40"
-              >
-                <RefreshIcon spinning={refreshing} className="text-[18px]" />
-              </button>
-            </CustomTooltip>
+            <RefreshButton
+              label="补全歌曲信息"
+              refreshing={refreshing}
+              disabled={loading}
+              onClick={() => void handleRefreshOnlineSongs()}
+            />
           )}
           {isSearchOpen && (
             <span

@@ -37,7 +37,7 @@ import '@/features/online-music/OnlineRecommendations.css';
 import type { QueueContext } from '@/utils/historyContext';
 import { createRadioPlaybackController } from '@/features/online-music/startRadioPlayback';
 import { sortAlbumSongs } from '@/utils/songSort';
-import RefreshIcon from '@/components/common/RefreshIcon';
+import RefreshButton from '@/components/common/RefreshButton';
 
 function useRecommendation<T>(
   key: string,
@@ -593,10 +593,13 @@ export default function OnlineRecommendations({
       <section aria-labelledby="fm-recommendations-title">
         <header className="recommendation-heading">
           <h2 id="fm-recommendations-title">猜你喜欢</h2>
-          <button disabled={fm.refreshing} onClick={() => void fm.load()}>
-            <RefreshIcon spinning={fm.refreshing} />
+          <RefreshButton
+            label="换一批推荐"
+            refreshing={fm.refreshing}
+            onClick={() => void fm.load()}
+          >
             换一批
-          </button>
+          </RefreshButton>
         </header>
         <SectionStatus {...fm} empty={!fm.items.length} retry={() => void fm.load()} />
         {!!fm.items.length && (

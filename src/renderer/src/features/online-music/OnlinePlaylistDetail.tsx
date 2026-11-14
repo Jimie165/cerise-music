@@ -23,7 +23,7 @@ import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import type { SongMetadata } from '@/types';
-import RefreshIcon from '@/components/common/RefreshIcon';
+import RefreshButton from '@/components/common/RefreshButton';
 
 const errorMessage = (error: unknown) =>
   typeof error === 'string' ? error : error instanceof Error ? error.message : '请求失败，请重试';
@@ -222,17 +222,7 @@ export default function OnlinePlaylistDetail({
           placeholder="搜索歌单内..."
         />
         {!snapshot && (
-          <CustomTooltip text="刷新" placement="bottom">
-            <button
-              type="button"
-              aria-label="刷新歌单"
-              disabled={loading || prefetching}
-              onClick={refresh}
-              className="flex size-8 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-menu-hover hover:text-on-surface disabled:pointer-events-none disabled:opacity-40"
-            >
-              <RefreshIcon spinning={loading} className="text-[18px]" />
-            </button>
-          </CustomTooltip>
+          <RefreshButton label="刷新歌单" refreshing={loading || prefetching} onClick={refresh} />
         )}
       </div>
 
