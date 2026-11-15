@@ -3,10 +3,13 @@ import clsx from 'clsx';
 import { motion } from 'framer-motion';
 import CoverImage from '@/components/common/CoverImage';
 import type { SongMetadata } from '@/types';
+import { usePlayerStore } from '@/store/usePlayerStore';
 
 const COVER_SPRING = { type: 'spring', stiffness: 200, damping: 24, mass: 1 } as const;
 // 接近临界阻尼，缩放过程不回弹。
 const FRAME_SPRING = { type: 'spring', stiffness: 260, damping: 32, mass: 1 } as const;
+// 智能混音：背景先换色，约 0.45s 后新封面再用约 2s 缓入缓出叠化盖住旧封面。
+const SMART_MIX_COVER_FADE = { delay: 0.45, duration: 2, ease: 'easeInOut' } as const;
 
 export interface NowPlayingCoverFrame {
   x: number;
@@ -39,6 +42,15 @@ export function NowPlayingCover({
     setLastCompact(compact);
     setFrameAnimating(true);
   }
+  const smartMix = usePlayerStore((state) => state.autoMixEnabled && state.mixing);
+  // 智能混音带来的换封面保留旧图垫底，新图淡入完成后再移除；其余换封面仍直接替换。
+  const [cover, setCover] = useState({ src: bgImageSrc, previous: null as string | null });
+  if (cover.src !== bgImageSrc) {
+    setCover({
+      src: bgImageSrc,
+      previous: smartMix && cover.src && bgImageSrc ? cover.src : null,
+    });
+  }
 
   return (
     <motion.div
@@ -53,7 +65,7 @@ export function NowPlayingCover({
     >
       <motion.div
         className={clsx(
-          'w-full h-full overflow-hidden bg-white/5',
+          'relative w-full h-full overflow-hidden bg-white/5',
           !frame && 'rounded-[12px] md:rounded-[18px]',
         )}
         initial={frame ? false : undefined}
@@ -74,11 +86,28 @@ export function NowPlayingCover({
           boxShadow: FRAME_SPRING,
         }}
       >
-        {bgImageSrc ? (
+        {cover.previous && (
           <img
-            src={bgImageSrc}
-            className="w-full h-full object-cover"
+            src={cover.previous}
+            className="absolute inset-0 w-full h-full object-cover"
+            alt=""
+            aria-hidden="true"
+          />
+        )}
+        {cover.src ? (
+          <motion.img
+            key={cover.src}
+            src={cover.src}
+            className="relative w-full h-full object-cover"
             alt={metadata?.title || 'Cover'}
+            initial={cover.previous ? { opacity: 0 } : false}
+            animate={{ opacity: 1 }}
+            transition={SMART_MIX_COVER_FADE}
+            onAnimationComplete={() =>
+              setCover((current) =>
+                current.src === cover.src ? { ...current, previous: null } : current,
+              )
+            }
           />
         ) : (
           <CoverImage

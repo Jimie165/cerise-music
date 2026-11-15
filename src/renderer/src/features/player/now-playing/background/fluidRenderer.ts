@@ -18,7 +18,7 @@ import {
 
 const RENDER_SCALE = 0.75;
 const FLOW_SPEED = 0.2;
-const ARTWORK_TRANSITION_MS = 500;
+const ARTWORK_TRANSITION_MS = 1600;
 const MATERIAL_SIZE = 128;
 
 const MESH_VERTEX_SHADER = `
@@ -194,7 +194,8 @@ interface MeshState {
   pinch: PinchBuffers;
 }
 
-const easeInOutSine = (value: number) => -(Math.cos(Math.PI * value) - 1) / 2;
+// 换封面时新背景先快速盖上大半（约 0.7s 达 85%），再用较长的尾段收稳，曲线取自 Apple Music 智能混音的背景切换。
+const easeOutCubic = (value: number) => 1 - (1 - value) ** 3;
 
 function compileProgram(
   gl: WebGLRenderingContext,
@@ -497,7 +498,7 @@ export class FluidRenderer {
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.uniform1f(program.uniforms.u_alpha, easeInOutSine(state.alpha));
+    gl.uniform1f(program.uniforms.u_alpha, easeOutCubic(state.alpha));
     gl.uniform1f(program.uniforms.u_textureScale, state.pinch.textureScale);
 
     const stride = PINCH_VERTEX_FLOATS * Float32Array.BYTES_PER_ELEMENT;

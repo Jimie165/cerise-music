@@ -125,7 +125,8 @@ export function planMix(a: TrackAnalysis, b: TrackAnalysis, position: number): M
               a_start: aStart,
               b_entry: bStart,
               duration,
-              handover: duration * 0.65,
+              // 新歌刚明显出声时切歌：按原生 bodyB 曲线，此时新歌主体约 -6dB，旧歌仍满音量、低频未交接。
+              handover: duration * 0.25,
               clock_a: clockA,
               clock_b: clockB,
               incoming_gain: gain,
