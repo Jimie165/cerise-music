@@ -151,6 +151,9 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
             if (mixing) {
                 following->recoveryGain = deck->fadeInGain;
                 player.fading_.store(nullptr);
+                // A may reach EOF just before a smart transition ends.
+                player.mixFollowing_.store(nullptr);
+                following->normalGain = 1;
             } else if (deck->failed_.load()) {
                 // A failed deck stays current so tick() reports the error instead of skipping.
                 break;
@@ -217,11 +220,13 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                                                                   std::cos(bass), bodyA, bodyA) *
                                                   deck->normalGain
                                             : 0;
-                    const auto b = newCount
-                                       ? following->bands.process(nextInput[i * channels + c], c,
-                                                                  std::sin(bass), bodyB, bodyB) *
-                                             following->normalGain
-                                       : 0;
+                    // The level match returns to unity over the overlap.
+                    const auto b =
+                        newCount ? following->bands.process(nextInput[i * channels + c], c,
+                                                            std::sin(bass), bodyB, bodyB) *
+                                       (following->normalGain +
+                                        (1 - following->normalGain) * static_cast<float>(smooth(p)))
+                                 : 0;
                     return a + b;
                 };
                 left = channel(0);
@@ -272,6 +277,7 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                 player.mixFollowing_.store(nullptr);
                 if (smart) {
                     following->recoveryGain = 1;
+                    following->normalGain = 1;
                     player.audible_.store(following);
                 }
                 deck = following;
@@ -862,6 +868,7 @@ std::optional<Player::Outcome> Player::tick() {
         // Keep the queued track so the pair still plays back to back, from its own start.
         holdNext();
         dropIncomingClock();
+        current_->normalGain = 1;
         if (current_->clock.load())
             seekDecoder(position(), *current_);
         armNext();
@@ -1051,7 +1058,7 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             seekDecoder(0, *next_);
             return false;
         }
-        next_->normalGain = std::clamp(current_->normalGain * static_cast<float>(gain), 0.5F, 2.0F);
+        next_->normalGain = static_cast<float>(gain);
         next_->args["mix_entry"] = entry;
         const auto* outgoing = a.get();
         current_->clocks.push_back(std::move(a));

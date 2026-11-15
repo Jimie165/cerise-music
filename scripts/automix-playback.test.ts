@@ -91,7 +91,7 @@ await test('native automix preserves the outgoing tail after handover and report
       b_entry: 3,
       duration: 4,
       handover: 2.6,
-      incoming_gain: 1,
+      incoming_gain: 0.5,
       clock_a: [
         [0, 5],
         [2, 6.98],
@@ -138,6 +138,12 @@ await test('native automix preserves the outgoing tail after handover and report
   assert.ok(
     magnitude(pcm, Math.round(9.6 * 48000), 880) > 0.02,
     'incoming did not continue at its original pitch',
+  );
+  const native = magnitude(pcm, 48000, 440),
+    after = magnitude(pcm, Math.round(9.6 * 48000), 880);
+  assert.ok(
+    Math.abs(after / native - 1) < 0.1,
+    `incoming stayed at ${after / native} of its level`,
   );
   await call('audio.stop');
   const history = await call<{
@@ -338,4 +344,91 @@ await test('a transition the incoming supply cannot sustain falls back to gaples
   }
   assert.equal(event.current.transition.seconds, 0);
   assert.ok(event.current.position < 0.25, `incoming position was ${event.current.position}`);
+});
+await test('a native-speed blend ending at the outgoing end of file restores level and releases the queue', async (t) => {
+  const directory = mkdtempSync(resolve('build/automix-blend-test-'));
+  const a = join(directory, 'a.wav'),
+    b = join(directory, 'b.wav'),
+    c = join(directory, 'c.wav');
+  tone(a, 440, 12);
+  tone(b, 880, 12);
+  tone(c, 660, 4);
+  const event: { current?: { session_id: number } } = {};
+  const core = new LocalCore(
+    executable,
+    join(directory, 'data'),
+    (name, payload) => {
+      if (name === 'audio:advanced') event.current = payload as NonNullable<typeof event.current>;
+    },
+    true,
+  );
+  t.after(async () => {
+    await core.close();
+    assert.ok(directory.startsWith(resolve('build')));
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    core.invoke(method, args) as Promise<T>;
+  await call('audio.setAutoMix', { enabled: true });
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.load', { session, path: a, duration: 12 });
+  const deadline = Date.now() + 25000;
+  while (!(await call('audio.prepare', { path: b }))) {
+    assert.ok(Date.now() < deadline);
+    await pause(5);
+  }
+  await call('audio.queueNext', { session, path: b, duration: 12, token: 'pair' });
+  assert.equal(
+    await call('audio.setMixPlan', {
+      session,
+      token: 'pair',
+      a_start: 6,
+      b_entry: 0,
+      duration: 6,
+      handover: 1.5,
+      incoming_gain: 0.5,
+      clock_a: [
+        [0, 6],
+        [6, 12],
+      ],
+      clock_b: [
+        [0, 0],
+        [6, 6],
+      ],
+    }),
+    true,
+  );
+  await call('audio.captureStart');
+  await call('audio.resume', { session });
+  await pause(1500);
+  const opening = await call<number[]>('audio.captureRead');
+  const native = magnitude(opening, opening.length / 2 - 24000, 440);
+  while (!event.current || (await call<{ mixing: boolean }>('audio.snapshot')).mixing) {
+    assert.ok(Date.now() < deadline, 'blend never finished');
+    await call('audio.captureRead');
+    await pause(50);
+  }
+  await call('audio.captureRead');
+  await pause(700);
+  const pcm = await call<number[]>('audio.captureRead');
+  const last = pcm.length / 2 - 24000;
+  assert.ok(magnitude(pcm, last, 440) < 0.003, 'outgoing outlived its end of file');
+  assert.ok(
+    Math.abs(magnitude(pcm, last, 880) / native - 1) < 0.1,
+    `incoming stayed at ${magnitude(pcm, last, 880) / native} of its own level`,
+  );
+  while (!(await call('audio.prepare', { path: c }))) {
+    assert.ok(Date.now() < deadline);
+    await pause(5);
+  }
+  assert.equal(
+    await call('audio.queueNext', {
+      session: event.current.session_id,
+      path: c,
+      duration: 4,
+      token: 'after',
+    }),
+    true,
+    'the next pair could not be queued after the blend',
+  );
 });
