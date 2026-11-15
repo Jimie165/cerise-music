@@ -11,8 +11,9 @@ import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 
 export function startOnlineAudioPrefetch() {
   let disposed = false;
-  const syncCrossfade = () => {
+  const syncCrossfade = async () => {
     const state = usePlayerStore.getState();
+    await invokeLocal('audio.setAutoMix', { enabled: state.autoMixEnabled ?? false });
     return invokeLocal('audio.setCrossfade', {
       seconds: state.crossfadeEnabled ? state.crossfadeSeconds : 0,
     });
@@ -23,7 +24,6 @@ export function startOnlineAudioPrefetch() {
     token: string;
     metadata: SongMetadata;
     queue_index: number;
-    transition: { seconds: number };
   };
   let adopting = false;
   let pendingAdvance: Advancement | undefined;
@@ -62,14 +62,6 @@ export function startOnlineAudioPrefetch() {
     adopting = true;
     try {
       usePlayerStore.getState().setPlaybackSnapshot(actual, song);
-      if (changed)
-        usePlayerStore
-          .getState()
-          .setCrossfadeTransition(
-            actual.transition.seconds > 0
-              ? { sessionId: actual.session_id, seconds: actual.transition.seconds }
-              : null,
-          );
       if (index >= 0) queue.setCurrentSongIndex(index);
       else if (
         queue.playlist.length &&
@@ -258,6 +250,7 @@ export function startOnlineAudioPrefetch() {
   const unsubscribePlayer = usePlayerStore.subscribe((state, previous) => {
     if (
       state.crossfadeEnabled !== previous.crossfadeEnabled ||
+      state.autoMixEnabled !== previous.autoMixEnabled ||
       state.crossfadeSeconds !== previous.crossfadeSeconds
     )
       void syncCrossfade().catch(console.error);

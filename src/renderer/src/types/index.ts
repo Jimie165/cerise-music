@@ -146,6 +146,8 @@ export type MediaKind = 'audio' | null;
 export type PlaybackStatus = 'idle' | 'playing' | 'paused' | 'ended';
 
 export interface PlaybackSnapshot {
+  playback_rate?: number;
+  mixing?: boolean;
   buffering?: boolean;
   output_unavailable?: boolean;
   session_id: number;

@@ -13,14 +13,13 @@ interface PlayerState {
   isPlaying: boolean;
   volume: number;
   crossfadeEnabled: boolean;
+  autoMixEnabled: boolean;
+  setAutoMixEnabled: (enabled: boolean) => void;
+  playbackRate: number;
+  mixing: boolean;
   crossfadeSeconds: number;
   setCrossfadeEnabled: (enabled: boolean) => void;
   setCrossfadeSeconds: (seconds: number) => void;
-  smartMixAnimation: boolean;
-  setSmartMixAnimation: (enabled: boolean) => void;
-  /** 原生层开始交叉渐变时推进到的会话及实际重叠时长，新曲目进度小于该时长即处于过渡中。 */
-  crossfadeTransition: { sessionId: number; seconds: number } | null;
-  setCrossfadeTransition: (transition: { sessionId: number; seconds: number } | null) => void;
   metadata: SongMetadata | null;
   isAudioLoaded: boolean;
   audioLoadingCount: number;
@@ -80,14 +79,17 @@ export const usePlayerStore = create<PlayerState>()(
       isPlaying: false,
       volume: 70,
       crossfadeEnabled: false,
+      autoMixEnabled: false,
+      // 自动混音与交叉渐入渐出互斥：打开一个即关闭另一个。
+      setAutoMixEnabled: (autoMixEnabled) =>
+        set(autoMixEnabled ? { autoMixEnabled, crossfadeEnabled: false } : { autoMixEnabled }),
+      playbackRate: 1,
+      mixing: false,
       crossfadeSeconds: 5,
-      setCrossfadeEnabled: (crossfadeEnabled) => set({ crossfadeEnabled }),
+      setCrossfadeEnabled: (crossfadeEnabled) =>
+        set(crossfadeEnabled ? { crossfadeEnabled, autoMixEnabled: false } : { crossfadeEnabled }),
       setCrossfadeSeconds: (seconds) =>
         set({ crossfadeSeconds: Math.min(12, Math.max(1, Math.round(seconds))) }),
-      smartMixAnimation: false,
-      setSmartMixAnimation: (smartMixAnimation) => set({ smartMixAnimation }),
-      crossfadeTransition: null,
-      setCrossfadeTransition: (crossfadeTransition) => set({ crossfadeTransition }),
       metadata: null,
       isAudioLoaded: false,
       audioLoadingCount: 0,
@@ -168,6 +170,8 @@ export const usePlayerStore = create<PlayerState>()(
                 : state.playbackRevision,
             playbackSessionId: snapshot.session_id,
             audioQuality: snapshot.quality ?? null,
+            playbackRate: snapshot.playback_rate ?? 1,
+            mixing: snapshot.mixing ?? false,
             audioBuffering: snapshot.buffering ?? false,
             audioRetryPosition: null,
           };
@@ -275,17 +279,23 @@ export const usePlayerStore = create<PlayerState>()(
       partialize: (state) => ({
         volume: state.volume,
         crossfadeEnabled: state.crossfadeEnabled,
+        autoMixEnabled: state.autoMixEnabled,
         crossfadeSeconds: state.crossfadeSeconds,
-        smartMixAnimation: state.smartMixAnimation,
         isShuffling: state.isShuffling,
         repeatMode: state.repeatMode,
         skipUnavailableAudio: state.skipUnavailableAudio,
       }),
-      merge: (persisted, current) => ({
-        ...current,
-        ...(persisted as Partial<typeof current>),
-        isQueueOpen: false,
-      }),
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<typeof current> | undefined;
+        return {
+          ...current,
+          ...saved,
+          // Earlier versions could save both; AutoMix took precedence then too.
+          crossfadeEnabled:
+            (saved?.crossfadeEnabled ?? current.crossfadeEnabled) && !saved?.autoMixEnabled,
+          isQueueOpen: false,
+        };
+      },
       onRehydrateStorage: () => (state, error) => {
         if (error) {
           console.error('Failed to restore player settings', error);

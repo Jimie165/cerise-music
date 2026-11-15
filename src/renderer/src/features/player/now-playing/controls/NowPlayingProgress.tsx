@@ -22,12 +22,7 @@ export default function NowPlayingProgress({
   variant,
 }: NowPlayingProgressProps) {
   const currentTime = usePlayerStore((state) => state.currentTime);
-  const transitioning = usePlayerStore(
-    (state) =>
-      state.smartMixAnimation &&
-      state.crossfadeTransition?.sessionId === state.playbackSessionId &&
-      state.currentTime < state.crossfadeTransition.seconds,
-  );
+  const transitioning = usePlayerStore((state) => state.autoMixEnabled && state.mixing);
   const loading = usePlaybackLoadingVisible();
   const isNarrow = variant === 'narrow';
 

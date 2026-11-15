@@ -14,12 +14,12 @@ import { usePlayerStore } from '@/store/usePlayerStore';
 import RefreshButton from '@/components/common/RefreshButton';
 
 export default function GeneralSettingsSection() {
+  const autoMixEnabled = usePlayerStore((s) => s.autoMixEnabled);
+  const setAutoMixEnabled = usePlayerStore((s) => s.setAutoMixEnabled);
   const crossfadeEnabled = usePlayerStore((s) => s.crossfadeEnabled);
   const crossfadeSeconds = usePlayerStore((s) => s.crossfadeSeconds);
   const setCrossfadeEnabled = usePlayerStore((s) => s.setCrossfadeEnabled);
   const setCrossfadeSeconds = usePlayerStore((s) => s.setCrossfadeSeconds);
-  const smartMixAnimation = usePlayerStore((s) => s.smartMixAnimation);
-  const setSmartMixAnimation = usePlayerStore((s) => s.setSmartMixAnimation);
   const skipUnavailableAudio = usePlayerStore((s) => s.skipUnavailableAudio);
   const setSkipUnavailableAudio = usePlayerStore((s) => s.setSkipUnavailableAudio);
   const keepScrollPosition = useThemeStore((s) => s.keepScrollPosition);
@@ -54,6 +54,9 @@ export default function GeneralSettingsSection() {
   return (
     <>
       <SettingsGroup title="播放">
+        <SettingsRow label="自动混音">
+          <SettingsSwitch label="自动混音" checked={autoMixEnabled} onChange={setAutoMixEnabled} />
+        </SettingsRow>
         <SettingsRow label="交叉渐入渐出">
           <SettingsSwitch
             label="交叉渐入渐出"
@@ -82,13 +85,6 @@ export default function GeneralSettingsSection() {
                 <output className="w-10 text-right text-sm tabular-nums text-on-surface-variant">
                   {crossfadeSeconds} 秒
                 </output>
-              </SettingsRow>
-              <SettingsRow label="智能混音动画（实验）">
-                <SettingsSwitch
-                  label="智能混音动画（实验）"
-                  checked={smartMixAnimation}
-                  onChange={setSmartMixAnimation}
-                />
               </SettingsRow>
             </motion.div>
           )}

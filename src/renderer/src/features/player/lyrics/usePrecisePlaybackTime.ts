@@ -130,7 +130,8 @@ export function usePrecisePlaybackTime(
         backgroundPauseTimerRef.current = window.setTimeout(() => {
           const now = performance.now();
           if (isPlayingRef.current) {
-            preciseMsRef.current += Math.max(0, now - lastTick.current);
+            preciseMsRef.current +=
+              Math.max(0, now - lastTick.current) * usePlayerStore.getState().playbackRate;
           }
           lastTick.current = now;
           backgroundPausedAtRef.current = now;
@@ -143,9 +144,11 @@ export function usePrecisePlaybackTime(
       const now = performance.now();
       const pausedAt = backgroundPausedAtRef.current;
       if (pausedAt !== null && isPlayingRef.current) {
-        preciseMsRef.current += Math.max(0, now - pausedAt);
+        preciseMsRef.current +=
+          Math.max(0, now - pausedAt) * usePlayerStore.getState().playbackRate;
       } else if (isPlayingRef.current) {
-        preciseMsRef.current += Math.max(0, now - lastTick.current);
+        preciseMsRef.current +=
+          Math.max(0, now - lastTick.current) * usePlayerStore.getState().playbackRate;
       }
       backgroundPausedAtRef.current = null;
       lastTick.current = now;
@@ -246,7 +249,8 @@ export function usePrecisePlaybackTime(
           softNudgeRemainingMsRef.current = 0;
         }
       }
-      const advancedMs = preciseMsRef.current + delta + nudgeMs;
+      const advancedMs =
+        preciseMsRef.current + delta * usePlayerStore.getState().playbackRate + nudgeMs;
       preciseMsRef.current = advancedMs;
 
       if (getRenderKey) {
