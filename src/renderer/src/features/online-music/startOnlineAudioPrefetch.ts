@@ -23,6 +23,7 @@ export function startOnlineAudioPrefetch() {
     token: string;
     metadata: SongMetadata;
     queue_index: number;
+    transition: { seconds: number };
   };
   let adopting = false;
   let pendingAdvance: Advancement | undefined;
@@ -61,6 +62,14 @@ export function startOnlineAudioPrefetch() {
     adopting = true;
     try {
       usePlayerStore.getState().setPlaybackSnapshot(actual, song);
+      if (changed)
+        usePlayerStore
+          .getState()
+          .setCrossfadeTransition(
+            actual.transition.seconds > 0
+              ? { sessionId: actual.session_id, seconds: actual.transition.seconds }
+              : null,
+          );
       if (index >= 0) queue.setCurrentSongIndex(index);
       else if (
         queue.playlist.length &&

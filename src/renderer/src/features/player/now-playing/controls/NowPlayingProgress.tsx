@@ -22,6 +22,12 @@ export default function NowPlayingProgress({
   variant,
 }: NowPlayingProgressProps) {
   const currentTime = usePlayerStore((state) => state.currentTime);
+  const transitioning = usePlayerStore(
+    (state) =>
+      state.smartMixAnimation &&
+      state.crossfadeTransition?.sessionId === state.playbackSessionId &&
+      state.currentTime < state.crossfadeTransition.seconds,
+  );
   const loading = usePlaybackLoadingVisible();
   const isNarrow = variant === 'narrow';
 
@@ -34,6 +40,7 @@ export default function NowPlayingProgress({
         disabled={!metadata}
         dimWhenDisabled={false}
         loading={loading}
+        glow={transitioning}
         onChange={onChange}
         onMouseDown={onMouseDown}
         onMouseUp={onMouseUp}
@@ -60,11 +67,22 @@ export default function NowPlayingProgress({
         >
           {formatTime(currentTime)}
         </span>
-        <OnlineAudioQuality
-          path={metadata?.path}
-          variant="badge"
-          className="col-start-2 row-start-1 justify-self-center"
-        />
+        {/* 音质徽标与“过渡”叠放在同一格内交叉淡化，切换时不挤动两侧时间 */}
+        <span
+          aria-hidden={transitioning}
+          className={`col-start-2 row-start-1 justify-self-center mix-blend-plus-lighter transition-[opacity,filter] duration-500 ease-out ${transitioning ? 'opacity-0 blur-[2px]' : 'opacity-100 blur-[0px]'}`}
+        >
+          <OnlineAudioQuality path={metadata?.path} variant="badge" />
+        </span>
+        <span
+          aria-hidden={!transitioning}
+          className={`relative col-start-2 row-start-1 justify-self-center text-white mix-blend-plus-lighter transition-[opacity,filter] duration-500 ease-out ${transitioning ? 'opacity-100 blur-[0px]' : 'opacity-0 blur-[2px]'}`}
+        >
+          <span className="opacity-45">过渡</span>
+          <span aria-hidden="true" data-active={transitioning} className="smart-mix-shine">
+            过渡
+          </span>
+        </span>
         <span
           className={`col-start-3 row-start-1 text-right text-white mix-blend-plus-lighter ${isNarrow ? 'opacity-50' : 'opacity-40'}`}
         >

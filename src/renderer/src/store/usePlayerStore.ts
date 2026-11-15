@@ -16,6 +16,11 @@ interface PlayerState {
   crossfadeSeconds: number;
   setCrossfadeEnabled: (enabled: boolean) => void;
   setCrossfadeSeconds: (seconds: number) => void;
+  smartMixAnimation: boolean;
+  setSmartMixAnimation: (enabled: boolean) => void;
+  /** 原生层开始交叉渐变时推进到的会话及实际重叠时长，新曲目进度小于该时长即处于过渡中。 */
+  crossfadeTransition: { sessionId: number; seconds: number } | null;
+  setCrossfadeTransition: (transition: { sessionId: number; seconds: number } | null) => void;
   metadata: SongMetadata | null;
   isAudioLoaded: boolean;
   audioLoadingCount: number;
@@ -79,6 +84,10 @@ export const usePlayerStore = create<PlayerState>()(
       setCrossfadeEnabled: (crossfadeEnabled) => set({ crossfadeEnabled }),
       setCrossfadeSeconds: (seconds) =>
         set({ crossfadeSeconds: Math.min(12, Math.max(1, Math.round(seconds))) }),
+      smartMixAnimation: false,
+      setSmartMixAnimation: (smartMixAnimation) => set({ smartMixAnimation }),
+      crossfadeTransition: null,
+      setCrossfadeTransition: (crossfadeTransition) => set({ crossfadeTransition }),
       metadata: null,
       isAudioLoaded: false,
       audioLoadingCount: 0,
@@ -267,6 +276,7 @@ export const usePlayerStore = create<PlayerState>()(
         volume: state.volume,
         crossfadeEnabled: state.crossfadeEnabled,
         crossfadeSeconds: state.crossfadeSeconds,
+        smartMixAnimation: state.smartMixAnimation,
         isShuffling: state.isShuffling,
         repeatMode: state.repeatMode,
         skipUnavailableAudio: state.skipUnavailableAudio,

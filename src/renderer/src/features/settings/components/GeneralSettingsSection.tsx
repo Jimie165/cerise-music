@@ -18,6 +18,8 @@ export default function GeneralSettingsSection() {
   const crossfadeSeconds = usePlayerStore((s) => s.crossfadeSeconds);
   const setCrossfadeEnabled = usePlayerStore((s) => s.setCrossfadeEnabled);
   const setCrossfadeSeconds = usePlayerStore((s) => s.setCrossfadeSeconds);
+  const smartMixAnimation = usePlayerStore((s) => s.smartMixAnimation);
+  const setSmartMixAnimation = usePlayerStore((s) => s.setSmartMixAnimation);
   const skipUnavailableAudio = usePlayerStore((s) => s.skipUnavailableAudio);
   const setSkipUnavailableAudio = usePlayerStore((s) => s.setSkipUnavailableAudio);
   const keepScrollPosition = useThemeStore((s) => s.keepScrollPosition);
@@ -80,6 +82,13 @@ export default function GeneralSettingsSection() {
                 <output className="w-10 text-right text-sm tabular-nums text-on-surface-variant">
                   {crossfadeSeconds} 秒
                 </output>
+              </SettingsRow>
+              <SettingsRow label="智能混音动画（实验）">
+                <SettingsSwitch
+                  label="智能混音动画（实验）"
+                  checked={smartMixAnimation}
+                  onChange={setSmartMixAnimation}
+                />
               </SettingsRow>
             </motion.div>
           )}
