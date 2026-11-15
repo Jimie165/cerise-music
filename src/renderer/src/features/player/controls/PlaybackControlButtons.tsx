@@ -1,6 +1,7 @@
 import clsx from 'clsx';
-import { IoPlayForward, IoPlayBack, IoPause, IoPlay, IoRepeat, IoShuffle } from 'react-icons/io5';
 import CustomTooltip from '@/components/common/CustomTooltip';
+import { NowPlayingGlyph } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
+import NowPlayingTransportIcon from '@/features/player/now-playing/controls/NowPlayingTransportIcon';
 import type { SongMetadata } from '@/types';
 
 interface PlaybackControlButtonsProps {
@@ -21,7 +22,7 @@ const buttonClass =
 const toggleClass = (active: boolean) =>
   clsx(
     buttonClass,
-    'size-7 text-[17px]',
+    'size-7 text-[22px]',
     active ? 'text-primary' : 'text-on-surface-variant hover:text-on-surface',
   );
 const skipClass = (large: boolean) =>
@@ -58,7 +59,7 @@ export function PlaybackControlButtons({
             aria-pressed={isShuffling}
             className={toggleClass(isShuffling)}
           >
-            <IoShuffle />
+            <NowPlayingGlyph icon="shuffle" />
           </button>
         </CustomTooltip>
       </div>
@@ -69,7 +70,7 @@ export function PlaybackControlButtons({
           aria-label="上一首"
           className={clsx(skipClass(false), isMini && 'hidden')}
         >
-          <IoPlayBack />
+          <NowPlayingTransportIcon icon="previous" className="size-[1em]" />
         </button>
       </CustomTooltip>
 
@@ -86,13 +87,13 @@ export function PlaybackControlButtons({
               : 'cursor-not-allowed text-on-surface/25',
           )}
         >
-          {isPlaying ? <IoPause /> : <IoPlay />}
+          <NowPlayingTransportIcon icon={isPlaying ? 'pause' : 'play'} className="size-[1em]" />
         </button>
       </CustomTooltip>
 
       <CustomTooltip text="下一首">
         <button onClick={handleNext} aria-label="下一首" className={skipClass(isMini)}>
-          <IoPlayForward />
+          <NowPlayingTransportIcon icon="next" className="size-[1em]" />
         </button>
       </CustomTooltip>
 
@@ -111,21 +112,7 @@ export function PlaybackControlButtons({
             aria-label="重复播放"
             className={toggleClass(repeatMode !== 'off')}
           >
-            {repeatMode === 'one' ? (
-              <svg
-                stroke="currentColor"
-                fill="currentColor"
-                strokeWidth="0"
-                viewBox="0 0 24 24"
-                height="1em"
-                width="1em"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <path d="M7 7h5v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm1.7-14.5h1.8v7h-1.8V4.1l-1.5 1V3.6l1.5-1.1z" />
-              </svg>
-            ) : (
-              <IoRepeat />
-            )}
+            <NowPlayingGlyph icon="repeat" repeatOne={repeatMode === 'one'} />
           </button>
         </CustomTooltip>
       </div>

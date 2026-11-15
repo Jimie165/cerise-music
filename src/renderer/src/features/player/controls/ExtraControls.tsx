@@ -1,12 +1,13 @@
-import VolumeIcon from '@/components/common/VolumeIcon';
-import MoreIcon from '@/components/common/MoreIcon';
 import { useState, useRef, useEffect } from 'react';
-import { IoInformationCircleOutline, IoListOutline } from 'react-icons/io5';
+import { IoInformationCircleOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 import { usePlayerStore } from '@/store/usePlayerStore';
+import VolumeIcon from '@/components/common/VolumeIcon';
+import MoreIcon from '@/components/common/MoreIcon';
 import VolumePopup from '@/components/common/VolumePopup';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
+import { NowPlayingGlyph } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 
 interface ExtraControlsProps {
   onInfoClick: () => void;
@@ -78,7 +79,7 @@ export default function ExtraControls({
   }, []);
 
   const utilityButtonClass =
-    'grid h-7 w-6 place-items-center rounded-[4px] text-on-surface-variant transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary';
+    'grid h-7 w-6 place-items-center rounded-[4px] text-on-surface/88 transition-[color,scale] hover:text-on-surface active:scale-90 focus-visible:outline-2 focus-visible:outline-primary';
   const volumeIconClass = 'text-[18px]';
   const queueButton = (
     <CustomTooltip text="播放队列">
@@ -93,7 +94,7 @@ export default function ExtraControls({
         aria-controls="content-play-queue"
         className={clsx(utilityButtonClass, isQueueOpen && 'text-primary hover:text-primary')}
       >
-        <IoListOutline className="text-[18px]" />
+        <NowPlayingGlyph icon="queue" className="text-[21px]" />
       </button>
     </CustomTooltip>
   );
