@@ -84,6 +84,11 @@ export default function QueueSourceLabel({
       // 混合层在面板之外，需要叠加祖先的透明度与滤镜，才能和队列其余内容同步过渡。
       let opacity = 1;
       const filters: string[] = [];
+      // 遮罩可能在裁剪框的祖先上（如侧栏面板的底部渐隐），按各自盒子换算到混合层坐标后求交。
+      const masks: string[] = [];
+      const maskPositions: string[] = [];
+      const maskSizes: string[] = [];
+      let inFrame = false;
       for (
         let parent = source.parentElement;
         parent && parent !== root;
@@ -92,7 +97,16 @@ export default function QueueSourceLabel({
         const parentStyle = getComputedStyle(parent);
         opacity *= Number(parentStyle.opacity);
         if (parentStyle.filter !== 'none') filters.push(parentStyle.filter);
+        if (parent === viewport) inFrame = true;
+        if (!inFrame || parentStyle.maskImage === 'none') continue;
+        const box = parent === viewport ? viewportRect : parent.getBoundingClientRect();
+        masks.push(parentStyle.maskImage);
+        maskPositions.push(
+          `${(box.left - viewportRect.left) / scaleX}px ${(box.top - viewportRect.top) / scaleY}px`,
+        );
+        maskSizes.push(`${box.width / scaleX}px ${box.height / scaleY}px`);
       }
+      const maskImage = masks.join(', ') || 'none';
       Object.assign(layer.style, {
         left: `${(viewportRect.left - rootRect.left) / rootScaleX}px`,
         top: `${(viewportRect.top - rootRect.top) / rootScaleY}px`,
@@ -101,8 +115,12 @@ export default function QueueSourceLabel({
         opacity: String(opacity),
         filter: filters.join(' ') || 'none',
         transform: `scale(${scaleX / rootScaleX}, ${scaleY / rootScaleY})`,
-        maskImage: viewportStyle.maskImage,
-        WebkitMaskImage: viewportStyle.maskImage,
+        maskImage,
+        WebkitMaskImage: maskImage,
+        maskPosition: maskPositions.join(', '),
+        maskSize: maskSizes.join(', '),
+        maskRepeat: 'no-repeat',
+        maskComposite: 'intersect',
         clipPath: viewportStyle.clipPath,
       });
       // 字号随窗口宽度取到小数像素时，副本可能比原文宽出亚像素而被误加省略号；
@@ -150,7 +168,11 @@ export default function QueueSourceLabel({
       refresh();
     });
     for (let parent = source.parentElement; parent; parent = parent.parentElement) {
-      motionObserver.observe(parent, { attributes: true, attributeFilter: ['style', 'class'] });
+      // 拖拽重排时虚拟列表会移动分区标题行而不改变任何尺寸，只能通过行的 data-index 变化察觉位置改变。
+      motionObserver.observe(parent, {
+        attributes: true,
+        attributeFilter: ['style', 'class', 'data-index'],
+      });
       if (parent === root) break;
     }
     viewport.addEventListener('scroll', refresh, { passive: true });
