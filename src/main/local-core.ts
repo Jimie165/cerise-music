@@ -148,7 +148,8 @@ export class LocalCore {
             method === 'audio.setVolume' ||
             method === 'audio.setOutput' ||
             method === 'audio.setReactive' ||
-            method === 'audio.setCrossfade'
+            method === 'audio.setCrossfade' ||
+            method === 'audio.setAutoMix'
           )
             this.audioSettings.set(method, { ...args });
           resolve(value);

@@ -10,7 +10,27 @@ files:
 extraResources:
   - from: build/native/release
     to: native
-    filter: ['cerise-core.exe', 'av*.dll', 'swresample-*.dll']
+    filter:
+      [
+        'cerise-core.exe',
+        'cerise-analyze.exe',
+        'onnxruntime*.dll',
+        'DirectML.dll',
+        'av*.dll',
+        'swresample-*.dll',
+        'swscale-*.dll',
+      ]
+  - from: build/deps/automix-models
+    to: native/automix-models
+    filter: ['beat_this.onnx', 'mel-filterbank.bin', 'UVR-MDX-NET-Voc_FT.onnx']
+  - from: build/deps/onnxruntime-directml-1.24.1/LICENSE
+    to: native/ONNXRuntime-LICENSE.txt
+  - from: build/deps/onnxruntime-directml-1.24.1/ThirdPartyNotices.txt
+    to: native/ONNXRuntime-ThirdPartyNotices.txt
+  - from: build/deps/directml-1.15.4/LICENSE.txt
+    to: native/DirectML-LICENSE.txt
+  - from: build/deps/directml-1.15.4/ThirdPartyNotices.txt
+    to: native/DirectML-ThirdPartyNotices.txt
   - from: build/deps/ffmpeg-9.0.1-full_build-shared/LICENSE
     to: native/FFmpeg-LICENSE.txt
   - from: native/DEPENDENCIES.md

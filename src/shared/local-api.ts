@@ -11,6 +11,7 @@ export const LOCAL_METHODS = [
   'audio.prefetch',
   'audio.queueNext',
   'audio.setCrossfade',
+  'audio.setAutoMix',
   'audio.confirmAdvance',
   'audio.online',
   'audio.details',
@@ -90,6 +91,7 @@ export type InternalLocalMethod =
   | 'stream.details'
   | 'history.recordPlaybackError'
   | 'audio.prepare'
+  | 'audio.setMixPlan'
   | 'audio.captureStart'
   | 'audio.captureRead'
   | 'audio.testOutput';

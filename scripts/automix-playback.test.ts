@@ -1,0 +1,341 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { LocalCore as CoreType } from '@main/local-core.js';
+import type { LocalMethod, InternalLocalMethod } from '@shared/local-api.js';
+const { LocalCore } = (await import(pathToFileURL(resolve('src/main/local-core.ts')).href)) as {
+  LocalCore: typeof CoreType;
+};
+const executable = resolve(
+  process.env['CERISE_NATIVE_TEST_EXE'] ?? 'build/native/release/cerise-core.exe',
+);
+const ffmpeg = resolve('build/deps/ffmpeg-9.0.1-full_build-shared/bin/ffmpeg.exe');
+function tone(file: string, frequency: number, duration: number) {
+  execFileSync(
+    ffmpeg,
+    [
+      '-v',
+      'error',
+      '-nostdin',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      `sine=frequency=${frequency}:sample_rate=48000:duration=${duration}`,
+      '-ac',
+      '2',
+      '-c:a',
+      'pcm_f32le',
+      file,
+    ],
+    { windowsHide: true },
+  );
+}
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+function magnitude(pcm: number[], first: number, frequency: number) {
+  let real = 0,
+    imag = 0;
+  // Hann window: a slightly drifting stretched tone must not leak out of its own bin.
+  for (let i = 0; i < 24000; i++) {
+    const x = (pcm[(first + i) * 2] ?? 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / 24000));
+    real += x * Math.cos((2 * Math.PI * frequency * i) / 48000);
+    imag += x * Math.sin((2 * Math.PI * frequency * i) / 48000);
+  }
+  return Math.hypot(real, imag) / 6000;
+}
+await test('native automix preserves the outgoing tail after handover and reports actual incoming source time', async (t) => {
+  const directory = mkdtempSync(resolve('build/automix-playback-test-'));
+  const a = join(directory, 'a.wav'),
+    b = join(directory, 'b.wav');
+  tone(a, 440, 14);
+  tone(b, 880, 20);
+  let advanced: Record<string, unknown> | null = null;
+  let retired = false;
+  const core = new LocalCore(
+    executable,
+    join(directory, 'data'),
+    (name, payload) => {
+      if (name === 'audio:advanced') advanced = payload as Record<string, unknown>;
+      if (name === 'audio:retired') retired = true;
+    },
+    true,
+  );
+  t.after(async () => {
+    await core.close();
+    assert.ok(directory.startsWith(resolve('build')));
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    core.invoke(method, args) as Promise<T>;
+  await call('audio.setAutoMix', { enabled: true });
+  const session = await call<number>('audio.beginLoad');
+  await call('history.setEnabled', { enabled: true });
+  await call('audio.load', { session, path: a, duration: 14 });
+  const deadline = Date.now() + 20000;
+  while (!(await call('audio.prepare', { path: b }))) {
+    assert.ok(Date.now() < deadline);
+    await pause(5);
+  }
+  assert.equal(
+    await call('audio.queueNext', { session, path: b, duration: 20, token: 'pair' }),
+    true,
+  );
+  assert.equal(
+    await call('audio.setMixPlan', {
+      session,
+      token: 'pair',
+      a_start: 5,
+      b_entry: 3,
+      duration: 4,
+      handover: 2.6,
+      incoming_gain: 1,
+      clock_a: [
+        [0, 5],
+        [2, 6.98],
+        [4, 8.92],
+      ],
+      clock_b: [
+        [0, 3],
+        [2, 5.1],
+        [4, 7.14],
+      ],
+    }),
+    true,
+  );
+  await call('audio.captureStart');
+  await call('audio.resume', { session });
+  const pcm: number[] = [];
+  while (pcm.length < 48000 * 2 * 10.5) {
+    assert.ok(Date.now() < deadline, 'native smart transition stalled');
+    pcm.push(...(await call<number[]>('audio.captureRead')));
+    if (advanced && !retired) {
+      const state = await call<{ position: number; mixing: boolean }>('audio.snapshot');
+      assert.ok(state.position >= 3 && state.position < 10);
+    }
+    await pause(100);
+  }
+  const state = await call<{ position: number; playback_rate: number; mixing: boolean }>(
+    'audio.snapshot',
+  );
+  assert.ok(advanced, 'handover emitted');
+  assert.ok(retired, 'tail was retired');
+  assert.equal(state.playback_rate, 1);
+  assert.equal(state.mixing, false);
+  assert.ok(state.position > 8 && state.position < 10);
+  // Both original pitches survive overlap, including AFTER business handover at 7.6s.
+  assert.ok(magnitude(pcm, Math.round(8 * 48000), 440) > 0.01, 'outgoing tail was cut at handover');
+  assert.ok(
+    magnitude(pcm, Math.round(8 * 48000), 880) > 0.01,
+    'incoming original pitch did not survive mixing',
+  );
+  assert.ok(
+    magnitude(pcm, Math.round(9.6 * 48000), 440) < 0.003,
+    'outgoing remained past its tail',
+  );
+  assert.ok(
+    magnitude(pcm, Math.round(9.6 * 48000), 880) > 0.02,
+    'incoming did not continue at its original pitch',
+  );
+  await call('audio.stop');
+  const history = await call<{
+    play_events: { media_path: string; start_position_ms: number; end_position_ms: number }[];
+  }>('history.export');
+  const incoming = history.play_events.find((row) => row.media_path === b);
+  assert.ok(incoming);
+  assert.equal(incoming.start_position_ms, 3000);
+});
+await test('automix without an approved plan ignores fixed fade and advances from incoming source zero', async (t) => {
+  const directory = mkdtempSync(resolve('build/automix-no-plan-test-'));
+  const a = join(directory, 'a.wav'),
+    b = join(directory, 'b.wav');
+  tone(a, 440, 1);
+  tone(b, 880, 1);
+  const event: { current?: { position: number; transition: { seconds: number } } } = {};
+  const core = new LocalCore(
+    executable,
+    join(directory, 'data'),
+    (name, payload) => {
+      if (name === 'audio:advanced') event.current = payload as NonNullable<typeof event.current>;
+    },
+    true,
+  );
+  t.after(async () => {
+    await core.close();
+    assert.ok(directory.startsWith(resolve('build')));
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const call = (method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    core.invoke(method, args);
+  await call('audio.setCrossfade', { seconds: 8 });
+  await call('audio.setAutoMix', { enabled: true });
+  const session = await call('audio.beginLoad');
+  await call('audio.load', { session, path: a });
+  const deadline = Date.now() + 5000;
+  while (!(await call('audio.prepare', { path: b }))) {
+    assert.ok(Date.now() < deadline);
+    await pause(5);
+  }
+  await call('audio.queueNext', { session, path: b, duration: 1, token: 'plain' });
+  await call('audio.resume', { session });
+  while (!event.current) {
+    assert.ok(Date.now() < deadline);
+    await pause(20);
+  }
+  assert.equal(event.current.transition.seconds, 0);
+  assert.ok(event.current.position < 0.25, `incoming position was ${event.current.position}`);
+});
+await test('seeking inside an installed transition discards both clocks and the next track follows from zero', async (t) => {
+  const directory = mkdtempSync(resolve('build/automix-seek-test-'));
+  const a = join(directory, 'a.wav'),
+    b = join(directory, 'b.wav');
+  tone(a, 440, 10);
+  tone(b, 880, 6);
+  const event: { current?: { position: number; transition: { seconds: number } } } = {};
+  const core = new LocalCore(
+    executable,
+    join(directory, 'data'),
+    (name, payload) => {
+      if (name === 'audio:advanced') event.current = payload as NonNullable<typeof event.current>;
+    },
+    true,
+  );
+  t.after(async () => {
+    await core.close();
+    assert.ok(directory.startsWith(resolve('build')));
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    core.invoke(method, args) as Promise<T>;
+  await call('audio.setAutoMix', { enabled: true });
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.load', { session, path: a, duration: 10 });
+  const deadline = Date.now() + 20000;
+  while (!(await call('audio.prepare', { path: b }))) {
+    assert.ok(Date.now() < deadline);
+    await pause(5);
+  }
+  await call('audio.queueNext', { session, path: b, duration: 6, token: 'pair' });
+  assert.equal(
+    await call('audio.setMixPlan', {
+      session,
+      token: 'pair',
+      a_start: 5,
+      b_entry: 1,
+      duration: 4,
+      handover: 2.6,
+      incoming_gain: 1,
+      clock_a: [
+        [0, 5],
+        [4, 8.92],
+      ],
+      clock_b: [
+        [0, 1],
+        [4, 5.08],
+      ],
+    }),
+    true,
+  );
+  await call('audio.captureStart');
+  await call('audio.resume', { session });
+  while (!(await call<{ mixing: boolean }>('audio.snapshot')).mixing) {
+    assert.ok(Date.now() < deadline, 'planned transition never started');
+    await pause(20);
+  }
+  await pause(500);
+  await call('audio.seek', { session, position: 7 });
+  const state = await call<{ position: number; playback_rate: number; mixing: boolean }>(
+    'audio.snapshot',
+  );
+  assert.equal(state.mixing, false);
+  assert.equal(state.playback_rate, 1);
+  assert.ok(Math.abs(state.position - 7) < 0.2, `position after seek was ${state.position}`);
+  await call('audio.captureRead');
+  await pause(300);
+  let pcm = await call<number[]>('audio.captureRead');
+  const after = pcm.length / 2 - 24000;
+  assert.ok(magnitude(pcm, after, 440) > 0.05, 'outgoing lost native playback after seek');
+  assert.ok(magnitude(pcm, after, 880) < 0.003, 'incoming kept mixing after seek');
+  while (!event.current) {
+    assert.ok(Date.now() < deadline, 'next track did not follow');
+    await pause(20);
+  }
+  assert.equal(event.current.transition.seconds, 0);
+  assert.ok(event.current.position < 0.25, `incoming position was ${event.current.position}`);
+  await pause(800);
+  pcm = await call<number[]>('audio.captureRead');
+  assert.ok(magnitude(pcm, pcm.length / 2 - 24000, 880) > 0.05, 'incoming not at native pitch');
+  const next = await call<{ playback_rate: number }>('audio.snapshot');
+  assert.equal(next.playback_rate, 1);
+});
+await test('a transition the incoming supply cannot sustain falls back to gapless sequential playback', async (t) => {
+  const directory = mkdtempSync(resolve('build/automix-starved-test-'));
+  const a = join(directory, 'a.wav'),
+    b = join(directory, 'b.wav');
+  tone(a, 440, 9);
+  tone(b, 880, 2.5);
+  const event: { current?: { position: number; transition: { seconds: number } } } = {};
+  let skipped = false;
+  const core = new LocalCore(
+    executable,
+    join(directory, 'data'),
+    (name, payload) => {
+      if (name === 'audio:advanced') event.current = payload as NonNullable<typeof event.current>;
+      if (name === 'audio:mix-skipped') skipped = true;
+    },
+    true,
+  );
+  t.after(async () => {
+    await core.close();
+    assert.ok(directory.startsWith(resolve('build')));
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    core.invoke(method, args) as Promise<T>;
+  await call('audio.setAutoMix', { enabled: true });
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.load', { session, path: a, duration: 9 });
+  const deadline = Date.now() + 20000;
+  while (!(await call('audio.prepare', { path: b }))) {
+    assert.ok(Date.now() < deadline);
+    await pause(5);
+  }
+  // The declared duration overstates the file, so the incoming deck runs dry mid-transition.
+  await call('audio.queueNext', { session, path: b, duration: 20, token: 'pair' });
+  assert.equal(
+    await call('audio.setMixPlan', {
+      session,
+      token: 'pair',
+      a_start: 5,
+      b_entry: 1,
+      duration: 4,
+      handover: 2.6,
+      incoming_gain: 1,
+      clock_a: [
+        [0, 5],
+        [4, 8.92],
+      ],
+      clock_b: [
+        [0, 1],
+        [4, 5.08],
+      ],
+    }),
+    true,
+  );
+  await call('audio.resume', { session });
+  while (!skipped) {
+    assert.ok(Date.now() < deadline, 'starved transition was not abandoned');
+    await pause(20);
+  }
+  const state = await call<{ playback_rate: number; mixing: boolean }>('audio.snapshot');
+  assert.equal(state.mixing, false);
+  assert.equal(state.playback_rate, 1);
+  while (!event.current) {
+    assert.ok(Date.now() < deadline, 'next track did not follow');
+    await pause(20);
+  }
+  assert.equal(event.current.transition.seconds, 0);
+  assert.ok(event.current.position < 0.25, `incoming position was ${event.current.position}`);
+});

@@ -1,6 +1,8 @@
 #pragma once
 #include "audio_decoder.hpp"
 #include "common.hpp"
+#include "mix_bands.hpp"
+#include "mix_clock.hpp"
 #include "output_limiter.hpp"
 #include "pcm_queue.hpp"
 #include "prepared_audio.hpp"
@@ -19,6 +21,9 @@ class Player {
         std::atomic<std::uint64_t> frames{0};
         std::atomic<std::uint64_t> outputFrames{0};
         std::uint64_t sourceStart = 0;
+        double outputStart = 0;
+        std::atomic<double> outputPosition{0};
+        std::atomic<const MixClock*> clock{nullptr};
     };
 
     struct Deck {
@@ -42,10 +47,18 @@ class Player {
         double start_ = 0;
         Json args = Json::object();
         std::jthread reader_;
+        std::atomic<const MixClock*> clock{nullptr};
+        std::vector<std::unique_ptr<MixClock>> clocks;
+        MixBands bands;
+        float normalGain = 1;
+        std::atomic_bool mixMissed{false};
     };
     std::unique_ptr<Deck> current_ = std::make_unique<Deck>(), next_, retiring_;
     std::atomic<Deck*> audible_{current_.get()}, queued_{nullptr}, fading_{nullptr};
-    void cancelNext();
+    std::atomic<Deck*> mixFollowing_{nullptr};
+    void cancelNext(bool restoreClock = true);
+    // Restarts a queued deck from source zero at native speed; call with the queue held.
+    void dropIncomingClock();
     void stopDeck(Deck& deck);
     std::atomic<std::uint64_t> callbackEpoch_{0};
     Emit emit_;
@@ -55,6 +68,7 @@ class Player {
     ma_pcm_rb monoRing_{};
     bool contextReady_ = false, deviceReady_ = false, monoRingReady_ = false;
     bool nullOutput_;
+    bool autoMix_ = false;
     ma_uint32 rate_ = 48000; // Deterministic null output; replaced by the device mix rate.
     ma_uint32 nullOutputRate_ = 48000;
     bool nullOutputFailOpen_ = false, nullOutputFailRelease_ = false, deviceStale_ = false;
@@ -76,6 +90,7 @@ class Player {
         Buffer* currentBuffer;
         Deck* tail;
         Buffer* tailBuffer;
+        double currentPosition = 0, tailPosition = 0;
         OutputTag(Deck* c = nullptr, Buffer* b = nullptr, Deck* t = nullptr,
                   Buffer* tb = nullptr) noexcept
             : current(c), currentBuffer(b), tail(t), tailBuffer(tb) {}
@@ -110,7 +125,7 @@ class Player {
     bool rerouteTimedOut() const;
     bool outputFormatChanged();
     void startDecoder(double position);
-    void seekDecoder(double position, Deck& deck);
+    void seekDecoder(double position, Deck& deck, bool preserveClock = false);
     void stopReader(Deck& deck);
     // Returns once no device callback is still using a buffer pointer or playing_ value it read
     // before the caller's last change.
@@ -144,6 +159,7 @@ class Player {
         if (fading_.load())
             retiredReason_ = reason;
         fading_.store(nullptr);
+        mixFollowing_.store(nullptr);
         if (reason == "app_exit")
             resetOutput();
         playing_.store(resume);

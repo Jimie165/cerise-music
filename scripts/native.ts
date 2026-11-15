@@ -10,6 +10,16 @@ const preset = process.argv[3] ?? 'debug';
 const environment = { ...process.env };
 const depsReady = () =>
   existsSync(join(root, 'build/deps/nlohmann/json.hpp')) &&
+  existsSync(
+    join(
+      root,
+      'build/deps/onnxruntime-directml-1.24.1/build/native/include/dml_provider_factory.h',
+    ),
+  ) &&
+  existsSync(join(root, 'build/deps/directml-1.15.4/bin/x64-win/DirectML.dll')) &&
+  existsSync(join(root, 'build/deps/automix-models/beat_this.onnx')) &&
+  existsSync(join(root, 'build/deps/automix-models/mel-filterbank.bin')) &&
+  existsSync(join(root, 'build/deps/automix-models/UVR-MDX-NET-Voc_FT.onnx')) &&
   existsSync(join(root, 'build/deps/ffmpeg-9.0.1-full_build-shared/lib/avformat.lib'));
 
 function visualStudioPath(): string {

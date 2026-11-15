@@ -17,6 +17,10 @@ import { randomUUID } from 'node:crypto';
 import { LOCAL_METHODS } from '@shared/local-api.js';
 import type { FileDialogOptions, LocalMethod, GaplessSong } from '@shared/local-api.js';
 import { LocalCore, localExecutable } from '@main/local-core.js';
+import { AudioFileCache } from '@main/online/audio-cache.js';
+import { MixAnalyzer } from '@main/automix/analyzer.js';
+import { MixCoordinator } from '@main/automix/coordinator.js';
+import type { MixSource } from '@main/automix/coordinator.js';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -60,6 +64,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       if (name === 'audio:retired' || name === 'local:unavailable') releaseRetiring();
       if (name === 'audio:advanced') {
         const event = payload as { token: string; session_id: number; previous_session: number };
+        mixer.advance(event.session_id, event.token);
         releaseRetiring();
         retiringStream = currentStream;
         currentStream = queuedStream;
@@ -74,6 +79,26 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     });
   if (!app.isPackaged) await copyFile(built, executable);
   let core = createCore();
+  const audioCache = new AudioFileCache(join(data, 'audio-cache'));
+  const mixer = new MixCoordinator(
+    new MixAnalyzer(
+      join(native, 'cerise-analyze.exe'),
+      app.isPackaged
+        ? join(native, 'automix-models')
+        : join(app.getAppPath(), 'build/deps/automix-models'),
+      join(data, 'automix-analysis'),
+    ),
+    (method, args) => core.invoke(method, args),
+  );
+  const mixSource = (identity: string, duration: number, input: string): MixSource => ({
+    identity,
+    duration,
+    file: async (signal) => {
+      signal.throwIfAborted();
+      const stream = streams.stream(input);
+      return stream ? stream.materialize(signal) : realpath(input);
+    },
+  });
   let closed = false;
   let restart = Promise.resolve();
   let watcher: FSWatcher | null = null;
@@ -123,7 +148,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       );
     let stream: AudioStream | undefined;
     try {
-      stream = new AudioStream(await resolve(signal), resolve, signal);
+      stream = new AudioStream(await resolve(signal), resolve, signal, audioCache);
       streamSources.set(stream, track);
       return await stream.open();
     } catch (error) {
@@ -250,6 +275,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
         throw new Error('Choose this file using the file dialog first');
     }
     if (method === 'audio.beginLoad') {
+      mixer.invalidate();
       fallbackSearch.abort();
       fallbackSearch = new AbortController();
       loadingSession = (await core.invoke(method, args)) as number;
@@ -277,8 +303,16 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
         },
       });
     }
-    if (method === 'audio.seek')
-      return seeks.request(args['position'] as number, args['session'] as number);
+    if (method === 'audio.setAutoMix') {
+      const result = await core.invoke(method, args);
+      mixer.setEnabled(args['enabled'] === true);
+      return result;
+    }
+    if (method === 'audio.seek') {
+      const position = await seeks.request(args['position'] as number, args['session'] as number);
+      mixer.refresh();
+      return position;
+    }
     if (method === 'audio.queueNext') {
       const task = nextRequests.then(async () => {
         try {
@@ -330,6 +364,11 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
           if ((!song && result) || (!result && queuedStream?.token === args['token'])) {
             releaseQueued();
           }
+          if (result)
+            mixer.setNext(
+              String(args['token']),
+              song ? mixSource(song.path, song.duration ?? 0, path) : null,
+            );
           return result;
         } catch (error) {
           if (queuedStream && queuedStream.token === args['token']) {
@@ -351,12 +390,23 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       return core.invoke('audio.prepare', { path });
     }
     if (method === 'audio.stop' || method === 'audio.load' || method === 'audio.play') {
+      mixer.invalidate();
       if (method === 'audio.stop') fallbackSearch.abort();
       // Loopback stream addresses are issued only by audio.online below.
       if (typeof args['path'] === 'string' && args['path'].includes('://'))
         throw new Error('Invalid local audio path');
       if (method === 'audio.stop' || args['session'] === loadingSession) releaseCurrent();
-      return recordingLoadFailure(args, String(args['path']), () => core.invoke(method, args));
+      const result = await recordingLoadFailure(args, String(args['path']), () =>
+        core.invoke(method, args),
+      );
+      if (method !== 'audio.stop') {
+        const snapshot = result as { session_id: number; path: string; duration: number | null };
+        mixer.setCurrent(
+          snapshot.session_id,
+          mixSource(snapshot.path, snapshot.duration ?? 0, String(args['path'])),
+        );
+      }
+      return result;
     }
     if (method === 'audio.details') {
       const track = args['track'] as OnlineTrack;
@@ -508,6 +558,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     }
     releaseCurrent();
     currentStream = { identity: key, url, source };
+    mixer.setCurrent(Number(session), mixSource(key, source.duration, url));
     void cover
       .then(async (path) => {
         if (
@@ -577,6 +628,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       closed = true;
       watcher?.close();
       await restart;
+      await mixer.close();
       await core.close();
       prefetched.clear();
       await streams.close();

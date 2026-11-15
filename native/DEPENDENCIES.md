@@ -12,7 +12,13 @@
 
 Playback and metadata reading use the FFmpeg 9.0.1 shared libraries (avformat, avcodec, avutil and swresample); embedded and custom artwork is processed with the Windows Imaging Component. `pnpm native:deps` verifies and extracts the Windows x64 shared build. The build copies the four runtime DLLs beside cerise-core.exe, and the installer ships them with the FFmpeg license. The native tests generate fixtures with the `ffmpeg.exe` from the same build (override the directory with `CERISE_MEDIA_TEST_DIR`). When distributing a GPL build of FFmpeg, make sure its corresponding source code is available to users. [Shared build](https://github.com/GyanD/codexffmpeg/releases/tag/9.0.1) · [Corresponding FFmpeg source](https://github.com/FFmpeg/FFmpeg/commit/bf1b838f2a)
 
-## nlohmann/json license
+## AutoMix runtime and model resources
+
+AutoMix runs Beat This! and UVR-MDX vocal activity inference in the separate `cerise-analyze.exe` process, using the DirectML build of [ONNX Runtime 1.24.1](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.DirectML/1.24.1) (MIT) with [DirectML 1.15.4](https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4) (Microsoft Software License Terms, which permit redistribution in Windows applications). Inference runs on the high-performance GPU and falls back to the CPU execution provider in the same runtime when no usable Direct3D 12 adapter is available. Both license and third-party notice files are shipped alongside the native runtime. Playback uses the existing pinned FFmpeg build's `avfilter` Rubber Band filter for continuous pitch-preserving tempo control; the installer also ships `avfilter` and `swscale` and the FFmpeg license.
+
+Model exports are pinned by SHA-256 in `scripts/native-deps.ts` and verified again before inference. The [Beat This! ONNX export](https://huggingface.co/musetric/beat-this-onnx/tree/25308706dda545c0d5950065bb0604ad71bcf1f5) (including its mel filterbank) and [UVR-MDX-NET-Voc_FT export](https://huggingface.co/Blane187/all_public_uvr_models/tree/fddec39677560e41e3194f24a9e4c4cd32ef0e83) declare MIT licenses in their repository cards. These are third-party exports, not official upstream ONNX releases. The C++ preprocessing was compared with a Python research baseline; that does not establish parity with the official training implementation or calibrated prediction confidence.
+
+## nlohmann/json license text
 
 Copyright (c) 2013-2025 Niels Lohmann <https://nlohmann.me>
 

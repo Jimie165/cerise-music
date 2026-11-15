@@ -1,0 +1,29 @@
+#pragma once
+#include <cstdint>
+#include <span>
+#include <vector>
+struct AVFilterGraph;
+struct AVFilterContext;
+struct AVFrame;
+namespace cerise {
+// Owned exclusively by a decoder reader. All allocations and FFTs stay off the device callback.
+class TempoProcessor {
+    AVFilterGraph* graph_ = nullptr;
+    AVFilterContext* input_ = nullptr;
+    AVFilterContext* output_ = nullptr;
+    AVFilterContext* tempo_ = nullptr;
+    AVFrame* frame_ = nullptr;
+    int rate_;
+    std::int64_t frames_ = 0;
+    double lastRate_ = 1;
+
+  public:
+    explicit TempoProcessor(int rate);
+    ~TempoProcessor();
+    TempoProcessor(const TempoProcessor&) = delete;
+    TempoProcessor& operator=(const TempoProcessor&) = delete;
+    void push(std::span<const float> samples, double speed);
+    void finish();
+    std::vector<float> pull();
+};
+} // namespace cerise

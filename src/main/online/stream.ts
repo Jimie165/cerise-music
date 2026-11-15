@@ -2,6 +2,8 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
+import { open } from 'node:fs/promises';
+import type { AudioFileCache } from '@main/online/audio-cache.js';
 import type { OnlineStream } from '@main/online/audio.js';
 
 const CHUNK_SIZE = 512 * 1024;
@@ -31,12 +33,19 @@ export class AudioStream {
   private readonly controller = new AbortController();
   private readonly refresh: (signal: AbortSignal) => Promise<OnlineStream>;
   private detachLoadCancellation: (() => void) | undefined;
+  private cacheKey = '';
+  private cachedFile: string | null = null;
+  private materializing: Promise<string> | null = null;
+  private validator: string | undefined;
+  private readonly cache: AudioFileCache | undefined;
   constructor(
     spec: OnlineStream,
     refresh: (signal: AbortSignal) => Promise<OnlineStream>,
     signal?: AbortSignal,
+    cache?: AudioFileCache,
   ) {
     signal?.throwIfAborted();
+    this.cache = cache;
     this.spec = spec;
     this.refresh = refresh;
     this.quality = spec.quality ?? '';
@@ -57,12 +66,51 @@ export class AudioStream {
   }
   /** Reads the first range, which establishes the resource size. */
   async open(): Promise<this> {
-    await this.chunk(0);
+    const head = await this.chunk(0);
+    if (this.cache) {
+      this.cacheKey = this.cache.key(this.spec.url, this.quality, this.size, this.validator ?? '');
+      this.cachedFile = await this.cache.find(this.cacheKey, this.size, head);
+    }
     return this;
+  }
+  /** Low-priority full-file preparation shares all in-flight ranges with playback. */
+  async materialize(signal: AbortSignal): Promise<string> {
+    if (!this.cache) throw new Error('音频磁盘缓存未配置');
+    signal.throwIfAborted();
+    if (this.cachedFile) return this.cachedFile;
+    this.materializing ??= this.cache
+      .store(
+        this.cacheKey,
+        this.size,
+        CHUNK_SIZE,
+        async (index) => {
+          // Playback's outstanding HTTP reads win; never add a competing bulk request.
+          while ([...this.pending.values()].some((entry) => !entry.foreground)) {
+            await Promise.allSettled([...this.pending.values()].map((entry) => entry.promise));
+            signal.throwIfAborted();
+          }
+          return this.chunk(index);
+        },
+        AbortSignal.any([signal, this.controller.signal]),
+      )
+      .then((file) => {
+        if (this.controller.signal.aborted) {
+          this.cache!.release(file);
+          this.controller.signal.throwIfAborted();
+        }
+        this.cachedFile = file;
+        return file;
+      })
+      .finally(() => {
+        this.materializing = null;
+      });
+    return this.materializing;
   }
   close(): void {
     this.adopt();
     this.controller.abort();
+    if (this.cachedFile) this.cache?.release(this.cachedFile);
+    this.cachedFile = null;
     this.chunks.clear();
     this.readers.clear();
     this.completedPositions.clear();
@@ -73,6 +121,7 @@ export class AudioStream {
   chunk(index: number, foreground = true): Promise<Buffer> {
     const cached = this.chunks.get(index);
     if (cached) return Promise.resolve(cached);
+    if (this.cachedFile) return this.diskChunk(index);
     let pending = this.pending.get(index);
     if (!pending) {
       const controller = new AbortController();
@@ -85,6 +134,21 @@ export class AudioStream {
     }
     if (foreground) pending.foreground = true;
     return pending.promise;
+  }
+  private async diskChunk(index: number): Promise<Buffer> {
+    const start = index * CHUNK_SIZE;
+    if (start < 0 || start >= this.size) throw new Error('音频读取超出范围');
+    const handle = await open(this.cachedFile!, 'r');
+    try {
+      const bytes = Buffer.alloc(Math.min(CHUNK_SIZE, this.size - start));
+      const result = await handle.read(bytes, 0, bytes.length, start);
+      if (result.bytesRead !== bytes.length) throw new Error('音频缓存不完整');
+      this.controller.signal.throwIfAborted();
+      this.keep(index, bytes);
+      return bytes;
+    } finally {
+      await handle.close();
+    }
   }
   /** Serves `index` and keeps the following chunks loading in the background. */
   async read(index: number, reader = this.defaultReader): Promise<Buffer> {
@@ -202,6 +266,12 @@ export class AudioStream {
       throw new Error('音频资源发生变化，请重新播放');
     }
     this.length = total;
+    const validator = response.headers.get('etag') ?? response.headers.get('last-modified') ?? '';
+    if (this.validator !== undefined && validator !== this.validator) {
+      await response.body.cancel();
+      throw new Error('音频资源版本发生变化，请重新播放');
+    }
+    this.validator = validator;
     const bytes = Buffer.from(await response.arrayBuffer());
     if (bytes.byteLength !== Math.min(CHUNK_SIZE, total - start))
       throw new Error('音频传输中断，数据不完整，请重新播放');

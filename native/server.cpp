@@ -275,7 +275,9 @@ int serve(int argc, char* argv[]) {
                 const bool held =
                     player.advanced() ||
                     (request &&
-                     (request->method == "audio.queueNext" || request->method == "audio.load" ||
+                     (request->method == "audio.queueNext" ||
+                      request->method == "audio.setMixPlan" ||
+                      request->method == "audio.setAutoMix" || request->method == "audio.load" ||
                       request->method == "audio.play" || request->method == "audio.stop" ||
                       request->method == "audio.seek" || request->method == "audio.setOutput"));
                 if (held)
@@ -308,12 +310,13 @@ int serve(int argc, char* argv[]) {
                                                                  {"user_queued", false},
                                                                  {"shuffle", false},
                                                                  {"repeat_mode", "off"}});
+                    const auto entry = args.value("mix_entry", 0.0);
                     listen = Listen{player.session(),      info,
-                                    player.identity(),     0,
+                                    player.identity(),     ms(entry),
                                     ms(player.duration()), ms(player.position())};
                     if (player.listenedMs() > 0) {
                         listen->begun = true;
-                        listen->segmentStart = 0;
+                        listen->segmentStart = ms(entry);
                         beginRow();
                     }
                 }

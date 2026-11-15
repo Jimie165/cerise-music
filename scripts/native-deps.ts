@@ -27,9 +27,35 @@ const files = [
     'sqlite.zip',
     '1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032',
   ],
+  [
+    'https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.1/microsoft.ml.onnxruntime.directml.1.24.1.nupkg',
+    'onnxruntime-directml.nupkg',
+    'd5521507b32c638f1f29de42cb18f21182d40a7541398786d44e38f4a1d869f1',
+  ],
+  [
+    'https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg',
+    'directml.nupkg',
+    '4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9',
+  ],
+  [
+    'https://huggingface.co/musetric/beat-this-onnx/resolve/25308706dda545c0d5950065bb0604ad71bcf1f5/beat_this.onnx',
+    'automix-models/beat_this.onnx',
+    '1337dc6c21257ed6b803418efc320df42b5d8eb296ef16648ef60457cd4b9e55',
+  ],
+  [
+    'https://huggingface.co/musetric/beat-this-onnx/resolve/25308706dda545c0d5950065bb0604ad71bcf1f5/mel-filterbank.bin',
+    'automix-models/mel-filterbank.bin',
+    '1ee975d96f44ccf2c3bfe37825c1c1f0b089f5703c7a12a84b1f0a3bce004533',
+  ],
+  [
+    'https://huggingface.co/Blane187/all_public_uvr_models/resolve/fddec39677560e41e3194f24a9e4c4cd32ef0e83/UVR-MDX-NET-Voc_FT.onnx',
+    'automix-models/UVR-MDX-NET-Voc_FT.onnx',
+    '534b2070fcc7df514b13ef660dc8cbb328679c2374d04354a5c42bb14ecce111',
+  ],
 ] as const;
 for (const [url, name, hash] of files) {
   const destination = join(deps, name);
+  mkdirSync(resolve(destination, '..'), { recursive: true });
   if (
     existsSync(destination) &&
     createHash('sha256').update(readFileSync(destination)).digest('hex') === hash
@@ -41,6 +67,18 @@ for (const [url, name, hash] of files) {
   if (createHash('sha256').update(bytes).digest('hex') !== hash)
     throw new Error(`Dependency hash mismatch: ${name}`);
   writeFileSync(destination, bytes);
+}
+for (const [archive, directory, marker] of [
+  [
+    'onnxruntime-directml.nupkg',
+    'onnxruntime-directml-1.24.1',
+    'build/native/include/dml_provider_factory.h',
+  ],
+  ['directml.nupkg', 'directml-1.15.4', 'bin/x64-win/DirectML.dll'],
+] as const) {
+  if (existsSync(join(deps, directory, marker))) continue;
+  mkdirSync(join(deps, directory), { recursive: true });
+  execFileSync('tar', ['-xf', join(deps, archive), '-C', join(deps, directory)]);
 }
 if (!existsSync(join(deps, 'ffmpeg-9.0.1-full_build-shared/lib/avformat.lib')))
   execFileSync('tar', ['-xf', join(deps, 'ffmpeg-shared.7z'), '-C', deps]);
