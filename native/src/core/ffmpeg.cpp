@@ -1,5 +1,5 @@
-#include "ffmpeg.hpp"
-#include "common.hpp"
+#include "core/ffmpeg.hpp"
+#include "core/common.hpp"
 
 namespace cerise {
 void avChecked(int result) {

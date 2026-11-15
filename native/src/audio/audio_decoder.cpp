@@ -1,6 +1,6 @@
-#include "audio_decoder.hpp"
-#include "common.hpp"
-#include "ffmpeg.hpp"
+#include "audio/audio_decoder.hpp"
+#include "core/common.hpp"
+#include "core/ffmpeg.hpp"
 #include <atomic>
 #include <cmath>
 #include <limits>

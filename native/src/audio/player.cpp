@@ -1,6 +1,6 @@
-#include "player.hpp"
-#include "audio_timing.hpp"
-#include "tempo_processor.hpp"
+#include "audio/player.hpp"
+#include "audio/audio_timing.hpp"
+#include "audio/tempo_processor.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>

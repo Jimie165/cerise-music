@@ -1,5 +1,5 @@
-#include "tempo_processor.hpp"
-#include "ffmpeg.hpp"
+#include "audio/tempo_processor.hpp"
+#include "core/ffmpeg.hpp"
 #include <cmath>
 #include <cstring>
 #include <format>

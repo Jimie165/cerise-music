@@ -1,5 +1,5 @@
-#include "common.hpp"
-#include "server.hpp"
+#include "app/server.hpp"
+#include "core/common.hpp"
 #include <cstdio>
 #include <exception>
 #include <print>

@@ -1,7 +1,7 @@
-#include "audio_timing.hpp"
-#include "output_limiter.hpp"
-#include "pcm_queue.hpp"
-#include "prepared_audio.hpp"
+#include "audio/audio_timing.hpp"
+#include "audio/output_limiter.hpp"
+#include "audio/pcm_queue.hpp"
+#include "audio/prepared_audio.hpp"
 #include <array>
 #include <cmath>
 #include <cstdio>

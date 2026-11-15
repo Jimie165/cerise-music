@@ -4,7 +4,7 @@ import { useDialogStore } from '@/store/useDialogStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import type { SongMetadata } from '@/types';
 
-// The native core rejects a moved or deleted file with this message (see native/common.hpp).
+// The native core rejects a moved or deleted file with this message (see native/src/core/common.hpp).
 const isMissingAudioFile = (error: unknown) =>
   error instanceof Error && error.message.includes('NOT_FOUND: Local audio file does not exist');
 

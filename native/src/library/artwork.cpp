@@ -1,4 +1,4 @@
-#include "artwork.hpp"
+#include "library/artwork.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cmath>

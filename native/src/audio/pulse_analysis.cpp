@@ -2,7 +2,7 @@
 // AppleMusicSpectrumAnalysis.cs, licensed under the Apache License 2.0.
 // Modified: rewritten in C++ for the core's decoded output stream; loopback capture,
 // device latency scheduling and the render-side smoothing are not part of this port.
-#include "pulse_analysis.hpp"
+#include "audio/pulse_analysis.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numbers>

@@ -1,6 +1,6 @@
 #pragma once
-#include "common.hpp"
-#include "media.hpp"
+#include "core/common.hpp"
+#include "library/media.hpp"
 #include <atomic>
 #include <memory>
 #include <sqlite3.h>

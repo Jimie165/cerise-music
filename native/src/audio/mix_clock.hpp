@@ -1,5 +1,5 @@
 #pragma once
-#include "common.hpp"
+#include "core/common.hpp"
 #include <array>
 #include <cmath>
 #include <vector>

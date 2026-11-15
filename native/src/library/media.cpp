@@ -1,7 +1,7 @@
-#include "media.hpp"
+#include "library/media.hpp"
 #define WIN32_LEAN_AND_MEAN
-#include "artwork.hpp"
-#include "ffmpeg.hpp"
+#include "core/ffmpeg.hpp"
+#include "library/artwork.hpp"
 extern "C" {
 #include <libavcodec/avcodec.h>
 }

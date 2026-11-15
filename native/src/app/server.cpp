@@ -1,7 +1,7 @@
-#include "server.hpp"
-#include "common.hpp"
-#include "library.hpp"
-#include "player.hpp"
+#include "app/server.hpp"
+#include "audio/player.hpp"
+#include "core/common.hpp"
+#include "library/library.hpp"
 #include <array>
 #include <condition_variable>
 #include <deque>
