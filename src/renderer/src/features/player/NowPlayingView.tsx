@@ -59,7 +59,9 @@ export default function NowPlayingView({
 
   const [marqueeResetToken, setMarqueeResetToken] = useState(0);
   const isNarrowLayout = mainContentWidth < NARROW_CONTENT_WIDTH;
-  const isNarrowPanelLayout = isNarrowLayout && (isQueueOpen || isLyricsOpen);
+  // 歌词按钮保持选中时，切到无歌词歌曲只隐藏面板，切回有歌词歌曲后自动展开。
+  const isLyricsPanelOpen = isLyricsOpen && lyricsStatus !== 'empty' && lyricsStatus !== 'error';
+  const isNarrowPanelLayout = isNarrowLayout && (isQueueOpen || isLyricsPanelOpen);
   const coverScale = isPlaying ? 1 : 0.85;
   // Load on first open, then reuse the paused renderer instead of recreating WebGL on every open.
   const [resourcesMounted, setResourcesMounted] = useState(false);
@@ -84,7 +86,7 @@ export default function NowPlayingView({
     isOpen,
     isNarrowPanelLayout,
     isQueueOpen,
-    isLyricsOpen,
+    isLyricsOpen: isLyricsPanelOpen,
   });
   const handleBeforeNarrowClose = useCallback(() => {
     revealNarrowControls(false);
@@ -102,7 +104,7 @@ export default function NowPlayingView({
     isOpen,
     isQueueOpen,
     isLyricsOpen,
-    lyricsStatus,
+    isLyricsPanelOpen,
     isNarrowLayout,
     onBeforeNarrowClose: handleBeforeNarrowClose,
   });
@@ -170,7 +172,8 @@ export default function NowPlayingView({
     push,
     toggleFavorite,
     isQueueOpen,
-    isLyricsOpen,
+    isLyricsOpen: isLyricsPanelOpen,
+    isLyricsSelected: isLyricsOpen,
     queueMounted,
     lyricsMounted,
     panelFlipTarget,

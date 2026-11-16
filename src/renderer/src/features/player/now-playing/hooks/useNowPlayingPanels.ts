@@ -8,7 +8,7 @@ interface UseNowPlayingPanelsArgs {
   isOpen: boolean;
   isQueueOpen: boolean;
   isLyricsOpen: boolean;
-  lyricsStatus: 'idle' | 'loading' | 'ready' | 'empty' | 'error';
+  isLyricsPanelOpen: boolean;
   isNarrowLayout: boolean;
   onBeforeNarrowClose?: () => void;
 }
@@ -17,14 +17,14 @@ export function useNowPlayingPanels({
   isOpen,
   isQueueOpen,
   isLyricsOpen,
-  lyricsStatus,
+  isLyricsPanelOpen,
   isNarrowLayout,
   onBeforeNarrowClose,
 }: UseNowPlayingPanelsArgs) {
   const [queueMounted, setQueueMounted] = useState(isOpen && isQueueOpen);
   const [queueScrollToTopSignal, setQueueScrollToTopSignal] = useState(0);
   const queueScrollDidMountRef = useRef(false);
-  const [lyricsMounted, setLyricsMounted] = useState(isOpen && isLyricsOpen);
+  const [lyricsMounted, setLyricsMounted] = useState(isOpen && isLyricsPanelOpen);
   const [panelFlipTarget, setPanelFlipTarget] = useState<SidePanel | null>(null);
   const [isPanelFlipping, setIsPanelFlipping] = useState(false);
   const panelFlipRafRef = useRef<number | null>(null);
@@ -41,7 +41,7 @@ export function useNowPlayingPanels({
   }, [isOpen, isQueueOpen]);
 
   useEffect(() => {
-    if (isOpen && isLyricsOpen) {
+    if (isOpen && isLyricsPanelOpen) {
       const frame = requestAnimationFrame(() => setLyricsMounted(true));
       return () => cancelAnimationFrame(frame);
     }
@@ -50,7 +50,7 @@ export function useNowPlayingPanels({
     if (isOpen) return;
     const timeout = window.setTimeout(() => setLyricsMounted(false), PANEL_RELEASE_DELAY_MS);
     return () => window.clearTimeout(timeout);
-  }, [isOpen, isLyricsOpen]);
+  }, [isOpen, isLyricsPanelOpen]);
 
   useEffect(() => {
     if (!queueScrollDidMountRef.current) {
@@ -149,7 +149,7 @@ export function useNowPlayingPanels({
 
   const handleToggleQueue = () => {
     if (!queueMounted) setQueueMounted(true);
-    if (isLyricsOpen && !isQueueOpen) {
+    if (isLyricsPanelOpen && !isQueueOpen) {
       startPanelFlip('queue', () => setQueuePanelOpen(true));
       return;
     }
@@ -174,12 +174,6 @@ export function useNowPlayingPanels({
     resetPanelFlipState();
     setLyricsPanelOpen(true);
   };
-
-  useEffect(() => {
-    if ((lyricsStatus !== 'empty' && lyricsStatus !== 'error') || !isLyricsOpen) return;
-    const frame = requestAnimationFrame(() => closePanel('lyrics'));
-    return () => cancelAnimationFrame(frame);
-  }, [lyricsStatus, isLyricsOpen, closePanel]);
 
   return {
     queueMounted,

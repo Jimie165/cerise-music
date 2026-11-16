@@ -45,6 +45,7 @@ interface BaseLayoutProps {
   toggleFavorite: (song: SongMetadata) => Promise<void>;
   isQueueOpen: boolean;
   isLyricsOpen: boolean;
+  isLyricsSelected: boolean;
   queueMounted: boolean;
   lyricsMounted: boolean;
   panelFlipTarget: SidePanel | null;
@@ -79,6 +80,7 @@ export function NowPlayingNarrowLayout({
   toggleFavorite,
   isQueueOpen,
   isLyricsOpen,
+  isLyricsSelected,
   queueMounted,
   lyricsMounted,
   panelFlipTarget,
@@ -308,9 +310,9 @@ export function NowPlayingNarrowLayout({
           <div className="relative z-30 flex items-center justify-end mt-2">
             <NowPlayingPanelToggles
               className="relative"
-              isLyricsOpen={isLyricsOpen}
+              isLyricsOpen={isLyricsSelected}
               isQueueOpen={isQueueOpen}
-              hasLyrics={(lyricsStatus !== 'empty' && lyricsStatus !== 'error') || isLyricsOpen}
+              hasLyrics={(lyricsStatus !== 'empty' && lyricsStatus !== 'error') || isLyricsSelected}
               lyricsDocument={lyricsDocument}
               onToggleLyrics={handleToggleLyrics}
               onToggleQueue={handleToggleQueue}
@@ -343,6 +345,7 @@ export function NowPlayingStandardLayout({
   toggleFavorite,
   isQueueOpen,
   isLyricsOpen,
+  isLyricsSelected,
   queueMounted,
   lyricsMounted,
   panelFlipTarget,
@@ -432,9 +435,9 @@ export function NowPlayingStandardLayout({
 
       <NowPlayingPanelToggles
         className="absolute right-[calc(var(--np-toggle)*0.5)] bottom-[calc(var(--np-toggle)*0.6)] z-30"
-        isLyricsOpen={isLyricsOpen}
+        isLyricsOpen={isLyricsSelected}
         isQueueOpen={isQueueOpen}
-        hasLyrics={(lyricsStatus !== 'empty' && lyricsStatus !== 'error') || isLyricsOpen}
+        hasLyrics={(lyricsStatus !== 'empty' && lyricsStatus !== 'error') || isLyricsSelected}
         lyricsDocument={lyricsDocument}
         onToggleLyrics={handleToggleLyrics}
         onToggleQueue={handleToggleQueue}
