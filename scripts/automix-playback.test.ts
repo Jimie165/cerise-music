@@ -92,6 +92,8 @@ await test('native automix preserves the outgoing tail after handover and report
       duration: 4,
       handover: 2.6,
       incoming_gain: 0.5,
+      lead_beat: true,
+      lead_body: true,
       clock_a: [
         [0, 5],
         [2, 6.98],
@@ -233,6 +235,8 @@ await test('seeking inside an installed transition discards both clocks and the 
       duration: 4,
       handover: 2.6,
       incoming_gain: 1,
+      lead_beat: true,
+      lead_body: true,
       clock_a: [
         [0, 5],
         [4, 8.92],
@@ -319,6 +323,8 @@ await test('a transition the incoming supply cannot sustain falls back to gaples
       duration: 4,
       handover: 2.6,
       incoming_gain: 1,
+      lead_beat: true,
+      lead_body: true,
       clock_a: [
         [0, 5],
         [4, 8.92],
@@ -387,6 +393,8 @@ await test('a native-speed blend ending at the outgoing end of file restores lev
       duration: 6,
       handover: 1.5,
       incoming_gain: 0.5,
+      lead_beat: true,
+      lead_body: true,
       clock_a: [
         [0, 6],
         [6, 12],

@@ -7,7 +7,6 @@
 #include <cstdio>
 #include <cstring>
 #include <format>
-#include <numbers>
 #include <utility>
 namespace cerise {
 namespace {
@@ -212,18 +211,18 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                 const double p = mixing ? static_cast<double>(deck->fadeDone + i) /
                                               std::max(1U, deck->fadeTotal - 1)
                                         : 0;
-                const auto bass = smooth((p - 0.4) / 0.35) * std::numbers::pi / 2;
-                const auto bodyA = std::cos(smooth((p - 0.65) / 0.35) * std::numbers::pi / 2);
-                const auto bodyB = std::sin(smooth(p / 0.65) * std::numbers::pi / 2);
+                const auto duration = clock->points.back()[0] - clock->points.front()[0];
+                const auto g = mixGains(p * duration, duration, clock->handover, clock->leadBeat,
+                                        clock->leadBody);
                 const auto channel = [&](std::size_t c) {
-                    const auto a = oldCount ? deck->bands.process(input[i * channels + c], c,
-                                                                  std::cos(bass), bodyA, bodyA) *
+                    const auto a = oldCount ? deck->bands.process(input[i * channels + c], c, g[0],
+                                                                  g[1], g[2]) *
                                                   deck->normalGain
                                             : 0;
                     // The level match returns to unity over the overlap.
                     const auto b =
-                        newCount ? following->bands.process(nextInput[i * channels + c], c,
-                                                            std::sin(bass), bodyB, bodyB) *
+                        newCount ? following->bands.process(nextInput[i * channels + c], c, g[3],
+                                                            g[4], g[5]) *
                                        (following->normalGain +
                                         (1 - following->normalGain) * static_cast<float>(smooth(p)))
                                  : 0;
@@ -237,6 +236,11 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                 if (mixing && (!oldCount || !newCount))
                     deck->mixMissed.store(true);
             } else {
+                // AutoMix keeps every deck in its crossover, so transitions never switch phase.
+                if (player.autoMix_.load(std::memory_order_relaxed)) {
+                    left = deck->bands.process(left, 0, 1, 1, 1);
+                    right = deck->bands.process(right, 1, 1, 1, 1);
+                }
                 left *= deck->normalGain;
                 right *= deck->normalGain;
             }
@@ -637,7 +641,7 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
         next.sourceStart = static_cast<std::uint64_t>(std::llround(position * rate_));
         next.outputStart = deck.clock.load() ? deck.clock.load()->output(position) : position;
         deck.endFrame.store(deck.decoder_->endFrame().value_or(0));
-        deck.reader_ = std::jthread([&deck, &next, transform = autoMix_, position,
+        deck.reader_ = std::jthread([&deck, &next, transform = autoMix_.load(), position,
                                      initial = std::move(deck.preparedPcm_)](std::stop_token stop) {
             // Locking before notifying keeps a waiter from missing progress between its check
             // and its wait.
@@ -1042,6 +1046,8 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             point[0] += origin;
         a->outgoing = true;
         a->handover = handover;
+        a->leadBeat = args.at("lead_beat").get<bool>();
+        a->leadBody = args.at("lead_body").get<bool>();
         auto* incoming = b.get();
         next_->clocks.push_back(std::move(b));
         next_->clock.store(incoming);

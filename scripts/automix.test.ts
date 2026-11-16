@@ -20,6 +20,7 @@ const { MixCoordinator } = await import('@main/automix/coordinator.js');
 const { AudioFileCache } = await import('@main/online/audio-cache.js');
 
 function analysis(period = 0.5): TrackAnalysis {
+  const bar = 4 * period;
   return {
     version: 1,
     start: 0,
@@ -30,8 +31,15 @@ function analysis(period = 0.5): TrackAnalysis {
       time: i * period,
       probability: 0.99,
     })),
-    downbeats: [],
-    anchors: [{ time: period * 40, novelty: 1 }],
+    downbeats: Array.from({ length: Math.floor(60 / bar) }, (_, i) => ({
+      time: i * bar,
+      probability: 0.99,
+    })),
+    // A final cadence on the last downbeat before 52 s.
+    anchors: [
+      { time: period * 40, novelty: 1 },
+      { time: Math.floor(52 / bar) * bar, novelty: 1 },
+    ],
     rms: Array<number>(600).fill(0.1),
     vocal_ratio: Array<number>(600).fill(0),
   };
@@ -41,41 +49,142 @@ const nativeSpeed = (plan: MixPlan) =>
   plan.clock_b.length === 2 &&
   plan.clock_a[1]![1] - plan.clock_a[0]![1] === plan.duration &&
   plan.clock_b[1]![1] - plan.clock_b[0]![1] === plan.duration;
-await test('automix planner beat-matches observed grids and tolerates an isolated missed beat', () => {
-  const a = analysis(),
-    b = { ...analysis(), anchors: [{ time: 4, novelty: 1 }] };
-  const plan = planMix(a, b, 0);
+const sourceAt = (clock: [number, number][], time: number) => {
+  const i = clock.findIndex(([t]) => t >= time);
+  const [p, q] = [clock[Math.max(0, i - 1)]!, clock[i]!];
+  return p[1] + ((q[1] - p[1]) * (time - p[0])) / (q[0] - p[0] || 1);
+};
+await test('B enters on its first downbeat, takes over 6 bars in, two bars before A leaves at its cadence', () => {
+  const plan = planMix(analysis(), analysis(), 0);
   assert.ok(plan && !nativeSpeed(plan));
-  assert.ok(plan.duration > 12, 'content duration is independent of fixed crossfade limits');
-  assert.ok(plan.handover < plan.duration, 'business handover precedes retiring tail end');
-  const missed = planMix({ ...a, beats: a.beats.filter((beat) => beat.time !== 30) }, b, 0);
-  assert.ok(missed && !nativeSpeed(missed), 'one missed detection must not shift later beats');
-  const singing = planMix({ ...a, vocal_ratio: Array<number>(600).fill(1) }, b, 0);
+  assert.equal(plan.b_entry, 0, 'B enters on its first downbeat');
+  assert.ok(Math.abs(sourceAt(plan.clock_b, plan.handover) - 12) < 0.05, 'B takes over 6 bars in');
   assert.ok(
-    singing && !nativeSpeed(singing),
-    'A may sing to its end while an instrumental intro enters',
+    Math.abs(sourceAt(plan.clock_a, plan.handover) - 48) < 0.05,
+    'A hands over two bars early',
   );
-  const sungIntro = planMix(a, { ...b, vocal_ratio: Array<number>(600).fill(1) }, 0);
+  assert.equal(plan.clock_a.at(-1)![1], 52, 'A leaves at its final cadence');
+  const missed = planMix(
+    { ...analysis(), beats: analysis().beats.filter((beat) => beat.time !== 40) },
+    analysis(),
+    0,
+  );
+  assert.ok(missed && !nativeSpeed(missed), 'one missed detection must not shift later beats');
+  assert.ok(plan.lead_beat && plan.lead_body, 'matched beats let B’s kick and body play under A');
+  const singing = Array<number>(600).fill(1);
+  assert.deepEqual(
+    planMix(analysis(), { ...analysis(), vocal_ratio: singing }, 0),
+    { ...plan, lead_body: false },
+    'B’s vocals do not move the cue points, but stay out from under A',
+  );
+  const lines = planMix({ ...analysis(), vocal_ratio: singing }, analysis(), 0);
+  assert.ok(lines && nativeSpeed(lines), 'A still singing after its cadence is not cut short');
+  assert.equal(lines.clock_a.at(-1)![1], 60, 'A plays to its end');
+});
+await test('a quiet intro moves the takeover to where B reaches full strength', () => {
+  const quiet = {
+    ...analysis(),
+    rms: Array.from({ length: 600 }, (_, i) => (i < 300 ? 0.01 : 0.1)),
+  };
+  const plan = planMix(analysis(), quiet, 0);
+  assert.ok(plan);
   assert.ok(
-    sungIntro && !nativeSpeed(sungIntro),
-    'B may enter mid-phrase when it never pauses; its body fades in from silence',
+    Math.abs(sourceAt(plan.clock_b, plan.handover) - 30) < 0.05,
+    'takeover where B is full',
+  );
+  assert.equal(plan.b_entry, 18, 'B enters 6 bars before');
+});
+/** Loud until a final hit at 52 s, then a ringing tail at -14 dB to 54 s and near silence. */
+const ending = (vocals = 0): TrackAnalysis => ({
+  ...analysis(),
+  rms: Array.from({ length: 600 }, (_, i) => (i < 520 ? 0.1 : i < 540 ? 0.02 : 0.001)),
+  vocal_ratio: Array<number>(600).fill(vocals),
+});
+const landing = (plan: MixPlan) =>
+  sourceAt(plan.clock_b, plan.clock_a.find(([, source]) => source >= 52)![0]);
+await test('A’s final hit lands on B’s takeover bar and its tail rings on under B', () => {
+  const plan = planMix(ending(), analysis(), 0);
+  assert.ok(plan && !nativeSpeed(plan));
+  assert.ok(Math.abs(landing(plan) - 12) < 0.05, 'the hit meets B’s takeover');
+  assert.ok(
+    Math.abs(sourceAt(plan.clock_b, plan.handover) - 9.5) < 0.05,
+    'bass swaps a bar and a beat before',
+  );
+  assert.ok(Math.abs(plan.clock_a.at(-1)![1] - 54) < 1e-9, 'A’s tail rings out');
+  assert.equal(plan.b_entry, 0);
+  const singing = planMix(ending(0.5), analysis(), 0);
+  assert.ok(singing && nativeSpeed(singing), 'a tail that still sings is not talked over');
+  assert.ok(singing.clock_a.at(-1)![1] > 54, 'nor cut short');
+});
+await test('the final hit waits up to two bars for B’s vocals to start', () => {
+  const voice = (from: number, period = 0.5) => ({
+    ...analysis(period),
+    vocal_ratio: Array.from({ length: 600 }, (_, i) => (i < from * 10 ? 0 : 0.5)),
+  });
+  const plan = planMix(ending(), voice(16), 0);
+  assert.ok(plan && !nativeSpeed(plan));
+  assert.ok(Math.abs(landing(plan) - 16) < 0.05, 'the hit lands where B starts singing');
+  assert.equal(plan.b_entry, 0, 'B still enters on its first downbeat');
+  assert.ok(
+    Math.abs(landing(planMix(ending(), voice(20), 0)!) - 12) < 0.05,
+    'three bars is too late',
+  );
+  const cadence = planMix(analysis(), voice(16), 0);
+  assert.ok(cadence && Math.abs(sourceAt(cadence.clock_b, cadence.handover) - 12) < 0.05);
+});
+await test('tempos up to 18% apart are glided together', () => {
+  const plan = planMix(analysis(0.5), analysis(0.58), 0);
+  assert.ok(plan && !nativeSpeed(plan), '16% apart');
+  for (const clock of [plan.clock_a, plan.clock_b])
+    for (let i = 1; i < clock.length; i++) {
+      const rate = (clock[i]![1] - clock[i - 1]![1]) / (clock[i]![0] - clock[i - 1]![0]);
+      assert.ok(rate >= 0.84 && rate <= 1.19, `deck speed ${rate} within the native bounds`);
+    }
+});
+await test('tempos that cannot be matched just follow each other with a short blend', () => {
+  const plan = planMix(analysis(), analysis(0.6), 0);
+  assert.ok(plan && nativeSpeed(plan));
+  assert.equal(plan.b_entry, 0);
+  assert.equal(plan.clock_a.at(-1)![1], 60, 'A plays to its end');
+  assert.ok(plan.duration <= 1, 'no unaligned overlap');
+  assert.ok(!plan.lead_beat && !plan.lead_body, 'unaligned drums stay out from under A');
+});
+await test('stray and missed beat detections do not break the grid, but a drifting one does', () => {
+  const noisy = {
+    ...analysis(),
+    beats: [
+      ...analysis().beats.filter((_, i) => i % 5 !== 3),
+      { time: 1.25, probability: 0.6 },
+      { time: 7.3, probability: 0.6 },
+    ].toSorted((x, y) => x.time - y.time),
+  };
+  const plan = planMix(analysis(), noisy, 0);
+  assert.ok(plan && !nativeSpeed(plan), 'a fifth of beats missed and two strays');
+  assert.ok(
+    Math.abs(sourceAt(plan.clock_b, plan.handover) - 12) < 0.05,
+    'B still takes over on time',
+  );
+  const drifting = {
+    ...analysis(),
+    beats: analysis().beats.map((beat, i) => ({ ...beat, time: beat.time * (1 + i / 400) })),
+  };
+  assert.ok(
+    nativeSpeed(planMix(analysis(), drifting, 0)!),
+    'a slowing tempo no single grid follows',
   );
 });
 await test('half- and double-time pairs align one shared beat to two beats', () => {
-  const a = analysis(0.5),
-    b = { ...analysis(0.25), anchors: [{ time: 4, novelty: 1 }] };
-  const plan = planMix(a, b, 0);
+  const plan = planMix(analysis(0.5), analysis(0.25), 0);
   assert.ok(plan && !nativeSpeed(plan));
   const spanA = plan.clock_a.at(-1)![1] - plan.a_start,
     spanB = plan.clock_b.at(-1)![1] - plan.b_entry;
   assert.ok(Math.abs(spanB / spanA - 1) < 0.01, `B covered ${spanB}s for A's ${spanA}s`);
 });
-/** No trusted grid; level falls 60 dB over `seconds`, then silence. */
+/** Level falls 60 dB over `seconds` from `at`, then silence: A fades out on its own. */
 function fading(at: number, seconds: number): TrackAnalysis {
   const track = analysis();
   return {
     ...track,
-    beats: track.beats.map((beat) => ({ ...beat, probability: 0.6 })),
     rms: track.rms.map((_, i) => {
       const time = i / 10;
       if (time < at) return 0.1;
@@ -83,12 +192,8 @@ function fading(at: number, seconds: number): TrackAnalysis {
     }),
   };
 }
-await test('without a trusted grid the blend spans A fading to near silence and skips silences', () => {
-  const b = {
-    ...analysis(),
-    anchors: [{ time: 4, novelty: 1 }],
-    rms: Array.from({ length: 600 }, (_, i) => (i < 15 ? 0 : 0.1)),
-  };
+await test('a natural fade-out is blended from its fade to near silence, skipping silences', () => {
+  const b = { ...analysis(), rms: Array.from({ length: 600 }, (_, i) => (i < 15 ? 0 : 0.1)) };
   const short = planMix(fading(40, 3), b, 0),
     long = planMix(fading(40, 18), b, 0);
   assert.ok(short && nativeSpeed(short) && long && nativeSpeed(long));
@@ -105,19 +210,10 @@ await test('without a trusted grid the blend spans A fading to near silence and 
   assert.ok(long.duration > short.duration + 4, 'a slower fade-out yields a longer transition');
   const abrupt = planMix(fading(40, 0.2), b, 0);
   assert.ok(abrupt && Math.abs(abrupt.duration - 1) < 1e-9, 'an abrupt ending still hands over');
-  const weak = planMix(
-    { ...analysis(), beats: analysis().beats.map((beat) => ({ ...beat, probability: 0.6 })) },
-    b,
-    0,
-  );
-  assert.ok(
-    weak && nativeSpeed(weak) && weak.clock_a[1]![1] === 60,
-    'a full window ends at its end',
-  );
 });
 await test('a seek near the end shortens the blend, and impossible blends are rejected', () => {
   const a = fading(40, 18),
-    b = { ...analysis(), anchors: [{ time: 4, novelty: 1 }] };
+    b = analysis();
   const end = planMix(a, b, 0)!.clock_a[1]![1];
   const late = planMix(a, b, end - 7);
   assert.ok(
@@ -126,15 +222,6 @@ await test('a seek near the end shortens the blend, and impossible blends are re
   );
   assert.equal(planMix(a, b, end - 4.5), null, 'no time left to prepare a handover');
   assert.equal(planMix(a, { ...b, rms: Array<number>(600).fill(0) }, 0), null, 'B never sounds');
-});
-await test('two singing voices are not beat-matched over each other; the fade-out blend takes over', () => {
-  const singing = Array<number>(600).fill(1);
-  const plan = planMix(
-    { ...analysis(), vocal_ratio: singing },
-    { ...analysis(), anchors: [{ time: 4, novelty: 1 }], vocal_ratio: singing },
-    0,
-  );
-  assert.ok(plan && nativeSpeed(plan));
 });
 await test('both deck clocks follow common beat phase and incoming returns to native speed', () => {
   const a = analysis(60 / 128),

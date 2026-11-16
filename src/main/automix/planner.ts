@@ -23,176 +23,91 @@ export interface MixPlan {
   clock_b: [number, number][];
   incoming_gain: number;
   grid_error_ms: number;
+  /** Allow B's kick and highs before handover. */
+  lead_beat: boolean;
+  /** Allow B's mids when its intro has no vocals. */
+  lead_body: boolean;
 }
 function envelope(track: TrackAnalysis, field: 'rms' | 'vocal_ratio', time: number): number {
   const index = Math.floor((time - track.start) * 10);
   if (index < 0 || index >= track[field].length) throw new Error('分析覆盖不足');
   return track[field][index]!;
 }
-/** Median level; single 100 ms frames are noisy. */
-function level(track: TrackAnalysis, from: number, to: number): number {
+/** Median level over the analysis window. */
+function level(
+  track: TrackAnalysis,
+  from: number,
+  to: number,
+  field: 'rms' | 'vocal_ratio' = 'rms',
+): number {
   const values: number[] = [];
-  for (let time = from; time < Math.min(to, track.valid_end); time += 0.1)
-    values.push(envelope(track, 'rms', time));
+  for (let time = Math.max(from, track.start); time < Math.min(to, track.end); time += 0.1)
+    values.push(envelope(track, field, time));
   values.sort((x, y) => x - y);
   return values[values.length >> 1] ?? 0;
 }
 function incomingGain(a: TrackAnalysis, aStart: number, b: TrackAnalysis, bStart: number) {
   const levelA = level(a, aStart, aStart + 3),
     levelB = level(b, bStart, bStart + 3);
-  if (levelA < 0.001 || levelB < 0.001) return null;
   // Never boost: quiet intros are intentional.
-  return Math.max(10 ** (-6 / 20), Math.min(1, levelA / levelB));
-}
-const smooth = (value: number) => {
-  const p = Math.min(1, Math.max(0, value));
-  return p * p * (3 - 2 * p);
-};
-/** Mid/high gains of the native envelope (player.cpp). */
-const bodyA = (p: number) => Math.cos((smooth((p - 0.65) / 0.35) * Math.PI) / 2);
-const bodyB = (p: number) => Math.sin((smooth(p / 0.65) * Math.PI) / 2);
-const MAX_VOCAL_OVERLAP = 1.5;
-/** Seconds in which both voices sing above -6 dB. */
-function vocalConflict(
-  a: TrackAnalysis,
-  aStart: number,
-  end: number,
-  b: TrackAnalysis,
-  bStart: number,
-  ratio: number,
-): number {
-  let conflict = 0;
-  for (let time = aStart; time < end; time += 0.1) {
-    const p = (time - aStart) / (end - aStart);
-    if (
-      bodyA(p) > 0.5 &&
-      bodyB(p) > 0.5 &&
-      envelope(a, 'vocal_ratio', time) > 0.15 &&
-      envelope(b, 'vocal_ratio', bStart + (time - aStart) * ratio) > 0.15
-    )
-      conflict += 0.1;
-  }
-  return conflict;
-}
-/** Entering B mid-phrase costs about as much as dropping 7 s of A. */
-const entryPenalty = (b: TrackAnalysis, time: number) =>
-  time > b.start &&
-  (envelope(b, 'vocal_ratio', time) > 0.15 || envelope(b, 'vocal_ratio', time - 0.3) > 0.15)
+  return levelA < 0.001 || levelB < 0.001
     ? 1
-    : 0;
-/** Constant-tempo fit; a missed beat leaves a gap instead of shifting later beats. */
+    : Math.max(10 ** (-6 / 20), Math.min(1, levelA / levelB));
+}
+function regress(points: { n: number; time: number }[]) {
+  const meanN = points.reduce((sum, p) => sum + p.n, 0) / points.length;
+  const meanT = points.reduce((sum, p) => sum + p.time, 0) / points.length;
+  let numerator = 0,
+    denominator = 0;
+  for (const p of points) {
+    numerator += (p.n - meanN) * (p.time - meanT);
+    denominator += (p.n - meanN) ** 2;
+  }
+  const period = numerator / denominator;
+  return { period, origin: meanT - meanN * period };
+}
+/** Fit a beat grid with at least 75% coverage and at most 40 ms residuals. */
 function fit(track: TrackAnalysis, start: number, end: number) {
-  if (start < track.valid_start || end > track.valid_end) return null;
+  // A song's own start is not an analysis edge.
+  if (start < (track.start === 0 ? 0 : track.valid_start) || end > track.valid_end) return null;
   const window = track.beats.filter((beat) => beat.time >= start - 0.04 && beat.time <= end + 0.04);
   const trusted = window.filter((beat) => beat.probability >= 0.5);
-  if (
-    trusted.length < 8 ||
-    window[0] !== trusted[0] ||
-    Math.abs(trusted[0]!.time - start) > 0.04 ||
-    trusted.reduce((sum, beat) => sum + beat.probability, 0) / trusted.length < 0.75
-  )
+  if (trusted.length < 8 || window[0] !== trusted[0] || Math.abs(trusted[0]!.time - start) > 0.04)
     return null;
   const gaps = trusted.slice(1).map((beat, i) => beat.time - trusted[i]!.time);
   const estimate = gaps.toSorted((x, y) => x - y)[gaps.length >> 1]!;
   if (estimate < 0.25 || estimate > 1.2) return null;
-  const numbers = [0];
-  for (const gap of gaps) {
-    const step = Math.round(gap / estimate);
-    if (step < 1 || step > 2) return null;
-    numbers.push(numbers.at(-1)! + step);
+  // Number from the previous beat so drift cannot misnumber.
+  let points = [{ n: 0, time: trusted[0]!.time, probability: trusted[0]!.probability }];
+  for (const beat of trusted.slice(1)) {
+    const last = points.at(-1)!,
+      step = Math.round((beat.time - last.time) / estimate);
+    if (step >= 1 && Math.abs(beat.time - last.time - step * estimate) <= estimate / 4)
+      points.push({ n: last.n + step, time: beat.time, probability: beat.probability });
   }
-  if (trusted.length / (numbers.at(-1)! + 1) < 0.9) return null;
-  const meanN = numbers.reduce((sum, n) => sum + n, 0) / numbers.length;
-  const meanT = trusted.reduce((sum, beat) => sum + beat.time, 0) / trusted.length;
-  let numerator = 0,
-    denominator = 0;
-  trusted.forEach((beat, i) => {
-    numerator += (numbers[i]! - meanN) * (beat.time - meanT);
-    denominator += (numbers[i]! - meanN) ** 2;
-  });
-  const period = numerator / denominator;
-  const errors = trusted.map((beat, i) =>
-    Math.abs(beat.time - (meanT + (numbers[i]! - meanN) * period)),
-  );
-  if (period < 0.25 || period > 1.2 || Math.max(...errors) > 0.04) return null;
-  return { period, error: Math.sqrt(errors.reduce((sum, e) => sum + e * e, 0) / errors.length) };
+  let grid = regress(points);
+  points = points.filter((p) => Math.abs(p.time - (grid.origin + p.n * grid.period)) <= 0.04);
+  if (points.length < 8) return null;
+  grid = regress(points);
+  const errors = points.map((p) => Math.abs(p.time - (grid.origin + p.n * grid.period)));
+  if (
+    grid.period < 0.25 ||
+    grid.period > 1.2 ||
+    // Decks are anchored on the grid, not on the detection.
+    Math.abs(grid.origin - start) > 0.06 ||
+    Math.max(...errors) > 0.04 ||
+    points.length / (points.at(-1)!.n + 1) < 0.75 ||
+    end - points.at(-1)!.time > 2 * grid.period ||
+    points.reduce((sum, p) => sum + p.probability, 0) / points.length < 0.75
+  )
+    return null;
+  return {
+    ...grid,
+    error: Math.sqrt(errors.reduce((sum, e) => sum + e * e, 0) / errors.length),
+  };
 }
-/** Beat-matched plan, including half/double time. A may still sing as it fades out. */
-function beatMatched(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
-  let best: { cost: number; plan: MixPlan } | null = null;
-  const endings = [...a.anchors.map((anchor) => anchor.time), a.valid_end];
-  for (const outgoing of a.anchors) {
-    const aStart = outgoing.time;
-    if (aStart < position + 4) continue;
-    for (const end of endings) {
-      if (end <= aStart || end > a.valid_end) continue;
-      const gridA = fit(a, aStart, end);
-      if (!gridA) continue;
-      for (const incoming of b.anchors) {
-        const bStart = incoming.time;
-        const probe = fit(b, bStart, Math.min(b.valid_end, bStart + end - aStart));
-        if (!probe) continue;
-        for (const multiple of [1, 2, 0.5]) {
-          const ratio = (probe.period * multiple) / gridA.period;
-          if (Math.abs(ratio - 1) > 0.08 || Math.abs(1 / ratio - 1) > 0.08) continue;
-          const bEnd = bStart + (end - aStart) * ratio;
-          const gridB = fit(b, bStart, bEnd);
-          if (!gridB || bEnd > b.valid_end) continue;
-          const shared = gridB.period * multiple;
-          const conflict = vocalConflict(a, aStart, end, b, bStart, shared / gridA.period);
-          if (conflict > MAX_VOCAL_OVERLAP) continue;
-          const gain = incomingGain(a, aStart, b, bStart);
-          if (gain === null) continue;
-          // Both decks follow a common phase. Its period moves smoothly from A to B.
-          const steps = Math.max(64, Math.ceil((end - aStart) / 0.04));
-          const phase = [0];
-          let previous = 1 / gridA.period;
-          for (let i = 1; i <= steps; i++) {
-            const u = i / steps;
-            const frequency = 1 / (gridA.period + (shared - gridA.period) * u * u * (3 - 2 * u));
-            phase.push(phase[i - 1]! + (previous + frequency) / 2 / steps);
-            previous = frequency;
-          }
-          const duration = (end - aStart) / gridA.period / phase[steps]!;
-          const clockA: [number, number][] = [],
-            clockB: [number, number][] = [];
-          for (let i = 0; i <= steps; i++) {
-            const time = (duration * i) / steps,
-              beats = duration * phase[i]!;
-            clockA.push([time, aStart + gridA.period * beats]);
-            clockB.push([time, bStart + shared * beats]);
-          }
-          const cost =
-            (a.valid_end - end) * 0.15 +
-            bStart * 0.03 +
-            conflict * 10 +
-            Math.abs(Math.log(shared / gridA.period)) * 3 +
-            (multiple === 1 ? 0 : 0.5) +
-            entryPenalty(b, bStart) -
-            outgoing.novelty -
-            incoming.novelty;
-          if (!best || cost < best.cost)
-            best = {
-              cost,
-              plan: {
-                a_start: aStart,
-                b_entry: bStart,
-                duration,
-                // 新歌刚明显出声时切歌：按原生 bodyB 曲线，此时新歌主体约 -6dB，旧歌仍满音量、低频未交接。
-                handover: duration * 0.25,
-                clock_a: clockA,
-                clock_b: clockB,
-                incoming_gain: gain,
-                grid_error_ms: Math.max(gridA.error, gridB.error) * 1000,
-              },
-            };
-        }
-      }
-    }
-  }
-  return best?.plan ?? null;
-}
-/** Relative to the loud part of the window. */
+const downbeats = (track: TrackAnalysis) =>
+  track.downbeats.filter((beat) => beat.probability >= 0.5).map((beat) => beat.time);
 const SILENCE = 10 ** (-40 / 20),
   FADING = 10 ** (-6 / 20);
 const MIN_BLEND = 1,
@@ -201,7 +116,7 @@ function loudness(track: TrackAnalysis): number {
   const sorted = track.rms.toSorted((x, y) => x - y);
   return sorted[Math.floor(sorted.length * 0.9)]!;
 }
-/** Native-speed blend from where A fades (-6 dB) to near silence; B enters at its first sound. */
+/** Native-speed blend over A's fade-out, skipping B's leading silence. */
 function blend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
   const loudA = loudness(a),
     loudB = loudness(b);
@@ -235,9 +150,228 @@ function blend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | 
     ],
     incoming_gain: 1,
     grid_error_ms: 0,
+    lead_beat: false,
+    lead_body: false,
   };
 }
-/** Beat-matched when possible, otherwise a native-speed blend. */
+/** Levels relative to the loud part of each window. */
+const PLAYING = 10 ** (-12 / 20),
+  FULL = 10 ** (-6 / 20);
+/** Takeover and tail lengths in bars. */
+const TAKEOVER_BARS = 6,
+  TAIL_BARS = 2;
+/** Bars B plays under A, longest first. */
+const LEADS = [TAKEOVER_BARS, 4, 2];
+const MAX_STRETCH = 0.18;
+const MAX_DROPPED_SINGING = 2;
+/** Grid error above which B's drums stay out from under A. */
+const MAX_LEAD_ERROR_MS = 15;
+function sings(track: TrackAnalysis, from: number, to: number): boolean {
+  return sungSeconds(track, from, to) > 0;
+}
+function sungSeconds(track: TrackAnalysis, from: number, to: number): number {
+  let seconds = 0;
+  for (let time = from; time < to; time += 1)
+    if (level(track, time, Math.min(to, time + 1), 'vocal_ratio') >= VOICE) seconds++;
+  return seconds;
+}
+const SILENT_VOICE = 0.08,
+  VOICE = 0.15,
+  VOICE_BARS = 2;
+const RING = 10 ** (-24 / 20),
+  MAX_RING = 3;
+/** Find A's final hit and non-vocal tail. */
+function finalHit(a: TrackAnalysis): { hit: number; exit: number } | null {
+  const loud = loudness(a);
+  let last = a.rms.length - 1;
+  while (last >= 0 && a.rms[last]! < loud * FULL) last--;
+  const end = a.start + (last + 1) / 10;
+  const beat = a.beats.findLast(
+    (beat) => beat.probability >= 0.5 && beat.time <= end + 0.15 && beat.time >= end - 1,
+  );
+  if (!beat || beat.time > a.valid_end) return null;
+  let ring = last + 1;
+  while (ring < a.rms.length && a.rms[ring]! >= loud * RING) ring++;
+  const exit = Math.min(Math.max(a.start + ring / 10, beat.time + 0.1), beat.time + MAX_RING);
+  return level(a, beat.time, exit, 'vocal_ratio') < SILENT_VOICE ? { hit: beat.time, exit } : null;
+}
+/** Strongest boundary in A's last 12 seconds of sound. */
+function exitPoint(a: TrackAnalysis): number | null {
+  const loud = loudness(a);
+  let last = a.rms.length - 1;
+  while (last >= 0 && a.rms[last]! < loud * SILENCE) last--;
+  const end = a.start + (last + 1) / 10;
+  const candidates = a.anchors.filter(
+    (anchor) =>
+      anchor.time >= end - 12 &&
+      anchor.time <= a.valid_end &&
+      level(a, anchor.time - 2, anchor.time) >= loud * PLAYING,
+  );
+  return candidates.length
+    ? candidates.reduce((best, anchor) => (anchor.novelty > best.novelty ? anchor : best)).time
+    : null;
+}
+/** Align A's final hit or cadence with B's takeover, preserving vocal lines. */
+function exchange(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
+  const exit = exitPoint(a);
+  if (exit === null) return null;
+  const loudB = loudness(b);
+  const first = b.rms.findIndex((value) => value >= loudB * SILENCE);
+  if (first < 0) return null;
+  const barsB = downbeats(b).filter((time) => time >= b.start + first / 10 - 0.1);
+  const barsA = downbeats(a).filter((time) => time < exit);
+  const swapIndex = barsA.findLastIndex((time) => time <= exit - 1.5) - (TAIL_BARS - 1);
+  if (swapIndex < 0 || barsB.length <= TAKEOVER_BARS) return null;
+  let takeover = TAKEOVER_BARS;
+  while (
+    takeover < barsB.length - 1 &&
+    level(b, barsB[takeover]!, barsB[takeover]! + 2) < loudB * FULL
+  )
+    takeover++;
+  if (level(b, barsB[takeover]!, barsB[takeover]! + 2) < loudB * FULL) takeover = TAKEOVER_BARS;
+  // Prefer B's vocal entry for the final-hit landing.
+  const voice = barsB.findIndex(
+    (time, i) =>
+      i > takeover &&
+      i <= takeover + VOICE_BARS &&
+      time + 2 <= b.end &&
+      level(b, time - 2, time, 'vocal_ratio') < SILENT_VOICE &&
+      level(b, time, time + 2, 'vocal_ratio') >= VOICE,
+  );
+  const swaps = voice < 0 ? [takeover] : [voice, takeover];
+  // Long intros use a cadence handover.
+  const end = takeover <= TAKEOVER_BARS + VOICE_BARS ? finalHit(a) : null;
+  // Prefer the final-hit landing, then longer leads.
+  for (const hitAligned of end ? [true, false] : [false])
+    for (const swap of hitAligned ? swaps : [takeover])
+      for (const lead of LEADS) {
+        const shifted = lead + swap - takeover;
+        const plan = hitAligned
+          ? landed(a, b, end!, barsB[swap - shifted]!, barsB[swap]!, barsB[swap - 1]!, position)
+          : matched(
+              a,
+              b,
+              barsA[swapIndex - shifted],
+              barsA[swapIndex]!,
+              exit,
+              barsB[swap - shifted]!,
+              barsB[swap]!,
+              position,
+            );
+        if (plan && !dropsSinging(a, b, plan)) return plan;
+      }
+  return null;
+}
+/** A's final hit on B's `take` bar, bass swapped a beat before `swapB`. */
+function landed(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  end: { hit: number; exit: number },
+  bStart: number,
+  take: number,
+  swapB: number,
+  position: number,
+): MixPlan | null {
+  const probe = fit(b, bStart, take);
+  if (!probe) return null;
+  const beatsA = a.beats.filter((beat) => beat.probability >= 0.5 && beat.time <= end.hit + 0.04);
+  const nearest = (time: number) =>
+    beatsA.reduce((best, beat) =>
+      Math.abs(beat.time - time) < Math.abs(best.time - time) ? beat : best,
+    ).time;
+  for (const multiple of [1, 2, 0.5]) {
+    const span = take - bStart,
+      count = Math.round(span / (probe.period * multiple));
+    // Guess from B's span, then refine with A's own grid.
+    let aStart = nearest(end.hit - span);
+    const grid = fit(a, aStart, end.hit);
+    if (!grid) continue;
+    aStart = nearest(end.hit - count * grid.period);
+    const plan = matched(a, b, aStart, end.hit, end.exit, bStart, take, position);
+    if (!plan) continue;
+    const hitTime = plan.clock_a.find(([, source]) => source >= end.hit)![0];
+    const landing = plan.clock_b.find(([time]) => time >= hitTime)![1];
+    if (Math.abs(landing - take) > 0.05) continue;
+    const bass = swapB - probe.period;
+    return { ...plan, handover: plan.clock_b.find(([, source]) => source >= bass)![0] };
+  }
+  return null;
+}
+/** Generate shared-phase source clocks from A's tempo to B's. */
+function matched(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  aStart: number | undefined,
+  swapA: number,
+  exit: number,
+  bStart: number,
+  swapB: number,
+  position: number,
+): MixPlan | null {
+  if (aStart === undefined || aStart < position + 4) return null;
+  // Exclude A's potentially irregular tail from the alignment fit.
+  const gridA = fit(a, aStart, swapA),
+    probe = fit(b, bStart, swapB);
+  if (!gridA || !probe) return null;
+  for (const multiple of [1, 2, 0.5]) {
+    const ratio = (probe.period * multiple) / gridA.period;
+    if (Math.abs(ratio - 1) > MAX_STRETCH || Math.abs(1 / ratio - 1) > MAX_STRETCH) continue;
+    const gridB = fit(b, bStart, bStart + (exit - aStart) * ratio);
+    if (!gridB) continue;
+    const shared = gridB.period * multiple;
+    // Start on the fitted grids, never before a song begins.
+    const startA = gridA.origin,
+      startB = Math.max(0, gridB.origin);
+    const steps = Math.max(64, Math.ceil((exit - startA) / 0.04));
+    const phase = [0];
+    let previous = 1 / gridA.period;
+    for (let i = 1; i <= steps; i++) {
+      const u = i / steps;
+      const frequency = 1 / (gridA.period + (shared - gridA.period) * u * u * (3 - 2 * u));
+      phase.push(phase[i - 1]! + (previous + frequency) / 2 / steps);
+      previous = frequency;
+    }
+    const duration = (exit - startA) / gridA.period / phase[steps]!;
+    const clockA: [number, number][] = [],
+      clockB: [number, number][] = [];
+    for (let i = 0; i <= steps; i++) {
+      const time = (duration * i) / steps,
+        beats = duration * phase[i]!;
+      clockA.push([time, startA + gridA.period * beats]);
+      clockB.push([time, startB + shared * beats]);
+    }
+    const error = Math.max(gridA.error, gridB.error) * 1000;
+    // Looser grids would make B's kick flam.
+    const beat = error <= MAX_LEAD_ERROR_MS;
+    return {
+      a_start: startA,
+      b_entry: startB,
+      duration,
+      handover: clockA.find(([, source]) => source >= swapA)![0],
+      clock_a: clockA,
+      clock_b: clockB,
+      incoming_gain: incomingGain(a, startA, b, startB),
+      grid_error_ms: error,
+      lead_beat: beat,
+      lead_body: beat && !sings(b, bStart, swapB),
+    };
+  }
+  return null;
+}
+/** Reject plans that skip too much singing. */
+function dropsSinging(a: TrackAnalysis, b: TrackAnalysis, plan: MixPlan): boolean {
+  const loudA = loudness(a),
+    loudB = loudness(b);
+  let last = a.rms.length - 1;
+  while (last >= 0 && a.rms[last]! < loudA * SILENCE) last--;
+  const first = b.rms.findIndex((value) => value >= loudB * SILENCE);
+  return (
+    sungSeconds(a, plan.clock_a.at(-1)![1], a.start + (last + 1) / 10) +
+      sungSeconds(b, b.start + first / 10, plan.b_entry) >
+    MAX_DROPPED_SINGING
+  );
+}
+/** Beat-matched exchange, else a short blend at A's own end. */
 export function planMix(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
-  return beatMatched(a, b, position) ?? blend(a, b, position);
+  return exchange(a, b, position) ?? blend(a, b, position);
 }

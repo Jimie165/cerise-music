@@ -68,7 +68,7 @@ class Player {
     ma_pcm_rb monoRing_{};
     bool contextReady_ = false, deviceReady_ = false, monoRingReady_ = false;
     bool nullOutput_;
-    bool autoMix_ = false;
+    std::atomic_bool autoMix_{false};
     ma_uint32 rate_ = 48000; // Deterministic null output; replaced by the device mix rate.
     ma_uint32 nullOutputRate_ = 48000;
     bool nullOutputFailOpen_ = false, nullOutputFailRelease_ = false, deviceStale_ = false;
