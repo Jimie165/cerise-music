@@ -1,3 +1,4 @@
+import type { AutoMixMode } from '@shared/automix';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type {
@@ -14,6 +15,8 @@ interface PlayerState {
   volume: number;
   crossfadeEnabled: boolean;
   autoMixEnabled: boolean;
+  autoMixMode: AutoMixMode;
+  setAutoMixMode: (mode: AutoMixMode) => void;
   setAutoMixEnabled: (enabled: boolean) => void;
   playbackRate: number;
   mixing: boolean;
@@ -80,6 +83,8 @@ export const usePlayerStore = create<PlayerState>()(
       volume: 70,
       crossfadeEnabled: false,
       autoMixEnabled: false,
+      autoMixMode: 'standard',
+      setAutoMixMode: (autoMixMode) => set({ autoMixMode }),
       // 自动混音与交叉渐入渐出互斥：打开一个即关闭另一个。
       setAutoMixEnabled: (autoMixEnabled) =>
         set(autoMixEnabled ? { autoMixEnabled, crossfadeEnabled: false } : { autoMixEnabled }),
@@ -280,6 +285,7 @@ export const usePlayerStore = create<PlayerState>()(
         volume: state.volume,
         crossfadeEnabled: state.crossfadeEnabled,
         autoMixEnabled: state.autoMixEnabled,
+        autoMixMode: state.autoMixMode,
         crossfadeSeconds: state.crossfadeSeconds,
         isShuffling: state.isShuffling,
         repeatMode: state.repeatMode,

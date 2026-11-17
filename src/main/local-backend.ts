@@ -304,7 +304,11 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       });
     }
     if (method === 'audio.setAutoMix') {
+      const mode = args['mode'];
+      if (mode !== 'conservative' && mode !== 'standard' && mode !== 'aggressive')
+        throw new Error('Invalid AutoMix mode');
       const result = await core.invoke(method, args);
+      mixer.setMode(mode);
       mixer.setEnabled(args['enabled'] === true);
       return result;
     }

@@ -1,4 +1,5 @@
-import { bandKnots } from '@main/automix/bands.js';
+import type { AutoMixMode } from '@shared/automix.js';
+import { bandGains, bandKnots } from '@main/automix/bands.js';
 export interface Beat {
   time: number;
   probability: number;
@@ -194,7 +195,11 @@ const SWEEP_TARGET = 14.5,
   /** The longest part of A after its last downbeat that the crossfade may leave out. */
   SWEEP_CUT = 4;
 /** Where the crossfade leaves A and how long it lasts: on A's bars when they are steady. */
-function sweepSpan(a: TrackAnalysis, end: number): { exit: number; length: number } {
+function sweepSpan(
+  a: TrackAnalysis,
+  end: number,
+  mode: AutoMixMode,
+): { exit: number; length: number } {
   const bars = downbeats(a).filter((time) => time <= end - 1);
   const gaps = bars.slice(1).map((time, i) => time - bars[i]!);
   const bar = gaps.toSorted((x, y) => x - y)[gaps.length >> 1];
@@ -209,7 +214,7 @@ function sweepSpan(a: TrackAnalysis, end: number): { exit: number; length: numbe
     end - exit <= SWEEP_CUT &&
     exit - from >= MIN_SWEEP &&
     exit - from <= MAX_SWEEP &&
-    sungSeconds(a, exit, end) <= MAX_DROPPED_SINGING &&
+    (mode === 'aggressive' || sungSeconds(a, exit, end) <= POLICIES[mode].skippedVoice) &&
     fit(a, from, exit)
   )
     return { exit, length: exit - from };
@@ -222,15 +227,23 @@ function sweepSpan(a: TrackAnalysis, end: number): { exit: number; length: numbe
  * opens downwards until whole. A keeps its bass to the exit and B's bass joins two seconds before.
  * B starts from its first sound.
  */
-function sweep(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
+function sweep(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  position: number,
+  mode: AutoMixMode,
+): MixPlan | null {
   const tail = ending(a),
     bStart = opening(b);
   if (!tail || bStart === null || tail.fade >= SWEEP_FADE) return null;
-  const { exit: end, length: d } = sweepSpan(a, tail.end),
+  const { exit: end, length: d } = sweepSpan(a, tail.end, mode),
     aStart = end - d;
   if (aStart < Math.max(a.start, position + 4) || bStart + d > b.end) return null;
-  const lowpass = (t: number) => 16000 * (200 / 16000) ** ((t / d) ** 1.6),
-    highpass = (t: number) => 3000 * (20 / 3000) ** Math.min(1, Math.max(0, (t / d - 0.5) / 0.45));
+  const floor = mode === 'conservative' ? 1800 : 200;
+  const ceiling = mode === 'conservative' ? 1000 : 3000;
+  const lowpass = (t: number) => 16000 * (floor / 16000) ** ((t / d) ** 1.6),
+    highpass = (t: number) =>
+      ceiling * (20 / ceiling) ** Math.min(1, Math.max(0, (t / d - 0.5) / 0.45));
   return {
     a_start: aStart,
     b_entry: bStart,
@@ -307,12 +320,12 @@ function beatsBefore(b: TrackAnalysis, plan: MixPlan, count: number): number {
   const target = handoverB - count * gaps[gaps.length >> 1]!;
   return Math.max(plan.clock_b.find(([, source]) => source >= target)![0], plan.handover / 2);
 }
-function tailSweep(plan: MixPlan): MixPlan['filter_knots'] {
+function tailSweep(plan: MixPlan, mode: AutoMixMode): MixPlan['filter_knots'] {
   const start = plan.handover - EXCHANGE_LEAD;
   return [
     [0, OPEN_LOW, OPEN_HIGH],
     ...(start > 0.01 ? [[start, OPEN_LOW, OPEN_HIGH] as [number, number, number]] : []),
-    [plan.duration, EXCHANGE_FLOOR, OPEN_HIGH],
+    [plan.duration, mode === 'conservative' ? 1800 : EXCHANGE_FLOOR, OPEN_HIGH],
   ];
 }
 /** Levels relative to the loud part of each window. */
@@ -324,7 +337,6 @@ const TAKEOVER_BARS = 6,
 /** Bars B plays under A, longest first. */
 const LEADS = [TAKEOVER_BARS, 4, 2];
 const MAX_STRETCH = 0.18;
-const MAX_DROPPED_SINGING = 2;
 /** Share of the tempo change made during the lead; the rest comes over a bar, or 2 s at least. */
 const LEAD_GLIDE = 0.3,
   GLIDE_BEATS = 4,
@@ -340,8 +352,8 @@ function sings(track: TrackAnalysis, from: number, to: number): boolean {
 }
 function sungSeconds(track: TrackAnalysis, from: number, to: number): number {
   let seconds = 0;
-  for (let time = from; time < to; time += 1)
-    if (level(track, time, Math.min(to, time + 1), 'vocal_ratio') >= VOICE) seconds++;
+  for (let time = from; time < to - 1e-6; time += 0.1)
+    if (envelope(track, 'vocal_ratio', time) >= VOICE) seconds += Math.min(0.1, to - time);
   return seconds;
 }
 const SILENT_VOICE = 0.08,
@@ -381,7 +393,12 @@ function exitPoint(a: TrackAnalysis): number | null {
     : null;
 }
 /** Align A's final hit or cadence with B's takeover, preserving vocal lines. */
-function exchange(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
+function exchange(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  position: number,
+  mode: AutoMixMode,
+): MixPlan | null {
   const exit = exitPoint(a);
   if (exit === null) return null;
   const loudB = loudness(b);
@@ -427,13 +444,15 @@ function exchange(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan
               barsB[swap]!,
               position,
             );
-        if (plan && !dropsSinging(a, b, plan) && steadyBeat(b, plan))
-          return {
+        if (plan && steadyBeat(b, plan)) {
+          const shaped: MixPlan = {
             ...plan,
             announce: beatsBefore(b, plan, ANNOUNCE_BEATS),
             band_knots: bandKnots(b, plan),
-            filter_knots: tailSweep(plan),
+            filter_knots: tailSweep(plan, mode),
           };
+          if (allows(a, b, shaped, mode)) return shaped;
+        }
       }
   return null;
 }
@@ -546,20 +565,231 @@ function matched(
   }
   return null;
 }
-/** Reject plans that skip too much singing. */
-function dropsSinging(a: TrackAnalysis, b: TrackAnalysis, plan: MixPlan): boolean {
-  const loudA = loudness(a),
-    loudB = loudness(b);
-  let last = a.rms.length - 1;
-  while (last >= 0 && a.rms[last]! < loudA * SILENCE) last--;
-  const first = b.rms.findIndex((value) => value >= loudB * SILENCE);
-  return (
-    sungSeconds(a, plan.clock_a.at(-1)![1], a.start + (last + 1) / 10) +
-      sungSeconds(b, b.start + first / 10, plan.b_entry) >
-    MAX_DROPPED_SINGING
-  );
+
+/** Presets bound audible intervention; numerical limits are deliberately independent of DSP safety. */
+const POLICIES = {
+  conservative: {
+    stretch: 0.04,
+    skippedVoice: 0,
+    maskedVoice: 0.2,
+    overlapVoice: 0.2,
+    cut: 2,
+    levelRatio: 4,
+    pulse: 0.5,
+  },
+  standard: {
+    stretch: 0.1,
+    skippedVoice: 0.5,
+    maskedVoice: 2,
+    overlapVoice: 1,
+    cut: 8,
+    levelRatio: 8,
+    pulse: 0.25,
+  },
+  aggressive: {
+    stretch: MAX_STRETCH,
+    skippedVoice: Infinity,
+    maskedVoice: Infinity,
+    overlapVoice: Infinity,
+    cut: Infinity,
+    levelRatio: 16,
+    pulse: 0,
+  },
+} as const;
+function sourceAt(clock: MixPlan['clock_a'], time: number): number {
+  const i = clock.findIndex(([t]) => t >= time);
+  if (i === 0) return clock[0]![1];
+  if (i < 0) return clock.at(-1)![1];
+  const a = clock[i - 1]!,
+    b = clock[i]!;
+  return a[1] + ((b[1] - a[1]) * (time - a[0])) / (b[0] - a[0]);
 }
-/** Beat-matched exchange, else a filter crossfade, else a blend over A's own fade-out. */
-export function planMix(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
-  return exchange(a, b, position) ?? sweep(a, b, position) ?? blend(a, b, position);
+function allows(a: TrackAnalysis, b: TrackAnalysis, plan: MixPlan, mode: AutoMixMode): boolean {
+  const limits = POLICIES[mode],
+    end = ending(a),
+    first = opening(b);
+  if (!end || first === null) return false;
+  const aEnd = plan.clock_a.at(-1)![1];
+  if (end.end - aEnd > limits.cut + 1e-6 || plan.b_entry - first > limits.cut + 1e-6) return false;
+  const skipped = sungSeconds(a, aEnd, end.end) + sungSeconds(b, first, plan.b_entry);
+  if (skipped > limits.skippedVoice) return false;
+  for (const clock of [plan.clock_a, plan.clock_b])
+    for (let i = 1; i < clock.length; i++) {
+      const p = clock[i - 1]!,
+        q = clock[i]!;
+      const rate = (q[1] - p[1]) / (q[0] - p[0]);
+      if (Math.max(Math.abs(rate - 1), Math.abs(1 / rate - 1)) > limits.stretch + 1e-6)
+        return false;
+    }
+  const la = level(a, plan.a_start, aEnd),
+    lb = level(b, plan.b_entry, plan.clock_b.at(-1)![1]);
+  if (Math.min(la, lb) <= 0 || Math.max(la, lb) / Math.min(la, lb) > limits.levelRatio)
+    return false;
+  if (mode === 'aggressive') return true;
+  let masked = 0,
+    overlap = 0;
+  for (let t = 0; t < plan.duration; t += 0.1) {
+    const ta = sourceAt(plan.clock_a, t),
+      tb = sourceAt(plan.clock_b, t);
+    const va = envelope(a, 'vocal_ratio', ta) >= VOICE,
+      vb = envelope(b, 'vocal_ratio', tb) >= VOICE;
+    const g = bandGains(plan.band_knots, t);
+    const knots = plan.filter_knots;
+    let low = OPEN_LOW,
+      high = OPEN_HIGH;
+    if (knots.length) {
+      const i = knots.findIndex(([time]) => time >= t);
+      const q = knots[i < 0 ? knots.length - 1 : i]!,
+        p = knots[Math.max(0, i - 1)]!;
+      const f = q[0] === p[0] ? 0 : (t - p[0]) / (q[0] - p[0]);
+      low = p[1] * (q[1] / p[1]) ** f;
+      high = p[2] * (q[2] / p[2]) ** f;
+    }
+    if ((va && (g[1]! < 0.5 || low < 1500)) || (vb && (g[4]! < 0.5 || high > 500))) masked += 0.1;
+    if (va && vb && g[1]! > 0.25 && g[4]! > 0.25 && low > 500 && high < 1500) overlap += 0.1;
+  }
+  return masked <= limits.maskedVoice + 1e-6 && overlap <= limits.overlapVoice + 1e-6;
+}
+/** Sweep only when both openings/tails have enough rhythmic evidence; never a universal fallback. */
+function allowsSweep(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  plan: MixPlan,
+  mode: AutoMixMode,
+): boolean {
+  if (mode === 'aggressive') return allows(a, b, plan, mode);
+  const pulse = (track: TrackAnalysis, from: number, to: number) => {
+    const values = track.pulse
+      .slice(Math.floor((from - track.start) * 10), Math.ceil((to - track.start) * 10))
+      .toSorted((x, y) => x - y);
+    return values[values.length >> 1] ?? 0;
+  };
+  const endA = plan.clock_a.at(-1)![1],
+    endB = plan.clock_b.at(-1)![1];
+  if (
+    pulse(a, plan.a_start, endA) < POLICIES[mode].pulse ||
+    pulse(b, plan.b_entry, endB) < POLICIES[mode].pulse
+  )
+    return false;
+  const grid = (track: TrackAnalysis, from: number, to: number) => {
+    const beats = track.beats.filter(
+      ({ time, probability }) =>
+        time >= from && time <= Math.min(to, track.valid_end) && probability >= 0.5,
+    );
+    return beats.length >= 8 ? fit(track, beats[0]!.time, beats.at(-1)!.time) : null;
+  };
+  const ga = grid(a, plan.a_start, endA),
+    gb = grid(b, plan.b_entry, endB);
+  if (!ga || !gb) return false;
+  const gap = Math.min(
+    ...[0.5, 1, 2].map((multiple) => Math.abs(ga.period / (gb.period * multiple) - 1)),
+  );
+  if (gap > (mode === 'conservative' ? 0.08 : 0.18)) return false;
+  // Avoid ending a structured piece several seconds before its actual ending without a cadence.
+  if (ending(a)!.end - endA > 0.2 && !a.anchors.some(({ time }) => Math.abs(time - endA) <= 0.5))
+    return false;
+  return allows(a, b, plan, mode);
+}
+/** Fade A's declining tail independently of B's intro, removing silent waiting on either side. */
+function quietBlend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
+  const levelA = loudness(a),
+    levelB = loudness(b);
+  if (levelA <= 0 || levelB <= 0) return null;
+  const quietA = levelA * 10 ** (-30 / 20),
+    quietB = levelB * 10 ** (-30 / 20);
+  let end = a.rms.length;
+  while (end > 0 && a.rms[end - 1]! <= quietA && a.vocal_ratio[end - 1]! < SILENT_VOICE) end--;
+  if (end === 0) return null;
+  // Without a silent ending, require the final sound to have already dropped at least 12 dB.
+  if (end === a.rms.length && a.rms[end - 1]! > levelA * 10 ** (-12 / 20)) return null;
+  let tail = end;
+  const limit = Math.max(0, end - 30);
+  while (
+    tail > limit &&
+    a.rms[tail - 1]! <= levelA * FADING &&
+    a.vocal_ratio[tail - 1]! < SILENT_VOICE
+  )
+    tail--;
+  // An abrupt ending has no declining shoulder; use only a short piece of its quiet tail.
+  if (tail === end) {
+    if (end === a.rms.length) return null;
+    end = Math.min(a.rms.length, end + 3);
+  }
+  const first = b.rms.findIndex((value, i) => value > quietB || b.vocal_ratio[i]! >= SILENT_VOICE);
+  if (first < 0) return null;
+  const entry = b.start + Math.max(0, first - 1) / 10;
+  const duration = Math.min(3, (end - tail) / 10, b.end - entry);
+  const cue = a.start + end / 10 - duration;
+  if (duration < 0.1 || cue <= position + 4 || cue + duration > a.end) return null;
+  // B's fade is independent of A's: finish before its first vocal, with a short edge ramp
+  // for songs that start immediately with a voice. Do not suppress a whole opening phrase.
+  let voice = first;
+  while (voice < b.vocal_ratio.length && b.vocal_ratio[voice]! < SILENT_VOICE) voice++;
+  const fadeIn = Math.min(duration, 0.5, Math.max(0.02, b.start + voice / 10 - entry));
+  return {
+    a_start: cue,
+    b_entry: entry,
+    duration,
+    handover: duration / 2,
+    announce: duration / 2,
+    clock_a: [
+      [0, cue],
+      [duration, cue + duration],
+    ],
+    clock_b: [
+      [0, entry],
+      [duration, entry + duration],
+    ],
+    incoming_gain: 1,
+    grid_error_ms: 0,
+    lead_beat: false,
+    lead_body: false,
+    band_knots: [
+      [0, 1, 1, 1, 0, 0, 0],
+      ...(fadeIn < duration
+        ? [
+            [
+              fadeIn,
+              1 - fadeIn / duration,
+              1 - fadeIn / duration,
+              1 - fadeIn / duration,
+              1,
+              1,
+              1,
+            ] as [number, number, number, number, number, number, number],
+          ]
+        : []),
+      [duration, 0, 0, 0, 1, 1, 1],
+    ],
+    filter_knots: [],
+  };
+}
+/** Prefer beat exchange to sweeping within the requested intervention limits. */
+function transition(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  position: number,
+  mode: AutoMixMode,
+): MixPlan | null {
+  const matched = exchange(a, b, position, mode);
+  if (matched) return matched;
+  const filtered = sweep(a, b, position, mode);
+  return filtered && allowsSweep(a, b, filtered, mode) ? filtered : null;
+}
+export function planMix(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  position: number,
+  mode: AutoMixMode = 'standard',
+): MixPlan | null {
+  if (mode === 'aggressive') {
+    // Relax rejection limits only after trying the standard musical transition. Keep vocal
+    // cues for landing, entry shaping and phrase timing in both passes.
+    return (
+      transition(a, b, position, 'standard') ??
+      transition(a, b, position, mode) ??
+      blend(a, b, position)
+    );
+  }
+  return transition(a, b, position, mode) ?? quietBlend(a, b, position);
 }

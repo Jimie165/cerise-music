@@ -1,3 +1,4 @@
+import type { AutoMixMode } from '@shared/automix.js';
 import type { MixAnalyzer } from '@main/automix/analyzer.js';
 import { planMix } from '@main/automix/planner.js';
 import type { TrackAnalysis } from '@main/automix/planner.js';
@@ -18,6 +19,12 @@ type Invoke = (
  */
 export class MixCoordinator {
   private enabled = false;
+  private mode: AutoMixMode = 'standard';
+  setMode(mode: AutoMixMode): void {
+    if (this.mode === mode) return;
+    this.mode = mode;
+    this.schedule();
+  }
   private current: { session: number; source: MixSource } | null = null;
   private next: { token: string; source: MixSource } | null = null;
   private analysis: {
@@ -96,7 +103,8 @@ export class MixCoordinator {
     this.task = new AbortController();
     const { signal } = this.task,
       current = this.current,
-      next = this.next;
+      next = this.next,
+      mode = this.mode;
     if (!this.enabled || !current || !next) {
       this.analysis?.controller.abort();
       this.analysis = null;
@@ -115,7 +123,7 @@ export class MixCoordinator {
       signal.throwIfAborted();
       if (snapshot.session_id !== current.session || snapshot.path !== current.source.identity)
         return;
-      const plan = planMix(a, b, snapshot.position);
+      const plan = planMix(a, b, snapshot.position, mode);
       if (!plan) {
         console.info('[automix] No covered, confident transition; playing in sequence');
         return;

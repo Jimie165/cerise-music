@@ -5,6 +5,7 @@ import {
   SettingsGroup,
   SettingsRow,
   SettingsSlider,
+  SettingsSegmented,
   SettingsSwitch,
 } from '@/features/settings/components/SettingsControls';
 import { libraryService } from '@/services/libraryService';
@@ -14,6 +15,8 @@ import { usePlayerStore } from '@/store/usePlayerStore';
 import RefreshButton from '@/components/common/RefreshButton';
 
 export default function GeneralSettingsSection() {
+  const autoMixMode = usePlayerStore((s) => s.autoMixMode);
+  const setAutoMixMode = usePlayerStore((s) => s.setAutoMixMode);
   const autoMixEnabled = usePlayerStore((s) => s.autoMixEnabled);
   const setAutoMixEnabled = usePlayerStore((s) => s.setAutoMixEnabled);
   const crossfadeEnabled = usePlayerStore((s) => s.crossfadeEnabled);
@@ -57,6 +60,40 @@ export default function GeneralSettingsSection() {
         <SettingsRow label="自动混音">
           <SettingsSwitch label="自动混音" checked={autoMixEnabled} onChange={setAutoMixEnabled} />
         </SettingsRow>
+        <AnimatePresence initial={false}>
+          {autoMixEnabled && (
+            <motion.div
+              key="automix-style"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.22, ease: 'easeInOut' }}
+              className="overflow-hidden"
+            >
+              <SettingsRow
+                label="混音风格"
+                description={
+                  {
+                    conservative: '优先保留演唱和自然收尾',
+                    standard: '兼顾歌曲完整性与衔接效果',
+                    aggressive: '允许跳过或遮盖人声，优先连续混音',
+                  }[autoMixMode]
+                }
+              >
+                <SettingsSegmented
+                  label="混音风格"
+                  value={autoMixMode}
+                  onChange={setAutoMixMode}
+                  options={[
+                    { value: 'conservative', label: '保守' },
+                    { value: 'standard', label: '标准' },
+                    { value: 'aggressive', label: '激进' },
+                  ]}
+                />
+              </SettingsRow>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <SettingsRow label="交叉渐入渐出">
           <SettingsSwitch
             label="交叉渐入渐出"

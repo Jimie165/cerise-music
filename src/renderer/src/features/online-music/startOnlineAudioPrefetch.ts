@@ -13,7 +13,10 @@ export function startOnlineAudioPrefetch() {
   let disposed = false;
   const syncCrossfade = async () => {
     const state = usePlayerStore.getState();
-    await invokeLocal('audio.setAutoMix', { enabled: state.autoMixEnabled ?? false });
+    await invokeLocal('audio.setAutoMix', {
+      enabled: state.autoMixEnabled ?? false,
+      mode: state.autoMixMode,
+    });
     return invokeLocal('audio.setCrossfade', {
       seconds: state.crossfadeEnabled ? state.crossfadeSeconds : 0,
     });
@@ -251,6 +254,7 @@ export function startOnlineAudioPrefetch() {
     if (
       state.crossfadeEnabled !== previous.crossfadeEnabled ||
       state.autoMixEnabled !== previous.autoMixEnabled ||
+      state.autoMixMode !== previous.autoMixMode ||
       state.crossfadeSeconds !== previous.crossfadeSeconds
     )
       void syncCrossfade().catch(console.error);
