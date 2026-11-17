@@ -68,6 +68,7 @@ await test('native output follows planned band knots and rejects discontinuous e
     b_entry: 1,
     duration: 4,
     handover: 2,
+    announce: 2,
     incoming_gain: 1,
     lead_beat: true,
     lead_body: true,
@@ -171,6 +172,7 @@ await test('stretched incoming attacks follow the source clock without accumulat
       b_entry: 1,
       duration: 4,
       handover: 2,
+      announce: 2,
       incoming_gain: 1,
       lead_beat: true,
       lead_body: true,
@@ -264,36 +266,48 @@ await test('native automix preserves the outgoing tail after handover and report
     await call('audio.queueNext', { session, path: b, duration: 20, token: 'pair' }),
     true,
   );
-  assert.equal(
-    await call('audio.setMixPlan', {
-      session,
-      token: 'pair',
-      a_start: 5,
-      b_entry: 3,
-      duration: 4,
-      handover: 2.6,
-      incoming_gain: 0.5,
-      lead_beat: true,
-      lead_body: true,
-      clock_a: [
-        [0, 5],
-        [2, 6.98],
-        [4, 8.92],
-      ],
-      clock_b: [
-        [0, 3],
-        [2, 5.1],
-        [4, 7.14],
-      ],
-    }),
-    true,
+  const sweepPlan = {
+    session,
+    token: 'pair',
+    a_start: 5,
+    b_entry: 3,
+    duration: 4,
+    handover: 2.6,
+    // B is reported as current before the bass handover, as Apple Music's now-playing switches.
+    announce: 1,
+    incoming_gain: 0.5,
+    lead_beat: true,
+    lead_body: true,
+    clock_a: [
+      [0, 5],
+      [2, 6.98],
+      [4, 8.92],
+    ],
+    clock_b: [
+      [0, 3],
+      [2, 5.1],
+      [4, 7.14],
+    ],
+    // The outgoing tail is low-passed after the handover, as a beat-matched exchange is.
+    filter_knots: [
+      [0, 22000, 10],
+      [2.6, 22000, 10],
+      [4, 1000, 10],
+    ],
+  };
+  await assert.rejects(
+    call('audio.setMixPlan', { ...sweepPlan, filter_knots: [[0, 22000, 10]] }),
+    /Filter sweep outside transition/,
   );
+  assert.equal(await call('audio.setMixPlan', sweepPlan), true);
   await call('audio.captureStart');
   await call('audio.resume', { session });
   const pcm: number[] = [];
+  let announcedAt: number | null = null;
   while (pcm.length < 48000 * 2 * 10.5) {
     assert.ok(Date.now() < deadline, 'native smart transition stalled');
     pcm.push(...(await call<number[]>('audio.captureRead')));
+    if (advanced && announcedAt === null) announcedAt = pcm.length / 2 / 48000;
     if (advanced && !retired) {
       const state = await call<{ position: number; mixing: boolean }>('audio.snapshot');
       assert.ok(state.position >= 3 && state.position < 10);
@@ -304,6 +318,10 @@ await test('native automix preserves the outgoing tail after handover and report
     'audio.snapshot',
   );
   assert.ok(advanced, 'handover emitted');
+  assert.ok(
+    announcedAt !== null && announcedAt > 5.8 && announcedAt < 7.2,
+    `B reported as current at ${announcedAt} s, a second into the mix and before the 7.6 s handover`,
+  );
   assert.ok(retired, 'tail was retired');
   assert.equal(state.playback_rate, 1);
   assert.equal(state.mixing, false);
@@ -415,6 +433,7 @@ await test('seeking inside an installed transition discards both clocks and the 
       b_entry: 1,
       duration: 4,
       handover: 2.6,
+      announce: 2.6,
       incoming_gain: 1,
       lead_beat: true,
       lead_body: true,
@@ -503,6 +522,7 @@ await test('a transition the incoming supply cannot sustain falls back to gaples
       b_entry: 1,
       duration: 4,
       handover: 2.6,
+      announce: 2.6,
       incoming_gain: 1,
       lead_beat: true,
       lead_body: true,
@@ -573,6 +593,7 @@ await test('a native-speed blend ending at the outgoing end of file restores lev
       b_entry: 0,
       duration: 6,
       handover: 1.5,
+      announce: 1.5,
       incoming_gain: 0.5,
       lead_beat: true,
       lead_body: true,

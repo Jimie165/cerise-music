@@ -216,24 +216,34 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                                    ? mixGains(p * duration, duration, clock->handover,
                                               clock->leadBeat, clock->leadBody)
                                    : clock->bands(p * duration);
+                const auto sweep = mixing && !clock->filterKnots.empty();
+                if (sweep && (i == 0 || (deck->fadeDone + i) % 16 == 0)) {
+                    const auto cutoff = clock->cutoffs(p * duration);
+                    deck->sweepLow.setCutoff(cutoff[0], deck->sampleRate);
+                    following->sweepHigh.setCutoff(cutoff[1], deck->sampleRate);
+                }
                 const auto channel = [&](std::size_t c) {
-                    const auto a = oldCount ? deck->bands.process(input[i * channels + c], c, g[0],
-                                                                  g[1], g[2]) *
-                                                  deck->normalGain
-                                            : 0;
-                    // The level match returns to unity over the overlap.
-                    const auto b =
-                        newCount ? following->bands.process(nextInput[i * channels + c], c, g[3],
-                                                            g[4], g[5]) *
-                                       (following->normalGain +
-                                        (1 - following->normalGain) * static_cast<float>(smooth(p)))
+                    auto a = oldCount
+                                 ? deck->bands.process(input[i * channels + c], c, g[0], g[1], g[2])
                                  : 0;
-                    return a + b;
+                    auto b = newCount ? following->bands.process(nextInput[i * channels + c], c,
+                                                                 g[3], g[4], g[5])
+                                      : 0;
+                    if (sweep) {
+                        a = deck->sweepLow.process(a, c);
+                        b = following->sweepHigh.process(b, c);
+                    }
+                    // The level match returns to unity over the overlap.
+                    return a * deck->normalGain +
+                           (newCount
+                                ? b * (following->normalGain +
+                                       (1 - following->normalGain) * static_cast<float>(smooth(p)))
+                                : 0);
                 };
                 left = channel(0);
                 right = channel(1);
                 if (mixing &&
-                    static_cast<double>(deck->fadeDone + i) / deck->sampleRate >= clock->handover)
+                    static_cast<double>(deck->fadeDone + i) / deck->sampleRate >= clock->announce)
                     player.audible_.store(following);
                 if (mixing && (!oldCount || !newCount))
                     deck->mixMissed.store(true);
@@ -1031,10 +1041,12 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         auto b = std::make_unique<MixClock>(MixClock::parse(args.at("clock_b")));
         const double cue = args.at("a_start"), entry = args.at("b_entry"),
                      duration = args.at("duration"), handover = args.at("handover"),
-                     gain = args.at("incoming_gain");
+                     announce = args.at("announce"), gain = args.at("incoming_gain");
         a->setBands(args.value("band_knots", Json::array()), duration);
+        a->setFilters(args.value("filter_knots", Json::array()), duration);
         if (!std::isfinite(duration) || !std::isfinite(handover) || !std::isfinite(gain) ||
-            duration <= 0 || handover <= 0 || handover >= duration || gain < 0.5 || gain > 2 ||
+            duration <= 0 || handover <= 0 || handover >= duration || !std::isfinite(announce) ||
+            announce <= 0 || announce >= duration || gain < 0.5 || gain > 2 ||
             std::abs(a->points.front()[0]) > 1e-6 || std::abs(b->points.front()[0]) > 1e-6 ||
             std::abs(a->points.front()[1] - cue) > 1e-6 ||
             std::abs(b->points.front()[1] - entry) > 1e-6 ||
@@ -1049,8 +1061,12 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             point[0] += origin;
         a->outgoing = true;
         a->handover = handover;
+        a->announce = announce;
         a->leadBeat = args.at("lead_beat").get<bool>();
         a->leadBody = args.at("lead_body").get<bool>();
+        // Neither deck is filtering yet: the transition starts at least three seconds from now.
+        current_->sweepLow.reset();
+        next_->sweepHigh.reset();
         auto* incoming = b.get();
         next_->clocks.push_back(std::move(b));
         next_->clock.store(incoming);

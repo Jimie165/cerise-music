@@ -26,6 +26,38 @@ inline std::array<double, 6> mixGains(double time, double duration, double swap,
             mid * entry + (1 - mid) * exchange,
             high * entry + (1 - high) * exchange};
 }
+// A 24 dB/oct low- or high-pass whose cutoff may move every sample: two state-variable stages
+// (Simper's trapezoidal form), which stay stable and click-free under modulation.
+class SweepFilter {
+    struct Stage {
+        std::array<double, 2> s1{}, s2{};
+    };
+    std::array<Stage, 2> stages_;
+    double a1_ = 1, a2_ = 0, a3_ = 0, k_ = std::numbers::sqrt2;
+    bool high_ = false;
+
+  public:
+    explicit SweepFilter(bool high) : high_(high) {}
+    void reset() noexcept { stages_ = {}; }
+    void setCutoff(double frequency, double rate) noexcept {
+        const auto g = std::tan(std::numbers::pi * std::clamp(frequency, 10.0, rate * 0.45) / rate);
+        a1_ = 1 / (1 + g * (g + k_));
+        a2_ = g * a1_;
+        a3_ = g * a2_;
+    }
+    float process(float value, std::size_t channel) noexcept {
+        double x = value;
+        for (auto& stage : stages_) {
+            auto& s1 = stage.s1[channel];
+            auto& s2 = stage.s2[channel];
+            const auto v3 = x - s2, v1 = a1_ * s1 + a2_ * v3, v2 = s2 + a2_ * s1 + a3_ * v3;
+            s1 = 2 * v1 - s1;
+            s2 = 2 * v2 - s2;
+            x = high_ ? x - k_ * v1 - v2 : v2;
+        }
+        return static_cast<float>(x);
+    }
+};
 // Linkwitz-Riley crossovers at 180 Hz and 2 kHz; unity gains preserve magnitude.
 class MixBands {
     struct Biquad {

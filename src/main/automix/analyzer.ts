@@ -19,7 +19,7 @@ function validate(value: unknown): TrackAnalysis {
   const a = value as TrackAnalysis;
   if (
     !a ||
-    a.version !== 1 ||
+    a.version !== 2 ||
     !Number.isFinite(a.start) ||
     !Number.isFinite(a.end) ||
     a.valid_start < a.start ||
@@ -29,11 +29,14 @@ function validate(value: unknown): TrackAnalysis {
     !Array.isArray(a.downbeats) ||
     !Array.isArray(a.anchors) ||
     !Array.isArray(a.rms) ||
+    !Array.isArray(a.pulse) ||
     !Array.isArray(a.vocal_ratio) ||
     a.rms.length !== a.vocal_ratio.length ||
+    a.rms.length !== a.pulse.length ||
     a.rms.length < Math.floor((a.end - a.start) * 10) - 1 ||
     a.rms.some((value) => !Number.isFinite(value) || value < 0) ||
     a.vocal_ratio.some((value) => !Number.isFinite(value) || value < 0 || value > 1) ||
+    a.pulse.some((value) => !Number.isFinite(value) || value < 0 || value > 1) ||
     [...a.beats, ...a.downbeats].some(
       (beat) =>
         !Number.isFinite(beat.time) ||
@@ -88,7 +91,7 @@ export class MixAnalyzer {
       const length = Math.min(50, duration),
         start = role === 'head' ? 0 : Math.max(0, duration - length);
       const key = createHash('sha256')
-        .update(JSON.stringify([1, MODEL_HASHES, fingerprint, start, length]))
+        .update(JSON.stringify([2, MODEL_HASHES, fingerprint, start, length]))
         .digest('hex');
       await mkdir(this.directory, { recursive: true });
       const cache = join(this.directory, `${key}.json`);

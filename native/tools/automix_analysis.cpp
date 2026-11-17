@@ -188,6 +188,43 @@ Json analyze(const std::string& file, const fs::path& models, double start, doub
             power += mono[i] * mono[i];
         rms.push_back(std::sqrt(power / 2205));
     }
+    // Pulse clarity per 100 ms: how strongly the onset envelope (rises in the 50 fps mel
+    // spectrogram, less their 1 s average) repeats one beat (0.3-1 s) later, over 8 s around it.
+    std::vector<double> onset(frames);
+    for (std::size_t i = 1; i < frames; ++i)
+        for (std::size_t band = 0; band < 128; ++band)
+            onset[i] += std::max(0.0F, mel[i * 128 + band] - mel[(i - 1) * 128 + band]);
+    std::vector<double> rise(frames);
+    for (std::size_t i = 0; i < frames; ++i) {
+        const auto lo = i > 25 ? i - 25 : 0, hi = std::min(frames, i + 25);
+        double sum = 0;
+        for (auto j = lo; j < hi; ++j)
+            sum += onset[j];
+        rise[i] = onset[i] - sum / static_cast<double>(hi - lo);
+    }
+    Json pulse = Json::array();
+    for (std::size_t k = 0; k < rms.size(); ++k) {
+        const auto centre = k * 5 + 2;
+        const auto lo = centre > 200 ? centre - 200 : 0, hi = std::min(frames, centre + 200);
+        if (hi - lo < 100) {
+            pulse.push_back(0);
+            continue;
+        }
+        double mean = 0;
+        for (auto i = lo; i < hi; ++i)
+            mean += rise[i] / static_cast<double>(hi - lo);
+        double zero = 0;
+        for (auto i = lo; i < hi; ++i)
+            zero += (rise[i] - mean) * (rise[i] - mean);
+        double best = 0;
+        for (std::size_t lag = 15; lag <= 50; ++lag) {
+            double sum = 0;
+            for (auto i = lo; i + lag < hi; ++i)
+                sum += (rise[i] - mean) * (rise[i + lag] - mean);
+            best = std::max(best, zero > 0 ? sum / zero : 0);
+        }
+        pulse.push_back(std::clamp(best, 0.0, 1.0));
+    }
     const auto beats = events(logits[0], start);
     auto downbeats = events(logits[1], start);
     for (auto& beat : downbeats) {
@@ -295,7 +332,7 @@ Json analyze(const std::string& file, const fs::path& models, double start, doub
         voice.push_back(ratios[first] +
                         (ratios[last] - ratios[first]) * (at - static_cast<double>(first)));
     }
-    return {{"version", 1},
+    return {{"version", 2},
             {"start", start},
             {"end", start + duration},
             {"valid_start", start + 2},
@@ -304,6 +341,7 @@ Json analyze(const std::string& file, const fs::path& models, double start, doub
             {"downbeats", downbeats},
             {"anchors", anchors},
             {"rms", rms},
+            {"pulse", pulse},
             {"vocal_ratio", voice}};
 }
 } // namespace

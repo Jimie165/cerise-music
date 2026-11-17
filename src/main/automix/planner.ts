@@ -13,6 +13,8 @@ export interface TrackAnalysis {
   downbeats: Beat[];
   anchors: { time: number; novelty: number }[];
   rms: number[];
+  /** Per 100 ms: how strongly the onsets repeat one beat later (0-1), over 8 s around it. */
+  pulse: number[];
   vocal_ratio: number[];
 }
 export interface MixPlan {
@@ -20,6 +22,8 @@ export interface MixPlan {
   b_entry: number;
   duration: number;
   handover: number;
+  /** When the player reports B as the current song, as Apple Music's now-playing switches. */
+  announce: number;
   clock_a: [number, number][];
   clock_b: [number, number][];
   incoming_gain: number;
@@ -30,6 +34,8 @@ export interface MixPlan {
   lead_body: boolean;
   /** Output seconds, A low/mid/high, B low/mid/high; empty for the silence-trim blend. */
   band_knots: [number, number, number, number, number, number, number][];
+  /** Output seconds, A low-pass Hz, B high-pass Hz, moving in octaves; empty for no sweep. */
+  filter_knots: [number, number, number][];
 }
 function envelope(track: TrackAnalysis, field: 'rms' | 'vocal_ratio', time: number): number {
   const index = Math.floor((time - track.start) * 10);
@@ -119,30 +125,40 @@ function loudness(track: TrackAnalysis): number {
   const sorted = track.rms.toSorted((x, y) => x - y);
   return sorted[Math.floor(sorted.length * 0.9)]!;
 }
-/** Native-speed blend over A's fade-out, skipping B's leading silence. */
-function blend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
-  const loudA = loudness(a),
-    loudB = loudness(b);
-  if (loudA <= 0 || loudB <= 0) return null;
+/** Where A's sound ends, and for how many seconds before that it fades from -6 dB. */
+function ending(a: TrackAnalysis): { end: number; fade: number } | null {
+  const loudA = loudness(a);
+  if (loudA <= 0) return null;
   let last = a.rms.length - 1;
   while (last >= 0 && a.rms[last]! < loudA * SILENCE) last--;
   if (last < 0) return null;
   let fade = last;
   const peak = (i: number) => Math.max(...a.rms.slice(Math.max(0, i - 5), i + 6));
   while (fade > 0 && peak(fade) < loudA * FADING) fade--;
-  const end = a.start + (last + 1) / 10;
-  const natural = Math.min(MAX_BLEND, Math.max(MIN_BLEND, (last + 1 - fade) / 10));
+  return { end: a.start + (last + 1) / 10, fade: (last + 1 - fade) / 10 };
+}
+/** Where B's first sound starts. */
+function opening(b: TrackAnalysis): number | null {
+  const loudB = loudness(b);
+  const first = b.rms.findIndex((value) => value >= loudB * SILENCE);
+  return loudB > 0 && first >= 0 ? b.start + first / 10 : null;
+}
+/** Native-speed blend over A's fade-out, skipping B's leading silence. */
+function blend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
+  const tail = ending(a),
+    bStart = opening(b);
+  if (!tail || bStart === null) return null;
+  const { end } = tail;
+  const natural = Math.min(MAX_BLEND, Math.max(MIN_BLEND, tail.fade));
   const aStart = Math.max(end - natural, a.start, position + 4);
   const duration = end - aStart;
-  const first = b.rms.findIndex((value) => value >= loudB * SILENCE);
-  if (duration < MIN_BLEND || first < 0) return null;
-  const bStart = b.start + first / 10;
-  if (bStart + duration > b.end) return null;
+  if (duration < MIN_BLEND || bStart + duration > b.end) return null;
   return {
     a_start: aStart,
     b_entry: bStart,
     duration,
     handover: duration * 0.25,
+    announce: duration * 0.25,
     clock_a: [
       [0, aStart],
       [duration, end],
@@ -156,7 +172,148 @@ function blend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | 
     lead_beat: false,
     lead_body: false,
     band_knots: [],
+    filter_knots: [],
   };
+}
+/** Filter sweeps as measured in Apple Music; cutoffs at which a filter is fully open. */
+const OPEN_LOW = 22000,
+  OPEN_HIGH = 10;
+/**
+ * The filter crossfade spans whole bars of A ending on a downbeat, as many as come closest to
+ * `SWEEP_TARGET` s (Apple Music's were six bars, 14-15 s, at 94-103 BPM), between `MIN_BARS` and
+ * `MAX_BARS` and within `MIN_SWEEP`-`MAX_SWEEP` s; `SWEEP` s up to A's end where its bars are not
+ * steady. A fading out on its own for `SWEEP_FADE` s or more keeps that fade instead.
+ */
+const SWEEP_TARGET = 14.5,
+  MIN_BARS = 4,
+  MAX_BARS = 10,
+  MIN_SWEEP = 10,
+  MAX_SWEEP = 18,
+  SWEEP = 14,
+  SWEEP_FADE = 4,
+  /** The longest part of A after its last downbeat that the crossfade may leave out. */
+  SWEEP_CUT = 4;
+/** Where the crossfade leaves A and how long it lasts: on A's bars when they are steady. */
+function sweepSpan(a: TrackAnalysis, end: number): { exit: number; length: number } {
+  const bars = downbeats(a).filter((time) => time <= end - 1);
+  const gaps = bars.slice(1).map((time, i) => time - bars[i]!);
+  const bar = gaps.toSorted((x, y) => x - y)[gaps.length >> 1];
+  const count = bar
+    ? Math.min(MAX_BARS, Math.max(MIN_BARS, Math.round(SWEEP_TARGET / bar)))
+    : MIN_BARS;
+  const exit = bars.at(-1),
+    from = bars.at(-1 - count);
+  if (
+    exit !== undefined &&
+    from !== undefined &&
+    end - exit <= SWEEP_CUT &&
+    exit - from >= MIN_SWEEP &&
+    exit - from <= MAX_SWEEP &&
+    sungSeconds(a, exit, end) <= MAX_DROPPED_SINGING &&
+    fit(a, from, exit)
+  )
+    return { exit, length: exit - from };
+  return { exit: end, length: SWEEP };
+}
+/**
+ * The crossfade Apple Music uses when it does not exchange on the beat: a low-pass on A falls from
+ * 16 kHz to 200 Hz, slowly at first and faster towards the bottom (octaves fallen grow as
+ * time^1.6), ending on a downbeat near A's end; B plays only above 3 kHz for the first half and then
+ * opens downwards until whole. A keeps its bass to the exit and B's bass joins two seconds before.
+ * B starts from its first sound.
+ */
+function sweep(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
+  const tail = ending(a),
+    bStart = opening(b);
+  if (!tail || bStart === null || tail.fade >= SWEEP_FADE) return null;
+  const { exit: end, length: d } = sweepSpan(a, tail.end),
+    aStart = end - d;
+  if (aStart < Math.max(a.start, position + 4) || bStart + d > b.end) return null;
+  const lowpass = (t: number) => 16000 * (200 / 16000) ** ((t / d) ** 1.6),
+    highpass = (t: number) => 3000 * (20 / 3000) ** Math.min(1, Math.max(0, (t / d - 0.5) / 0.45));
+  return {
+    a_start: aStart,
+    b_entry: bStart,
+    duration: d,
+    handover: d - 1,
+    // Apple Music's now-playing switches about a third of the way in, as B becomes audible.
+    announce: d * SWEEP_ANNOUNCE,
+    clock_a: [
+      [0, aStart],
+      [d, end],
+    ],
+    clock_b: [
+      [0, bStart],
+      [d, bStart + d],
+    ],
+    incoming_gain: incomingGain(a, aStart, b, bStart),
+    grid_error_ms: 0,
+    lead_beat: false,
+    lead_body: false,
+    band_knots: [
+      [0, 1, 1, 1, 0, 0, 0],
+      [0.5, 1, 1, 1, 0, 1, 1],
+      [d - 2, 1, 1, 1, 0, 1, 1],
+      [d - 1, 1, 1, 1, 1, 1, 1],
+      [d - 0.5, 1, 1, 1, 1, 1, 1],
+      [d, 0, 0, 0, 1, 1, 1],
+    ],
+    // Knots every second follow both curves closely; the player glides in octaves between them.
+    filter_knots: [...Array.from({ length: Math.ceil(d - 0.01) }, (_, t) => t), d].map((t) => [
+      t,
+      lowpass(t),
+      t === d ? OPEN_HIGH : highpass(t),
+    ]),
+  };
+}
+/**
+ * Around a beat-matched handover, as in Apple Music, a low-pass takes A's highs first and its body
+ * last: from `EXCHANGE_LEAD` s before the bass handover down to `EXCHANGE_FLOOR` Hz as A ends. B is
+ * shaped by its band envelope alone, its highs and mids arriving together and its bass at the
+ * handover.
+ */
+const EXCHANGE_FLOOR = 600,
+  EXCHANGE_LEAD = 1;
+/**
+ * When Apple Music's now-playing switches: two of B's beats before a beat-matched bass handover,
+ * and `SWEEP_ANNOUNCE` of the way into a filter crossfade.
+ */
+/**
+ * Median pulse B needs from its entry to the handover for a beat-matched exchange. Apple Music
+ * exchanged into openings at 0.42-0.77 and crossfaded into ones at 0.28-0.34, even at equal tempo.
+ */
+const MIN_PULSE = 0.38;
+/** Whether B opens on a beat clear enough to play under A, as Apple Music requires to exchange. */
+function steadyBeat(b: TrackAnalysis, plan: MixPlan): boolean {
+  const handoverB = plan.clock_b.find(([time]) => time >= plan.handover)![1];
+  const lead = b.pulse
+    .slice(
+      Math.max(0, Math.floor((plan.b_entry - b.start) * 10)),
+      Math.ceil((handoverB - b.start) * 10),
+    )
+    .toSorted((x, y) => x - y);
+  return lead.length > 0 && lead[lead.length >> 1]! >= MIN_PULSE;
+}
+const ANNOUNCE_BEATS = 2,
+  SWEEP_ANNOUNCE = 0.3;
+/** Output time `count` of B's beats before the handover. */
+function beatsBefore(b: TrackAnalysis, plan: MixPlan, count: number): number {
+  const gaps = b.beats
+    .filter((beat) => beat.probability >= 0.5)
+    .map((beat, i, beats) => beat.time - (beats[i - 1]?.time ?? -Infinity))
+    .filter((gap) => gap >= 0.25 && gap <= 1.2)
+    .sort((x, y) => x - y);
+  const handoverB = plan.clock_b.find(([time]) => time >= plan.handover)![1];
+  const target = handoverB - count * gaps[gaps.length >> 1]!;
+  return Math.max(plan.clock_b.find(([, source]) => source >= target)![0], plan.handover / 2);
+}
+function tailSweep(plan: MixPlan): MixPlan['filter_knots'] {
+  const start = plan.handover - EXCHANGE_LEAD;
+  return [
+    [0, OPEN_LOW, OPEN_HIGH],
+    ...(start > 0.01 ? [[start, OPEN_LOW, OPEN_HIGH] as [number, number, number]] : []),
+    [plan.duration, EXCHANGE_FLOOR, OPEN_HIGH],
+  ];
 }
 /** Levels relative to the loud part of each window. */
 const PLAYING = 10 ** (-12 / 20),
@@ -270,7 +427,13 @@ function exchange(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan
               barsB[swap]!,
               position,
             );
-        if (plan && !dropsSinging(a, b, plan)) return { ...plan, band_knots: bandKnots(b, plan) };
+        if (plan && !dropsSinging(a, b, plan) && steadyBeat(b, plan))
+          return {
+            ...plan,
+            announce: beatsBefore(b, plan, ANNOUNCE_BEATS),
+            band_knots: bandKnots(b, plan),
+            filter_knots: tailSweep(plan),
+          };
       }
   return null;
 }
@@ -364,11 +527,13 @@ function matched(
     const error = Math.max(gridA.error, gridB.error) * 1000;
     // Looser grids would make B's kick flam.
     const beat = error <= MAX_LEAD_ERROR_MS;
+    const handover = clockA.find(([, source]) => source >= swapA)![0];
     return {
       a_start: startA,
       b_entry: startB,
       duration,
-      handover: clockA.find(([, source]) => source >= swapA)![0],
+      handover,
+      announce: handover,
       clock_a: clockA,
       clock_b: clockB,
       incoming_gain: incomingGain(a, startA, b, startB),
@@ -376,6 +541,7 @@ function matched(
       lead_beat: beat,
       lead_body: beat && !sings(b, bStart, swapB),
       band_knots: [],
+      filter_knots: [],
     };
   }
   return null;
@@ -393,7 +559,7 @@ function dropsSinging(a: TrackAnalysis, b: TrackAnalysis, plan: MixPlan): boolea
     MAX_DROPPED_SINGING
   );
 }
-/** Beat-matched exchange, else a short blend at A's own end. */
+/** Beat-matched exchange, else a filter crossfade, else a blend over A's own fade-out. */
 export function planMix(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
-  return exchange(a, b, position) ?? blend(a, b, position);
+  return exchange(a, b, position) ?? sweep(a, b, position) ?? blend(a, b, position);
 }
