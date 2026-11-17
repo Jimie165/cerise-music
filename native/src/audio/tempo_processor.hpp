@@ -16,6 +16,11 @@ class TempoProcessor {
     int rate_;
     std::int64_t frames_ = 0;
     double lastRate_ = 1;
+    bool stretched_ = false;
+    std::vector<float> nativeSamples_;
+    std::size_t emitted_ = 0, processed_ = 0;
+    std::vector<float> transitionSamples_;
+    std::size_t transitionLength_ = 0, transitionAt_ = 0;
 
   public:
     explicit TempoProcessor(int rate);

@@ -50,15 +50,21 @@ class Player {
         std::atomic<const MixClock*> clock{nullptr};
         std::vector<std::unique_ptr<MixClock>> clocks;
         MixBands bands;
+        std::atomic_bool mixBands{false};
+        float bandWet = 0;
         // The outgoing deck's sweep and the incoming deck's; only plans with filter knots use them.
         SweepFilter sweepLow{false}, sweepHigh{true};
         float normalGain = 1;
         std::atomic_bool mixMissed{false};
+        // Protected by progressMutex_: source input consumed by the tempo processor.
+        double sourcePosition = 0;
+        std::uint64_t sourceEndFrame = 0;
     };
     std::unique_ptr<Deck> current_ = std::make_unique<Deck>(), next_, retiring_;
     std::atomic<Deck*> audible_{current_.get()}, queued_{nullptr}, fading_{nullptr};
     std::atomic<Deck*> mixFollowing_{nullptr};
     void cancelNext(bool restoreClock = true);
+    void cancelMixPlan();
     // Restarts a queued deck from source zero at native speed; call with the queue held.
     void dropIncomingClock();
     void stopDeck(Deck& deck);

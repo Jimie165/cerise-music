@@ -1,5 +1,6 @@
 #include "audio/tempo_processor.hpp"
 #include "core/ffmpeg.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -48,6 +49,16 @@ TempoProcessor::~TempoProcessor() {
     av_frame_free(&frame_);
 }
 void TempoProcessor::push(std::span<const float> samples, double speed) {
+    if (!stretched_ && std::abs(speed - 1) > 1e-7 && emitted_)
+        transitionLength_ = static_cast<std::size_t>(rate_ / 100) * 2;
+    stretched_ = stretched_ || std::abs(speed - 1) > 1e-7;
+    if (!stretched_)
+        nativeSamples_.insert(nativeSamples_.end(), samples.begin(), samples.end());
+    if (transitionSamples_.size() < transitionLength_) {
+        const auto count = std::min(samples.size(), transitionLength_ - transitionSamples_.size());
+        const auto prefix = samples.first(count);
+        transitionSamples_.insert(transitionSamples_.end(), prefix.begin(), prefix.end());
+    }
     if (std::abs(speed - lastRate_) > 1e-7) {
         avChecked(avfilter_process_command(tempo_, "tempo", std::format("{:.12f}", speed).c_str(),
                                            nullptr, 0, 0));
@@ -67,6 +78,8 @@ void TempoProcessor::push(std::span<const float> samples, double speed) {
 void TempoProcessor::finish() { avChecked(av_buffersrc_add_frame_flags(input_, nullptr, 0)); }
 std::vector<float> TempoProcessor::pull() {
     std::vector<float> result;
+    result.swap(nativeSamples_);
+    const auto nativeEnd = emitted_ + result.size();
     while (true) {
         av_frame_unref(frame_);
         const auto status = av_buffersink_get_frame(output_, frame_);
@@ -74,10 +87,27 @@ std::vector<float> TempoProcessor::pull() {
             break;
         avChecked(status);
         const auto count = static_cast<std::size_t>(frame_->nb_samples) * 2;
-        const auto before = result.size();
-        result.resize(before + count);
-        std::memcpy(result.data() + before, frame_->data[0], count * sizeof(float));
+        // Prime the graph while unity playback remains sample-exact. On the first tempo
+        // change discard graph output already delivered through the native path.
+        const auto skip = std::min(count, nativeEnd > processed_ ? nativeEnd - processed_ : 0);
+        if (stretched_ && skip < count) {
+            const auto before = result.size();
+            result.resize(before + count - skip);
+            std::memcpy(result.data() + before, frame_->data[0] + skip * sizeof(float),
+                        (count - skip) * sizeof(float));
+            // The primed processor can have a different phase from the exact native path.
+            // Join them over 10 ms instead of exposing a waveform step at the first rate change.
+            for (std::size_t i = before;
+                 i < result.size() && transitionAt_ < transitionSamples_.size();
+                 ++i, ++transitionAt_) {
+                const auto p = static_cast<float>(transitionAt_ / 2 + 1) /
+                               static_cast<float>(transitionLength_ / 2);
+                result[i] = transitionSamples_[transitionAt_] * (1 - p) + result[i] * p;
+            }
+        }
+        processed_ += count;
     }
+    emitted_ += result.size();
     return result;
 }
 } // namespace cerise

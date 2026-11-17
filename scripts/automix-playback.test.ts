@@ -307,7 +307,15 @@ await test('native automix preserves the outgoing tail after handover and report
   while (pcm.length < 48000 * 2 * 10.5) {
     assert.ok(Date.now() < deadline, 'native smart transition stalled');
     pcm.push(...(await call<number[]>('audio.captureRead')));
-    if (advanced && announcedAt === null) announcedAt = pcm.length / 2 / 48000;
+    if (advanced && announcedAt === null) {
+      announcedAt = pcm.length / 2 / 48000;
+      await call('audio.setAutoMix', { enabled: false });
+      assert.equal(
+        (await call<{ mixing: boolean }>('audio.snapshot')).mixing,
+        true,
+        'disabling during overlap must not cut the audible tail',
+      );
+    }
     if (advanced && !retired) {
       const state = await call<{ position: number; mixing: boolean }>('audio.snapshot');
       assert.ok(state.position >= 3 && state.position < 10);
@@ -641,4 +649,102 @@ await test('a native-speed blend ending at the outgoing end of file restores lev
     true,
     'the next pair could not be queued after the blend',
   );
+});
+
+await test('automix toggles and queue replacement preserve continuous current PCM', async (t) => {
+  const directory = mkdtempSync(resolve('build/automix-continuity-test-'));
+  const a = join(directory, 'a.wav'),
+    b = join(directory, 'b.wav');
+  tone(a, 440, 16);
+  tone(b, 880, 12);
+  let resets = 0;
+  const core = new LocalCore(
+    executable,
+    join(directory, 'data'),
+    (name) => {
+      if (name === 'audio:output-reset') resets++;
+    },
+    true,
+  );
+  t.after(async () => {
+    await core.close();
+    assert.ok(directory.startsWith(resolve('build')));
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    core.invoke(method, args) as Promise<T>;
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.load', { session, path: a, duration: 16 });
+  await call('audio.resume', { session });
+  await pause(250);
+  await call('audio.captureStart');
+  const initialResets = resets;
+  const deadline = Date.now() + 18000;
+  const queue = async (token: string) => {
+    while (!(await call('audio.prepare', { path: b }))) {
+      assert.ok(Date.now() < deadline);
+      await pause(5);
+    }
+    assert.equal(await call('audio.queueNext', { session, path: b, duration: 12, token }), true);
+  };
+  const plan = async (token: string, start: number) => {
+    assert.equal(
+      await call('audio.setMixPlan', {
+        session,
+        token,
+        a_start: start,
+        b_entry: 0,
+        duration: 3,
+        handover: 2,
+        announce: 2,
+        incoming_gain: 1,
+        lead_beat: true,
+        lead_body: true,
+        clock_a: [
+          [0, start],
+          [3, start + 2.85],
+        ],
+        clock_b: [
+          [0, 0],
+          [3, 3.15],
+        ],
+      }),
+      true,
+    );
+  };
+  await call('audio.setAutoMix', { enabled: true });
+  await queue('first');
+  await plan('first', 6);
+  await pause(250);
+  await call('audio.queueNext', { session, token: '', path: '' });
+  await queue('second');
+  await plan('second', 9);
+  // Cancel with stretched PCM already decoded ahead of the still-unstarted overlap.
+  while ((await call<{ position: number }>('audio.snapshot')).position < 7.3) {
+    assert.ok(Date.now() < deadline);
+    await pause(20);
+  }
+  await call('audio.setAutoMix', { enabled: false });
+  await call('audio.setAutoMix', { enabled: true });
+  await call('audio.setAutoMix', { enabled: false });
+  await pause(5000);
+  const state = await call<{ session_id: number; position: number; mixing: boolean }>(
+    'audio.snapshot',
+  );
+  assert.equal(state.session_id, session);
+  assert.ok(state.position > 12, 'current track survives its cancelled planned ending');
+  assert.equal(state.mixing, false);
+  assert.equal(resets, initialResets, 'settings must not reset the audio output');
+  const pcm = await call<number[]>('audio.captureRead');
+  assert.ok(pcm.length > 48000 * 2);
+  for (let i = 2; i < pcm.length; i += 2)
+    assert.ok(Math.abs(pcm[i]! - pcm[i - 2]!) < 0.06, 'no waveform discontinuity at ' + i / 96000);
+  for (let first = 0; first + 480 <= pcm.length / 2; first += 480) {
+    let power = 0;
+    for (let i = 0; i < 480; i++) power += pcm[(first + i) * 2]! ** 2;
+    assert.ok(
+      Math.sqrt(power / 480) > 0.02,
+      'no silent/attenuated 10 ms window at ' + first / 48000,
+    );
+  }
 });

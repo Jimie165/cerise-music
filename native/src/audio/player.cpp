@@ -91,7 +91,12 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
         const auto* clock = deck->clock.load();
         const bool smart = clock && clock->outgoing;
         const auto buffered = buffer.ring.available();
-        const auto end = deck->endFrame.load();
+        const auto naturalEnd = deck->endFrame.load();
+        const auto plannedEnd = smart ? static_cast<std::uint64_t>(std::llround(
+                                            clock->points.back()[0] * deck->sampleRate))
+                                      : 0;
+        const auto end =
+            smart ? (naturalEnd ? std::min(naturalEnd, plannedEnd) : plannedEnd) : naturalEnd;
         const auto head =
             static_cast<std::uint64_t>(std::llround(buffer.outputStart * deck->sampleRate)) +
             buffer.frames.load();
@@ -181,6 +186,8 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
             return value + std::clamp(target - value, -player.rampStep_, player.rampStep_);
         };
         for (ma_uint32 i = 0; i < available; ++i) {
+            if (deck->mixBands.load(std::memory_order_relaxed))
+                deck->bandWet = std::min(1.0F, deck->bandWet + player.rampStep_);
             float outgoing = 1, incoming = 0;
             if (mixing) {
                 const double angle = 1.5707963267948966 * (deck->fadeDone + (newCount ? i : 0)) /
@@ -204,6 +211,8 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
             auto right = (oldCount ? input[i * channels + 1] * outgoing : 0) +
                          (newCount ? nextInput[i * channels + 1] * incoming : 0);
             if (smart) {
+                if (newCount)
+                    following->bandWet = 1;
                 const auto smooth = [](double value) {
                     const auto p = std::clamp(value, 0.0, 1.0);
                     return p * p * (3 - 2 * p);
@@ -226,6 +235,8 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                     auto a = oldCount
                                  ? deck->bands.process(input[i * channels + c], c, g[0], g[1], g[2])
                                  : 0;
+                    if (oldCount && deck->bandWet < 1)
+                        a = input[i * channels + c] * (1 - deck->bandWet) + a * deck->bandWet;
                     auto b = newCount ? following->bands.process(nextInput[i * channels + c], c,
                                                                  g[3], g[4], g[5])
                                       : 0;
@@ -248,11 +259,12 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                 if (mixing && (!oldCount || !newCount))
                     deck->mixMissed.store(true);
             } else {
-                // AutoMix keeps every deck in its crossover, so transitions never switch phase.
-                if (player.autoMix_.load(std::memory_order_relaxed)) {
-                    left = deck->bands.process(left, 0, 1, 1, 1);
-                    right = deck->bands.process(right, 1, 1, 1, 1);
-                }
+                // Warm crossover state without changing ordinary playback. Once a plan uses
+                // the crossover, retain its phase even if AutoMix is disabled or re-planned.
+                const auto wetLeft = deck->bands.process(left, 0, 1, 1, 1);
+                const auto wetRight = deck->bands.process(right, 1, 1, 1, 1);
+                left = left * (1 - deck->bandWet) + wetLeft * deck->bandWet;
+                right = right * (1 - deck->bandWet) + wetRight * deck->bandWet;
                 left *= deck->normalGain;
                 right *= deck->normalGain;
             }
@@ -511,21 +523,36 @@ void Player::stopDeck(Deck& deck) {
     stopReader(deck);
     deck.decoder_.reset();
 }
+void Player::cancelMixPlan() {
+    const auto* clock = current_->clock.load();
+    if (!clock || !clock->outgoing)
+        return;
+    const std::lock_guard lock(current_->progressMutex_);
+    const auto source = current_->sourcePosition, boundary = clock->output(source);
+    auto continuation = std::make_unique<MixClock>();
+    // Retain the mapping of decoded and processor-buffered PCM; only future input returns
+    // to native speed. Keep old clocks owned until the deck stops, for outstanding readers.
+    for (const auto& point : clock->points)
+        if (point[0] < boundary)
+            continuation->points.push_back(point);
+    continuation->points.push_back({boundary, source});
+    continuation->points.push_back({boundary + 1, source + 1});
+    const auto* mapping = continuation.get();
+    current_->clocks.push_back(std::move(continuation));
+    current_->clock.store(mapping);
+    current_->active_.load()->clock.store(mapping);
+    if (!current_->eof_.load())
+        current_->endFrame.store(
+            current_->sourceEndFrame
+                ? static_cast<std::uint64_t>(std::llround(
+                      mapping->output(static_cast<double>(current_->sourceEndFrame) / rate_) *
+                      rate_))
+                : 0);
+}
 void Player::cancelNext(bool restoreClock) {
-    queued_.store(nullptr);
-    const bool resetting = restoreClock && current_->clock.load() &&
-                           current_->clock.load()->outgoing && current_->decoder_;
-    const auto source = position();
-    const bool resume = resetting ? playing_.exchange(false) : false;
-    waitForCallback();
-    if (resetting) {
-        resetOutput();
-        fading_.store(nullptr);
-        mixFollowing_.store(nullptr);
-        audible_.store(current_.get());
-        seekDecoder(source, *current_);
-        playing_.store(resume);
-    }
+    holdNext();
+    if (restoreClock)
+        cancelMixPlan();
     current_->fadeTotal = current_->fadeDone = 0;
     // An already audible deck must be adopted before it can be retired.
     if (next_ && audible_.load() != next_.get()) {
@@ -632,6 +659,7 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
     }
     const bool heldClock = current && deck.clock.load() && !preserveClock;
     if (!preserveClock) {
+        deck.mixBands.store(false);
         deck.clock.store(nullptr);
         for (auto& buffer : deck.buffers_)
             buffer.clock.store(nullptr);
@@ -644,6 +672,7 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
     next.outputPosition.store(position);
     next.clock.store(deck.clock.load());
     deck.bands.configure(rate_);
+    deck.bandWet = 0;
     deck.sampleRate = rate_;
     if (current && !heldClock)
         playing_.store(resume);
@@ -652,8 +681,15 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
             deck.decoder_->seek(position);
         next.sourceStart = static_cast<std::uint64_t>(std::llround(position * rate_));
         next.outputStart = deck.clock.load() ? deck.clock.load()->output(position) : position;
-        deck.endFrame.store(deck.decoder_->endFrame().value_or(0));
-        deck.reader_ = std::jthread([&deck, &next, transform = autoMix_.load(), position,
+        deck.sourceEndFrame = deck.decoder_->endFrame().value_or(0);
+        const auto* mapping = deck.clock.load();
+        deck.endFrame.store(
+            deck.sourceEndFrame && mapping
+                ? static_cast<std::uint64_t>(std::llround(
+                      mapping->output(static_cast<double>(deck.sourceEndFrame) / rate_) * rate_))
+                : deck.sourceEndFrame);
+        deck.sourcePosition = position;
+        deck.reader_ = std::jthread([this, &deck, &next,
                                      initial = std::move(deck.preparedPcm_)](std::stop_token stop) {
             // Locking before notifying keeps a waiter from missing progress between its check
             // and its wait.
@@ -667,31 +703,41 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
                 bool first = true;
                 std::uint64_t written =
                     static_cast<std::uint64_t>(std::llround(next.outputStart * deck.sampleRate));
-                double sourcePosition = position;
                 std::unique_ptr<TempoProcessor> tempo;
-                if (transform)
-                    tempo = std::make_unique<TempoProcessor>(static_cast<int>(deck.sampleRate));
-                bool finished = false;
+                const auto finish = [&] {
+                    {
+                        const std::lock_guard lock(deck.progressMutex_);
+                        deck.endFrame.store(written);
+                        deck.eof_.store(true);
+                    }
+                    deck.progress_.notify_all();
+                };
                 while (!stop.stop_requested()) {
                     auto samples = first && !initial.empty() ? std::span<const float>(initial)
                                                              : deck.decoder_->read();
                     first = false;
                     std::vector<float> processed;
                     const bool end = samples.empty();
+                    // Start priming on demand, then retain the processor for this reader even
+                    // if AutoMix is disabled. Unity playback remains a sample-exact passthrough.
+                    if (!tempo && (autoMix_.load() || deck.clock.load()))
+                        tempo = std::make_unique<TempoProcessor>(static_cast<int>(deck.sampleRate));
                     if (tempo) {
                         if (end) {
                             tempo->finish();
-                            finished = true;
                         }
                         while (!samples.empty()) {
                             const auto count = std::min(
                                 samples.size(),
                                 static_cast<std::size_t>(deck.sampleRate / 100) * channels);
-                            const auto* clock = deck.clock.load();
-                            tempo->push(samples.first(count),
-                                        clock ? clock->rate(sourcePosition) : 1);
-                            sourcePosition +=
-                                static_cast<double>(count / channels) / deck.sampleRate;
+                            {
+                                const std::lock_guard lock(deck.progressMutex_);
+                                const auto* clock = deck.clock.load();
+                                tempo->push(samples.first(count),
+                                            clock ? clock->rate(deck.sourcePosition) : 1);
+                                deck.sourcePosition +=
+                                    static_cast<double>(count / channels) / deck.sampleRate;
+                            }
                             samples = samples.subspan(count);
                             auto block = tempo->pull();
                             processed.insert(processed.end(), block.begin(), block.end());
@@ -699,16 +745,13 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
                         if (end)
                             processed = tempo->pull();
                         samples = processed;
+                    } else {
+                        const std::lock_guard lock(deck.progressMutex_);
+                        deck.sourcePosition +=
+                            static_cast<double>(samples.size() / channels) / deck.sampleRate;
                     }
-                    if (samples.empty() && (end || finished)) {
-                        const auto* clock = deck.clock.load();
-                        deck.endFrame.store(
-                            clock && clock->outgoing
-                                ? std::min(written, static_cast<std::uint64_t>(std::llround(
-                                                        clock->points.back()[0] * deck.sampleRate)))
-                                : written);
-                        deck.eof_.store(true);
-                        signal();
+                    if (samples.empty() && end) {
+                        finish();
                         return;
                     }
                     while (!samples.empty() && !stop.stop_requested()) {
@@ -730,15 +773,8 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
                         samples = samples.subspan(copied);
                         signal();
                     }
-                    if (finished) {
-                        const auto* clock = deck.clock.load();
-                        deck.endFrame.store(
-                            clock && clock->outgoing
-                                ? std::min(written, static_cast<std::uint64_t>(std::llround(
-                                                        clock->points.back()[0] * deck.sampleRate)))
-                                : written);
-                        deck.eof_.store(true);
-                        signal();
+                    if (end) {
+                        finish();
                         return;
                     }
                 }
@@ -1019,17 +1055,17 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         const bool enabled = args.at("enabled");
         if (enabled == autoMix_)
             return nullptr;
-        const auto source = position();
-        const bool resume = playing_.load();
-        stopDecoder();
         autoMix_ = enabled;
         setCrossfade(crossfadeSeconds_);
-        if (!path_.empty()) {
-            startDecoder(source);
-            playing_.store(resume);
-            muted_.store(!resume);
+        if (!enabled) {
+            holdNext();
+            // Audible overlaps finish naturally; withdraw only unstarted plans.
+            if (!fading_.load() && !advanced()) {
+                cancelMixPlan();
+                dropIncomingClock();
+                armNext();
+            }
         }
-        emit_("audio:output-reset", Json{});
         return nullptr;
     }
     if (method == "audio.setMixPlan") {
@@ -1086,11 +1122,18 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         next_->normalGain = static_cast<float>(gain);
         next_->args["mix_entry"] = entry;
         const auto* outgoing = a.get();
+        current_->mixBands.store(true);
+        next_->mixBands.store(true);
         current_->clocks.push_back(std::move(a));
-        current_->clock.store(outgoing);
-        current_->active_.load()->clock.store(outgoing);
-        current_->endFrame.store(
-            static_cast<std::uint64_t>(std::llround(outgoing->points.back()[0] * rate_)));
+        {
+            const std::lock_guard lock(current_->progressMutex_);
+            current_->clock.store(outgoing);
+            current_->active_.load()->clock.store(outgoing);
+            if (!current_->eof_.load() && current_->sourceEndFrame)
+                current_->endFrame.store(static_cast<std::uint64_t>(std::llround(
+                    outgoing->output(static_cast<double>(current_->sourceEndFrame) / rate_) *
+                    rate_)));
+        }
         return true;
     }
     if (method == "audio.testOutput" && nullOutput_) {
@@ -1155,7 +1198,8 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             return false;
         if (next_ && next_->args.at("token") == args.at("token"))
             return true;
-        if (mixFollowing_.load())
+        holdNext();
+        if (mixFollowing_.load() || advanced())
             return false;
         cancelNext();
         const auto input = args.at("path").get<std::string>();
