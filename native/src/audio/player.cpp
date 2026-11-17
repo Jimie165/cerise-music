@@ -212,8 +212,10 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                                               std::max(1U, deck->fadeTotal - 1)
                                         : 0;
                 const auto duration = clock->points.back()[0] - clock->points.front()[0];
-                const auto g = mixGains(p * duration, duration, clock->handover, clock->leadBeat,
-                                        clock->leadBody);
+                const auto g = clock->bandKnots.empty()
+                                   ? mixGains(p * duration, duration, clock->handover,
+                                              clock->leadBeat, clock->leadBody)
+                                   : clock->bands(p * duration);
                 const auto channel = [&](std::size_t c) {
                     const auto a = oldCount ? deck->bands.process(input[i * channels + c], c, g[0],
                                                                   g[1], g[2]) *
@@ -1030,6 +1032,7 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         const double cue = args.at("a_start"), entry = args.at("b_entry"),
                      duration = args.at("duration"), handover = args.at("handover"),
                      gain = args.at("incoming_gain");
+        a->setBands(args.value("band_knots", Json::array()), duration);
         if (!std::isfinite(duration) || !std::isfinite(handover) || !std::isfinite(gain) ||
             duration <= 0 || handover <= 0 || handover >= duration || gain < 0.5 || gain > 2 ||
             std::abs(a->points.front()[0]) > 1e-6 || std::abs(b->points.front()[0]) > 1e-6 ||

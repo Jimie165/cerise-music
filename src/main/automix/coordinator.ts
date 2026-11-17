@@ -128,6 +128,16 @@ export class MixCoordinator {
       });
       if (!accepted)
         console.info('[automix] Plan arrived after its preparation deadline; playing in sequence');
+      else
+        console.info(
+          '[automix-plan]',
+          JSON.stringify({
+            session: current.session,
+            token: next.token,
+            sources: [current.source.identity, next.source.identity],
+            plan: { ...plan, clock_a: undefined, clock_b: undefined },
+          }),
+        );
     })().catch((error: unknown) => {
       if (!signal.aborted && !analysisSignal.aborted)
         console.warn('[automix] Analysis unavailable; playing in sequence', error);

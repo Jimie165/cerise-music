@@ -17,6 +17,7 @@ registerHooks({
 });
 const { planMix } = await import('@main/automix/planner.js');
 const { MixCoordinator } = await import('@main/automix/coordinator.js');
+const { bandGains } = await import('@main/automix/bands.js');
 const { AudioFileCache } = await import('@main/online/audio-cache.js');
 
 function analysis(period = 0.5): TrackAnalysis {
@@ -72,11 +73,9 @@ await test('B enters on its first downbeat, takes over 6 bars in, two bars befor
   assert.ok(missed && !nativeSpeed(missed), 'one missed detection must not shift later beats');
   assert.ok(plan.lead_beat && plan.lead_body, 'matched beats let B’s kick and body play under A');
   const singing = Array<number>(600).fill(1);
-  assert.deepEqual(
-    planMix(analysis(), { ...analysis(), vocal_ratio: singing }, 0),
-    { ...plan, lead_body: false },
-    'B’s vocals do not move the cue points, but stay out from under A',
-  );
+  const vocalPlan = planMix(analysis(), { ...analysis(), vocal_ratio: singing }, 0)!;
+  assert.equal(vocalPlan.b_entry, plan.b_entry);
+  assert.equal(vocalPlan.lead_body, false, 'B vocals stay out from under A');
   const lines = planMix({ ...analysis(), vocal_ratio: singing }, analysis(), 0);
   assert.ok(lines && nativeSpeed(lines), 'A still singing after its cadence is not cut short');
   assert.equal(lines.clock_a.at(-1)![1], 60, 'A plays to its end');
@@ -140,6 +139,13 @@ await test('tempos up to 18% apart are glided together', () => {
       const rate = (clock[i]![1] - clock[i - 1]![1]) / (clock[i]![0] - clock[i - 1]![0]);
       assert.ok(rate >= 0.84 && rate <= 1.19, `deck speed ${rate} within the native bounds`);
     }
+  const speed = (clock: [number, number][], time: number) => {
+    const i = clock.findIndex(([t]) => t >= time);
+    return (clock[i]![1] - clock[i - 1]![1]) / (clock[i]![0] - clock[i - 1]![0]);
+  };
+  // As in Apple Music: A keeps close to its own tempo through the lead, and the change comes late.
+  assert.ok(speed(plan.clock_a, plan.handover * 0.5) > 0.965, 'A barely slows mid-lead');
+  assert.ok(Math.abs(speed(plan.clock_b, plan.duration - 0.1) - 1) < 1e-6, 'B ends at its tempo');
 });
 await test('tempos that cannot be matched just follow each other with a short blend', () => {
   const plan = planMix(analysis(), analysis(0.6), 0);
@@ -179,6 +185,42 @@ await test('half- and double-time pairs align one shared beat to two beats', () 
   const spanA = plan.clock_a.at(-1)![1] - plan.a_start,
     spanB = plan.clock_b.at(-1)![1] - plan.b_entry;
   assert.ok(Math.abs(spanB / spanA - 1) < 0.01, `B covered ${spanB}s for A's ${spanA}s`);
+});
+await test('a pre-vocal break softens incoming highs without moving either clock', () => {
+  const b = analysis();
+  b.vocal_ratio = b.vocal_ratio.map((_, i) => (i >= 159 ? 0.5 : 0));
+  const reference = planMix(ending(), b, 0)!;
+  const quiet = { ...b, rms: b.rms.map((v, i) => (i >= 156 && i < 159 ? 0.005 : v)) };
+  const plan = planMix(ending(), quiet, 0)!;
+  assert.deepEqual(plan.clock_a, reference.clock_a);
+  assert.deepEqual(plan.clock_b, reference.clock_b);
+  const voice = plan.clock_b.find(([, s]) => s >= 15.9)![0];
+  const gain = bandGains(plan.band_knots, voice - 0.25);
+  const original = bandGains(reference.band_knots, voice - 0.25);
+  assert.ok(gain[5]! < original[5]! * 0.65, 'pickup cymbal no longer dominates the ending');
+  assert.equal(gain[4], original[4], 'vocal body is retained');
+  assert.deepEqual(bandGains(plan.band_knots, plan.duration), [0, 0, 0, 1, 1, 1]);
+  assert.deepEqual(
+    planMix(ending(), { ...quiet, vocal_ratio: analysis().vocal_ratio }, 0)!.band_knots,
+    planMix(ending(), analysis(), 0)!.band_knots,
+    'a silent instrumental break does not enable vocal ducking',
+  );
+});
+await test('bass ducks across the handover while B’s body and then its bass come in', () => {
+  const plan = planMix(analysis(), analysis(), 0)!;
+  assert.ok(plan.band_knots.length >= 4 && plan.band_knots.length <= 32);
+  assert.deepEqual(bandGains(plan.band_knots, 0), [1, 1, 1, 0, 0, 0]);
+  assert.deepEqual(bandGains(plan.band_knots, plan.duration), [0, 0, 0, 1, 1, 1]);
+  for (let time = 0; time < plan.duration; time += 0.05)
+    assert.ok(bandGains(plan.band_knots, time).every((v) => v >= 0 && v <= 1));
+  const at = (beats: number) => bandGains(plan.band_knots, plan.handover + beats * 0.5);
+  const near = (value: number | undefined, expected: number) => Math.abs(value! - expected) < 1e-9;
+  assert.ok(near(at(-3)[0], 1) && near(at(-3)[4], 0.22), 'nothing moves three beats before');
+  assert.ok(near(at(-2)[0], 0.65), 'A’s bass drops within a beat');
+  assert.ok(near(at(-1)[4], 1), 'B’s body is in a beat before the handover');
+  assert.ok(near(at(1)[0], 0.35) && at(1)[3] === 0, 'a bass-light stretch follows the handover');
+  assert.ok(near(at(3.5)[3], 1), 'B’s bass is in within a bar');
+  assert.ok(near(at(4)[0], 0.35) && near(at(4)[2], 1), 'A’s ducked bass and highs carry on');
 });
 /** Level falls 60 dB over `seconds` from `at`, then silence: A fades out on its own. */
 function fading(at: number, seconds: number): TrackAnalysis {

@@ -1,3 +1,4 @@
+import { bandKnots } from '@main/automix/bands.js';
 export interface Beat {
   time: number;
   probability: number;
@@ -27,6 +28,8 @@ export interface MixPlan {
   lead_beat: boolean;
   /** Allow B's mids when its intro has no vocals. */
   lead_body: boolean;
+  /** Output seconds, A low/mid/high, B low/mid/high; empty for the silence-trim blend. */
+  band_knots: [number, number, number, number, number, number, number][];
 }
 function envelope(track: TrackAnalysis, field: 'rms' | 'vocal_ratio', time: number): number {
   const index = Math.floor((time - track.start) * 10);
@@ -152,6 +155,7 @@ function blend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | 
     grid_error_ms: 0,
     lead_beat: false,
     lead_body: false,
+    band_knots: [],
   };
 }
 /** Levels relative to the loud part of each window. */
@@ -164,6 +168,14 @@ const TAKEOVER_BARS = 6,
 const LEADS = [TAKEOVER_BARS, 4, 2];
 const MAX_STRETCH = 0.18;
 const MAX_DROPPED_SINGING = 2;
+/** Share of the tempo change made during the lead; the rest comes over a bar, or 2 s at least. */
+const LEAD_GLIDE = 0.3,
+  GLIDE_BEATS = 4,
+  GLIDE_SECONDS = 2;
+const smoothstep = (value: number) => {
+  const p = Math.min(1, Math.max(0, value));
+  return p * p * (3 - 2 * p);
+};
 /** Grid error above which B's drums stay out from under A. */
 const MAX_LEAD_ERROR_MS = 15;
 function sings(track: TrackAnalysis, from: number, to: number): boolean {
@@ -258,7 +270,7 @@ function exchange(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan
               barsB[swap]!,
               position,
             );
-        if (plan && !dropsSinging(a, b, plan)) return plan;
+        if (plan && !dropsSinging(a, b, plan)) return { ...plan, band_knots: bandKnots(b, plan) };
       }
   return null;
 }
@@ -319,27 +331,36 @@ function matched(
     const gridB = fit(b, bStart, bStart + (exit - aStart) * ratio);
     if (!gridB) continue;
     const shared = gridB.period * multiple;
+    // The longer window can settle on another tempo reading (half or double); recheck with it.
+    const stretch = shared / gridA.period;
+    if (Math.abs(stretch - 1) > MAX_STRETCH || Math.abs(1 / stretch - 1) > MAX_STRETCH) continue;
     // Start on the fitted grids, never before a song begins.
     const startA = gridA.origin,
       startB = Math.max(0, gridB.origin);
+    // Counted in shared beats: A's tempo holds for the lead, drifting a little towards B's, and
+    // the rest of the change comes in the bar before `swapA`, as in Apple Music; A's tail then
+    // plays at B's tempo.
+    const total = (exit - startA) / gridA.period,
+      anchor = (swapA - startA) / gridA.period,
+      late = Math.max(0, anchor - Math.max(GLIDE_BEATS, GLIDE_SECONDS / gridA.period));
+    // A lead shorter than that ramp glides the whole way from A's tempo.
+    const held = late > 0 ? LEAD_GLIDE : 0;
+    const glide = (beats: number) =>
+      beats < late
+        ? (LEAD_GLIDE * beats) / late
+        : held + (1 - held) * smoothstep((beats - late) / (anchor - late));
     const steps = Math.max(64, Math.ceil((exit - startA) / 0.04));
-    const phase = [0];
-    let previous = 1 / gridA.period;
+    const clockA: [number, number][] = [[0, startA]],
+      clockB: [number, number][] = [[0, startB]];
+    let time = 0;
     for (let i = 1; i <= steps; i++) {
-      const u = i / steps;
-      const frequency = 1 / (gridA.period + (shared - gridA.period) * u * u * (3 - 2 * u));
-      phase.push(phase[i - 1]! + (previous + frequency) / 2 / steps);
-      previous = frequency;
-    }
-    const duration = (exit - startA) / gridA.period / phase[steps]!;
-    const clockA: [number, number][] = [],
-      clockB: [number, number][] = [];
-    for (let i = 0; i <= steps; i++) {
-      const time = (duration * i) / steps,
-        beats = duration * phase[i]!;
+      const beats = (total * i) / steps,
+        middle = beats - total / steps / 2;
+      time += (gridA.period + (shared - gridA.period) * glide(middle)) * (total / steps);
       clockA.push([time, startA + gridA.period * beats]);
       clockB.push([time, startB + shared * beats]);
     }
+    const duration = time;
     const error = Math.max(gridA.error, gridB.error) * 1000;
     // Looser grids would make B's kick flam.
     const beat = error <= MAX_LEAD_ERROR_MS;
@@ -354,6 +375,7 @@ function matched(
       grid_error_ms: error,
       lead_beat: beat,
       lead_body: beat && !sings(b, bStart, swapB),
+      band_knots: [],
     };
   }
   return null;

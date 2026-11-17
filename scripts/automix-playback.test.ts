@@ -35,6 +35,83 @@ function tone(file: string, frequency: number, duration: number) {
   );
 }
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+await test('native output follows planned band knots and rejects discontinuous envelopes', async (t) => {
+  const directory = mkdtempSync(resolve('build/automix-envelope-test-'));
+  const a = join(directory, 'a.wav'),
+    b = join(directory, 'b.wav');
+  tone(a, 440, 10);
+  tone(b, 4000, 12);
+  const core = new LocalCore(executable, join(directory, 'data'), () => {}, true);
+  t.after(async () => {
+    await core.close();
+    assert.ok(directory.startsWith(resolve('build')));
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    core.invoke(method, args) as Promise<T>;
+  await call('audio.setAutoMix', { enabled: true });
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.load', { session, path: a, duration: 10 });
+  const deadline = Date.now() + 18000;
+  while (!(await call('audio.prepare', { path: b }))) {
+    assert.ok(Date.now() < deadline);
+    await pause(5);
+  }
+  assert.equal(
+    await call('audio.queueNext', { session, path: b, duration: 12, token: 'pair' }),
+    true,
+  );
+  const plan = {
+    session,
+    token: 'pair',
+    a_start: 5,
+    b_entry: 1,
+    duration: 4,
+    handover: 2,
+    incoming_gain: 1,
+    lead_beat: true,
+    lead_body: true,
+    clock_a: [
+      [0, 5],
+      [4, 9],
+    ],
+    clock_b: [
+      [0, 1],
+      [4, 5],
+    ],
+    band_knots: [
+      [0, 1, 1, 1, 0, 0, 0],
+      [1, 0.8, 0.8, 0.8, 0.4, 0.4, 0.4],
+      [3, 0.8, 0.8, 0.8, 0.4, 0.4, 0.4],
+      [4, 0, 0, 0, 1, 1, 1],
+    ],
+  };
+  await assert.rejects(
+    call('audio.setMixPlan', {
+      ...plan,
+      band_knots: [
+        [0, 0, 1, 1, 0, 0, 0],
+        [4, 0, 0, 0, 1, 1, 1],
+      ],
+    }),
+    /envelope endpoints/,
+  );
+  assert.equal(await call('audio.setMixPlan', plan), true);
+  await call('audio.captureStart');
+  await call('audio.resume', { session });
+  const pcm: number[] = [];
+  while (pcm.length < 48000 * 2 * 10.5) {
+    assert.ok(Date.now() < deadline);
+    pcm.push(...(await call<number[]>('audio.captureRead')));
+    await pause(100);
+  }
+  const pre = magnitude(pcm, 48000, 440),
+    during = magnitude(pcm, Math.round(6.5 * 48000), 440);
+  const incoming = magnitude(pcm, Math.round(6.5 * 48000), 4000),
+    solo = magnitude(pcm, Math.round(9.5 * 48000), 4000);
+  assert.ok(during / pre > 0.72 && during / pre < 0.88, 'outgoing gain is 0.8');
+  assert.ok(incoming / solo > 0.32 && incoming / solo < 0.48, 'incoming gain is 0.4');
+});
 function magnitude(pcm: number[], first: number, frequency: number) {
   let real = 0,
     imag = 0;
@@ -46,6 +123,110 @@ function magnitude(pcm: number[], first: number, frequency: number) {
   }
   return Math.hypot(real, imag) / 6000;
 }
+await test('stretched incoming attacks follow the source clock without accumulating drift', async (t) => {
+  const directory = mkdtempSync(resolve('build/automix-clock-test-'));
+  const a = join(directory, 'a.wav'),
+    b = join(directory, 'b.wav');
+  tone(a, 440, 10);
+  execFileSync(
+    ffmpeg,
+    [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      "aevalsrc='0.15*sin(2*PI*4000*t)*between(mod(t,0.5),0.1,0.16)':s=48000:d=14",
+      '-ac',
+      '2',
+      '-c:a',
+      'pcm_f32le',
+      b,
+    ],
+    { windowsHide: true },
+  );
+  const core = new LocalCore(executable, join(directory, 'data'), () => {}, true);
+  t.after(async () => {
+    await core.close();
+    assert.ok(directory.startsWith(resolve('build')));
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    core.invoke(method, args) as Promise<T>;
+  await call('audio.setAutoMix', { enabled: true });
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.load', { session, path: a, duration: 10 });
+  const deadline = Date.now() + 20000;
+  while (!(await call('audio.prepare', { path: b }))) {
+    assert.ok(Date.now() < deadline);
+    await pause(5);
+  }
+  await call('audio.queueNext', { session, path: b, duration: 14, token: 'clock' });
+  assert.equal(
+    await call('audio.setMixPlan', {
+      session,
+      token: 'clock',
+      a_start: 5,
+      b_entry: 1,
+      duration: 4,
+      handover: 2,
+      incoming_gain: 1,
+      lead_beat: true,
+      lead_body: true,
+      clock_a: [
+        [0, 5],
+        [4, 9],
+      ],
+      clock_b: [
+        [0, 1],
+        [2, 3.1],
+        [4, 5.1],
+      ],
+      band_knots: [
+        [0, 1, 1, 1, 0, 0, 0],
+        [0.5, 1, 1, 1, 1, 1, 1],
+        [4, 0, 0, 0, 1, 1, 1],
+      ],
+    }),
+    true,
+  );
+  await call('audio.captureStart');
+  await call('audio.resume', { session });
+  const pcm: number[] = [];
+  while (pcm.length < 48000 * 2 * 11.3) {
+    assert.ok(Date.now() < deadline);
+    pcm.push(...(await call<number[]>('audio.captureRead')));
+    await pause(100);
+  }
+  const envelope: number[] = [];
+  for (let first = 0; first + 240 < pcm.length / 2; first += 240) {
+    let re = 0,
+      im = 0;
+    for (let i = 0; i < 240; i++) {
+      const v = pcm[(first + i) * 2]!;
+      re += v * Math.cos((2 * Math.PI * 4000 * i) / 48000);
+      im += v * Math.sin((2 * Math.PI * 4000 * i) / 48000);
+    }
+    envelope.push(Math.hypot(re, im) / 120);
+  }
+  const lag = (expected: number) => {
+    const first = Math.floor((expected - 0.15) * 200),
+      last = Math.ceil((expected + 0.2) * 200);
+    const peak = Math.max(...envelope.slice(first, last));
+    assert.ok(peak > 0.015, 'incoming attack remains audible');
+    const index = envelope.findIndex((v, i) => i >= first && i < last && v >= peak * 0.4);
+    return index / 200 - expected;
+  };
+  const reference = lag(10);
+  for (const source of [2.1, 2.6, 3.1, 3.6, 4.1, 4.6]) {
+    const expected = 5 + (source <= 3.1 ? (source - 1) / 1.05 : 2 + source - 3.1);
+    assert.ok(
+      Math.abs(lag(expected) - reference) < 0.06,
+      `attack at source ${source}s follows clock within 60 ms`,
+    );
+  }
+});
 await test('native automix preserves the outgoing tail after handover and reports actual incoming source time', async (t) => {
   const directory = mkdtempSync(resolve('build/automix-playback-test-'));
   const a = join(directory, 'a.wav'),
