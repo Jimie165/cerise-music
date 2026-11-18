@@ -239,11 +239,8 @@ function sweep(
   const { exit: end, length: d } = sweepSpan(a, tail.end, mode),
     aStart = end - d;
   if (aStart < Math.max(a.start, position + 4) || bStart + d > b.end) return null;
-  const floor = mode === 'conservative' ? 1800 : 200;
-  const ceiling = mode === 'conservative' ? 1000 : 3000;
-  const lowpass = (t: number) => 16000 * (floor / 16000) ** ((t / d) ** 1.6),
-    highpass = (t: number) =>
-      ceiling * (20 / ceiling) ** Math.min(1, Math.max(0, (t / d - 0.5) / 0.45));
+  const lowpass = (t: number) => 16000 * (200 / 16000) ** ((t / d) ** 1.6),
+    highpass = (t: number) => 3000 * (20 / 3000) ** Math.min(1, Math.max(0, (t / d - 0.5) / 0.45));
   return {
     a_start: aStart,
     b_entry: bStart,
@@ -320,12 +317,12 @@ function beatsBefore(b: TrackAnalysis, plan: MixPlan, count: number): number {
   const target = handoverB - count * gaps[gaps.length >> 1]!;
   return Math.max(plan.clock_b.find(([, source]) => source >= target)![0], plan.handover / 2);
 }
-function tailSweep(plan: MixPlan, mode: AutoMixMode): MixPlan['filter_knots'] {
+function tailSweep(plan: MixPlan): MixPlan['filter_knots'] {
   const start = plan.handover - EXCHANGE_LEAD;
   return [
     [0, OPEN_LOW, OPEN_HIGH],
     ...(start > 0.01 ? [[start, OPEN_LOW, OPEN_HIGH] as [number, number, number]] : []),
-    [plan.duration, mode === 'conservative' ? 1800 : EXCHANGE_FLOOR, OPEN_HIGH],
+    [plan.duration, EXCHANGE_FLOOR, OPEN_HIGH],
   ];
 }
 /** Levels relative to the loud part of each window. */
@@ -351,10 +348,28 @@ function sings(track: TrackAnalysis, from: number, to: number): boolean {
   return sungSeconds(track, from, to) > 0;
 }
 function sungSeconds(track: TrackAnalysis, from: number, to: number): number {
+  const sung = lines(track);
   let seconds = 0;
   for (let time = from; time < to - 1e-6; time += 0.1)
-    if (envelope(track, 'vocal_ratio', time) >= VOICE) seconds += Math.min(0.1, to - time);
+    if (singsAt(track, sung, time)) seconds += Math.min(0.1, to - time);
   return seconds;
+}
+/** Per 100 ms, whether a line is sung; vocal detections shorter than `MIN_LINE` s are noise. */
+const MIN_LINE = 0.3;
+function lines(track: TrackAnalysis): boolean[] {
+  const sung = track.vocal_ratio.map((value) => value >= VOICE);
+  for (let i = 0; i < sung.length;) {
+    let j = i;
+    while (j < sung.length && sung[j] === sung[i]) j++;
+    if (sung[i] && j - i < MIN_LINE * 10 - 1e-6) sung.fill(false, i, j);
+    i = j;
+  }
+  return sung;
+}
+function singsAt(track: TrackAnalysis, sung: boolean[], time: number): boolean {
+  const index = Math.floor((time - track.start) * 10);
+  if (index < 0 || index >= sung.length) throw new Error('分析覆盖不足');
+  return sung[index]!;
 }
 const SILENT_VOICE = 0.08,
   VOICE = 0.15,
@@ -432,8 +447,18 @@ function exchange(
     for (const swap of hitAligned ? swaps : [takeover])
       for (const lead of LEADS) {
         const shifted = lead + swap - takeover;
+        const multiples = POLICIES[mode].tempoMultiples;
         const plan = hitAligned
-          ? landed(a, b, end!, barsB[swap - shifted]!, barsB[swap]!, barsB[swap - 1]!, position)
+          ? landed(
+              a,
+              b,
+              end!,
+              barsB[swap - shifted]!,
+              barsB[swap]!,
+              barsB[swap - 1]!,
+              position,
+              multiples,
+            )
           : matched(
               a,
               b,
@@ -443,13 +468,14 @@ function exchange(
               barsB[swap - shifted]!,
               barsB[swap]!,
               position,
+              multiples,
             );
         if (plan && steadyBeat(b, plan)) {
           const shaped: MixPlan = {
             ...plan,
             announce: beatsBefore(b, plan, ANNOUNCE_BEATS),
             band_knots: bandKnots(b, plan),
-            filter_knots: tailSweep(plan, mode),
+            filter_knots: tailSweep(plan),
           };
           if (allows(a, b, shaped, mode)) return shaped;
         }
@@ -465,6 +491,7 @@ function landed(
   take: number,
   swapB: number,
   position: number,
+  multiples: readonly number[],
 ): MixPlan | null {
   const probe = fit(b, bStart, take);
   if (!probe) return null;
@@ -473,7 +500,7 @@ function landed(
     beatsA.reduce((best, beat) =>
       Math.abs(beat.time - time) < Math.abs(best.time - time) ? beat : best,
     ).time;
-  for (const multiple of [1, 2, 0.5]) {
+  for (const multiple of multiples) {
     const span = take - bStart,
       count = Math.round(span / (probe.period * multiple));
     // Guess from B's span, then refine with A's own grid.
@@ -481,7 +508,7 @@ function landed(
     const grid = fit(a, aStart, end.hit);
     if (!grid) continue;
     aStart = nearest(end.hit - count * grid.period);
-    const plan = matched(a, b, aStart, end.hit, end.exit, bStart, take, position);
+    const plan = matched(a, b, aStart, end.hit, end.exit, bStart, take, position, multiples);
     if (!plan) continue;
     const hitTime = plan.clock_a.find(([, source]) => source >= end.hit)![0];
     const landing = plan.clock_b.find(([time]) => time >= hitTime)![1];
@@ -501,13 +528,14 @@ function matched(
   bStart: number,
   swapB: number,
   position: number,
+  multiples: readonly number[],
 ): MixPlan | null {
   if (aStart === undefined || aStart < position + 4) return null;
   // Exclude A's potentially irregular tail from the alignment fit.
   const gridA = fit(a, aStart, swapA),
     probe = fit(b, bStart, swapB);
   if (!gridA || !probe) return null;
-  for (const multiple of [1, 2, 0.5]) {
+  for (const multiple of multiples) {
     const ratio = (probe.period * multiple) / gridA.period;
     if (Math.abs(ratio - 1) > MAX_STRETCH || Math.abs(1 / ratio - 1) > MAX_STRETCH) continue;
     const gridB = fit(b, bStart, bStart + (exit - aStart) * ratio);
@@ -566,36 +594,114 @@ function matched(
   return null;
 }
 
-/** Presets bound audible intervention; numerical limits are deliberately independent of DSP safety. */
+/**
+ * Modes differ in the vocal seconds a transition may leave out, make inaudible or overlap.
+ * Conservative also mixes only where the analysis gives every reason to expect a clean result:
+ * deck speed within `stretch`, a sweep's two beats within `tempoGap` of each other, the
+ * overlapping parts within `levelRatio` in level, at most `cut` s left out of A's tail or B's
+ * opening, beats matched within `gridError` ms, and a sweep only between two steady beats that
+ * leaves A at its end or a cadence. Only conservative refuses to pair a beat with half or double
+ * another, `tempoMultiples` listing the beat ratios each mode will align.
+ */
 const POLICIES = {
   conservative: {
-    stretch: 0.04,
     skippedVoice: 0,
-    maskedVoice: 0.2,
-    overlapVoice: 0.2,
-    cut: 2,
-    levelRatio: 4,
-    pulse: 0.5,
+    maskedVoice: 0.5,
+    overlapVoice: 0,
+    stretch: 0.1,
+    tempoGap: 0.18,
+    levelRatio: 8,
+    cut: 8,
+    gridError: 15,
+    steadySweep: true,
+    tempoMultiples: [1],
   },
   standard: {
-    stretch: 0.1,
     skippedVoice: 0.5,
     maskedVoice: 2,
     overlapVoice: 1,
-    cut: 8,
-    levelRatio: 8,
-    pulse: 0.25,
+    stretch: MAX_STRETCH,
+    tempoGap: Infinity,
+    levelRatio: 16,
+    cut: Infinity,
+    gridError: Infinity,
+    steadySweep: false,
+    tempoMultiples: [1, 2, 0.5],
   },
   aggressive: {
-    stretch: MAX_STRETCH,
     skippedVoice: Infinity,
     maskedVoice: Infinity,
     overlapVoice: Infinity,
-    cut: Infinity,
+    stretch: MAX_STRETCH,
+    tempoGap: Infinity,
     levelRatio: 16,
-    pulse: 0,
+    cut: Infinity,
+    gridError: Infinity,
+    steadySweep: false,
+    tempoMultiples: [1, 2, 0.5],
   },
 } as const;
+/** Minimum median pulse of both songs over a sweep that conservative trusts. */
+const SWEEP_PULSE = 0.25;
+/**
+ * Whether a sweep runs between two beats the analysis is sure of, clear and on a steady grid, and
+ * leaves A at its end or at a cadence.
+ */
+function steadySweep(a: TrackAnalysis, b: TrackAnalysis, plan: MixPlan): boolean {
+  const pulse = (track: TrackAnalysis, from: number, to: number) => {
+    const values = track.pulse
+      .slice(Math.floor((from - track.start) * 10), Math.ceil((to - track.start) * 10))
+      .toSorted((x, y) => x - y);
+    return values[values.length >> 1] ?? 0;
+  };
+  const steady = (track: TrackAnalysis, from: number, to: number) => {
+    const beats = track.beats.filter(
+      ({ time, probability }) =>
+        time >= from && time <= Math.min(to, track.valid_end) && probability >= 0.5,
+    );
+    return beats.length >= 8 && fit(track, beats[0]!.time, beats.at(-1)!.time) !== null;
+  };
+  const endA = plan.clock_a.at(-1)![1],
+    endB = plan.clock_b.at(-1)![1];
+  return (
+    pulse(a, plan.a_start, endA) >= SWEEP_PULSE &&
+    pulse(b, plan.b_entry, endB) >= SWEEP_PULSE &&
+    steady(a, plan.a_start, endA) &&
+    steady(b, plan.b_entry, endB) &&
+    (ending(a)!.end - endA <= 0.2 || a.anchors.some(({ time }) => Math.abs(time - endA) <= 0.5))
+  );
+}
+/** Median reliable beat period over a stretch, if it has enough beats to tell. */
+function beatPeriod(track: TrackAnalysis, from: number, to: number): number | null {
+  const beats = track.beats.filter(
+    ({ time, probability }) => probability >= 0.5 && time >= from && time <= to,
+  );
+  const gaps = beats
+    .slice(1)
+    .map((beat, i) => beat.time - beats[i]!.time)
+    .filter((gap) => gap >= 0.25 && gap <= 1.2)
+    .sort((x, y) => x - y);
+  return gaps.length >= 8 ? gaps[gaps.length >> 1]! : null;
+}
+/**
+ * Whether a sweep's two beats are within `gap` of each other in tempo, measured the same either
+ * way and at any of `multiples`. Without a clear beat on either side there is nothing to clash.
+ */
+function tempoFits(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  plan: MixPlan,
+  gap: number,
+  multiples: readonly number[],
+): boolean {
+  const pa = beatPeriod(a, plan.a_start, plan.clock_a.at(-1)![1]),
+    pb = beatPeriod(b, plan.b_entry, plan.clock_b.at(-1)![1]);
+  if (pa === null || pb === null) return true;
+  return multiples.some((multiple) => {
+    const ratio = pa / (pb * multiple);
+    return Math.max(Math.abs(ratio - 1), Math.abs(1 / ratio - 1)) <= gap + 1e-6;
+  });
+}
 function sourceAt(clock: MixPlan['clock_a'], time: number): number {
   const i = clock.findIndex(([t]) => t >= time);
   if (i === 0) return clock[0]![1];
@@ -610,29 +716,30 @@ function allows(a: TrackAnalysis, b: TrackAnalysis, plan: MixPlan, mode: AutoMix
     first = opening(b);
   if (!end || first === null) return false;
   const aEnd = plan.clock_a.at(-1)![1];
-  if (end.end - aEnd > limits.cut + 1e-6 || plan.b_entry - first > limits.cut + 1e-6) return false;
   const skipped = sungSeconds(a, aEnd, end.end) + sungSeconds(b, first, plan.b_entry);
   if (skipped > limits.skippedVoice) return false;
-  for (const clock of [plan.clock_a, plan.clock_b])
-    for (let i = 1; i < clock.length; i++) {
-      const p = clock[i - 1]!,
-        q = clock[i]!;
-      const rate = (q[1] - p[1]) / (q[0] - p[0]);
-      if (Math.max(Math.abs(rate - 1), Math.abs(1 / rate - 1)) > limits.stretch + 1e-6)
-        return false;
-    }
+  if (end.end - aEnd > limits.cut + 1e-6 || plan.b_entry - first > limits.cut + 1e-6) return false;
+  if (plan.grid_error_ms > limits.gridError + 1e-6) return false;
+  // The clock generator already keeps deck speed within `MAX_STRETCH`.
+  if (limits.stretch < MAX_STRETCH)
+    for (const clock of [plan.clock_a, plan.clock_b])
+      for (let i = 1; i < clock.length; i++) {
+        const rate = (clock[i]![1] - clock[i - 1]![1]) / (clock[i]![0] - clock[i - 1]![0]);
+        if (Math.max(Math.abs(rate - 1), Math.abs(1 / rate - 1)) > limits.stretch + 1e-6)
+          return false;
+      }
   const la = level(a, plan.a_start, aEnd),
     lb = level(b, plan.b_entry, plan.clock_b.at(-1)![1]);
   if (Math.min(la, lb) <= 0 || Math.max(la, lb) / Math.min(la, lb) > limits.levelRatio)
     return false;
   if (mode === 'aggressive') return true;
+  const sungA = lines(a),
+    sungB = lines(b);
   let masked = 0,
     overlap = 0;
   for (let t = 0; t < plan.duration; t += 0.1) {
-    const ta = sourceAt(plan.clock_a, t),
-      tb = sourceAt(plan.clock_b, t);
-    const va = envelope(a, 'vocal_ratio', ta) >= VOICE,
-      vb = envelope(b, 'vocal_ratio', tb) >= VOICE;
+    const va = singsAt(a, sungA, sourceAt(plan.clock_a, t)),
+      vb = singsAt(b, sungB, sourceAt(plan.clock_b, t));
     const g = bandGains(plan.band_knots, t);
     const knots = plan.filter_knots;
     let low = OPEN_LOW,
@@ -645,53 +752,15 @@ function allows(a: TrackAnalysis, b: TrackAnalysis, plan: MixPlan, mode: AutoMix
       low = p[1] * (q[1] / p[1]) ** f;
       high = p[2] * (q[2] / p[2]) ** f;
     }
-    if ((va && (g[1]! < 0.5 || low < 1500)) || (vb && (g[4]! < 0.5 || high > 500))) masked += 0.1;
+    // A vocal counts as lost only once its words cannot be made out: A's formants filtered away,
+    // B left with its sibilance, or either band turned down to about -14 dB.
+    if ((va && (g[1]! < 0.2 || low < 500)) || (vb && (g[4]! < 0.2 || high > 2000))) masked += 0.1;
     if (va && vb && g[1]! > 0.25 && g[4]! > 0.25 && low > 500 && high < 1500) overlap += 0.1;
   }
   return masked <= limits.maskedVoice + 1e-6 && overlap <= limits.overlapVoice + 1e-6;
 }
-/** Sweep only when both openings/tails have enough rhythmic evidence; never a universal fallback. */
-function allowsSweep(
-  a: TrackAnalysis,
-  b: TrackAnalysis,
-  plan: MixPlan,
-  mode: AutoMixMode,
-): boolean {
-  if (mode === 'aggressive') return allows(a, b, plan, mode);
-  const pulse = (track: TrackAnalysis, from: number, to: number) => {
-    const values = track.pulse
-      .slice(Math.floor((from - track.start) * 10), Math.ceil((to - track.start) * 10))
-      .toSorted((x, y) => x - y);
-    return values[values.length >> 1] ?? 0;
-  };
-  const endA = plan.clock_a.at(-1)![1],
-    endB = plan.clock_b.at(-1)![1];
-  if (
-    pulse(a, plan.a_start, endA) < POLICIES[mode].pulse ||
-    pulse(b, plan.b_entry, endB) < POLICIES[mode].pulse
-  )
-    return false;
-  const grid = (track: TrackAnalysis, from: number, to: number) => {
-    const beats = track.beats.filter(
-      ({ time, probability }) =>
-        time >= from && time <= Math.min(to, track.valid_end) && probability >= 0.5,
-    );
-    return beats.length >= 8 ? fit(track, beats[0]!.time, beats.at(-1)!.time) : null;
-  };
-  const ga = grid(a, plan.a_start, endA),
-    gb = grid(b, plan.b_entry, endB);
-  if (!ga || !gb) return false;
-  const gap = Math.min(
-    ...[0.5, 1, 2].map((multiple) => Math.abs(ga.period / (gb.period * multiple) - 1)),
-  );
-  if (gap > (mode === 'conservative' ? 0.08 : 0.18)) return false;
-  // Avoid ending a structured piece several seconds before its actual ending without a cadence.
-  if (ending(a)!.end - endA > 0.2 && !a.anchors.some(({ time }) => Math.abs(time - endA) <= 0.5))
-    return false;
-  return allows(a, b, plan, mode);
-}
 /** Fade A's declining tail independently of B's intro, removing silent waiting on either side. */
-function quietBlend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
+export function quietBlend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
   const levelA = loudness(a),
     levelB = loudness(b);
   if (levelA <= 0 || levelB <= 0) return null;
@@ -764,7 +833,7 @@ function quietBlend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPl
     filter_knots: [],
   };
 }
-/** Prefer beat exchange to sweeping within the requested intervention limits. */
+/** Prefer beat exchange to sweeping within the requested vocal limits. */
 function transition(
   a: TrackAnalysis,
   b: TrackAnalysis,
@@ -774,7 +843,12 @@ function transition(
   const matched = exchange(a, b, position, mode);
   if (matched) return matched;
   const filtered = sweep(a, b, position, mode);
-  return filtered && allowsSweep(a, b, filtered, mode) ? filtered : null;
+  return filtered &&
+    tempoFits(a, b, filtered, POLICIES[mode].tempoGap, POLICIES[mode].tempoMultiples) &&
+    (!POLICIES[mode].steadySweep || steadySweep(a, b, filtered)) &&
+    allows(a, b, filtered, mode)
+    ? filtered
+    : null;
 }
 export function planMix(
   a: TrackAnalysis,

@@ -15,7 +15,7 @@ registerHooks({
     return next(specifier, context);
   },
 });
-const { planMix } = await import('@main/automix/planner.js');
+const { planMix, quietBlend } = await import('@main/automix/planner.js');
 const { MixCoordinator } = await import('@main/automix/coordinator.js');
 const { bandGains } = await import('@main/automix/bands.js');
 const { AudioFileCache } = await import('@main/online/audio-cache.js');
@@ -64,9 +64,17 @@ await test('aggressive relaxes vocal rejection while retaining vocal entry cues'
   assert.notDeepEqual(free, planMix(analysis(), analysis(), 0, 'aggressive'));
   assert.equal(a.vocal_ratio[0], 1, 'planning must not mutate cached analysis');
   const tail = analysis();
-  tail.vocal_ratio.fill(1, 597);
+  tail.vocal_ratio.fill(1, 590);
   assert.equal(planMix(tail, analysis(), 0, 'conservative'), null);
-  assert.ok(planMix(tail, analysis(), 0, 'standard'), 'standard tolerates a brief sung tail');
+  assert.ok(planMix(tail, analysis(), 0, 'standard'), 'standard tolerates a short sung tail');
+  // Detections shorter than a sung syllable, every few seconds through A's last 20 s.
+  const blips = analysis();
+  for (let i = 400; i < 600; i += 30) blips.vocal_ratio.fill(1, i, i + 2);
+  assert.deepEqual(
+    planMix(blips, analysis(), 0, 'conservative'),
+    planMix(analysis(), analysis(), 0, 'conservative'),
+    'vocal detection noise is not singing',
+  );
 });
 await test('aggressive keeps a standard transition before trying more permissive candidates', () => {
   const a = analysis(),
@@ -94,19 +102,17 @@ await test('protected fallback removes silent waiting after an abrupt ending', (
   b.pulse.fill(0);
   a.rms.fill(0.001, 570);
   b.rms.fill(0.001, 0, 20);
-  for (const mode of ['conservative', 'standard'] as const) {
-    const plan = planMix(a, b, 0, mode);
-    assert.ok(plan);
-    assert.equal(plan.a_start, 57);
-    assert.equal(plan.b_entry, 1.9);
-    assert.ok(Math.abs(plan.duration - 0.3) < 1e-6);
-    assert.equal(plan.filter_knots.length, 0);
-    assert.ok(nativeSpeed(plan));
-    assert.equal(planMix(a, b, 54, mode), null, 'late plans are rejected');
-    assert.ok(planMix(a, analysis(), 0, mode), 'an immediate opening no longer blocks the fade');
-    const voiced = { ...a, vocal_ratio: a.vocal_ratio.map(() => 1) };
-    assert.equal(planMix(voiced, b, 0, mode), null, 'quiet vocals are preserved');
-  }
+  const plan = quietBlend(a, b, 0);
+  assert.ok(plan);
+  assert.equal(plan.a_start, 57);
+  assert.equal(plan.b_entry, 1.9);
+  assert.ok(Math.abs(plan.duration - 0.3) < 1e-6);
+  assert.equal(plan.filter_knots.length, 0);
+  assert.ok(nativeSpeed(plan));
+  assert.equal(quietBlend(a, b, 54), null, 'late plans are rejected');
+  assert.ok(quietBlend(a, analysis(), 0), 'an immediate opening no longer blocks the fade');
+  const voiced = { ...a, vocal_ratio: a.vocal_ratio.map(() => 1) };
+  assert.equal(quietBlend(voiced, b, 0), null, 'quiet vocals are preserved');
 });
 await test('protected fallback fades low-level shoulders before the silence itself', () => {
   const a = analysis(),
@@ -160,49 +166,61 @@ await test('fallback starts on the declining tail regardless of incoming silence
   a.pulse.fill(0);
   for (let i = 540; i < 580; i++) a.rms[i] = 0.045 - (i - 540) * 0.001;
   a.rms.fill(0, 580);
-  for (const mode of ['conservative', 'standard'] as const) {
-    for (const silence of [0, 2, 10, 50]) {
-      const b = analysis();
-      b.rms.fill(0, 0, silence);
-      const plan = planMix(a, b, 0, mode);
-      assert.ok(plan);
-      assert.equal(plan.a_start, 55, 'outgoing timing does not depend on incoming silence');
-      assert.equal(plan.duration, 3);
-      assert.equal(plan.b_entry, Math.max(0, silence - 1) / 10);
-      assert.equal(bandGains(plan.band_knots, 0.5)[4], 1);
-      assert.equal(plan.filter_knots.length, 0);
-    }
-    const stillAudible = { ...a, rms: a.rms.map((value, i) => (i >= 580 ? 0.005 : value)) };
-    const plan = planMix(stillAudible, analysis(), 0, mode);
+  for (const silence of [0, 2, 10, 50]) {
+    const b = analysis();
+    b.rms.fill(0, 0, silence);
+    const plan = quietBlend(a, b, 0);
     assert.ok(plan);
-    assert.equal(plan.a_start, 57, 'a declining ending need not reach silence');
-    const voice = analysis();
-    voice.vocal_ratio.fill(1);
-    const vocalPlan = planMix(a, voice, 0, mode);
-    assert.ok(vocalPlan);
-    assert.equal(
-      bandGains(vocalPlan.band_knots, 0.02)[4],
-      1,
-      'an immediate voice gets only an edge ramp',
-    );
+    assert.equal(plan.a_start, 55, 'outgoing timing does not depend on incoming silence');
+    assert.equal(plan.duration, 3);
+    assert.equal(plan.b_entry, Math.max(0, silence - 1) / 10);
+    assert.equal(bandGains(plan.band_knots, 0.5)[4], 1);
+    assert.equal(plan.filter_knots.length, 0);
   }
+  const stillAudible = { ...a, rms: a.rms.map((value, i) => (i >= 580 ? 0.005 : value)) };
+  const plan = quietBlend(stillAudible, analysis(), 0);
+  assert.ok(plan);
+  assert.equal(plan.a_start, 57, 'a declining ending need not reach silence');
+  const voice = analysis();
+  voice.vocal_ratio.fill(1);
+  const vocalPlan = quietBlend(a, voice, 0);
+  assert.ok(vocalPlan);
+  assert.equal(
+    bandGains(vocalPlan.band_knots, 0.02)[4],
+    1,
+    'an immediate voice gets only an edge ramp',
+  );
 });
-await test('protected sweeps reject weak or unreliable rhythm and large energy differences', () => {
-  const a = analysis(),
-    b = analysis();
-  a.anchors = [];
-  const weak = { ...b, pulse: b.pulse.map(() => 0.1) };
-  assert.equal(planMix(a, weak, 0), null);
-  assert.ok(planMix(a, weak, 0, 'aggressive'));
-  const drifting = {
-    ...b,
-    beats: b.beats.map((beat, i) => ({ ...beat, time: beat.time * (1 + i / 400) })),
+await test('standard sweeps as aggressive does; conservative only between steady beats at a cadence', () => {
+  // A's last downbeat at 58 s is a cadence; B's beat is too soft for an exchange but steady.
+  const a = { ...analysis(), anchors: [{ time: 58, novelty: 1 }] },
+    b = { ...analysis(), pulse: Array<number>(600).fill(0.3) };
+  const steady = planMix(a, b, 0, 'aggressive');
+  assert.ok(steady && steady.filter_knots.length > 3, 'swept');
+  for (const mode of ['conservative', 'standard'] as const)
+    assert.deepEqual(planMix(a, b, 0, mode), steady, `${mode} alike`);
+  const pairs: Record<string, [TrackAnalysis, TrackAnalysis]> = {
+    'a weak beat': [a, { ...b, pulse: b.pulse.map(() => 0.1) }],
+    'a drifting beat': [
+      a,
+      { ...b, beats: b.beats.map((beat, i) => ({ ...beat, time: beat.time * (1 + i / 400) })) },
+    ],
+    'tempos 20% apart': [a, analysis(0.6)],
+    'no cadence': [{ ...a, anchors: [] }, b],
   };
-  assert.equal(planMix(a, drifting, 0), null);
-  const loud = { ...b, rms: b.rms.map(() => 1) };
-  assert.equal(planMix(a, loud, 0), null);
-  const slow = analysis(0.6);
-  assert.equal(planMix(a, slow, 0), null, 'mismatched drums cannot simply be swept together');
+  for (const [name, [outgoing, incoming]] of Object.entries(pairs)) {
+    const free = planMix(outgoing, incoming, 0, 'aggressive');
+    assert.ok(free && free.filter_knots.length > 3, `${name}: swept`);
+    assert.deepEqual(planMix(outgoing, incoming, 0, 'standard'), free, `${name}: standard alike`);
+    assert.equal(planMix(outgoing, incoming, 0, 'conservative'), null, `${name}: not trusted`);
+  }
+  const loud = { ...b, rms: b.rms.map(() => 2) };
+  assert.equal(planMix(a, loud, 0), null, 'twenty times louder');
+  assert.equal(
+    planMix(a, { ...b, rms: b.rms.map(() => 1) }, 0, 'conservative'),
+    null,
+    'conservative takes ten times louder neither',
+  );
 });
 const sourceAt = (clock: [number, number][], time: number) => {
   const i = clock.findIndex(([t]) => t >= time);
@@ -247,10 +265,15 @@ await test('B enters on its first downbeat, takes over 6 bars in, two bars befor
     null,
     'a sung opening is not masked',
   );
+  const sungEnd = planMix({ ...analysis(), vocal_ratio: singing }, analysis(), 0, 'standard');
+  assert.ok(
+    sungEnd && sungEnd.clock_a.at(-1)![1] === 60,
+    'a sung ending is swept to its end, not cut short',
+  );
   assert.equal(
-    planMix({ ...analysis(), vocal_ratio: singing }, analysis(), 0, 'standard'),
+    planMix({ ...analysis(), vocal_ratio: singing }, analysis(), 0, 'conservative'),
     null,
-    'a sung ending is not cut short or swept away',
+    'conservative does not sweep its last line away',
   );
 });
 await test('a quiet intro moves the takeover to where B reaches full strength', () => {
@@ -317,6 +340,12 @@ await test('B opening without a clear pulse is crossfaded, not exchanged, even a
 await test('tempos up to 18% apart are glided together', () => {
   const plan = planMix(analysis(0.5), analysis(0.58), 0, 'aggressive');
   assert.ok(plan && !nativeSpeed(plan), '16% apart');
+  const careful = planMix(analysis(0.5), analysis(0.58), 0, 'conservative');
+  assert.ok(!careful || nativeSpeed(careful), 'conservative changes speed by 10% at most');
+  assert.ok(
+    !nativeSpeed(planMix(analysis(0.5), analysis(0.54), 0, 'conservative')!),
+    'but glides 8%',
+  );
   for (const clock of [plan.clock_a, plan.clock_b])
     for (let i = 1; i < clock.length; i++) {
       const rate = (clock[i]![1] - clock[i - 1]![1]) / (clock[i]![0] - clock[i - 1]![0]);
@@ -395,6 +424,10 @@ await test('half- and double-time pairs align one shared beat to two beats', () 
   const spanA = plan.clock_a.at(-1)![1] - plan.a_start,
     spanB = plan.clock_b.at(-1)![1] - plan.b_entry;
   assert.ok(Math.abs(spanB / spanA - 1) < 0.01, `B covered ${spanB}s for A's ${spanA}s`);
+  assert.deepEqual(planMix(analysis(0.5), analysis(0.25), 0, 'standard'), plan);
+  const careful = planMix(analysis(0.5), analysis(0.25), 0, 'conservative');
+  assert.ok(!careful || nativeSpeed(careful), 'conservative pairs a beat only with itself');
+  assert.ok(!nativeSpeed(planMix(analysis(0.5), analysis(0.5), 0, 'conservative')!));
 });
 await test('a pre-vocal break softens incoming highs without moving either clock', () => {
   const b = analysis();
