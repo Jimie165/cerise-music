@@ -124,7 +124,7 @@ function magnitude(pcm: number[], first: number, frequency: number) {
   }
   return Math.hypot(real, imag) / 6000;
 }
-await test('stretched incoming attacks follow the source clock without accumulating drift', async (t) => {
+await test('stretched incoming audio follows the source clock and returns to raw PCM', async (t) => {
   const directory = mkdtempSync(resolve('build/automix-clock-test-'));
   const a = join(directory, 'a.wav'),
     b = join(directory, 'b.wav');
@@ -138,7 +138,7 @@ await test('stretched incoming attacks follow the source clock without accumulat
       '-f',
       'lavfi',
       '-i',
-      "aevalsrc='0.15*sin(2*PI*4000*t)*between(mod(t,0.5),0.1,0.16)':s=48000:d=14",
+      "aevalsrc='0.15*sin(2*PI*4000*t)*between(mod(t,0.5),0.1,0.16)+0.3*eq(n,154560)+0.1*between(n,154561,155040)*(mod(n*n,997)/498-1)':s=48000:d=14",
       '-ac',
       '2',
       '-c:a',
@@ -170,7 +170,7 @@ await test('stretched incoming attacks follow the source clock without accumulat
       token: 'clock',
       a_start: 5,
       b_entry: 1,
-      duration: 4,
+      duration: 2.08,
       handover: 2,
       announce: 2,
       incoming_gain: 1,
@@ -178,17 +178,17 @@ await test('stretched incoming attacks follow the source clock without accumulat
       lead_body: true,
       clock_a: [
         [0, 5],
-        [4, 9],
+        [2.08, 7.08],
       ],
       clock_b: [
         [0, 1],
         [2, 3.1],
-        [4, 5.1],
+        [2.08, 3.18],
       ],
       band_knots: [
         [0, 1, 1, 1, 0, 0, 0],
         [0.5, 1, 1, 1, 1, 1, 1],
-        [4, 0, 0, 0, 1, 1, 1],
+        [2.08, 0, 0, 0, 1, 1, 1],
       ],
     }),
     true,
@@ -227,6 +227,17 @@ await test('stretched incoming attacks follow the source clock without accumulat
       Math.abs(lag(expected) - reference) < 0.06,
       `attack at source ${source}s follows clock within 60 ms`,
     );
+  }
+  // The impulse marks a broadband probe at source 3.22 s, just after the stretch ends.
+  let impulse = Math.round(7.06 * 48000);
+  for (let frame = impulse + 1; frame < 7.22 * 48000; frame++) {
+    if (pcm[frame * 2]! > pcm[impulse * 2]!) impulse = frame;
+  }
+  assert.ok(Math.abs(pcm[impulse * 2]! - 0.3 / Math.SQRT2) < 1e-6);
+  for (let offset = 1; offset <= 480; offset++) {
+    const n = 154560 + offset;
+    const expected = (0.1 * (((n * n) % 997) / 498 - 1)) / Math.SQRT2;
+    assert.ok(Math.abs(pcm[(impulse + offset) * 2]! - expected) < 1e-6);
   }
 });
 await test('native automix preserves the outgoing tail after handover and reports actual incoming source time', async (t) => {
@@ -678,6 +689,7 @@ await test('automix toggles and queue replacement preserve continuous current PC
   await call('audio.resume', { session });
   await pause(250);
   await call('audio.captureStart');
+  await pause(100);
   const initialResets = resets;
   const deadline = Date.now() + 18000;
   const queue = async (token: string) => {
@@ -716,6 +728,15 @@ await test('automix toggles and queue replacement preserve continuous current PC
   await queue('first');
   await plan('first', 6);
   await pause(250);
+  const beforeOverlap = await call<number[]>('audio.captureRead');
+  assert.ok(beforeOverlap.length > 2400);
+  // A 440 Hz tone repeats every 1200 frames at 48 kHz.
+  for (let frame = 1200; frame < beforeOverlap.length / 2; frame++) {
+    assert.ok(
+      Math.abs(beforeOverlap[frame * 2]! - beforeOverlap[(frame % 1200) * 2]!) < 0.0001,
+      'installing a plan changed the dry waveform at ' + frame / 48000,
+    );
+  }
   await call('audio.queueNext', { session, token: '', path: '' });
   await queue('second');
   await plan('second', 9);
@@ -735,7 +756,7 @@ await test('automix toggles and queue replacement preserve continuous current PC
   assert.ok(state.position > 12, 'current track survives its cancelled planned ending');
   assert.equal(state.mixing, false);
   assert.equal(resets, initialResets, 'settings must not reset the audio output');
-  const pcm = await call<number[]>('audio.captureRead');
+  const pcm = beforeOverlap.concat(await call<number[]>('audio.captureRead'));
   assert.ok(pcm.length > 48000 * 2);
   for (let i = 2; i < pcm.length; i += 2)
     assert.ok(Math.abs(pcm[i]! - pcm[i - 2]!) < 0.06, 'no waveform discontinuity at ' + i / 96000);

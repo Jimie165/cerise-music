@@ -50,7 +50,6 @@ class Player {
         std::atomic<const MixClock*> clock{nullptr};
         std::vector<std::unique_ptr<MixClock>> clocks;
         MixBands bands;
-        std::atomic_bool mixBands{false};
         float bandWet = 0;
         // The outgoing deck's sweep and the incoming deck's; only plans with filter knots use them.
         SweepFilter sweepLow{false}, sweepHigh{true};

@@ -28,6 +28,8 @@ class TempoProcessor {
     TempoProcessor(const TempoProcessor&) = delete;
     TempoProcessor& operator=(const TempoProcessor&) = delete;
     void push(std::span<const float> samples, double speed);
+    bool stretched() const noexcept { return stretched_; }
+    std::vector<float> returnToNative(std::span<const float> samples);
     void finish();
     std::vector<float> pull();
 };

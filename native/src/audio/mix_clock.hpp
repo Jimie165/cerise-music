@@ -8,6 +8,7 @@ namespace cerise {
 // Immutable source/output mapping; readers and callbacks borrow it until their deck stops.
 struct MixClock {
     std::vector<std::array<double, 2>> points;
+    double stretchEnd = 0;
     bool outgoing = false;
     double handover = 0, incomingGain = 1;
     // Output seconds into the transition at which B is reported as the current song.
@@ -97,6 +98,8 @@ struct MixClock {
                 const auto rate = (next[1] - previous[1]) / (next[0] - previous[0]);
                 if (next[0] <= previous[0] || next[1] <= previous[1] || rate < 0.84 || rate > 1.19)
                     throw Error("INVALID_INPUT", "Invalid mix clock speed");
+                if (std::abs(rate - 1) > 1e-7)
+                    result.stretchEnd = next[1];
             }
             result.points.push_back(next);
         }

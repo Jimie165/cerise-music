@@ -76,6 +76,21 @@ void TempoProcessor::push(std::span<const float> samples, double speed) {
     frames_ += static_cast<std::int64_t>(samples.size() / 2);
 }
 void TempoProcessor::finish() { avChecked(av_buffersrc_add_frame_flags(input_, nullptr, 0)); }
+std::vector<float> TempoProcessor::returnToNative(std::span<const float> samples) {
+    // Feed the first native block to both paths so the join covers the same source audio.
+    push(samples, 1);
+    finish();
+    auto result = pull();
+    const auto count = std::min(result.size(), samples.size());
+    const auto start = result.size() - count;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto wet = 1 - static_cast<float>(i / 2 + 1) / static_cast<float>(count / 2);
+        result[start + i] = result[start + i] * wet + samples[i] * (1 - wet);
+    }
+    result.insert(result.end(), samples.begin() + static_cast<std::ptrdiff_t>(count),
+                  samples.end());
+    return result;
+}
 std::vector<float> TempoProcessor::pull() {
     std::vector<float> result;
     result.swap(nativeSamples_);

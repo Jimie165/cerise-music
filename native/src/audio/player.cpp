@@ -140,6 +140,7 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
         if (following && !deck->fadeTotal && end && fade && remaining > fade)
             available = std::min(available, static_cast<ma_uint32>(remaining - fade));
         const bool mixing = following && deck->fadeTotal;
+        const bool smartMixing = smart && mixing;
         if (mixing)
             available = std::min(available, deck->fadeTotal - deck->fadeDone);
         ma_uint32 oldCount = available, newCount = mixing ? available : 0;
@@ -186,8 +187,7 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
             return value + std::clamp(target - value, -player.rampStep_, player.rampStep_);
         };
         for (ma_uint32 i = 0; i < available; ++i) {
-            if (deck->mixBands.load(std::memory_order_relaxed))
-                deck->bandWet = std::min(1.0F, deck->bandWet + player.rampStep_);
+            deck->bandWet = approach(deck->bandWet, smartMixing ? 1.0F : 0.0F);
             float outgoing = 1, incoming = 0;
             if (mixing) {
                 const double angle = 1.5707963267948966 * (deck->fadeDone + (newCount ? i : 0)) /
@@ -210,22 +210,21 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                         (newCount ? nextInput[i * channels] * incoming : 0);
             auto right = (oldCount ? input[i * channels + 1] * outgoing : 0) +
                          (newCount ? nextInput[i * channels + 1] * incoming : 0);
-            if (smart) {
+            if (smartMixing) {
                 if (newCount)
                     following->bandWet = 1;
                 const auto smooth = [](double value) {
                     const auto p = std::clamp(value, 0.0, 1.0);
                     return p * p * (3 - 2 * p);
                 };
-                const double p = mixing ? static_cast<double>(deck->fadeDone + i) /
-                                              std::max(1U, deck->fadeTotal - 1)
-                                        : 0;
+                const double p =
+                    static_cast<double>(deck->fadeDone + i) / std::max(1U, deck->fadeTotal - 1);
                 const auto duration = clock->points.back()[0] - clock->points.front()[0];
                 const auto g = clock->bandKnots.empty()
                                    ? mixGains(p * duration, duration, clock->handover,
                                               clock->leadBeat, clock->leadBody)
                                    : clock->bands(p * duration);
-                const auto sweep = mixing && !clock->filterKnots.empty();
+                const auto sweep = !clock->filterKnots.empty();
                 if (sweep && (i == 0 || (deck->fadeDone + i) % 16 == 0)) {
                     const auto cutoff = clock->cutoffs(p * duration);
                     deck->sweepLow.setCutoff(cutoff[0], deck->sampleRate);
@@ -253,14 +252,12 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                 };
                 left = channel(0);
                 right = channel(1);
-                if (mixing &&
-                    static_cast<double>(deck->fadeDone + i) / deck->sampleRate >= clock->announce)
+                if (static_cast<double>(deck->fadeDone + i) / deck->sampleRate >= clock->announce)
                     player.audible_.store(following);
-                if (mixing && (!oldCount || !newCount))
+                if (!oldCount || !newCount)
                     deck->mixMissed.store(true);
             } else {
-                // Warm crossover state without changing ordinary playback. Once a plan uses
-                // the crossover, retain its phase even if AutoMix is disabled or re-planned.
+                // Keep the crossover warm and return to dry output after the overlap.
                 const auto wetLeft = deck->bands.process(left, 0, 1, 1, 1);
                 const auto wetRight = deck->bands.process(right, 1, 1, 1, 1);
                 left = left * (1 - deck->bandWet) + wetLeft * deck->bandWet;
@@ -659,7 +656,6 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
     }
     const bool heldClock = current && deck.clock.load() && !preserveClock;
     if (!preserveClock) {
-        deck.mixBands.store(false);
         deck.clock.store(nullptr);
         for (auto& buffer : deck.buffers_)
             buffer.clock.store(nullptr);
@@ -730,16 +726,27 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
                             const auto count = std::min(
                                 samples.size(),
                                 static_cast<std::size_t>(deck.sampleRate / 100) * channels);
+                            const auto input = samples.first(count);
+                            std::vector<float> block;
                             {
                                 const std::lock_guard lock(deck.progressMutex_);
                                 const auto* clock = deck.clock.load();
-                                tempo->push(samples.first(count),
-                                            clock ? clock->rate(deck.sourcePosition) : 1);
+                                if (tempo && tempo->stretched() &&
+                                    (!clock || deck.sourcePosition >= clock->stretchEnd)) {
+                                    block = tempo->returnToNative(input);
+                                    tempo.reset();
+                                } else if (tempo) {
+                                    tempo->push(input,
+                                                clock ? clock->rate(deck.sourcePosition) : 1);
+                                } else {
+                                    block.assign(input.begin(), input.end());
+                                }
                                 deck.sourcePosition +=
                                     static_cast<double>(count / channels) / deck.sampleRate;
                             }
                             samples = samples.subspan(count);
-                            auto block = tempo->pull();
+                            if (tempo)
+                                block = tempo->pull();
                             processed.insert(processed.end(), block.begin(), block.end());
                         }
                         if (end)
@@ -1122,8 +1129,6 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         next_->normalGain = static_cast<float>(gain);
         next_->args["mix_entry"] = entry;
         const auto* outgoing = a.get();
-        current_->mixBands.store(true);
-        next_->mixBands.store(true);
         current_->clocks.push_back(std::move(a));
         {
             const std::lock_guard lock(current_->progressMutex_);
