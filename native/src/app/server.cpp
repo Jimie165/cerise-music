@@ -205,7 +205,7 @@ int serve(int argc, char* argv[]) {
                 listen.reset();
             };
             const auto updateTail = [&](const Json& tail, std::string_view reason) {
-                auto& values = tailListen->values;
+                Json& values = tailListen->values;
                 const auto heard = tail.at("listened_ms").get<std::int64_t>();
                 const auto position = tail.at("position_ms").get<std::int64_t>();
                 values["listened_ms"] = heard - tailListen->base;

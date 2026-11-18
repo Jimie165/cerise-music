@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, readdirSync } from 'node:fs';
-import { delimiter, join, resolve } from 'node:path';
+import { copyFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { delimiter, dirname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -22,27 +22,27 @@ const depsReady = () =>
   existsSync(join(root, 'build/deps/automix-models/UVR-MDX-NET-Voc_FT.onnx')) &&
   existsSync(join(root, 'build/deps/ffmpeg-9.0.1-full_build-shared/lib/avformat.lib'));
 
-function visualStudioPath(): string {
-  const installer = join(
-    process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)',
+function findVisualStudioTool(pattern: string, ...requirements: string[]): string | undefined {
+  const installerPath = join(
+    process.env['ProgramFiles(x86)'] ?? process.env['ProgramFiles'] ?? '',
     'Microsoft Visual Studio/Installer/vswhere.exe',
   );
-  const location = execFileSync(
+  const installer = existsSync(installerPath) ? installerPath : 'vswhere.exe';
+  const result = spawnSync(
     installer,
-    [
-      '-latest',
-      '-products',
-      '*',
-      '-requires',
-      'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
-      '-property',
-      'installationPath',
-    ],
+    ['-latest', '-products', '*', '-utf8', ...requirements, '-find', pattern],
     { encoding: 'utf8' },
-  ).trim();
-  if (!location)
-    throw new Error('Install the Visual Studio Desktop development with C++ workload.');
-  return location;
+  );
+  if (result.error && 'code' in result.error && result.error.code === 'ENOENT') return undefined;
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`vswhere failed: ${result.stderr}`);
+  return result.stdout.trim().split(/\r?\n/u)[0] || undefined;
+}
+
+function clangTool(name: string): string {
+  return (
+    (process.platform === 'win32' && findVisualStudioTool(`**\\x64\\bin\\${name}.exe`)) || name
+  );
 }
 
 function run(executable: string, args: string[], cwd = root): void {
@@ -51,9 +51,14 @@ function run(executable: string, args: string[], cwd = root): void {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-function configureWindows(): void {
-  const studio = visualStudioPath();
-  const devCommand = join(studio, 'Common7/Tools/VsDevCmd.bat');
+function configureWindows(): string {
+  const devCommand = findVisualStudioTool(
+    '**\\VsDevCmd.bat',
+    '-requires',
+    'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+  );
+  if (!devCommand)
+    throw new Error('Install the Visual Studio Desktop development with C++ workload.');
   const result = spawnSync(
     process.env['ComSpec'] ?? 'cmd.exe',
     ['/d', '/s', '/c', `""${devCommand}" -no_logo -arch=x64 -host_arch=x64 >nul && set"`],
@@ -78,19 +83,43 @@ function configureWindows(): void {
     if (key.toLowerCase() === 'path') delete environment[key];
   }
   environment['PATH'] = [
-    join(studio, 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin'),
-    join(studio, 'Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja'),
-    searchPath,
-  ].join(delimiter);
+    findVisualStudioTool('**\\cmake.exe'),
+    findVisualStudioTool('**\\ninja.exe'),
+    environment['CLANG_TIDY'] ? undefined : findVisualStudioTool('**\\x64\\bin\\clang-tidy.exe'),
+  ]
+    .flatMap((tool) => (tool ? [dirname(tool)] : []))
+    .concat(searchPath ?? '')
+    .join(delimiter);
   // Ninja must parse /showIncludes consistently even with a localized MSVC installation.
   environment['VSLANG'] = '1033';
   const compilerTools = environment['VCToolsInstallDir'];
-  if (
-    compilerTools &&
-    !existsSync(join(compilerTools, 'bin/Hostx64/x64/1033')) &&
-    existsSync(join(compilerTools, 'bin/Hostx64/x64/2052'))
-  )
+  if (!compilerTools) throw new Error('MSVC tools directory is unavailable');
+  const compilerBin = join(compilerTools, 'bin/Hostx64/x64');
+  if (!existsSync(join(compilerBin, '1033')) && existsSync(join(compilerBin, '2052')))
     environment['CERISE_MSVC_INCLUDE_PREFIX'] = '注意: 包含文件:';
+  return join(compilerBin, 'cl.exe');
+}
+
+function configureNative(buildPreset: string): string {
+  const executable = environment['CMAKE_EXECUTABLE'] ?? 'cmake';
+  const args = ['--preset', buildPreset];
+  if (process.platform === 'win32') {
+    const compiler = configureWindows();
+    const cachePath = join(root, 'build/native', buildPreset, 'CMakeCache.txt');
+    if (existsSync(cachePath)) {
+      const cache = readFileSync(cachePath, 'utf8');
+      const cachedCompiler = /^CMAKE_CXX_COMPILER:(?:FILEPATH|STRING)=(.+)$/mu.exec(cache)?.[1];
+      const cachedNinja = /^CMAKE_MAKE_PROGRAM:(?:FILEPATH|STRING)=(.+)$/mu.exec(cache)?.[1];
+      if (
+        (cachedCompiler && normalize(cachedCompiler).toLowerCase() !== compiler.toLowerCase()) ||
+        (cachedNinja && !existsSync(cachedNinja))
+      )
+        args.push('--fresh');
+    }
+    args.push('-U', 'CERISE_CLANG_TIDY');
+  }
+  run(executable, args, nativeRoot);
+  return executable;
 }
 
 function cppFiles(directory: string): string[] {
@@ -102,13 +131,10 @@ function cppFiles(directory: string): string[] {
 }
 
 if (command === 'format' || command === 'format-check') {
-  const executable =
-    process.env['CLANG_FORMAT'] ??
-    (process.platform === 'win32'
-      ? join(visualStudioPath(), 'VC/Tools/Llvm/x64/bin/clang-format.exe')
-      : 'clang-format');
+  const executable = environment['CLANG_FORMAT'] ?? clangTool('clang-format');
   const version = execFileSync(executable, ['--version'], { encoding: 'utf8' });
-  if (!/version 22\./u.test(version)) throw new Error('Use clang-format 22 (CI uses 22.1.3).');
+  const major = Number(/version (\d+)/u.exec(version)?.[1]);
+  if (!(major >= 22)) throw new Error('Use clang-format 22 or newer.');
   const explicit = process.argv.slice(3);
   const files = explicit.length ? explicit.map((path) => resolve(path)) : cppFiles(nativeRoot);
   // Validate the style even before the first C++ source file is added.
@@ -126,16 +152,11 @@ if (command === 'format' || command === 'format-check') {
       cwd: root,
       stdio: 'inherit',
     });
-  const executable =
-    process.env['CLANG_TIDY'] ??
-    (process.platform === 'win32'
-      ? join(visualStudioPath(), 'VC/Tools/Llvm/x64/bin/clang-tidy.exe')
-      : 'clang-tidy');
+  const executable = environment['CLANG_TIDY'] ?? clangTool('clang-tidy');
   run(executable, ['--verify-config', `--config-file=${join(root, '.clang-tidy')}`]);
   const files = cppFiles(nativeRoot).filter((path) => /\.(?:cpp|cc|cxx)$/u.test(path));
   if (files.length) {
-    if (process.platform === 'win32') configureWindows();
-    run(process.env['CMAKE_EXECUTABLE'] ?? 'cmake', ['--preset', 'debug'], nativeRoot);
+    configureNative('debug');
     const database = join(root, 'build/native/debug');
     if (!existsSync(join(database, 'compile_commands.json')))
       throw new Error('Register C++ sources in CMake targets before running native:lint.');
@@ -151,9 +172,7 @@ if (command === 'format' || command === 'format-check') {
     });
   if (preset !== 'debug' && preset !== 'release' && preset !== 'asan')
     throw new Error('Preset must be debug, release or asan.');
-  if (process.platform === 'win32') configureWindows();
-  const executable = process.env['CMAKE_EXECUTABLE'] ?? 'cmake';
-  run(executable, ['--preset', preset], nativeRoot);
+  const executable = configureNative(preset);
   if (command === 'build') run(executable, ['--build', '--preset', preset], nativeRoot);
   if (command === 'build' && preset === 'asan' && process.platform === 'win32') {
     const tools = environment['VCToolsInstallDir'];

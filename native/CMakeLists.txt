@@ -16,8 +16,7 @@ if(CERISE_ENABLE_CLANG_TIDY)
   if(DEFINED ENV{CLANG_TIDY})
     find_program(CERISE_CLANG_TIDY NAMES "$ENV{CLANG_TIDY}" REQUIRED)
   else()
-    find_program(CERISE_CLANG_TIDY NAMES clang-tidy
-      HINTS "$ENV{VSINSTALLDIR}/VC/Tools/Llvm/x64/bin" REQUIRED)
+    find_program(CERISE_CLANG_TIDY NAMES clang-tidy REQUIRED)
   endif()
 endif()
 

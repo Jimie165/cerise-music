@@ -77,7 +77,7 @@ Cerise Music 是一款桌面音乐播放器，在同一界面中管理本地音�
 ### 环境要求
 
 - Node.js 26.13 及以上（见 `.node-version`）、pnpm 12
-- Visual Studio 2022，并安装“使用 C++ 的桌面开发”工作负载（包含 MSVC、Windows SDK、CMake 和 Ninja）
+- Visual Studio 或 Visual Studio Build Tools，安装“使用 C++ 的桌面开发”工作负载（包含 x64 MSVC、Windows SDK、CMake 和 Ninja）。格式化和静态分析需要 clang-format 22 或更新版本及 clang-tidy，可使用 Visual Studio 的 LLVM 工具或 PATH 中的独立安装。
 
 ### 构建与运行
 
@@ -86,7 +86,7 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm dev` 会先构建 `cerise-core` 再启动应用，并在 `native/` 源码变更时自动重新构建。首次构建会将 FFmpeg、SQLite 等依赖下载到 `build/deps`，依赖清单见 [native/DEPENDENCIES.md](native/DEPENDENCIES.md)。构建脚本通过 `vswhere` 定位 Visual Studio，无需手动配置 PATH。
+`pnpm dev` 会先构建 `cerise-core` 再启动应用，并在 `native/` 源码变更时自动重新构建。首次构建会将 FFmpeg、SQLite 等依赖下载到 `build/deps`，依赖清单见 [native/DEPENDENCIES.md](native/DEPENDENCIES.md)。构建脚本通过 `vswhere` 查找已安装的 Visual Studio 工具，更新导致 MSVC 路径变化时会自动刷新对应的 CMake 配置缓存。
 
 | 命令                                | 说明                                              |
 | :---------------------------------- | :------------------------------------------------ |
