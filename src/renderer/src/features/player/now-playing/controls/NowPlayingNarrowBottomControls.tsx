@@ -35,7 +35,7 @@ export function NowPlayingNarrowBottomControls({
   return (
     <div
       data-glass-fade-item
-      className="flex flex-col gap-[calc(0.75rem_+_var(--np-fit)_*_0.176)] [--np-play-button-size:calc(2.75rem+var(--np-fit)*0.294)] [--np-mode-icon-size:calc((2.25rem+var(--np-fit)*0.176)*0.418)]"
+      className="flex flex-col gap-[calc(0.75rem_+_var(--np-fit)_*_0.176)] [--np-play-button-size:min(3.5rem,calc(2.75rem+var(--np-fit)*0.294))]"
     >
       {/* z-30 makes this its own blend group, so the group itself must blend with the background. */}
       <div className="relative z-30 mix-blend-plus-lighter">
@@ -52,7 +52,7 @@ export function NowPlayingNarrowBottomControls({
         <button
           onClick={toggleShuffle}
           className={clsx(
-            'relative z-30 size-[calc(2rem_+_var(--np-fit)_*_0.118)] shrink-0 flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            'relative z-30 size-[var(--np-play-button-size)] shrink-0 flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
           )}
         >
           <NowPlayingToggleIcon selected={isShuffling} icon="shuffle" />
@@ -60,9 +60,9 @@ export function NowPlayingNarrowBottomControls({
 
         <button
           onClick={playPrev}
-          className="relative z-30 size-[calc(2.25rem_+_var(--np-fit)_*_0.176)] shrink-0 flex items-center justify-center text-white hover:scale-105 transition-transform"
+          className="relative z-30 size-[calc(var(--np-play-button-size)*0.115/0.14)] shrink-0 flex items-center justify-center text-white hover:scale-105 transition-transform"
         >
-          <NowPlayingTransportIcon icon="previous" className="w-[80%] h-[80%]" />
+          <NowPlayingTransportIcon icon="previous" className="w-[75%] h-[75%]" />
         </button>
 
         <button
@@ -71,21 +71,21 @@ export function NowPlayingNarrowBottomControls({
         >
           <NowPlayingTransportIcon
             icon={isPlaying ? 'pause' : 'play'}
-            className={clsx('w-[80%] h-[80%]', !isPlaying && 'ml-[6%]')}
+            className={clsx('w-[75%] h-[75%]', !isPlaying && 'ml-[6%]')}
           />
         </button>
 
         <button
           onClick={playNext}
-          className="relative z-30 size-[calc(2.25rem_+_var(--np-fit)_*_0.176)] shrink-0 flex items-center justify-center text-white hover:scale-105 transition-transform"
+          className="relative z-30 size-[calc(var(--np-play-button-size)*0.115/0.14)] shrink-0 flex items-center justify-center text-white hover:scale-105 transition-transform"
         >
-          <NowPlayingTransportIcon icon="next" className="w-[80%] h-[80%]" />
+          <NowPlayingTransportIcon icon="next" className="w-[75%] h-[75%]" />
         </button>
 
         <button
           onClick={toggleRepeat}
           className={clsx(
-            'z-30 size-[calc(2rem_+_var(--np-fit)_*_0.118)] shrink-0 flex items-center justify-center rounded-lg transition-opacity relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            'z-30 size-[var(--np-play-button-size)] shrink-0 flex items-center justify-center rounded-lg transition-opacity relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
           )}
         >
           <NowPlayingToggleIcon
