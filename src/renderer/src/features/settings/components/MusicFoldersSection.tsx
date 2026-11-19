@@ -18,13 +18,17 @@ export default function MusicFoldersSection() {
   const libraryVersion = useLibraryStore((s) => s.libraryVersion);
   const triggerLibraryUpdate = useLibraryStore((s) => s.triggerLibraryUpdate);
   const [musicFolders, setMusicFolders] = useState<LibraryFolder[]>([]);
-  const [folderToRemove, setFolderToRemove] = useState<LibraryFolder | null>(null);
+  const [removeDialog, setRemoveDialog] = useState<{
+    isOpen: boolean;
+    folder: LibraryFolder | null;
+  }>({ isOpen: false, folder: null });
   const [isAddingFolder, setIsAddingFolder] = useState(false);
   const [foldersExpanded, setFoldersExpanded] = useState(false);
   const [restorePrompt, setRestorePrompt] = useState<{
+    isOpen: boolean;
     folderPath: string;
     songs: SongMetadata[];
-  } | null>(null);
+  }>({ isOpen: false, folderPath: '', songs: [] });
 
   const showFolders = (all: LibraryFolder[]): void =>
     setMusicFolders(all.filter((f) => f.folder_type === 'music' || f.folder_type === 'mixed'));
@@ -49,7 +53,7 @@ export default function MusicFoldersSection() {
       await reloadFolders();
       if (result.existing_folder) {
         if (result.excluded_songs.length > 0) {
-          setRestorePrompt({ folderPath, songs: result.excluded_songs });
+          setRestorePrompt({ isOpen: true, folderPath, songs: result.excluded_songs });
         } else {
           toast('该文件夹已在音乐库中，没有可恢复的歌曲', { id: 'add-folder' });
         }
@@ -67,7 +71,7 @@ export default function MusicFoldersSection() {
 
   const handleRemoveFolder = async (folder: LibraryFolder) => {
     try {
-      setFolderToRemove(null);
+      setRemoveDialog((prev) => ({ ...prev, isOpen: false }));
       await libraryService.removeFolder(folder.path);
       await reloadFolders();
       triggerLibraryUpdate();
@@ -94,13 +98,13 @@ export default function MusicFoldersSection() {
   return (
     <>
       <ConfirmDialog
-        isOpen={folderToRemove !== null}
-        onClose={() => setFolderToRemove(null)}
+        isOpen={removeDialog.isOpen}
+        onClose={() => setRemoveDialog((prev) => ({ ...prev, isOpen: false }))}
         onConfirm={() => {
-          if (folderToRemove) void handleRemoveFolder(folderToRemove);
+          if (removeDialog.folder) void handleRemoveFolder(removeDialog.folder);
         }}
         title="移除文件夹"
-        description={`确定移除 ${folderToRemove?.path ?? ''}？该目录下的歌曲及其收藏、播放列表引用会从资料库删除，原始文件会保留。`}
+        description={`确定移除 ${removeDialog.folder?.path ?? ''}？该目录下的歌曲及其收藏、播放列表引用会从资料库删除，原始文件会保留。`}
         confirmText="移除"
       />
       <SettingsGroup title="音乐文件夹">
@@ -117,7 +121,7 @@ export default function MusicFoldersSection() {
                 <CustomTooltip text="移除此文件夹">
                   <button
                     onClick={() => {
-                      setFolderToRemove(folder);
+                      setRemoveDialog({ isOpen: true, folder });
                     }}
                     aria-label="移除此文件夹"
                     className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-on-surface-variant opacity-60 transition-all hover:bg-error/10 hover:text-error hover:opacity-100 active:scale-95 group-hover:opacity-100"
@@ -163,10 +167,10 @@ export default function MusicFoldersSection() {
         </div>
       </SettingsGroup>
       <RestoreExcludedSongsDialog
-        isOpen={restorePrompt !== null}
-        folderPath={restorePrompt?.folderPath ?? ''}
-        songs={restorePrompt?.songs ?? []}
-        onClose={() => setRestorePrompt(null)}
+        isOpen={restorePrompt.isOpen}
+        folderPath={restorePrompt.folderPath}
+        songs={restorePrompt.songs}
+        onClose={() => setRestorePrompt((prev) => ({ ...prev, isOpen: false }))}
         onRestore={handleRestoreSongs}
       />
     </>

@@ -8,14 +8,8 @@ import {
   IoLogOutOutline,
   IoQrCodeOutline,
 } from 'react-icons/io5';
-import {
-  Dialog,
-  DialogPanel,
-  DialogTitle,
-  Popover,
-  PopoverButton,
-  PopoverPanel,
-} from '@headlessui/react';
+import { Dialog, DialogTitle, Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
+import { DialogPanel } from '@/components/common/DialogSurface';
 import clsx from 'clsx';
 import { toast } from 'react-hot-toast';
 import PageContainer from '@/components/layout/PageContainer';
@@ -425,7 +419,7 @@ function PlatformPanel({
               transition={{ duration: reducedMotion ? 0 : 0.16 }}
               className="fixed inset-0 z-10000 flex items-center justify-center bg-black/50 backdrop-blur-md p-4"
             >
-              <DialogPanel className="relative w-full max-w-sm rounded-3xl border border-black/10 dark:border-white/10 bg-surface dark:bg-surface-container-high p-7 shadow-2xl flex flex-col items-center text-center">
+              <DialogPanel className="relative w-full max-w-sm rounded-3xl border border-(--dialog-outline-color) bg-surface p-7 shadow-2xl flex flex-col items-center text-center">
                 <button
                   type="button"
                   onClick={cancelLogin}

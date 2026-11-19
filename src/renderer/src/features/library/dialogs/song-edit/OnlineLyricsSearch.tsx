@@ -203,10 +203,10 @@ export default function OnlineLyricsSearch({
     exit: (direction: number) => ({ opacity: 0, x: reducedMotion ? 0 : direction * -16 }),
   };
   const button =
-    'rounded-lg border border-(--dialog-outline-color) px-4 py-2 text-sm disabled:opacity-40';
+    'rounded-lg border border-(--dialog-outline-color) px-4 py-2 text-sm font-medium transition-colors disabled:opacity-40';
   return (
     <div
-      className="flex h-full min-h-0 flex-col bg-transparent p-6 text-neutral-900 dark:text-white"
+      className="flex h-full min-h-0 flex-col bg-transparent p-6 text-on-surface"
       aria-label="选择在线歌词"
     >
       <div className="mb-4 flex items-center gap-3">
@@ -260,7 +260,7 @@ export default function OnlineLyricsSearch({
                   onClick={() => void search(query, provider)}
                   disabled={searching || !query.trim()}
                   aria-busy={searching}
-                  className={`${button} inline-flex items-center gap-1.5 bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary transition-[background-color,box-shadow,transform] duration-150 enabled:hover:bg-primary/85 base-theme:dark:enabled:hover:bg-on-primary enabled:hover:shadow-md enabled:active:scale-[0.97] enabled:active:bg-primary/75 base-theme:dark:enabled:active:bg-primary-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transform-none`}
+                  className={`${button} inline-flex items-center gap-1.5 border-transparent bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary transition-[background-color,box-shadow,transform] duration-150 enabled:hover:bg-primary/85 base-theme:dark:enabled:hover:bg-primary-container/80 enabled:hover:shadow-md enabled:active:scale-[0.97] enabled:active:bg-primary/75 base-theme:dark:enabled:active:bg-primary-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transform-none`}
                 >
                   <IoSearch className={searching ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} />
                   {searching ? '搜索中…' : '搜索'}
@@ -379,7 +379,11 @@ export default function OnlineLyricsSearch({
         </motion.div>
       </AnimatePresence>
       <div className="mt-3 flex justify-end gap-2">
-        <button type="button" onClick={onClose} className={button}>
+        <button
+          type="button"
+          onClick={onClose}
+          className={`${button} text-on-surface-variant hover:bg-on-surface/5 hover:text-on-surface`}
+        >
           取消
         </button>
         {selected && (
@@ -389,7 +393,7 @@ export default function OnlineLyricsSearch({
             onClick={() => {
               if (preview) onApply(preview.text);
             }}
-            className={`${button} bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary`}
+            className={`${button} border-transparent bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary hover:bg-primary/90 base-theme:dark:hover:bg-primary-container/80`}
           >
             使用此歌词
           </button>

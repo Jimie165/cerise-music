@@ -1,8 +1,9 @@
 import { DialogBackdrop, DialogPanel } from '@/components/common/DialogSurface';
 import { Fragment, useState, useEffect, useCallback } from 'react';
 import { Dialog, Transition, TransitionChild, DialogTitle } from '@headlessui/react';
-import { IoAdd } from 'react-icons/io5';
+import { IoAdd, IoAddCircleOutline } from 'react-icons/io5';
 import { AddToPlaylistIcon } from '@/components/common/PlaylistActionIcons';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
@@ -12,8 +13,7 @@ import type { Playlist, SongMetadata } from '@/types';
 import PlaylistCoverCollage from '@/components/common/PlaylistCoverCollage';
 import CoverImage from '@/components/common/CoverImage';
 import { sortSongs } from '@/utils/songSort';
-import DuplicateSongConfirmDialog from '@/features/playlists/dialogs/DuplicateSongConfirmDialog';
-import CreatePlaylistDialog from '@/features/playlists/dialogs/CreatePlaylistDialog';
+import EditPlaylistDialog from '@/features/playlists/dialogs/EditPlaylistDialog';
 import { SettingsSegmented } from '@/features/settings/components/SettingsControls';
 import {
   resolveSongsWithLibraryIds,
@@ -136,9 +136,15 @@ export default function AddToPlaylistSheet() {
     setCreateDialogOpen(true);
   };
 
-  const handleCreateConfirm = async (name: string) => {
+  const handleCreateConfirm = async (name: string, description?: string, coverPath?: string) => {
     try {
       const newPl = await libraryService.createPlaylist(name);
+      if (description) {
+        await libraryService.updatePlaylistInfo(newPl.id, name, description);
+      }
+      if (coverPath) {
+        await libraryService.updatePlaylistCover(newPl.id, coverPath);
+      }
       // Auto add to new playlist
       await handleAddToPlaylist(newPl.id);
     } catch (error) {
@@ -295,7 +301,7 @@ export default function AddToPlaylistSheet() {
                   <div className="mb-4 flex items-center justify-between gap-3">
                     <DialogTitle
                       as="h3"
-                      className="text-lg font-medium leading-6 text-neutral-900 dark:text-neutral-100 flex items-center gap-2"
+                      className="text-lg font-medium leading-6 text-on-surface flex items-center gap-2"
                     >
                       <AddToPlaylistIcon className="text-lg" />
                       添加到播放列表
@@ -316,16 +322,16 @@ export default function AddToPlaylistSheet() {
                   <div className="mt-2 flex flex-col gap-2 max-h-[min(60vh,24rem)] overflow-y-auto">
                     <button
                       onClick={handleCreateNew}
-                      className="flex items-center gap-3 w-full p-3 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors text-left group"
+                      className="flex items-center gap-3 w-full p-3 rounded-xl hover:bg-on-surface/5 transition-colors text-left group"
                     >
-                      <div className="w-12 h-12 rounded-lg bg-neutral-200 dark:bg-neutral-700 flex items-center justify-center text-neutral-500 group-hover:text-primary transition-colors">
+                      <div className="w-12 h-12 rounded-lg bg-on-surface/8 flex items-center justify-center text-on-surface-variant group-hover:text-primary transition-colors">
                         <IoAdd className="text-2xl" />
                       </div>
                       <span className="font-medium text-primary">新建播放列表</span>
                     </button>
 
                     {loading ? (
-                      <div className="text-center py-4 text-neutral-500">加载中...</div>
+                      <div className="text-center py-4 text-on-surface-variant">加载中...</div>
                     ) : (
                       playlists.map((pl) => {
                         const songs = playlistSongs[pl.id] || [];
@@ -337,9 +343,9 @@ export default function AddToPlaylistSheet() {
                             onClick={() => {
                               void handleAddToPlaylist(pl.id).catch(console.error);
                             }}
-                            className="flex items-center gap-3 w-full p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors text-left"
+                            className="flex items-center gap-3 w-full p-2 rounded-xl hover:bg-on-surface/5 transition-colors text-left"
                           >
-                            <div className="w-12 h-12 rounded-lg bg-neutral-200 dark:bg-neutral-700 flex items-center justify-center overflow-hidden shrink-0">
+                            <div className="w-12 h-12 rounded-lg bg-on-surface/8 flex items-center justify-center overflow-hidden shrink-0">
                               {pl.cover_path ? (
                                 <CoverImage
                                   src={pl.cover_path}
@@ -354,10 +360,10 @@ export default function AddToPlaylistSheet() {
                               )}
                             </div>
                             <div className="flex flex-col">
-                              <span className="font-medium text-neutral-900 dark:text-neutral-100 truncate">
+                              <span className="font-medium text-on-surface truncate">
                                 {pl.name}
                               </span>
-                              <span className="text-xs text-neutral-500">
+                              <span className="text-xs text-on-surface-variant">
                                 {pl.song_count || 0} 首歌曲
                               </span>
                             </div>
@@ -372,18 +378,36 @@ export default function AddToPlaylistSheet() {
           </div>
         </Dialog>
       </Transition>
-      <DuplicateSongConfirmDialog
+      <ConfirmDialog
         isOpen={duplicateDialogState.isOpen}
         onClose={closeDuplicateDialog}
-        onAdd={() => {
+        type="info"
+        fullWidthActions
+        title="发现重复歌曲"
+        icon={
+          <div className="w-10 h-10 rounded-full bg-on-surface/8 flex items-center justify-center shrink-0">
+            <IoAddCircleOutline className="text-xl text-primary" />
+          </div>
+        }
+        description={
+          <>
+            <p>有一些重复项目正在添加到播放列表。你要添加这些重复项目，还是跳过？</p>
+            <p className="text-xs text-on-surface-variant/75 mt-2">
+              检测到 {duplicateDialogState.duplicates.length} 首重复歌曲。
+            </p>
+          </>
+        }
+        cancelText="添加"
+        confirmText="跳过"
+        onCancel={() => {
           void confirmAddDuplicates(true).catch(console.error);
         }}
-        onSkip={() => {
+        onConfirm={() => {
           void confirmAddDuplicates(false).catch(console.error);
         }}
-        duplicateCount={duplicateDialogState.duplicates.length}
       />
-      <CreatePlaylistDialog
+      <EditPlaylistDialog
+        mode="create"
         isOpen={isCreateDialogOpen}
         onClose={() => setCreateDialogOpen(false)}
         onConfirm={handleCreateConfirm}

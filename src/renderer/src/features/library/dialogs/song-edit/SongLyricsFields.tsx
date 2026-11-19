@@ -128,12 +128,12 @@ export default function SongLyricsFields({
               customLyricsEnabled: true,
             });
           }}
-          className={`lyrics-editor-scrollbar h-full min-h-0 w-full resize-none bg-transparent px-4 py-4 font-mono text-sm leading-6 text-neutral-900 outline-none dark:text-white ${showEmptyState ? 'text-transparent caret-transparent' : ''}`}
+          className={`lyrics-editor-scrollbar h-full min-h-0 w-full resize-none bg-transparent px-4 py-4 font-mono text-sm leading-6 text-on-surface outline-none ${showEmptyState ? 'text-transparent caret-transparent' : ''}`}
         />
         {showEmptyState && (
           <div
             aria-live="polite"
-            className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center text-neutral-900 dark:text-neutral-100"
+            className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center text-on-surface"
           >
             {searching ? (
               <>
@@ -162,7 +162,7 @@ export default function SongLyricsFields({
             ) : (
               <>
                 <div className="text-[18px]">无可用歌词</div>
-                <div className="mt-1 text-[16px] text-neutral-600 dark:text-neutral-400">
+                <div className="mt-1 text-[16px] text-on-surface-variant">
                   此歌曲没有任何可用的歌词。
                 </div>
               </>
@@ -179,11 +179,11 @@ export default function SongLyricsFields({
           className="flex items-center gap-3"
         >
           <span
-            className={`grid h-5 w-5 place-items-center rounded-[5px] border-2 transition-colors ${customEnabled ? 'border-primary bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary' : 'border-neutral-400 text-transparent dark:border-neutral-500'}`}
+            className={`grid h-5 w-5 place-items-center rounded-[5px] border-2 transition-colors ${customEnabled ? 'border-primary bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary' : 'border-on-surface-variant/60 text-transparent'}`}
           >
             <IoCheckmark className="text-base" />
           </span>
-          <span className="text-[15px] text-neutral-900 dark:text-neutral-100">自定义歌词</span>
+          <span className="text-[15px] text-on-surface">自定义歌词</span>
         </button>
 
         <div className="flex items-center gap-2">

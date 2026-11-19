@@ -290,7 +290,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
         </CustomTooltip>
         <span
           aria-live="polite"
-          className="min-w-23 text-center text-[13px] font-medium tabular-nums text-neutral-600 dark:text-neutral-300"
+          className="min-w-23 text-center text-[13px] font-medium tabular-nums text-on-surface-variant"
         >
           {formatLyricsOffset(resolvedValues.lyricsOffsetMs)}
         </span>
@@ -317,7 +317,6 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
 
   return (
     <MetadataEditDialogShell
-      cancelFirst
       isOpen={isOpen}
       saving={saving || loadingLyrics || changingQuality}
       onClose={searchOpen ? () => setSearchOpen(false) : onClose}
@@ -336,13 +335,13 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
       }
       header={
         <>
-          <div className="truncate text-[18px] leading-6 text-neutral-950 dark:text-neutral-50">
+          <div className="truncate text-[18px] leading-6 text-on-surface">
             {resolvedValues.title || song.title}
           </div>
-          <div className="truncate text-[15px] leading-6 text-neutral-500 dark:text-neutral-400">
+          <div className="truncate text-[15px] leading-6 text-on-surface-variant">
             {resolvedValues.artist || '未知艺人'}
           </div>
-          <div className="truncate text-[15px] leading-6 text-neutral-500 dark:text-neutral-400">
+          <div className="truncate text-[15px] leading-6 text-on-surface-variant">
             {resolvedValues.album || '未知专辑'}
           </div>
         </>

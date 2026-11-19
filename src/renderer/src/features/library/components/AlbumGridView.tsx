@@ -115,7 +115,6 @@ export default function AlbumGridView({
       onDeleteAlbum(albumToDelete);
     }
     setConfirmOpen(false);
-    setAlbumToDelete(null);
   };
 
   const getAlbumId = (album: AlbumData): string => getMusicItemId(album);
