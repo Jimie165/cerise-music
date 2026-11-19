@@ -12,6 +12,7 @@ export type ViewType =
   | 'online_playlist_detail'
   | 'online_search_detail'
   | 'online_releases'
+  | 'online_followed_artists'
   | 'recent_history';
 
 export interface PlaylistDetailState {

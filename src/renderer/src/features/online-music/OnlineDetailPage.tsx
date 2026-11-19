@@ -11,6 +11,7 @@ import AlbumDetailHeader from '@/features/library/components/AlbumDetailHeader';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
 import { sortAlbumSongs } from '@/utils/songSort';
+import { artistRecentItem } from '@/utils/recentCollections';
 import type {
   OnlineAlbum,
   OnlineAlbumDetail,
@@ -78,7 +79,7 @@ export default function OnlineDetailPage({
     null,
   );
   const [bioOpen, setBioOpen] = useState(false);
-  const { playSong, shufflePlay } = usePlaybackActions();
+  const { playSong, playList, shufflePlay } = usePlaybackActions();
   const metadata = useMemo(
     () =>
       album
@@ -225,18 +226,23 @@ export default function OnlineDetailPage({
     name: album?.album.name ?? artist?.name ?? target.name,
     id: `${target.provider}/${target.id}`,
   };
-  const play = (index = 0, shuffle = false) => {
+  const playTrack = (index: number) => {
     if (!metadata[index]) return;
-    const task = shuffle
-      ? shufflePlay({ songs: metadata, context })
-      : playSong({
-          song: metadata[index],
-          index,
-          playlist: metadata,
-          options: { restartIfCurrent: true },
-          context,
-        });
-    void task.catch((error) => toast.error(message(error)));
+    void playSong({
+      song: metadata[index],
+      index,
+      playlist: metadata,
+      options: { restartIfCurrent: true },
+      context,
+    }).catch((error) => toast.error(message(error)));
+  };
+  const playAll = (shuffle = false) => {
+    const recentItem = artist && artistRecentItem(artist.name, metadata, artist.cover, target);
+    void (shuffle ? shufflePlay : playList)({
+      songs: metadata,
+      context,
+      options: { recentItem: recentItem ?? undefined },
+    }).catch((error) => toast.error(message(error)));
   };
   const openAlbum = (item: OnlineAlbum) =>
     openOnlineDetail('album', { provider: target.provider, id: item.id, name: item.name });
@@ -328,7 +334,7 @@ export default function OnlineDetailPage({
                         type="button"
                         className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
                         disabled={!metadata.length}
-                        onClick={() => play()}
+                        onClick={() => playAll()}
                       >
                         <IoPlay className="text-[18px]" />
                         播放
@@ -337,7 +343,7 @@ export default function OnlineDetailPage({
                         type="button"
                         className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-4 whitespace-nowrap rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
                         disabled={!metadata.length}
-                        onClick={() => play(0, true)}
+                        onClick={() => playAll(true)}
                       >
                         <IoShuffle className="text-[16px]" />
                         随机播放
@@ -456,7 +462,7 @@ export default function OnlineDetailPage({
                       aria-label={`播放 ${artist.name}`}
                       className="online-artist-play"
                       disabled={!metadata.length}
-                      onClick={() => play()}
+                      onClick={() => playAll()}
                     >
                       <IoPlay />
                     </button>
@@ -499,7 +505,7 @@ export default function OnlineDetailPage({
                           <SectionChevron />
                         </button>
                       </h2>
-                      <SongShelf songs={topSongs} onPlay={play} />
+                      <SongShelf songs={topSongs} onPlay={playTrack} />
                     </section>
                   )}
                 </div>

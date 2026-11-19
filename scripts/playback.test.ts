@@ -36,8 +36,16 @@ interface Player {
   currentTime: number;
   repeatMode: 'off' | 'all' | 'one';
 }
+interface RecentItem {
+  id: string;
+  type: string;
+  title: string;
+  cover_path?: string | null;
+  songs?: Song[];
+}
 interface Library {
   playlist: Song[];
+  recentHistory: RecentItem[];
   currentSongIndex: number;
   queueContext: { type: string; name: string; id?: string; radio?: { sessionId: string } } | null;
 }
@@ -46,6 +54,14 @@ interface Actions {
     songs: Song[];
     startIndex?: number;
     context?: NonNullable<Library['queueContext']>;
+    options?: { recentItem?: RecentItem };
+  }) => Promise<void>;
+  playSong: (params: { song: Song; index: number; playlist: Song[] }) => Promise<void>;
+  shufflePlay: (params: {
+    songs: Song[];
+    context?: NonNullable<Library['queueContext']>;
+    recordSelectedSong?: boolean;
+    options?: { recentItem?: RecentItem };
   }) => Promise<void>;
   playNext: () => Promise<void>;
   togglePlayback: () => Promise<void>;
@@ -145,6 +161,12 @@ const { usePlayerStore } = (await load('store/usePlayerStore.ts')) as {
 const { useLibraryStore } = (await load('store/useLibraryStore.ts')) as {
   useLibraryStore: Store<Library>;
 };
+const { resolveSongsFromItems } = (await load('utils/musicItemUtils.ts')) as {
+  resolveSongsFromItems: (items: RecentItem[]) => Promise<Song[]>;
+};
+const { artistRecentItem } = (await load('utils/recentCollections.ts')) as {
+  artistRecentItem: (name: string, songs: Song[], cover: string) => RecentItem;
+};
 hooks.deregister();
 
 const song = (name: string): Song => ({
@@ -175,6 +197,70 @@ async function start(songs: Song[], startIndex = 0): Promise<void> {
   await actions.playList({ songs, startIndex });
   calls.length = 0;
 }
+
+await test('a song click records one song even when it queues a full list', async () => {
+  usePlayerStore.setState({ metadata: null });
+  useLibraryStore.setState({ recentHistory: [] });
+  await actions.playSong({ song: b, index: 1, playlist: [a, b, c] });
+
+  assert.deepEqual(useLibraryStore.getState().playlist, [a, b, c]);
+  assert.deepEqual(
+    useLibraryStore.getState().recentHistory.map((item) => [item.type, item.id]),
+    [['file', b.path]],
+  );
+});
+
+await test('play and shuffle record the same replayable list in its original order', async () => {
+  usePlayerStore.setState({ metadata: null });
+  useLibraryStore.setState({ recentHistory: [] });
+  const context = { type: 'artist_detail', name: 'Artist' };
+  await actions.playList({ songs: [a, b, c], context });
+  assert.equal(useLibraryStore.getState().recentHistory[0]?.type, 'playlist');
+  await actions.shufflePlay({ songs: [a, b, c], context });
+
+  const recent = useLibraryStore.getState().recentHistory;
+  assert.equal(recent.length, 1);
+  assert.equal(recent[0]?.title, context.name);
+  const persisted = storage.get('library-store');
+  assert.ok(persisted);
+  const saved = JSON.parse(persisted) as { state: { recentHistory: RecentItem[] } };
+  assert.deepEqual(await resolveSongsFromItems(saved.state.recentHistory), [a, b, c]);
+
+  await actions.playList({ songs: [a], context });
+  assert.deepEqual(useLibraryStore.getState().recentHistory[0]?.songs, [a]);
+  assert.equal(useLibraryStore.getState().recentHistory[0]?.type, 'playlist');
+});
+
+await test('playing and shuffling one artist keep one replayable artist card', async () => {
+  usePlayerStore.setState({ metadata: null });
+  useLibraryStore.setState({ recentHistory: [] });
+  const songs = [a, b, c];
+  const recentItem = artistRecentItem('Artist', songs, 'portrait.png');
+  await actions.playList({ songs, options: { recentItem } });
+  await actions.shufflePlay({ songs, options: { recentItem } });
+
+  const recent = useLibraryStore.getState().recentHistory;
+  assert.deepEqual(
+    recent.map((item) => [item.type, item.title, item.cover_path]),
+    [['artist', 'Artist', 'portrait.png']],
+  );
+  assert.deepEqual(await resolveSongsFromItems(recent), songs);
+});
+
+await test('the library toolbar shuffle records the selected track', async () => {
+  usePlayerStore.setState({ metadata: null });
+  useLibraryStore.setState({ recentHistory: [] });
+  await actions.shufflePlay({
+    songs: [a, b, c],
+    context: { type: 'library', name: '音乐库', id: 'library' },
+    recordSelectedSong: true,
+  });
+  const recent = useLibraryStore.getState().recentHistory;
+  assert.deepEqual(
+    recent.map((item) => [item.type, item.id]),
+    [['file', player().metadata?.path]],
+  );
+});
 
 await test('playing a list loads the chosen song and leaves it playing', async () => {
   await start([a, b, c], 1);

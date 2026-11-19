@@ -9,6 +9,7 @@ import { audioService } from '@/services/audioService';
 import type { RecentItem, SongMetadata } from '@/types';
 import { onlineTrackItem } from '@/features/online-music/onlineMusicService';
 import type { QueueContext } from '@/utils/historyContext';
+import { playlistSnapshotItem } from '@/utils/recentCollections';
 import { waitForRadioRefill } from '@/features/online-music/radioPlaybackRuntime';
 import type { PlaybackTrigger } from '@shared/local-api';
 import {
@@ -27,7 +28,6 @@ export interface PlayOptions {
   addToRecent?: boolean;
   disableShuffle?: boolean;
   recentItem?: RecentItem;
-  buildRecentItem?: (song: SongMetadata) => RecentItem;
 }
 
 interface PlaySongParams {
@@ -50,6 +50,7 @@ interface ShufflePlayParams {
   songs: SongMetadata[];
   options?: PlayOptions;
   context?: QueueContext;
+  recordSelectedSong?: boolean;
 }
 
 interface PlayQueueParams {
@@ -59,6 +60,22 @@ interface PlayQueueParams {
 }
 
 type PlayerState = ReturnType<typeof usePlayerStore.getState>;
+
+function recentSong(song: SongMetadata, path: string): RecentItem {
+  if (song.online) return onlineTrackItem(song.online);
+  return {
+    id: path,
+    path,
+    type: 'file',
+    title: song.title,
+    description: song.artist,
+    artist: song.artist,
+    album: song.album,
+    cover_path: song.cover_path,
+    isLibraryItem: song.id !== undefined,
+    lastPlayed: Date.now(),
+  };
+}
 
 const isSameSong = (a: SongMetadata | null, b: SongMetadata) => {
   if (!a) return false;
@@ -205,23 +222,16 @@ async function playSongInternal(
 
     usePlayerStore.getState().setPlaybackSnapshot(snapshot, song);
 
-    // If just playing a song without playlist change, maybe we don't update context?
-    // Usually we do update playlist if context changes.
-
     if (options?.addToRecent !== false) {
-      const recentItem =
-        options?.recentItem ??
-        options?.buildRecentItem?.(song) ??
-        (song.online ? onlineTrackItem(song.online) : undefined);
+      const recentItem = options?.recentItem;
       // A song entry for an online track must carry the track itself to be replayable.
-      if (recentItem)
-        useLibraryStore
-          .getState()
-          .addToRecent(
-            song.online && recentItem.type === 'file'
-              ? { ...onlineTrackItem(song.online), lastPlayed: recentItem.lastPlayed }
-              : recentItem,
-          );
+      useLibraryStore
+        .getState()
+        .addToRecent(
+          song.online && recentItem?.type === 'file'
+            ? { ...onlineTrackItem(song.online), lastPlayed: recentItem.lastPlayed }
+            : (recentItem ?? recentSong(song, song.path)),
+        );
     }
   } catch (error) {
     if (
@@ -240,7 +250,7 @@ async function playSong(params: PlaySongParams) {
   }, !isSameSong(usePlayerStore.getState().metadata, params.song));
 }
 
-async function shufflePlay({ songs, options, context }: ShufflePlayParams) {
+async function shufflePlay({ songs, options, context, recordSelectedSong }: ShufflePlayParams) {
   if (songs.length === 0) return;
   const randomIndex = Math.floor(Math.random() * songs.length);
   const song = songs[randomIndex];
@@ -257,15 +267,17 @@ async function shufflePlay({ songs, options, context }: ShufflePlayParams) {
   library.toggleShuffleList(true);
   player.setShuffleState(true);
 
-  const recentItem = options?.recentItem ?? options?.buildRecentItem?.(song);
-
   await playSong({
     song,
     index: 0,
     options: {
       ...options,
       restartIfCurrent: true,
-      recentItem,
+      recentItem:
+        options?.recentItem ??
+        (recordSelectedSong || options?.addToRecent === false
+          ? undefined
+          : playlistSnapshotItem(songs, context)),
     },
     context,
   });
@@ -294,8 +306,13 @@ async function playList({
     index: startIndex,
     playlist: songs,
     options: {
+      restartIfCurrent: true,
       ...options,
-      disableShuffle: !shuffle,
+      disableShuffle: true,
+      recentItem:
+        options?.addToRecent === false
+          ? undefined
+          : (options?.recentItem ?? playlistSnapshotItem(songs, context)),
     },
     context,
   });

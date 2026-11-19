@@ -22,6 +22,7 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { sortAlbumSongs } from '@/utils/songSort';
 import type { SongMetadata } from '@/types';
+import { albumRecentItem } from '@/utils/musicItemUtils';
 import type { QueueContext } from '@/utils/historyContext';
 
 type Action = 'play' | 'shuffle' | 'queue' | 'add';
@@ -32,7 +33,7 @@ export default function RecentSearches() {
   const items = useSearchHistory((state) => state.items);
   const enabled = useOnlineMusicSettings((state) => state.enabled);
   const visible = items.filter((item) => enabled || searchHistorySource(item) === 'local');
-  const { playList, shufflePlay } = usePlaybackActions();
+  const { playSong, playList, shufflePlay } = usePlaybackActions();
   const request = useRef(0);
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -89,10 +90,24 @@ export default function RecentSearches() {
         toast.success('已加入播放队列');
       } else if (action === 'add') {
         useAddToPlaylistStore.getState().open(songs);
-      } else if (action === 'shuffle') {
-        await shufflePlay({ songs, context });
+      } else if (item.kind === 'song') {
+        await playSong({
+          song: songs[0],
+          index: 0,
+          playlist: songs,
+          options: { restartIfCurrent: true, disableShuffle: true },
+          context,
+        });
       } else {
-        await playList({ songs, context, options: { restartIfCurrent: true } });
+        const recentItem =
+          item.kind === 'album' && item.source === 'local'
+            ? albumRecentItem(item.name, item.artist, songs, item.cover)
+            : undefined;
+        await (action === 'shuffle' ? shufflePlay : playList)({
+          songs,
+          context,
+          options: { recentItem },
+        });
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));

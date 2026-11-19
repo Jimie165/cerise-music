@@ -40,6 +40,7 @@ interface CoverImageProps {
   thumbnail?: CoverThumbnailSize | false;
   fallbackToSongCover?: boolean;
   fallback?: 'media' | 'artist';
+  onImageLoad?: (image: HTMLImageElement) => void;
 }
 
 export default function CoverImage({
@@ -50,6 +51,7 @@ export default function CoverImage({
   thumbnail = 512,
   fallbackToSongCover = true,
   fallback = 'media',
+  onImageLoad,
 }: CoverImageProps) {
   const [imageSrc, setImageSrc] = useState<string | null>(null);
   const [fallbackSrc, setFallbackSrc] = useState<string | null>(null);
@@ -132,6 +134,9 @@ export default function CoverImage({
     return (
       <img
         ref={coverRef}
+        crossOrigin={
+          onImageLoad && imageSrc.startsWith('cerise-resource:') ? 'anonymous' : undefined
+        }
         src={imageSrc}
         className={clsx('w-full h-full object-cover', className)}
         alt={song?.title || 'Cover'}
@@ -141,6 +146,8 @@ export default function CoverImage({
         data-cover-loaded={loadedSrc === imageSrc ? '' : undefined}
         onLoad={(event) => {
           setLoadedSrc(imageSrc);
+          if (imageIdentity?.path === originalPath && imageIdentity?.version === libraryVersion)
+            onImageLoad?.(event.currentTarget);
           if (artworkBackgroundEnabled && imageIdentity) {
             artworkCache?.prime(imageIdentity.path, imageIdentity.version, event.currentTarget);
           }

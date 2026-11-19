@@ -34,6 +34,25 @@ export function getAlbumMusicItemId(name: string, artist?: string): string {
     : `album:${albumName}`;
 }
 
+export function albumRecentItem(
+  name: string,
+  artist: string,
+  songs: SongMetadata[],
+  coverPath?: string | null,
+): RecentItem {
+  return {
+    id: getAlbumMusicItemId(name, artist),
+    type: 'album',
+    title: name,
+    artist,
+    description: `${songs.length} 首歌曲`,
+    cover_path: coverPath ?? songs[0]?.cover_path,
+    path: songs[0]?.path ?? '',
+    lastPlayed: Date.now(),
+    isLibraryItem: true,
+  };
+}
+
 export function getMusicItemId(rawItem: unknown): string {
   const item = asFlexibleMusicItem(rawItem);
   if (!item) return '';
@@ -102,6 +121,10 @@ export async function resolveSongsFromItems(items: unknown[]): Promise<SongMetad
 
     try {
       if (type === 'playlist') {
+        if (Array.isArray(item.songs)) {
+          songs.push(...(item.songs as SongMetadata[]));
+          continue;
+        }
         const idStr = asString(item.id);
         if (idStr.startsWith('online-playlist://')) {
           const url = new URL(idStr);

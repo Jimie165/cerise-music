@@ -125,12 +125,22 @@ const safeStorage = createJSONStorage(() => ({
             'recentHistory' in parsed.state &&
             Array.isArray(parsed.state.recentHistory)
           ) {
-            parsed.state.recentHistory = parsed.state.recentHistory
-              .map((item: unknown) => {
-                if (item && typeof item === 'object') return { ...item, cover: null };
-                return item;
-              })
-              .slice(0, 20);
+            const recent = parsed.state.recentHistory.slice(0, 20);
+            // A saved queue can be larger than several older entries combined.
+            for (let count = recent.length; count > 0; count = Math.floor(count / 2)) {
+              parsed.state.recentHistory = recent.slice(0, count);
+              try {
+                localStorage.setItem(name, JSON.stringify(parsed));
+                return;
+              } catch (retryError) {
+                if (
+                  !(retryError instanceof DOMException) ||
+                  retryError.name !== 'QuotaExceededError'
+                )
+                  throw retryError;
+              }
+            }
+            parsed.state.recentHistory = [];
           }
           localStorage.setItem(name, JSON.stringify(parsed));
         } catch (innerError) {
@@ -201,11 +211,14 @@ export const useLibraryStore = create<LibraryState>()(
           const { recentHistory } = get();
           if (recentHistory.length === 0) return;
 
-          const hasPlaylistItems = recentHistory.some((item) => item.type === 'playlist');
+          const hasLocalPlaylists = recentHistory.some(
+            (item) =>
+              item.type === 'playlist' && !item.songs && !item.id.startsWith('online-playlist://'),
+          );
 
           const [allSongs, playlists] = await Promise.all([
             libraryService.getLibrarySongs().catch(() => [] as SongMetadata[]),
-            hasPlaylistItems ? libraryService.getPlaylists().catch(() => []) : Promise.resolve([]),
+            hasLocalPlaylists ? libraryService.getPlaylists().catch(() => []) : Promise.resolve([]),
           ]);
 
           const songMap = new Map<string, SongMetadata>();
@@ -239,7 +252,11 @@ export const useLibraryStore = create<LibraryState>()(
               if (item.type === 'file' && item.path.startsWith('online://') && !item.online)
                 return false;
               if (item.type === 'playlist') {
-                if (item.id === 'playlist:favorites' || item.id.startsWith('online-playlist://')) {
+                if (
+                  item.songs ||
+                  item.id === 'playlist:favorites' ||
+                  item.id.startsWith('online-playlist://')
+                ) {
                   return true;
                 }
                 const rawId = item.id.replace('playlist:', '');
@@ -255,7 +272,15 @@ export const useLibraryStore = create<LibraryState>()(
               return true;
             });
 
-          set({ recentHistory: newRecent });
+          const refreshed = new Map(newRecent.map((item) => [item.id, item]));
+          set((state) => ({
+            recentHistory: state.recentHistory.flatMap((item) => {
+              // Keep entries added or replayed while the library data was loading.
+              if (!recentHistory.includes(item)) return [item];
+              const updated = refreshed.get(item.id);
+              return updated ? [updated] : [];
+            }),
+          }));
         } catch (e) {
           console.error('Failed to refresh recent history', e);
         }
@@ -263,7 +288,6 @@ export const useLibraryStore = create<LibraryState>()(
 
       addToRecent: (item) =>
         set((state) => {
-          if (item.type === 'artist') return state;
           const safeItem = sanitizeRecentItem(item);
           const filtered = state.recentHistory.filter((i) => {
             if (i.id === safeItem.id) return false;

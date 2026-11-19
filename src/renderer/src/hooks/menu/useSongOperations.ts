@@ -94,7 +94,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
   const triggerPlaylistUpdate = useLibraryStore((state) => state.triggerPlaylistUpdate);
   const removeFromRecent = useLibraryStore((state) => state.removeFromRecent);
   const toggleFavorite = useLibraryStore((state) => state.toggleFavorite);
-  const { playList, shufflePlay } = usePlaybackActions();
+  const { playSong, playList, shufflePlay } = usePlaybackActions();
   const setShuffleState = usePlayerStore((s) => s.setShuffleState);
   const isShuffling = usePlayerStore((s) => s.isShuffling);
   const { open: openAddToPlaylist } = useAddToPlaylistStore();
@@ -114,6 +114,11 @@ export function useSongOperations(options: UseSongOperationsOptions) {
   const count = items.length;
   const isSingle = count === 1;
   const firstItem = items[0];
+  const firstType = getMusicItemType(firstItem);
+  const recentCollection =
+    isSingle && firstItem && 'lastPlayed' in firstItem && firstItem.type !== 'file'
+      ? firstItem
+      : undefined;
 
   const isAllDisliked = useLibraryStore((state) => {
     // Library songs (including recent-playback entries) and online tracks can be marked; a loose
@@ -139,13 +144,33 @@ export function useSongOperations(options: UseSongOperationsOptions) {
 
     if (isShuffling) setShuffleState(false);
 
+    if (isSingle && (firstType === 'file' || firstType === 'song')) {
+      await playSong({
+        song: songs[0],
+        index: 0,
+        playlist: songs,
+        options: { restartIfCurrent: true, disableShuffle: true },
+        context: playlistSource(),
+      });
+      return;
+    }
     await playList({
       songs,
-      startIndex: 0,
-      options: { restartIfCurrent: true },
+      options: { recentItem: recentCollection && { ...recentCollection, lastPlayed: Date.now() } },
       context: playlistSource(),
     });
-  }, [items, onPlay, playList, isShuffling, setShuffleState, playlistSource]);
+  }, [
+    items,
+    onPlay,
+    playSong,
+    playList,
+    isShuffling,
+    setShuffleState,
+    playlistSource,
+    isSingle,
+    firstType,
+    recentCollection,
+  ]);
 
   const handleShufflePlay = useCallback(async () => {
     if (onShuffle) {
@@ -157,10 +182,10 @@ export function useSongOperations(options: UseSongOperationsOptions) {
 
     await shufflePlay({
       songs,
-      options: { restartIfCurrent: true },
+      options: { recentItem: recentCollection && { ...recentCollection, lastPlayed: Date.now() } },
       context: playlistSource(),
     });
-  }, [items, onShuffle, shufflePlay, playlistSource]);
+  }, [items, onShuffle, shufflePlay, playlistSource, recentCollection]);
 
   const handleAddToQueue = useCallback(async () => {
     if (onAddToQueue) {

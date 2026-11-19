@@ -10,6 +10,7 @@ import type { RecentItem, SongMetadata } from '@/types';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
 import CoverImage from '@/components/common/CoverImage';
+import ArtistPortrait from '@/components/common/ArtistPortrait';
 import PlaylistCoverCollage from '@/components/common/PlaylistCoverCollage';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import CustomTooltip from '@/components/common/CustomTooltip';
@@ -86,6 +87,8 @@ export default function RecentCard({
       >
         {item.type === 'folder' ? (
           <IoFolder className="text-5xl text-primary/75" />
+        ) : item.type === 'artist' ? (
+          <ArtistPortrait src={item.cover_path} />
         ) : item.type === 'playlist' ? (
           item.id === 'playlist:favorites' ? (
             <img
@@ -176,15 +179,17 @@ export default function RecentCard({
             {item.title}
           </span>
         </CustomTooltip>
-        <CustomTooltip
-          text={description}
-          onlyWhenOverflow
-          className="inline-block w-fit max-w-full min-w-0 align-top"
-        >
-          <span className="mt-[1px] block truncate text-[13px] leading-[1.35] text-on-surface-variant">
-            {description}
-          </span>
-        </CustomTooltip>
+        {description && (
+          <CustomTooltip
+            text={description}
+            onlyWhenOverflow
+            className="inline-block w-fit max-w-full min-w-0 align-top"
+          >
+            <span className="mt-[1px] block truncate text-[13px] leading-[1.35] text-on-surface-variant">
+              {description}
+            </span>
+          </CustomTooltip>
+        )}
       </div>
     </div>
   );

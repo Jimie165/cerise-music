@@ -1,4 +1,5 @@
 import CoverImage from '@/components/common/CoverImage';
+import ArtistPortrait from '@/components/common/ArtistPortrait';
 import SharedCover from '@/components/common/SharedCover';
 import { openOnlineDetail } from '@/features/online-music/onlineNavigation';
 import type { MusicProvider, OnlineArtist } from '@/features/online-music/types';
@@ -8,30 +9,55 @@ interface OnlineArtistCardProps {
   artist: OnlineArtist;
   provider: MusicProvider;
   onInteract?: () => void;
+  framed?: boolean;
 }
 
-export function ArtistArtwork({ artist, onOpen }: { artist: OnlineArtist; onOpen: () => void }) {
+export function ArtistArtwork({
+  artist,
+  onOpen,
+  framed = false,
+}: {
+  artist: OnlineArtist;
+  onOpen: () => void;
+  framed?: boolean;
+}) {
   return (
-    <SharedCover data-shelf-cover className="search-portrait">
-      <CoverImage src={artist.cover} fallback="artist" className="absolute inset-0 size-full" />
+    <SharedCover
+      data-shelf-cover
+      className={
+        framed
+          ? 'aspect-square w-full overflow-hidden rounded-lg bg-surface-container apple-lockup-shadow'
+          : 'search-portrait'
+      }
+    >
+      {framed ? (
+        <ArtistPortrait src={artist.cover} />
+      ) : (
+        <CoverImage src={artist.cover} fallback="artist" className="absolute inset-0 size-full" />
+      )}
       <button
         type="button"
         aria-label={`前往艺人 ${artist.name}`}
         onClick={onOpen}
-        className="absolute inset-0 rounded-full"
+        className={framed ? 'absolute inset-0 rounded-lg' : 'absolute inset-0 rounded-full'}
       />
     </SharedCover>
   );
 }
 
-export default function OnlineArtistCard({ artist, provider, onInteract }: OnlineArtistCardProps) {
+export default function OnlineArtistCard({
+  artist,
+  provider,
+  onInteract,
+  framed,
+}: OnlineArtistCardProps) {
   const open = () => {
     onInteract?.();
     openOnlineDetail('artist', { provider, id: artist.id, name: artist.name });
   };
   return (
     <article data-history-target={`${provider}:artist:${artist.id}`} className="search-artist">
-      <ArtistArtwork artist={artist} onOpen={open} />
+      <ArtistArtwork artist={artist} onOpen={open} framed={framed} />
       <button type="button" className="search-artist-name" onClick={open}>
         {artist.name}
       </button>

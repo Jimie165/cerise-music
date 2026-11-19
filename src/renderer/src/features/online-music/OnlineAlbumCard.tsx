@@ -30,7 +30,7 @@ export function OnlineAlbumCover({
   onInteract?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const { playSong, shufflePlay } = usePlaybackActions();
+  const { playList, shufflePlay } = usePlaybackActions();
   const open = () => {
     onInteract?.();
     openOnlineDetail('album', { provider, id: album.id, name: album.name });
@@ -54,13 +54,7 @@ export function OnlineAlbumCover({
       } else if (action === 'shuffle') {
         await shufflePlay({ songs, context });
       } else {
-        await playSong({
-          song: songs[0],
-          index: 0,
-          playlist: songs,
-          options: { restartIfCurrent: true },
-          context,
-        });
+        await playList({ songs, context });
       }
     } catch (error) {
       toast.error(

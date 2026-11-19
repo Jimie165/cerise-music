@@ -55,6 +55,6 @@ export async function startRadioPlayback(
   await playbackActions.playList({
     songs: tracks.map(onlineTrackMetadata),
     context,
-    options: { restartIfCurrent: true },
+    options: { restartIfCurrent: true, addToRecent: false },
   });
 }

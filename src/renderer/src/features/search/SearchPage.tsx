@@ -23,24 +23,14 @@ import RecentSearches from '@/features/search/RecentSearches';
 import { rememberSearchSong, useSearchHistory } from '@/features/search/useSearchHistory';
 import { historyService, type SearchInteraction } from '@/services/historyService';
 import type { QueueContext } from '@/utils/historyContext';
+import { albumRecentItem } from '@/utils/musicItemUtils';
+import { artistRecentItem } from '@/utils/recentCollections';
 import '@/features/search/SearchResults.css';
 
 type TopSearchItem =
   | { kind: 'artist'; artist: ArtistData }
   | { kind: 'album'; album: AlbumData }
   | { kind: 'song'; song: SongMetadata; index: number };
-
-const buildRecentForSong = (s: SongMetadata) => ({
-  id: s.path || '',
-  type: 'file' as const,
-  title: s.title,
-  description: s.artist,
-  cover: null,
-  cover_path: s.cover_path || null,
-  path: s.path || '',
-  lastPlayed: Date.now(),
-  artist: s.artist,
-});
 
 export default function SearchPage() {
   const query = useNavigationStore((state) => state.searchQuery);
@@ -61,7 +51,7 @@ export default function SearchPage() {
   const loading = Boolean(query.trim()) && completedQuery !== query;
   const [error, setError] = useState<string | null>(null);
 
-  const { playSong } = usePlaybackActions();
+  const { playSong, playList } = usePlaybackActions();
   const { push } = useNavigationStore();
 
   useEffect(() => {
@@ -207,10 +197,7 @@ export default function SearchPage() {
       song,
       index,
       playlist: matchingSongs,
-      options: {
-        ...options,
-        buildRecentItem: buildRecentForSong,
-      },
+      options,
       context: await searchContext('play', `song:${song.id ?? song.path}`, index),
     });
   };
@@ -222,11 +209,17 @@ export default function SearchPage() {
         ? matchingArtists.find((item) => item.name === name)
         : matchingAlbums.find((item) => item.name === name && item.artist === songs[0].artist);
     if (entity) rememberGroup(kind, entity);
-    await playSong({
-      song: songs[0],
-      index: 0,
-      playlist: songs,
-      context: await searchContext('play', `${kind}:${name}`, null),
+    await playList({
+      songs,
+      options: {
+        recentItem:
+          kind === 'artist'
+            ? artistRecentItem(name, songs, entity?.cover)
+            : entity && 'artist' in entity
+              ? albumRecentItem(name, entity.artist, songs, entity.cover_path)
+              : undefined,
+      },
+      context: { ...(await searchContext('play', `${kind}:${name}`, null)), name },
     });
   };
 

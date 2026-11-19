@@ -138,6 +138,8 @@ export interface RecentItem {
   isLibraryItem?: boolean;
   /** Online songs keep their track so they can be replayed; `online://` paths have no file. */
   online?: OnlineTrack;
+  /** An ad hoc playlist keeps its original track order for replay. */
+  songs?: SongMetadata[];
 }
 
 export type RepeatMode = 'off' | 'all' | 'one';

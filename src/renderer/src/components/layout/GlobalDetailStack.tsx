@@ -8,17 +8,18 @@ import AlbumDetailView from '@/features/library/components/AlbumDetailView';
 import ArtistDetailView from '@/features/library/components/ArtistDetailView';
 import OnlineDetailPage from '@/features/online-music/OnlineDetailPage';
 import OnlineReleasesPage from '@/features/online-music/OnlineReleasesPage';
+import OnlineFollowedArtistsPage from '@/features/online-music/OnlineFollowedArtistsPage';
 import OnlineSearchResults from '@/features/online-music/OnlineSearchResults';
 import OnlinePlaylistDetail from '@/features/online-music/OnlinePlaylistDetail';
 import {
   isOnlineDetailTarget,
-  isOnlineReleasesTarget,
+  isOnlineRecommendationTarget,
+  isOnlineFollowedArtistsTarget,
   type OnlineArtistCollectionTarget,
 } from '@/features/online-music/onlineNavigation';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import type { ArtistData } from '@/features/library/utils/grouping';
 import type { SongMetadata } from '@/types';
-import type { RecentItem } from '@/types';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
@@ -29,7 +30,8 @@ import {
   getAlbumDisplayArtist,
   songMatchesAlbum,
 } from '@/features/library/utils/grouping';
-import { getAlbumMusicItemId } from '@/utils/musicItemUtils';
+import { albumRecentItem } from '@/utils/musicItemUtils';
+import { artistRecentItem } from '@/utils/recentCollections';
 import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
 import ArtworkThemeLayer from '@/components/layout/ArtworkThemeLayer';
 import RecentHistoryPage from '@/features/home/RecentHistoryPage';
@@ -47,8 +49,10 @@ function GlobalDetailStack() {
   const coverTransition = useNavigationStore((state) => state.coverTransition);
   const moreTransitionsEnabled = useThemeStore((state) => state.moreTransitionsEnabled);
   const push = useNavigationStore((state) => state.push);
-  const addToRecent = useLibraryStore((state) => state.addToRecent);
-  const { playSong, shufflePlay } = usePlaybackActions();
+  const { playSong, playList, shufflePlay } = usePlaybackActions();
+  const playCollection: OverlayProps['onPlayCollection'] = (params, shuffle = false) => {
+    void (shuffle ? shufflePlay : playList)(params).catch(console.error);
+  };
   const [transitionState, setTransitionState] = useState<{
     stack: typeof overlayStack;
     direction: OverlayTransitionDirection;
@@ -78,25 +82,10 @@ function GlobalDetailStack() {
   const firstVisibleOverlayIndex = Math.max(0, overlayStack.length - visibleOverlayCount);
   const visibleOverlays = overlayStack.slice(firstVisibleOverlayIndex);
 
-  // Helper: Play Song Logic
-  const buildRecentForSong = (song: SongMetadata): RecentItem => ({
-    id: song.path || '',
-    type: 'file',
-    title: song.title,
-    description: song.artist,
-    cover: null,
-    cover_path: song.cover_path || null,
-    path: song.path || '',
-    lastPlayed: Date.now(),
-    isLibraryItem: true,
-    artist: song.artist,
-  });
-
   const handlePlaySong = async (
     song: SongMetadata,
     index: number,
     scopeSongs: SongMetadata[] = [],
-    addToHistory = true,
     options?: { restartIfCurrent?: boolean; disableShuffle?: boolean },
     context?: { type: string; name: string; id?: string },
   ) => {
@@ -107,8 +96,6 @@ function GlobalDetailStack() {
       options: {
         ...options,
         disableShuffle: true,
-        addToRecent: addToHistory,
-        recentItem: addToHistory ? buildRecentForSong(song) : undefined,
       },
       context,
     });
@@ -214,10 +201,17 @@ function GlobalDetailStack() {
                     case 'recent_history':
                       return <RecentHistoryPage active={isTopOverlay} />;
                     case 'online_releases':
-                      return isOnlineReleasesTarget(activeView.data) ? (
+                      return isOnlineRecommendationTarget(activeView.data) ? (
                         <OnlineReleasesPage
                           provider={activeView.data.provider}
                           accountId={activeView.data.accountId}
+                        />
+                      ) : null;
+                    case 'online_followed_artists':
+                      return isOnlineFollowedArtistsTarget(activeView.data) ? (
+                        <OnlineFollowedArtistsPage
+                          provider={activeView.data.provider}
+                          artists={activeView.data.artists}
                         />
                       ) : null;
                     case 'online_search_detail':
@@ -263,20 +257,12 @@ function GlobalDetailStack() {
                         <AlbumOverlay
                           data={activeView.data as AlbumData}
                           transitionSource={activeView.transitionSource}
-                          onPlaySong={(song, index, scopeSongs, addToHistory, options, context) => {
-                            void handlePlaySong(
-                              song,
-                              index,
-                              scopeSongs,
-                              addToHistory,
-                              options,
-                              context,
-                            ).catch(console.error);
+                          onPlaySong={(song, index, scopeSongs, options, context) => {
+                            void handlePlaySong(song, index, scopeSongs, options, context).catch(
+                              console.error,
+                            );
                           }}
-                          onShuffle={(params) => {
-                            void shufflePlay(params).catch(console.error);
-                          }}
-                          addToRecent={addToRecent}
+                          onPlayCollection={playCollection}
                           onOpenArtistByName={(artistName) => {
                             void handleOpenArtistByName(artistName).catch(console.error);
                           }}
@@ -288,20 +274,12 @@ function GlobalDetailStack() {
                           initialTab={activeView.tab}
                           data={activeView.data as ArtistData}
                           transitionSource={activeView.transitionSource}
-                          onPlaySong={(song, index, scopeSongs, addToHistory, options, context) => {
-                            void handlePlaySong(
-                              song,
-                              index,
-                              scopeSongs,
-                              addToHistory,
-                              options,
-                              context,
-                            ).catch(console.error);
+                          onPlaySong={(song, index, scopeSongs, options, context) => {
+                            void handlePlaySong(song, index, scopeSongs, options, context).catch(
+                              console.error,
+                            );
                           }}
-                          onShuffle={(params) => {
-                            void shufflePlay(params).catch(console.error);
-                          }}
-                          addToRecent={addToRecent}
+                          onPlayCollection={playCollection}
                           push={push}
                           onOpenArtistByName={(artistName) => {
                             void handleOpenArtistByName(artistName).catch(console.error);
@@ -333,15 +311,13 @@ interface OverlayProps {
     song: SongMetadata,
     index: number,
     scopeSongs: SongMetadata[],
-    addToHistory?: boolean,
     options?: { restartIfCurrent?: boolean; disableShuffle?: boolean },
     context?: { type: string; name: string; id?: string },
   ) => void;
-  onShuffle: (params: {
-    songs: SongMetadata[];
-    context?: { type: string; name: string; id?: string };
-  }) => void;
-  addToRecent: (item: RecentItem) => void;
+  onPlayCollection: (
+    params: Parameters<ReturnType<typeof usePlaybackActions>['playList']>[0],
+    shuffle?: boolean,
+  ) => void;
   push?: (view: {
     type: 'album_detail';
     data: AlbumData;
@@ -354,8 +330,7 @@ function AlbumOverlay({
   data: initialData,
   transitionSource,
   onPlaySong,
-  onShuffle,
-  addToRecent,
+  onPlayCollection,
   onOpenArtistByName,
 }: OverlayProps) {
   const libraryVersion = useLibraryStore((state) => state.libraryVersion);
@@ -416,6 +391,23 @@ function AlbumOverlay({
     void fetchAlbumSongs().catch(console.error);
   }, [albumInitialData, libraryVersion]);
 
+  const playAlbum = (shuffle: boolean) => {
+    onPlayCollection(
+      {
+        songs: orderedSongs,
+        options: {
+          recentItem: albumRecentItem(
+            albumData.name,
+            albumData.artist,
+            orderedSongs,
+            albumData.cover_path,
+          ),
+        },
+        context: { type: 'album_detail', name: albumData.name, id: albumData.name },
+      },
+      shuffle,
+    );
+  };
   return (
     <AlbumDetailView
       transitionSource={transitionSource}
@@ -425,44 +417,12 @@ function AlbumOverlay({
           song,
           idx,
           orderedSongs,
-          true,
           { ...options, disableShuffle: true },
           { type: 'album_detail', name: albumData.name, id: albumData.name },
         )
       }
-      onPlayAll={() => {
-        const songs = orderedSongs;
-        addToRecent({
-          id: getAlbumMusicItemId(albumData.name, albumData.artist),
-          type: 'album',
-          title: albumData.name,
-          artist: albumData.artist,
-          description: `${songs.length} 首歌曲`,
-          cover: null,
-          cover_path: albumData.cover_path || null,
-          path: songs[0]?.path || '',
-          lastPlayed: Date.now(),
-          isLibraryItem: true,
-        });
-        if (songs.length > 0)
-          onPlaySong(
-            songs[0],
-            0,
-            songs,
-            false,
-            { restartIfCurrent: true, disableShuffle: true },
-            { type: 'album_detail', name: albumData.name, id: albumData.name },
-          );
-      }}
-      onShuffle={() => {
-        const songs = orderedSongs;
-        if (songs.length > 0) {
-          onShuffle({
-            songs,
-            context: { type: 'album_detail', name: albumData.name, id: albumData.name },
-          });
-        }
-      }}
+      onPlayAll={() => playAlbum(false)}
+      onShuffle={() => playAlbum(true)}
       onOpenAlbumByName={() => {}}
       onOpenArtistByName={onOpenArtistByName}
       onAlbumDeleted={pop}
@@ -475,8 +435,7 @@ function ArtistOverlay({
   transitionSource,
   initialTab,
   onPlaySong,
-  onShuffle,
-  addToRecent,
+  onPlayCollection,
   push,
   onOpenArtistByName,
 }: OverlayProps) {
@@ -530,30 +489,13 @@ function ArtistOverlay({
   };
 
   const handlePlayAlbum = (album: AlbumData) => {
-    const songs = album.songs || [];
-    if (songs.length === 0) return;
-
-    addToRecent({
-      id: getAlbumMusicItemId(album.name, album.artist),
-      type: 'album',
-      title: album.name,
-      artist: album.artist,
-      description: `${songs.length} 首歌曲`,
-      cover: null,
-      cover_path: album.cover_path || null,
-      path: songs[0]?.path || '',
-      lastPlayed: Date.now(),
-      isLibraryItem: true,
+    onPlayCollection({
+      songs: album.songs,
+      options: {
+        recentItem: albumRecentItem(album.name, album.artist, album.songs, album.cover_path),
+      },
+      context: { type: 'album_detail', name: album.name, id: album.name },
     });
-
-    onPlaySong(
-      songs[0],
-      0,
-      songs,
-      false,
-      { restartIfCurrent: true },
-      { type: 'album_detail', name: album.name, id: album.name },
-    );
   };
 
   const sortedSongs = useMemo(() => {
@@ -568,10 +510,16 @@ function ArtistOverlay({
       albums={artistAlbums}
       onShuffle={() => {
         if (sortedSongs.length > 0) {
-          onShuffle({
-            songs: sortedSongs,
-            context: { type: 'artist_detail', name: artistData.name, id: artistData.name },
-          });
+          onPlayCollection(
+            {
+              songs: sortedSongs,
+              options: {
+                recentItem: artistRecentItem(artistData.name, sortedSongs, artistData.cover),
+              },
+              context: { type: 'artist_detail', name: artistData.name, id: artistData.name },
+            },
+            true,
+          );
         }
       }}
       onPlayAlbum={handlePlayAlbum}
@@ -581,7 +529,6 @@ function ArtistOverlay({
           song,
           idx,
           sortedSongs,
-          true,
           { ...options, disableShuffle: true },
           { type: 'artist_detail', name: artistData.name, id: artistData.name },
         )

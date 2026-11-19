@@ -5,9 +5,7 @@ import type { RecentItem, SongMetadata } from '@/types';
 import { fileService } from '@/services/fileService';
 import { libraryService } from '@/services/libraryService';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
-import { useLibraryStore } from '@/store/useLibraryStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
-import { sortSongs } from '@/utils/songSort';
 import { getSelectedPath } from '@/utils/dialogSelection';
 import { songMatchesAlbum } from '@/features/library/utils/grouping';
 import { onlineTrackMetadata } from '@/features/online-music/onlineMusicService';
@@ -150,7 +148,7 @@ export function useRecentPlayback() {
     const playListHelper = async (songs: SongMetadata[]) => {
       if (songs.length === 0) return;
       let context: QueueContext = { type: 'home', name: '主页', id: 'home' };
-      if (item.type === 'playlist') {
+      if (item.type === 'playlist' && !item.songs) {
         if (item.id.startsWith('online-playlist://')) {
           const url = new URL(item.id);
           context = {
@@ -167,6 +165,17 @@ export function useRecentPlayback() {
         }
       } else if (item.type === 'album') {
         context = { type: 'album_detail', name: item.title, id: item.title };
+      } else if (item.type === 'artist') {
+        if (item.id.startsWith('online-artist://')) {
+          const url = new URL(item.id);
+          context = {
+            type: 'online_artist',
+            name: item.title,
+            id: `${url.hostname}/${decodeURIComponent(url.pathname.slice(1))}`,
+          };
+        } else {
+          context = { type: 'artist_detail', name: item.title, id: item.title };
+        }
       }
       await playList({
         songs,
@@ -201,39 +210,12 @@ export function useRecentPlayback() {
       } catch (err) {
         console.error('Failed to play recent album', err);
       }
-    } else if (item.type === 'playlist' && item.id.startsWith('online-playlist://')) {
+    } else if (item.type === 'playlist' || item.type === 'artist') {
       try {
         await playListHelper(await resolveSongsFromItems([item]));
       } catch (err) {
-        console.error('Failed to play recent online playlist', err);
-        toast.error(err instanceof Error ? err.message : '歌单读取失败');
-      }
-    } else if (item.type === 'playlist') {
-      try {
-        const plIdStr = item.id.replace('playlist:', '');
-        let songs: SongMetadata[] = [];
-
-        if (plIdStr === 'favorites') {
-          const settings = useLibraryStore.getState().getPlaylistSettings('favorites');
-          const rawSongs = await libraryService.getFavorites(
-            settings.sortKey === 'manual' ? settings.sortOrder : 'asc',
-          );
-          songs =
-            settings.sortKey === 'manual'
-              ? rawSongs
-              : sortSongs(rawSongs, settings.sortKey, settings.sortOrder);
-        } else {
-          const plId = parseInt(plIdStr, 10);
-          if (!isNaN(plId)) {
-            const rawSongs = await libraryService.getPlaylistSongs(plId);
-            const { getPlaylistSettings } = useLibraryStore.getState();
-            const settings = getPlaylistSettings(plIdStr);
-            songs = sortSongs(rawSongs, settings.sortKey, settings.sortOrder);
-          }
-        }
-        await playListHelper(songs);
-      } catch (err) {
-        console.error('Failed to play recent playlist', err);
+        console.error('Failed to play recent collection', err);
+        toast.error(err instanceof Error ? err.message : '歌曲列表读取失败');
       }
     } else if (item.online) {
       const song = onlineTrackMetadata(item.online);

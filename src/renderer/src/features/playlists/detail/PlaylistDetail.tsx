@@ -269,20 +269,6 @@ export default function PlaylistDetail({
     }
   };
 
-  const buildRecentForSong = (song: SongMetadata): RecentItem => ({
-    id: song.path || '',
-    type: 'file',
-    title: song.title,
-    description: song.artist,
-    cover: null,
-    cover_path: song.cover_path || null,
-    path: song.path || '',
-    lastPlayed: Date.now(),
-    artist: song.artist,
-    album: song.album,
-    isLibraryItem: true,
-  });
-
   // Modification Actions
   const handleReorder = async (newOrder: SongMetadata[]) => {
     const previousSongs = songs;
@@ -376,10 +362,7 @@ export default function PlaylistDetail({
       song,
       index,
       playlist: filteredSongs,
-      options: {
-        ...options,
-        buildRecentItem: buildRecentForSong,
-      },
+      options,
       context: {
         type: 'playlist_detail',
         name: displayName,

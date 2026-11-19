@@ -7,6 +7,7 @@ import type {
   MusicProvider,
   OnlineSearchSection,
   OnlineArtistDetail,
+  OnlineArtist,
 } from '@/features/online-music/types';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
@@ -70,12 +71,12 @@ export function openOnlineSearchCollection(
     .push({ type: 'online_search_detail', data: { provider, id: query, name: query }, tab });
 }
 
-export type OnlineReleasesTarget = {
+type OnlineRecommendationTarget = {
   provider: MusicProvider;
   accountId: string;
 };
 
-export function isOnlineReleasesTarget(data: unknown): data is OnlineReleasesTarget {
+export function isOnlineRecommendationTarget(data: unknown): data is OnlineRecommendationTarget {
   return (
     typeof data === 'object' &&
     data !== null &&
@@ -90,6 +91,23 @@ export function openOnlineReleases(provider: MusicProvider, accountId: string) {
   useNavigationStore.getState().push({
     type: 'online_releases',
     data: { provider, accountId, id: accountId },
+  });
+}
+
+type OnlineFollowedArtistsTarget = OnlineRecommendationTarget & { artists: OnlineArtist[] };
+
+export function isOnlineFollowedArtistsTarget(data: unknown): data is OnlineFollowedArtistsTarget {
+  return isOnlineRecommendationTarget(data) && 'artists' in data && Array.isArray(data.artists);
+}
+
+export function openOnlineFollowedArtists(
+  provider: MusicProvider,
+  accountId: string,
+  artists: OnlineArtist[],
+) {
+  useNavigationStore.getState().push({
+    type: 'online_followed_artists',
+    data: { provider, accountId, id: accountId, artists },
   });
 }
 

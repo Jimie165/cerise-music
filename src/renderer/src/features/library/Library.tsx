@@ -18,10 +18,11 @@ import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
-import type { SongMetadata, RecentItem } from '@/types';
+import type { SongMetadata } from '@/types';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { buildAlbums, buildArtists } from '@/features/library/utils/grouping';
-import { getAlbumMusicItemId } from '@/utils/musicItemUtils';
+import { albumRecentItem } from '@/utils/musicItemUtils';
+import { artistRecentItem } from '@/utils/recentCollections';
 import type { SortKey, SortOrder } from '@/utils/songSort';
 import {
   changeSongListSorting,
@@ -48,8 +49,8 @@ export default function Library() {
     persistSongListSorting(sorting);
   };
 
-  const { addToRecent, libraryVersion } = useLibraryStore();
-  const { playSong, shufflePlay } = usePlaybackActions();
+  const { libraryVersion } = useLibraryStore();
+  const { playSong, playList, shufflePlay } = usePlaybackActions();
   const { push } = useNavigationStore();
 
   const [librarySongs, setLibrarySongs] = useState<SongMetadata[]>([]);
@@ -102,38 +103,18 @@ export default function Library() {
     });
   };
 
-  const buildRecentForSong = (song: SongMetadata): RecentItem => ({
-    id: song.path || '',
-    type: 'file',
-    title: song.title,
-    description: song.artist,
-    cover: null,
-    cover_path: song.cover_path || null,
-    path: song.path || '',
-    lastPlayed: Date.now(),
-    artist: song.artist,
-    album: song.album,
-    isLibraryItem: true,
-  });
-
   const handlePlaySong = async (
     song: SongMetadata,
     index: number,
     scopeSongs: SongMetadata[] = librarySongs,
-    addToHistory = true,
     options?: { restartIfCurrent?: boolean; disableShuffle?: boolean },
-    context?: { type: string; name: string; id?: string },
   ): Promise<void> => {
     await playSong({
       song,
       index,
       playlist: scopeSongs,
-      options: {
-        ...options,
-        addToRecent: addToHistory,
-        recentItem: addToHistory ? buildRecentForSong(song) : undefined,
-      },
-      context: context || {
+      options,
+      context: {
         type: 'library',
         name: '音乐库',
         id: 'library',
@@ -142,60 +123,35 @@ export default function Library() {
   };
 
   const handlePlayAlbum = (album: AlbumData): void => {
-    addToRecent({
-      id: getAlbumMusicItemId(album.name, album.artist),
-      type: 'album',
-      title: album.name,
-      artist: album.artist,
-      description: `${album.songs.length} 首歌曲`,
-      cover: null,
-      cover_path: album.cover_path || null,
-      path: album.songs[0]?.path || '',
-      lastPlayed: Date.now(),
-      isLibraryItem: true,
-    });
-    if (album.songs.length > 0) {
-      void handlePlaySong(
-        album.songs[0],
-        0,
-        album.songs,
-        false,
-        { restartIfCurrent: true, disableShuffle: true },
-        { type: 'album_detail', name: album.name, id: album.name },
-      ).catch(console.error);
-    }
+    void playList({
+      songs: album.songs,
+      options: {
+        recentItem: albumRecentItem(album.name, album.artist, album.songs, album.cover_path),
+      },
+      context: { type: 'album_detail', name: album.name, id: album.name },
+    }).catch(console.error);
   };
 
   const handleShuffleAlbum = (album: AlbumData): void => {
     if (album.songs.length > 0) {
       void shufflePlay({
         songs: album.songs,
+        options: {
+          recentItem: albumRecentItem(album.name, album.artist, album.songs, album.cover_path),
+        },
         context: { type: 'album_detail', name: album.name, id: album.name },
       }).catch(console.error);
     }
   };
 
-  const handlePlayArtist = (artist: ArtistData): void => {
-    if (artist.songs.length > 0) {
-      const sorted = [...artist.songs].sort((a, b) => (b.year || 0) - (a.year || 0));
-      void handlePlaySong(
-        sorted[0],
-        0,
-        sorted,
-        true,
-        { restartIfCurrent: true, disableShuffle: true },
-        { type: 'artist_detail', name: artist.name, id: artist.name },
-      ).catch(console.error);
-    }
-  };
-
-  const handleShuffleArtist = (artist: ArtistData): void => {
-    if (artist.songs.length > 0) {
-      void shufflePlay({
-        songs: artist.songs,
-        context: { type: 'artist_detail', name: artist.name, id: artist.name },
-      }).catch(console.error);
-    }
+  const playArtist = (artist: ArtistData, shuffle: boolean): void => {
+    if (!artist.songs.length) return;
+    const songs = [...artist.songs].sort((a, b) => (b.year || 0) - (a.year || 0));
+    void (shuffle ? shufflePlay : playList)({
+      songs,
+      options: { recentItem: artistRecentItem(artist.name, songs, artist.cover) },
+      context: { type: 'artist_detail', name: artist.name, id: artist.name },
+    }).catch(console.error);
   };
 
   const pageTitle = activeTab === 'albums' ? '专辑' : activeTab === 'artists' ? '艺人' : '歌曲';
@@ -252,10 +208,7 @@ export default function Library() {
           onShufflePlay={(songsToPlay) => {
             void shufflePlay({
               songs: songsToPlay,
-              options: {
-                addToRecent: true,
-                buildRecentItem: buildRecentForSong,
-              },
+              recordSelectedSong: true,
               context: {
                 type: 'library',
                 name: '音乐库',
@@ -274,7 +227,7 @@ export default function Library() {
               <SongListView
                 songs={librarySongs}
                 onPlay={(song, index, options, songs) => {
-                  void handlePlaySong(song, index, songs, true, options).catch(console.error);
+                  void handlePlaySong(song, index, songs, options).catch(console.error);
                 }}
                 sortControl={{ value: songSorting, onChange: handleSongSortingChange }}
                 onOpenArtist={handleOpenArtistByName}
@@ -300,8 +253,8 @@ export default function Library() {
             <motion.div key="artists" {...pageMotion} className="h-full">
               <ArtistSplitView
                 artists={artists}
-                onPlayArtist={handlePlayArtist}
-                onShuffleArtist={handleShuffleArtist}
+                onPlayArtist={(artist) => playArtist(artist, false)}
+                onShuffleArtist={(artist) => playArtist(artist, true)}
                 onOpenArtist={handleOpenArtist}
                 onPlayAlbum={handlePlayAlbum}
                 onShuffleAlbum={handleShuffleAlbum}

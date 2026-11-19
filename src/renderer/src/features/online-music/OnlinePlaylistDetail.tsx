@@ -156,7 +156,7 @@ export default function OnlinePlaylistDetail({
       const complete = await playlistTracks(provider, playlist, snapshot).all;
       if (!complete.length) throw new Error('歌单中暂无歌曲');
       const context = {
-        type: 'online_playlist',
+        type: snapshot ? 'online-music' : 'online_playlist',
         name: playlist.name,
         id: `${provider}/${playlist.id}`,
       };
@@ -164,25 +164,15 @@ export default function OnlinePlaylistDetail({
         whole && !snapshot
           ? onlinePlaylistItem(provider, { ...playlist, count: complete.length })
           : undefined;
-      if (whole === 'shuffle') {
-        await shufflePlay({
+      if (whole) {
+        await (whole === 'shuffle' ? shufflePlay : playList)({
           songs: complete.map(onlineTrackMetadata),
-          options: { restartIfCurrent: true, recentItem },
+          options: { recentItem },
           context,
         });
         return;
       }
       const selection = playlistQueueFromSelection(queue, index, complete);
-      // Like local playlists: the play button turns shuffle off, a track click keeps it.
-      if (whole === 'play') {
-        await playList({
-          songs: selection.songs,
-          startIndex: selection.startIndex,
-          options: { restartIfCurrent: true, recentItem },
-          context,
-        });
-        return;
-      }
       await playSong({
         song: selection.songs[selection.startIndex],
         playlist: selection.songs,
@@ -255,7 +245,7 @@ export default function OnlinePlaylistDetail({
               <button
                 type="button"
                 disabled={!tracks.length || playing || loading}
-                onClick={() => void play(0, tracks.map(onlineTrackMetadata), undefined, 'play')}
+                onClick={() => void play(0, [], undefined, 'play')}
                 className="flex items-center gap-2 px-6 py-2.5 bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary rounded-full hover:bg-primary/90 base-theme:dark:hover:bg-on-primary transition-all font-medium shadow-xs hover:shadow-sm active:scale-95 disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none"
               >
                 <IoPlay className="text-2xl" />

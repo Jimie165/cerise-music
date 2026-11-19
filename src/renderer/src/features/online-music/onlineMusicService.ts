@@ -123,7 +123,11 @@ export function onlineTrackMetadata(track: OnlineTrack): SongMetadata {
 
 /** Recent entries that need online music: platform songs and platform playlists. */
 export function isOnlineRecentItem(item: RecentItem): boolean {
-  return item.online !== undefined || /^online(-playlist)?:\/\//.test(item.path);
+  return (
+    item.online !== undefined ||
+    !!item.songs?.some((song) => song.online) ||
+    /^online(-(artist|playlist))?:\/\//.test(item.path)
+  );
 }
 
 export function onlinePlaylistItem(provider: MusicProvider, playlist: OnlinePlaylist): RecentItem {
