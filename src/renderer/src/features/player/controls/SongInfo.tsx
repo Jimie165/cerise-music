@@ -23,17 +23,12 @@ export default function SongInfo({ metadata, onToggleFullScreen, isMini = false 
 
   return (
     <div className="player-song-info flex min-w-0 origin-[25%_50%] justify-start [clip-path:inset(-8px)] transition-[opacity,filter,transform,clip-path] duration-450 ease-(--spring-info-out)">
-      <div
-        className={clsx(
-          'group relative flex h-14 w-full min-w-0 items-center text-left',
-          !isMini && 'pb-1.5',
-        )}
-      >
+      <div className={clsx('flex h-14 w-full min-w-0 items-center text-left', !isMini && 'pb-1.5')}>
         <button
           type="button"
           aria-label="展开正在播放"
           onClick={onToggleFullScreen}
-          className="group/cover relative mr-2 flex size-[34px] shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-surface-container shadow-sm ring-1 ring-(--player-cover-ring) transition-transform duration-150 hover:scale-105 focus-visible:scale-105"
+          className="group/cover relative mr-2 flex size-8.5 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-container shadow-sm ring-1 ring-(--player-cover-ring) transition-transform duration-150 hover:scale-105 focus-visible:scale-105"
         >
           <CoverImage
             thumbnail={128}
@@ -47,7 +42,7 @@ export default function SongInfo({ metadata, onToggleFullScreen, isMini = false 
         </button>
 
         <div className="flex min-w-0 flex-1 flex-col justify-center pr-1">
-          <div className="flex w-full min-w-0 items-center gap-1 text-[13px] font-semibold leading-4 text-on-surface transition-colors">
+          <div className="flex w-full min-w-0 items-center gap-1 text-[13px] font-semibold leading-4 text-on-surface">
             <OverflowMarquee
               className="shrink"
               resetToken={`title-${metadata?.path || metadata?.title || 'empty'}`}
@@ -57,7 +52,7 @@ export default function SongInfo({ metadata, onToggleFullScreen, isMini = false 
             {metadata?.is_favorite && <IoStar className="text-primary text-xs shrink-0" />}
           </div>
           <OverflowMarquee
-            className="w-full text-[12px] leading-[15px] font-medium text-on-surface-variant"
+            className="w-full text-[12px] leading-3.75 font-medium text-on-surface-variant"
             contentClassName="flex w-max items-center whitespace-nowrap"
             resetToken={`meta-${metadata?.path || metadata?.artist || 'empty'}-${metadata?.album || ''}`}
           >

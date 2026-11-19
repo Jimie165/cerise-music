@@ -37,7 +37,7 @@ export function PlaybackProgressBar({
   return (
     <div
       className={clsx(
-        'player-progress relative z-20 col-start-2 col-end-3 row-start-1 -mb-1 flex self-end text-[10px] font-medium text-on-surface-variant',
+        'player-progress relative z-20 col-start-2 col-end-3 row-start-1 -mb-1 flex self-end',
         isMini && 'hidden',
       )}
       data-dragging={isDragging || undefined}
@@ -53,14 +53,14 @@ export function PlaybackProgressBar({
           <div
             className={clsx(
               'pointer-events-none absolute inset-x-0 top-0 -translate-y-1/2 overflow-hidden rounded-full bg-(--player-track) transition-[height] duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in)',
-              'h-[2px] group-hover:h-2',
+              'h-0.5 group-hover:h-2',
             )}
           >
             {loading && <PlaybackLoadingIndicator className="text-(--player-fill)" />}
           </div>
           <div
             className={clsx(
-              'pointer-events-none absolute left-0 top-0 h-[2px] -translate-y-1/2 rounded-full bg-(--player-fill) transition-[height] duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in)',
+              'pointer-events-none absolute left-0 top-0 h-0.5 -translate-y-1/2 rounded-full bg-(--player-fill) transition-[height] duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in)',
               'group-hover:h-2',
               loading && 'playback-progress-loading-fill',
             )}

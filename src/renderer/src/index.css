@@ -1471,10 +1471,6 @@ body {
   opacity: 1;
 }
 
-.playback-progress-interactive:hover .playback-progress-loading-segment {
-  animation-play-state: paused;
-}
-
 .playback-progress-loading-segment {
   animation: playback-loading-segment 2s linear infinite;
 }
