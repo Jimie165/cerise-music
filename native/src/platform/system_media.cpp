@@ -22,6 +22,18 @@ struct Apartment {
     Apartment() { winrt::init_apartment(winrt::apartment_type::multi_threaded); }
     ~Apartment() { winrt::uninit_apartment(); }
 };
+
+void setWindowIcon(HWND window) {
+    // Resource 1 in app_icon.rc. LoadIconW returns a shared handle.
+    const auto icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
+    if (!icon)
+        return;
+    // WM_SETICON passes the HICON through its LPARAM.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    const auto iconParameter = reinterpret_cast<LPARAM>(icon);
+    SendMessageW(window, WM_SETICON, ICON_BIG, iconParameter);
+    SendMessageW(window, WM_SETICON, ICON_SMALL, iconParameter);
+}
 } // namespace
 struct SystemMedia::Impl {
     Apartment apartment;
@@ -37,6 +49,8 @@ struct SystemMedia::Impl {
                                      nullptr, nullptr, GetModuleHandleW(nullptr), nullptr));
         if (!window)
             throw Error("SYSTEM_MEDIA", "Cannot create system media endpoint");
+        // The volume mixer can use the audio process's window icon.
+        setWindowIcon(window.get());
         const auto factory = winrt::get_activation_factory<SystemMediaTransportControls,
                                                            ISystemMediaTransportControlsInterop>();
         winrt::check_hresult(factory->GetForWindow(window.get(),

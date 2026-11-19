@@ -97,6 +97,11 @@ foreach(dll avformat-63 avcodec-63 avutil-61 swresample-7 avfilter-12 swscale-10
 endforeach()
 target_compile_definitions(cerise-core PRIVATE MA_NO_DECODING MA_NO_ENCODING MA_NO_ENGINE MA_NO_RESOURCE_MANAGER)
 if(WIN32)
+  enable_language(RC)
+  target_sources(cerise-core PRIVATE src/platform/app_icon.rc)
+  target_include_directories(cerise-core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../resources")
+  set_property(SOURCE src/platform/app_icon.rc APPEND PROPERTY OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/../resources/icon.ico")
   target_link_libraries(cerise-core PRIVATE ole32 uuid winmm windowsapp shcore shell32 shlwapi windowscodecs)
 endif()
 cerise_configure_target(cerise-core)
