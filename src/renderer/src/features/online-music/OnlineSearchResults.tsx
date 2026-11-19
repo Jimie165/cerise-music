@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { toast } from 'react-hot-toast';
-import CoverImage from '@/components/common/CoverImage';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
-import SharedCover from '@/components/common/SharedCover';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import SectionChevron from '@/components/common/SectionChevron';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
@@ -12,6 +10,7 @@ import OnlineSongCollection, {
   OnlineCollectionHeader,
 } from '@/features/online-music/OnlineSongCollection';
 import OnlineAlbumCard, { OnlineAlbumCover } from '@/features/online-music/OnlineAlbumCard';
+import OnlineArtistCard, { ArtistArtwork } from '@/features/online-music/OnlineArtistCard';
 import SongShelf from '@/components/common/SongShelf';
 import {
   onlineMusicService,
@@ -68,32 +67,6 @@ function CategoryStatus({
       )}
       {!loading && !error && empty && <p className="search-status">没有找到匹配的结果</p>}
     </>
-  );
-}
-
-export function ArtistArtwork({
-  artist,
-  provider,
-  onOpen,
-}: {
-  artist: OnlineArtist;
-  provider: MusicProvider;
-  onOpen?: () => void;
-}) {
-  const open = () => {
-    if (onOpen) onOpen();
-    else openOnlineDetail('artist', { provider, id: artist.id, name: artist.name });
-  };
-  return (
-    <SharedCover data-shelf-cover className="search-portrait">
-      <CoverImage src={artist.cover} fallback="artist" className="absolute inset-0 size-full" />
-      <button
-        type="button"
-        aria-label={`前往艺人 ${artist.name}`}
-        onClick={open}
-        className="absolute inset-0 rounded-full"
-      />
-    </SharedCover>
   );
 }
 
@@ -220,21 +193,13 @@ export default function OnlineSearchResults({
       cover: item.cover,
       artist: item.artists?.map((artist) => artist.name).join(' / ') ?? '',
     });
-  const openArtist = (artist: OnlineArtist) => {
-    rememberEntity('artist', artist);
-    openOnlineDetail('artist', { provider, id: artist.id, name: artist.name });
-  };
   const artistCard = (artist: OnlineArtist) => (
-    <article
-      data-history-target={`${provider}:artist:${artist.id}`}
+    <OnlineArtistCard
       key={artist.id}
-      className="search-artist"
-    >
-      <ArtistArtwork artist={artist} provider={provider} onOpen={() => openArtist(artist)} />
-      <button type="button" className="search-artist-name" onClick={() => openArtist(artist)}>
-        {artist.name}
-      </button>
-    </article>
+      artist={artist}
+      provider={provider}
+      onInteract={() => rememberEntity('artist', artist)}
+    />
   );
   const topCard = (result: TopSearchResult) => {
     const title = result.kind === 'song' ? result.item.title : result.item.name;
@@ -259,7 +224,7 @@ export default function OnlineSearchResults({
       >
         <div className="search-top-artwork">
           {result.kind === 'artist' ? (
-            <ArtistArtwork artist={result.item} provider={provider} onOpen={open} />
+            <ArtistArtwork artist={result.item} onOpen={open} />
           ) : result.kind === 'album' ? (
             <OnlineAlbumCover
               album={result.item}

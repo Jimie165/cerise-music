@@ -19,7 +19,10 @@ export default function SongShelf({
     songs.slice(index * 3, index * 3 + 3),
   );
   return (
-    <HorizontalShelf label={label} className="song-shelf">
+    <HorizontalShelf
+      label={label}
+      className={subtitle === 'artist' ? 'song-shelf song-shelf-with-artists' : 'song-shelf'}
+    >
       {columns.map((column, columnIndex) => (
         <div className="shelf-song-column" key={columnIndex}>
           {column.map((song, rowIndex) => {

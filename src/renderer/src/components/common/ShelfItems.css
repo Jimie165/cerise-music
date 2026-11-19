@@ -113,6 +113,31 @@
     --shelf-item-width: 100%;
   }
 }
+.song-shelf-with-artists {
+  --shelf-item-width: calc((100% - 72px) / 4);
+}
+@container content-width (max-width: 1199px) {
+  .song-shelf-with-artists {
+    --shelf-item-width: calc((100% - 48px) / 3);
+  }
+}
+@container content-width (max-width: 859px) {
+  .song-shelf-with-artists {
+    --shelf-item-width: calc((100% - 24px) / 2);
+  }
+}
+@container content-width (max-width: 599px) {
+  .song-shelf-with-artists {
+    --shelf-item-width: 100%;
+  }
+  .song-shelf-with-artists :is(.shelf-song-title, .shelf-song-subtitle) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .song-shelf-with-artists .shelf-song-subtitle button {
+    display: inline;
+  }
+}
 .album-card-name {
   transition: color 150ms;
 }

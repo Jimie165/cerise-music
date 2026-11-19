@@ -204,6 +204,7 @@
   -webkit-box-orient: vertical;
   line-clamp: 2;
   overflow: hidden;
+  overflow-wrap: anywhere;
   width: 100%;
   margin-top: 10px;
   font-size: 13px;
@@ -217,9 +218,6 @@
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 28px 20px;
-}
-.search-results .song-shelf {
-  --shelf-item-width: calc((100% - 72px) / 4);
 }
 .search-status {
   padding-block: 16px;
@@ -240,9 +238,6 @@
   .search-artist-grid {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
-  .search-results .song-shelf {
-    --shelf-item-width: calc((100% - 48px) / 3);
-  }
 }
 @container content-width (max-width: 859px) {
   .search-artist-shelf {
@@ -250,9 +245,6 @@
   }
   .search-artist-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .search-results .song-shelf {
-    --shelf-item-width: calc((100% - 24px) / 2);
   }
 }
 @container content-width (max-width: 599px) {
@@ -269,10 +261,11 @@
   .search-artist-shelf {
     --shelf-item-width: calc((100% - 60px) / 4);
   }
+  .search-artist-name {
+    display: block;
+    line-clamp: none;
+  }
   .search-artist-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .search-results .song-shelf {
-    --shelf-item-width: 100%;
   }
 }

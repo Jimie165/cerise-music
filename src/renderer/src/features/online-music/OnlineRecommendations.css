@@ -1,4 +1,5 @@
 .online-recommendations {
+  container: content-width / inline-size;
   display: flex;
   flex-direction: column;
   gap: 38px;

@@ -18,7 +18,7 @@ import {
   onlineTrackMetadata,
 } from '@/features/online-music/onlineMusicService';
 import OnlineAlbumCard from '@/features/online-music/OnlineAlbumCard';
-import { ArtistArtwork } from '@/features/online-music/OnlineSearchResults';
+import OnlineArtistCard from '@/features/online-music/OnlineArtistCard';
 import { openOnlineDetail, openOnlineReleases } from '@/features/online-music/onlineNavigation';
 import {
   loadRecommendation,
@@ -32,7 +32,6 @@ import type {
   OnlineTrack,
   OnlineRecommendationCollection,
 } from '@shared/music-catalog';
-import '@/features/search/SearchResults.css';
 import '@/features/online-music/OnlineRecommendations.css';
 import type { QueueContext } from '@/utils/historyContext';
 import { createRadioPlaybackController } from '@/features/online-music/startRadioPlayback';
@@ -746,18 +745,7 @@ export default function OnlineRecommendations({
           {!!artists.items.length && (
             <HorizontalShelf label="喜爱的艺人" className="search-artist-shelf" alignToCover>
               {artists.items.map((artist) => (
-                <article key={artist.id} className="search-artist">
-                  <ArtistArtwork artist={artist} provider={provider} />
-                  <button
-                    type="button"
-                    className="search-artist-name"
-                    onClick={() =>
-                      openOnlineDetail('artist', { provider, id: artist.id, name: artist.name })
-                    }
-                  >
-                    {artist.name}
-                  </button>
-                </article>
+                <OnlineArtistCard key={artist.id} artist={artist} provider={provider} />
               ))}
             </HorizontalShelf>
           )}
