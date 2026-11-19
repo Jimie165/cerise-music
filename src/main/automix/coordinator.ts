@@ -86,8 +86,16 @@ export class MixCoordinator {
     const result = (async (): Promise<[TrackAnalysis, TrackAnalysis]> => {
       const aFile = await current.source.file(signal);
       signal.throwIfAborted();
-      const a = await this.analyzer.analyze(aFile, current.source.duration, 'tail', signal);
-      const bFile = await next.source.file(signal);
+      // Prepare the next source while the current tail runs. Inference stays serial.
+      const preparation = new AbortController();
+      const preparing = AbortSignal.any([signal, preparation.signal]);
+      const [a, bFile] = await Promise.all([
+        this.analyzer.analyze(aFile, current.source.duration, 'tail', preparing),
+        next.source.file(preparing),
+      ]).catch((error: unknown) => {
+        preparation.abort();
+        throw error;
+      });
       signal.throwIfAborted();
       return [a, await this.analyzer.analyze(bFile, next.source.duration, 'head', signal)];
     })();

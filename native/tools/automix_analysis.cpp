@@ -8,8 +8,13 @@
 #include <fstream>
 #include <numbers>
 #include <onnxruntime_cxx_api.h>
+#include <onnxruntime_session_options_config_keys.h>
 #include <print>
 #include <utility>
+#include <windows.h>
+
+#include <d3dkmthk.h>
+
 extern "C" {
 #include <libavutil/tx.h>
 }
@@ -39,15 +44,22 @@ class Spectrum {
     std::span<const AVComplexFloat> run(const std::vector<float>& signal, int frame, int hop,
                                         int channel, int channels) {
         const auto length = static_cast<int>(signal.size() / static_cast<std::size_t>(channels));
-        for (int i = 0; i < static_cast<int>(input_.size()); ++i) {
-            auto position = frame * hop + i - static_cast<int>(input_.size() / 2);
-            // Reflect padding matches the experimental ONNX preprocessing contract.
-            while (position < 0 || position >= length)
-                position = position < 0 ? -position : 2 * length - 2 - position;
-            input_[static_cast<std::size_t>(i)] =
-                signal[static_cast<std::size_t>(position) * static_cast<std::size_t>(channels) +
-                       static_cast<std::size_t>(channel)] *
-                window_[static_cast<std::size_t>(i)];
+        const auto first = frame * hop - static_cast<int>(input_.size() / 2);
+        const auto stride = static_cast<std::size_t>(channels);
+        const auto offset = static_cast<std::size_t>(channel);
+        if (first >= 0 && first + static_cast<int>(input_.size()) <= length) {
+            const auto* samples = signal.data() + static_cast<std::size_t>(first) * stride + offset;
+            for (std::size_t i = 0; i < input_.size(); ++i)
+                input_[i] = samples[i * stride] * window_[i];
+        } else {
+            // Reflect padding matches the ONNX preprocessing contract at the edges.
+            for (std::size_t i = 0; i < input_.size(); ++i) {
+                auto position = first + static_cast<int>(i);
+                while (position < 0 || position >= length)
+                    position = position < 0 ? -position : 2 * length - 2 - position;
+                input_[i] =
+                    signal[static_cast<std::size_t>(position) * stride + offset] * window_[i];
+            }
         }
         transform_(context_, output_.data(), input_.data(), sizeof(float));
         return output_;
@@ -70,15 +82,22 @@ std::vector<float> samples(const std::string& file, int rate, double start, doub
         throw Error("ANALYSIS", "Insufficient decoded context");
     return result;
 }
+Ort::SessionOptions analysisOptions() {
+    Ort::SessionOptions options;
+    // DirectML sessions also run operators on the CPU when needed.
+    options.SetIntraOpNumThreads(2);
+    options.SetExecutionMode(ORT_SEQUENTIAL);
+    options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+    options.AddConfigEntry(kOrtSessionOptionsConfigAllowIntraOpSpinning, "0");
+    return options;
+}
 // Prefers the high-performance GPU through DirectML; the CPU serves machines without a usable
 // D3D12 device. Fixed batch/window sizes let DirectML compile static shapes.
 Ort::Session network(Ort::Env& environment, const fs::path& file,
                      std::initializer_list<std::pair<const char*, std::int64_t>> fixed) {
     try {
-        Ort::SessionOptions options;
+        auto options = analysisOptions();
         options.DisableMemPattern();
-        options.SetExecutionMode(ORT_SEQUENTIAL);
-        options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
         for (const auto& [name, value] : fixed)
             options.AddFreeDimensionOverrideByName(name, value);
         const OrtDmlApi* dml = nullptr;
@@ -91,11 +110,7 @@ Ort::Session network(Ort::Env& environment, const fs::path& file,
         std::println(stderr, "DirectML unavailable for {}, using CPU: {}", utf8(file.filename()),
                      error.what());
     }
-    Ort::SessionOptions options;
-    options.SetIntraOpNumThreads(2);
-    options.SetInterOpNumThreads(1);
-    options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-    return {environment, file.c_str(), options};
+    return {environment, file.c_str(), analysisOptions()};
 }
 Json events(const std::vector<float>& logits, double start) {
     Json result = Json::array();
@@ -138,14 +153,21 @@ Json analyze(const std::string& file, const fs::path& models, double start, doub
                   static_cast<std::streamsize>(bank.size() * sizeof(float)));
     if (!bankFile)
         throw Error("ANALYSIS", "Cannot read mel filterbank");
+    std::array<std::vector<std::pair<std::size_t, float>>, 513> melWeights;
+    for (std::size_t bin = 0; bin < melWeights.size(); ++bin)
+        for (std::size_t band = 0; band < 128; ++band)
+            if (const auto weight = bank[bin * 128 + band]; weight != 0)
+                melWeights[bin].emplace_back(band, weight);
     std::vector<float> mel(frames * 128);
     Spectrum fft(1024);
     for (std::size_t i = 0; i < frames; ++i) {
         const auto spectrum = fft.run(mono, static_cast<int>(i), 441, 0, 1);
         for (std::size_t bin = 0; bin < spectrum.size(); ++bin) {
+            if (melWeights[bin].empty())
+                continue;
             const auto value = std::hypot(spectrum[bin].re, spectrum[bin].im) / 32;
-            for (std::size_t band = 0; band < 128; ++band)
-                mel[i * 128 + band] += value * bank[bin * 128 + band];
+            for (const auto& [band, weight] : melWeights[bin])
+                mel[i * 128 + band] += value * weight;
         }
         for (std::size_t band = 0; band < 128; ++band)
             mel[i * 128 + band] = std::log1p(1000 * mel[i * 128 + band]);
@@ -298,14 +320,15 @@ Json analyze(const std::string& file, const fs::path& models, double start, doub
             if (result[0].GetTensorTypeAndShapeInfo().GetElementCount() != block.size())
                 throw Error("ANALYSIS", "Unexpected vocal model output");
             const auto* values = result[0].GetTensorData<float>();
-            for (int j = 0; j < std::min(224, static_cast<int>(count) - first); ++j)
-                for (std::size_t bin = 0; bin < 4 * 3072; ++bin) {
-                    const auto offset = bin * 256 + static_cast<std::size_t>(16 + j);
-                    vocals[static_cast<std::size_t>(first) + static_cast<std::size_t>(j)] +=
-                        values[offset] * values[offset];
-                    mixture[static_cast<std::size_t>(first) + static_cast<std::size_t>(j)] +=
-                        block[offset] * block[offset];
+            const auto startFrame = static_cast<std::size_t>(first);
+            const auto validFrames = std::min<std::size_t>(224, count - startFrame);
+            for (std::size_t bin = 0; bin < 4 * 3072; ++bin) {
+                const auto offset = bin * 256 + 16;
+                for (std::size_t j = 0; j < validFrames; ++j) {
+                    vocals[startFrame + j] += values[offset + j] * values[offset + j];
+                    mixture[startFrame + j] += block[offset + j] * block[offset + j];
                 }
+            }
         }
     }
     std::vector<double> ratios(count);
@@ -350,6 +373,15 @@ Json analyze(const std::string& file, const fs::path& models, double start, doub
 auto wmain(int argc, wchar_t* argv[]) -> int try {
     if (argc != 5)
         throw std::runtime_error("Usage: cerise-analyze audio models start seconds");
+    // Yield CPU time to playback and foreground apps when they compete with analysis.
+    if (!SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS))
+        std::println(stderr, "Cannot lower analysis process priority: {}", GetLastError());
+    // DirectML submits GPU work independently of the process's CPU priority.
+    if (const auto status = D3DKMTSetProcessSchedulingPriorityClass(
+            GetCurrentProcess(), D3DKMT_SCHEDULINGPRIORITYCLASS_BELOW_NORMAL);
+        status != 0)
+        std::println(stderr, "Cannot lower analysis GPU scheduling priority: {:#x}",
+                     static_cast<unsigned long>(status));
     const auto file = cerise::utf8(cerise::fs::path(argv[1]));
     cerise::localFile(cerise::path(file));
     const auto start = std::stod(argv[3]), seconds = std::stod(argv[4]);

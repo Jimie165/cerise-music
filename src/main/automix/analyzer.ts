@@ -77,14 +77,6 @@ export class MixAnalyzer {
   ): Promise<TrackAnalysis> {
     const task = this.jobs.then(async () => {
       signal.throwIfAborted();
-      this.validatedModels ??= Promise.all(
-        Object.entries(MODEL_HASHES).map(async ([name, expected]) => {
-          if ((await hash(join(this.models, name), new AbortController().signal)) !== expected)
-            throw new Error(`混音模型校验失败：${name}`);
-        }),
-      ).then(() => {});
-      await this.validatedModels;
-      signal.throwIfAborted();
       if (!Number.isFinite(duration) || duration < 12) throw new Error('缺少有效歌曲时长');
       const before = await stat(file);
       const fingerprint = await hash(file, signal);
@@ -100,6 +92,15 @@ export class MixAnalyzer {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
+      signal.throwIfAborted();
+      this.validatedModels ??= Promise.all(
+        Object.entries(MODEL_HASHES).map(async ([name, expected]) => {
+          if ((await hash(join(this.models, name), new AbortController().signal)) !== expected)
+            throw new Error(`混音模型校验失败：${name}`);
+        }),
+      ).then(() => {});
+      await this.validatedModels;
+      signal.throwIfAborted();
       const output = await new Promise<string>((resolve, reject) => {
         const child = spawn(this.executable, [file, this.models, String(start), String(length)], {
           windowsHide: true,
@@ -107,6 +108,7 @@ export class MixAnalyzer {
         });
         let result = '',
           message = '';
+        let failure: Error | undefined;
         child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
           result += chunk;
           if (result.length > 4 * 1024 * 1024) child.kill();
@@ -114,10 +116,12 @@ export class MixAnalyzer {
         child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
           message = (message + chunk).slice(-4000);
         });
-        child.on('error', reject);
+        child.on('error', (error) => {
+          failure = error;
+        });
         child.on('close', (code) => {
+          if (failure) return reject(failure);
           if (code !== 0) return reject(new Error(`音频分析失败：${message || code}`));
-          // Success with diagnostics means a model fell back from the GPU to the CPU.
           if (message.trim()) console.warn('[automix]', message.trim());
           resolve(result);
         });

@@ -655,8 +655,12 @@ await test('failed analysis leaves the pair sequential and the next pair is stil
   await coordinator.close();
   assert.deepEqual(calls, ['audio.snapshot', 'audio.setMixPlan']);
 });
-await test('seeking re-plans against the running analysis instead of restarting it', async () => {
+await test('seek reuses analysis while next audio prepares', { timeout: 5000 }, async () => {
   const analyzed: string[] = [];
+  let preparedNext!: () => void;
+  const nextPreparing = new Promise<void>((resolve) => {
+    preparedNext = resolve;
+  });
   let release: (() => void) | undefined;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -688,12 +692,17 @@ await test('seeking re-plans against the running analysis instead of restarting 
   const source = (identity: string) => ({
     identity,
     duration: 60,
-    file: () => Promise.resolve(identity),
+    file: () => {
+      if (identity === 'B') preparedNext();
+      return Promise.resolve(identity);
+    },
   });
   coordinator.setEnabled(true);
   coordinator.setCurrent(1, source('A'));
   coordinator.setNext('pair', source('B'));
   coordinator.refresh();
+  await nextPreparing;
+  assert.deepEqual(analyzed, ['A'], 'next source preparation overlaps the current inference');
   release!();
   await installed;
   assert.deepEqual(analyzed, ['A', 'B']);
