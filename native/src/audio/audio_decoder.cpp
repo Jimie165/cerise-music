@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <vector>
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -12,21 +13,30 @@ extern "C" {
 namespace cerise {
 namespace {
 constexpr auto checked = avChecked;
+struct CodecCloser {
+    void operator()(AVCodecContext* codec) const noexcept { avcodec_free_context(&codec); }
+};
+struct PacketCloser {
+    void operator()(AVPacket* packet) const noexcept { av_packet_free(&packet); }
+};
+struct ResamplerCloser {
+    void operator()(SwrContext* converter) const noexcept { swr_free(&converter); }
+};
 } // namespace
 struct AudioDecoder::State {
-    // Declared first so the demuxer outlives the codec state released below.
+    // The interrupt callback state outlives the demuxer, which outlives the codec.
+    std::atomic_bool interrupted{false};
+    std::stop_token preparation;
     Format format;
-    AVCodecContext* codec{};
-    SwrContext* converter{};
+    std::unique_ptr<AVCodecContext, CodecCloser> codec;
+    std::unique_ptr<SwrContext, ResamplerCloser> converter;
     int rate = 0;
     // The input format the converter was built for.
     AVChannelLayout layout{};
     int sampleFormat = AV_SAMPLE_FMT_NONE, sampleRate = 0;
-    AVFrame* frame = av_frame_alloc();
-    AVPacket* packet = av_packet_alloc();
+    Frame frame{av_frame_alloc()};
+    std::unique_ptr<AVPacket, PacketCloser> packet{av_packet_alloc()};
     AVStream* stream{};
-    std::atomic_bool interrupted{false};
-    std::stop_token preparation;
     std::int64_t target = AV_NOPTS_VALUE;
     // Consecutive packets the decoder rejected.
     int invalid = 0;
@@ -37,13 +47,7 @@ struct AudioDecoder::State {
         if (++invalid > 100)
             throw Error("DECODE", "Audio stream is corrupt");
     }
-    ~State() {
-        av_packet_free(&packet);
-        av_frame_free(&frame);
-        swr_free(&converter);
-        av_channel_layout_uninit(&layout);
-        avcodec_free_context(&codec);
-    }
+    ~State() { av_channel_layout_uninit(&layout); }
     // Streams may change layout or rate mid-way (HE-AAC, chained Ogg, joined MP3s); converting a
     // frame with a converter built for another format reads past its planes. Resampler delay
     // left in the old converter (well under a millisecond) is dropped.
@@ -51,24 +55,25 @@ struct AudioDecoder::State {
         if (converter && frame->format == sampleFormat && frame->sample_rate == sampleRate &&
             av_channel_layout_compare(&frame->ch_layout, &layout) == 0)
             return;
-        swr_free(&converter);
+        converter.reset();
         av_channel_layout_uninit(&layout);
         checked(av_channel_layout_copy(&layout, &frame->ch_layout));
         sampleFormat = frame->format;
         sampleRate = frame->sample_rate;
         const AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
-        checked(swr_alloc_set_opts2(&converter, &stereo, AV_SAMPLE_FMT_FLT, rate, &layout,
-                                    static_cast<AVSampleFormat>(sampleFormat), sampleRate, 0,
-                                    nullptr));
-        checked(swr_init(converter));
+        const auto result =
+            swr_alloc_set_opts2(std::out_ptr(converter), &stereo, AV_SAMPLE_FMT_FLT, rate, &layout,
+                                static_cast<AVSampleFormat>(sampleFormat), sampleRate, 0, nullptr);
+        checked(result);
+        checked(swr_init(converter.get()));
     }
     std::span<const float> convert(int skip, bool drain) {
         const int samples = drain ? 0 : frame->nb_samples;
-        const int capacity = swr_get_out_samples(converter, samples);
+        const int capacity = swr_get_out_samples(converter.get(), samples);
         checked(capacity);
         pcm.resize(static_cast<std::size_t>(capacity) * channels);
         auto* output = static_cast<uint8_t*>(static_cast<void*>(pcm.data()));
-        const int count = swr_convert(converter, &output, capacity,
+        const int count = swr_convert(converter.get(), &output, capacity,
                                       drain ? nullptr : frame->extended_data, samples);
         checked(count);
         const auto first = std::min(skip, count);
@@ -93,12 +98,12 @@ AudioDecoder::AudioDecoder(const std::string& input, int outputRate, std::stop_t
     const int index = av_find_best_stream(s.format.get(), AVMEDIA_TYPE_AUDIO, -1, -1, &decoder, 0);
     checked(index);
     s.stream = s.format->streams[index];
-    s.codec = avcodec_alloc_context3(decoder);
+    s.codec.reset(avcodec_alloc_context3(decoder));
     if (!s.codec)
         throw std::bad_alloc();
-    checked(avcodec_parameters_to_context(s.codec, s.stream->codecpar));
+    checked(avcodec_parameters_to_context(s.codec.get(), s.stream->codecpar));
     s.codec->pkt_timebase = s.stream->time_base;
-    checked(avcodec_open2(s.codec, decoder, nullptr));
+    checked(avcodec_open2(s.codec.get(), decoder, nullptr));
 }
 AudioDecoder::~AudioDecoder() = default;
 void AudioDecoder::finishPreparation() { state_->preparation = {}; }
@@ -139,29 +144,29 @@ void AudioDecoder::seek(double seconds) {
             break;
     }
     checked(result);
-    avcodec_flush_buffers(s.codec);
-    av_packet_unref(s.packet);
-    av_frame_unref(s.frame);
-    swr_free(&s.converter);
+    avcodec_flush_buffers(s.codec.get());
+    av_packet_unref(s.packet.get());
+    av_frame_unref(s.frame.get());
+    s.converter.reset();
     s.target = target;
     s.invalid = 0;
 }
 std::span<const float> AudioDecoder::read() {
     auto& s = *state_;
     for (;;) {
-        const int result = avcodec_receive_frame(s.codec, s.frame);
+        const int result = avcodec_receive_frame(s.codec.get(), s.frame.get());
         if (result == AVERROR_EOF)
             return s.converter ? s.convert(0, true) : std::span<const float>{};
         if (result == AVERROR(EAGAIN)) {
             int status{};
             do {
-                av_packet_unref(s.packet);
-                status = av_read_frame(s.format.get(), s.packet);
+                av_packet_unref(s.packet.get());
+                status = av_read_frame(s.format.get(), s.packet.get());
             } while (status >= 0 && s.packet->stream_index != s.stream->index);
             if (status != AVERROR_EOF)
                 checked(status);
-            const int sent =
-                avcodec_send_packet(s.codec, status == AVERROR_EOF ? nullptr : s.packet);
+            const int sent = avcodec_send_packet(s.codec.get(),
+                                                 status == AVERROR_EOF ? nullptr : s.packet.get());
             if (sent != AVERROR_INVALIDDATA)
                 checked(sent);
             else

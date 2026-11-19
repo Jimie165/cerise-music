@@ -1,6 +1,7 @@
 #include "audio/audio_decoder.hpp"
 #include "core/common.hpp"
 #include "core/ffmpeg.hpp"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
@@ -10,6 +11,7 @@
 #include <onnxruntime_cxx_api.h>
 #include <onnxruntime_session_options_config_keys.h>
 #include <print>
+#include <ranges>
 #include <utility>
 #include <windows.h>
 
@@ -34,8 +36,8 @@ class Spectrum {
         const float scale = 1;
         avChecked(
             av_tx_init(&context_, &transform_, AV_TX_FLOAT_RDFT, 0, size, &scale, AV_TX_UNALIGNED));
-        for (std::size_t i = 0; i < window_.size(); ++i)
-            window_[i] = static_cast<float>(
+        for (auto [i, coefficient] : window_ | std::views::enumerate)
+            coefficient = static_cast<float>(
                 0.5 - 0.5 * std::cos(2 * std::numbers::pi * static_cast<double>(i) / size));
     }
     ~Spectrum() { av_tx_uninit(&context_); }
@@ -75,8 +77,7 @@ std::vector<float> samples(const std::string& file, int rate, double start, doub
         if (block.empty())
             break;
         const auto count = std::min(block.size(), limit - result.size());
-        result.insert(result.end(), block.begin(),
-                      block.begin() + static_cast<std::ptrdiff_t>(count));
+        result.append_range(block.first(count));
     }
     if (result.size() < static_cast<std::size_t>(rate) * 4)
         throw Error("ANALYSIS", "Insufficient decoded context");
@@ -130,8 +131,7 @@ Json events(const std::vector<float>& logits, double start) {
         const auto first = i > 3 ? i - 3 : 0;
         const auto last = std::min(logits.size(), i + 4);
         if (logits[i] > 0 &&
-            logits[i] == *std::max_element(logits.begin() + static_cast<std::ptrdiff_t>(first),
-                                           logits.begin() + static_cast<std::ptrdiff_t>(last))) {
+            logits[i] == std::ranges::max(std::span(logits).subspan(first, last - first))) {
             if (!group.empty() && i != group.back() + 1)
                 flush();
             group.push_back(i);
@@ -184,7 +184,7 @@ Json analyze(const std::string& file, const fs::path& models, double start, doub
         const std::array<const char*, 1> inputs{"spect"};
         const std::array<const char*, 2> outputs{"beat", "downbeat"};
         for (int first = -6; first < static_cast<int>(frames) - 6; first += 1488) {
-            std::fill(chunk.begin(), chunk.end(), 0.0F);
+            std::ranges::fill(chunk, 0.0F);
             for (int i = std::max(0, first); i < std::min(first + 1500, static_cast<int>(frames));
                  ++i)
                 std::copy_n(mel.begin() + static_cast<std::ptrdiff_t>(i) * 128, 128,
@@ -298,7 +298,7 @@ Json analyze(const std::string& file, const fs::path& models, double start, doub
         const std::array<int64_t, 4> shape{1, 4, 3072, 256};
         const std::array<const char*, 1> inputs{"input"}, outputs{"output"};
         for (int first = 0; first < static_cast<int>(count); first += 224) {
-            std::fill(block.begin(), block.end(), 0.0F);
+            std::ranges::fill(block, 0.0F);
             for (int frame = 0; frame < 256; ++frame) {
                 const int index = first - 16 + frame;
                 if (index < 0 || index >= static_cast<int>(count))
@@ -321,7 +321,7 @@ Json analyze(const std::string& file, const fs::path& models, double start, doub
                 throw Error("ANALYSIS", "Unexpected vocal model output");
             const auto* values = result[0].GetTensorData<float>();
             const auto startFrame = static_cast<std::size_t>(first);
-            const auto validFrames = std::min<std::size_t>(224, count - startFrame);
+            const auto validFrames = std::min(224uz, count - startFrame);
             for (std::size_t bin = 0; bin < 4 * 3072; ++bin) {
                 const auto offset = bin * 256 + 16;
                 for (std::size_t j = 0; j < validFrames; ++j) {
@@ -342,7 +342,7 @@ Json analyze(const std::string& file, const fs::path& models, double start, doub
         smoothedV[i] = v;
         smoothedM[i] = m;
     }
-    const auto maxPower = *std::max_element(smoothedM.begin(), smoothedM.end());
+    const auto maxPower = std::ranges::max(smoothedM);
     for (std::size_t i = 0; i < count; ++i)
         ratios[i] = smoothedM[i] > std::max(maxPower * 0.01, 1e-9)
                         ? std::clamp(smoothedV[i] / smoothedM[i], 0.0, 1.0)

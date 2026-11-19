@@ -6,6 +6,7 @@
 #include <fstream>
 #include <map>
 #include <print>
+#include <ranges>
 #include <set>
 
 namespace cerise {
@@ -32,7 +33,7 @@ template <std::size_t N>
 std::string oneOf(const Json& value, const std::array<std::string_view, N>& allowed,
                   std::string_view name) {
     const auto text = value.get<std::string>();
-    if (std::ranges::find(allowed, text) == allowed.end())
+    if (!std::ranges::contains(allowed, text))
         throw Error("INVALID_INPUT", std::format("Invalid {}: {}", name, text));
     return text;
 }
@@ -82,12 +83,10 @@ std::string normal(const fs::path& value) {
 } // namespace
 Library::Library(const fs::path& data, Emit emit) : media_(data), emit_(std::move(emit)) {
     fs::create_directories(data);
-    sqlite3* connection = nullptr;
-    const auto code = sqlite3_open_v2(utf8(data / "library.sqlite3").c_str(), &connection,
+    const auto code = sqlite3_open_v2(utf8(data / "library.sqlite3").c_str(), std::out_ptr(db_),
                                       SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr);
-    db_.reset(connection);
     if (code != SQLITE_OK)
-        throw Error("DATABASE", connection ? sqlite3_errmsg(connection) : "Cannot open library");
+        throw Error("DATABASE", db_ ? sqlite3_errmsg(db_.get()) : "Cannot open library");
     sqlite3_busy_timeout(db_.get(), 5000);
     query("PRAGMA foreign_keys=ON");
     query("PRAGMA journal_mode=WAL");
@@ -211,11 +210,11 @@ Library::Library(const fs::path& data, Emit emit) : media_(data), emit_(std::mov
 }
 Json Library::query(std::string_view sql, std::initializer_list<Json> bindings) {
     auto* connection = db_.get();
-    sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(connection, sql.data(), static_cast<int>(sql.size()), &raw, nullptr) !=
-        SQLITE_OK)
+    std::unique_ptr<sqlite3_stmt, StatementCloser> statement;
+    if (sqlite3_prepare_v2(connection, sql.data(), static_cast<int>(sql.size()),
+                           std::out_ptr(statement), nullptr) != SQLITE_OK)
         throw Error("DATABASE", sqlite3_errmsg(connection));
-    const std::unique_ptr<sqlite3_stmt, StatementCloser> statement(raw);
+    auto* raw = statement.get();
     int index = 0;
     for (const auto& value : bindings) {
         ++index;
@@ -1090,7 +1089,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         auto list = songs("SELECT id,path,data,status FROM songs WHERE status='active' AND "
                           "json_extract(data,'$.is_favorite')=1 ORDER BY id");
         if (a.value("sortOrder", "asc") == "desc")
-            std::reverse(list.begin(), list.end());
+            std::ranges::reverse(list);
         return list;
     }
     if (method == "library.updateSongDetails") {
@@ -1264,7 +1263,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
             const auto current =
                 query("SELECT id FROM playlist_items WHERE playlist_id=? ORDER BY position,id",
                       {playlist});
-            const auto ids = a.at("songIds");
+            const auto& ids = a.at("songIds").get_ref<const Json::array_t&>();
             std::set<std::int64_t> expected, received;
             for (const auto& item : current)
                 expected.insert(item.at("id").get<std::int64_t>());
@@ -1272,9 +1271,9 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
                 received.insert(item.get<std::int64_t>());
             if (ids.size() != current.size() || expected != received)
                 throw Error("INVALID_INPUT", "Playlist item IDs changed; reload before reordering");
-            for (std::size_t i = 0; i < ids.size(); ++i)
+            for (auto [i, id] : ids | std::views::enumerate)
                 query("UPDATE playlist_items SET position=? WHERE playlist_id=? AND id=?",
-                      {i, playlist, ids[i]});
+                      {i, playlist, id});
             query("UPDATE playlists SET updated_at=? WHERE id=?", {now(), playlist});
             return Json{};
         });

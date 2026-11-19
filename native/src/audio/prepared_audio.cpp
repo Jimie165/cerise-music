@@ -24,7 +24,7 @@ PreparedAudio::PreparedAudio()
                       const auto pcm = ready->decoder->read();
                       if (pcm.empty())
                           break;
-                      ready->pcm.insert(ready->pcm.end(), pcm.begin(), pcm.end());
+                      ready->pcm.append_range(pcm);
                   }
               } catch (const std::exception& error) {
                   ready.reset();

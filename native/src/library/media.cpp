@@ -6,12 +6,15 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 }
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <format>
 #include <fstream>
 #include <print>
 #include <ranges>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 #include <windows.h>
 
@@ -29,9 +32,10 @@ std::string distinctValues(const std::string& value) {
     std::vector<std::string> seen;
     for (const auto part : std::views::split(value, ';')) {
         const std::string item(part.begin(), part.end());
-        if (std::ranges::contains(seen, lower(item)))
+        auto key = lower(item);
+        if (std::ranges::contains(seen, key))
             continue;
-        seen.push_back(lower(item));
+        seen.push_back(std::move(key));
         if (!result.empty())
             result += ';';
         result += item;
@@ -119,10 +123,10 @@ std::string key(const fs::path& file) {
 }
 } // namespace
 bool Media::audioFile(const fs::path& file) {
-    const auto ext = lower(utf8(file.extension()));
-    return ext == ".mp3" || ext == ".flac" || ext == ".wav" || ext == ".ogg" || ext == ".oga" ||
-           ext == ".opus" || ext == ".m4a" || ext == ".aac" || ext == ".aiff" || ext == ".aif" ||
-           ext == ".wma" || ext == ".ape" || ext == ".alac";
+    static constexpr auto extensions =
+        std::to_array<std::string_view>({".mp3", ".flac", ".wav", ".ogg", ".oga", ".opus", ".m4a",
+                                         ".aac", ".aiff", ".aif", ".wma", ".ape", ".alac"});
+    return std::ranges::contains(extensions, lower(utf8(file.extension())));
 }
 Json Media::metadata(const fs::path& file, bool cover) const {
     localFile(file);

@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <format>
+#include <ranges>
 #include <utility>
 namespace cerise {
 namespace {
@@ -381,7 +382,7 @@ Json Player::outputs() {
     for (ma_uint32 i = 0; i < count; ++i) {
         deviceIds_.push_back(infos[i].id);
         const std::string name = infos[i].name;
-        const auto key = std::format("{}:{}", static_cast<unsigned>(context_.backend), name);
+        const auto key = std::format("{}:{}", std::to_underlying(context_.backend), name);
         devices_.push_back(
             {{"id", key},
              {"name", name},
@@ -458,9 +459,9 @@ void Player::createDevice(bool start) {
     };
     activeDevice_.reset();
     if (preference_) {
-        for (std::size_t i = 0; i < devices_.size(); ++i)
-            if (devices_[i]["id"] == *preference_) {
-                config.playback.pDeviceID = &deviceIds_[i];
+        for (auto [device, id] : std::views::zip(devices_, deviceIds_))
+            if (device["id"] == *preference_) {
+                config.playback.pDeviceID = &id;
                 activeDevice_ = *preference_;
                 break;
             }
@@ -747,7 +748,7 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
                             samples = samples.subspan(count);
                             if (tempo)
                                 block = tempo->pull();
-                            processed.insert(processed.end(), block.begin(), block.end());
+                            processed.append_range(block);
                         }
                         if (end)
                             processed = tempo->pull();
