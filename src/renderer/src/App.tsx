@@ -39,11 +39,11 @@ import PlayerControl from '@/features/player/PlayerControl';
 import NowPlayingView from '@/features/player/NowPlayingView';
 import NowPlayingQueue from '@/features/player/NowPlayingQueue';
 
-import { usePlayerStore } from '@/store/usePlayerStore';
 import type { PageId } from '@/types/index';
 import SearchPage from '@/features/search/SearchPage';
 import PlaylistsRoot, { PlaylistDetailOverlay } from '@/features/playlists/PlaylistsRoot';
 import { useQueuePersistence } from '@/hooks/playback/useQueuePersistence';
+import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useGlobalEvents } from '@/hooks/useGlobalEvents';
 import { useImmersivePlayerTransition } from '@/features/player/hooks/useImmersivePlayerTransition';
 import SelectionMenuBar from '@/components/common/SelectionMenuBar';
@@ -71,7 +71,7 @@ function App() {
   const pageAppearance = usePageAppearance();
   const playlist = useLibraryStore((state) => state.playlist);
   const currentSongIndex = useLibraryStore((state) => state.currentSongIndex);
-  const setMetadata = usePlayerStore((state) => state.setMetadata);
+  const { restorePlayback } = usePlaybackActions();
 
   useEffect(() => initTheme(), [initTheme]);
 
@@ -112,19 +112,11 @@ function App() {
 
   const isRestored = useRef(false);
   useEffect(() => {
-    if (
-      !isRestored.current &&
-      !usePlayerStore.getState().metadata &&
-      playlist.length > 0 &&
-      currentSongIndex >= 0 &&
-      currentSongIndex < playlist.length
-    ) {
-      const song = playlist[currentSongIndex];
-      setMetadata(song);
-      usePlayerStore.setState({ isPlaying: false });
-      isRestored.current = true;
-    }
-  }, [playlist, currentSongIndex, setMetadata]);
+    const song = playlist[currentSongIndex];
+    if (isRestored.current || !song?.path) return;
+    isRestored.current = true;
+    void restorePlayback(song);
+  }, [playlist, currentSongIndex, restorePlayback]);
 
   const {
     currentPage,

@@ -50,6 +50,8 @@ interface Library {
   queueContext: { type: string; name: string; id?: string; radio?: { sessionId: string } } | null;
 }
 interface Actions {
+  restorePlayback: (song: Song) => Promise<void>;
+  resumePlayback: () => Promise<void>;
   playList: (params: {
     songs: Song[];
     startIndex?: number;
@@ -197,6 +199,39 @@ async function start(songs: Song[], startIndex = 0): Promise<void> {
   await actions.playList({ songs, startIndex });
   calls.length = 0;
 }
+
+await test('startup loads the saved song paused and the media play action resumes it', async () => {
+  await actions.restorePlayback(a);
+  assert.equal(current().path, a.path);
+  assert.equal(current().status, 'paused');
+  assert.equal(player().isAudioLoaded, true);
+  assert.equal(player().playbackSessionId, current().session_id);
+
+  calls.length = 0;
+  await actions.resumePlayback();
+  assert.equal(current().status, 'playing');
+  assert.deepEqual(calls, ['audio.resume']);
+});
+
+await test('a play command received during startup restore takes effect after the load', async () => {
+  await actions.togglePlayback();
+  usePlayerStore.setState({ metadata: null });
+  calls.length = 0;
+  const open = holdLoad(b);
+  const restoring = actions.restorePlayback(b);
+  await loadStarted();
+  try {
+    await actions.resumePlayback();
+  } finally {
+    open();
+    await restoring;
+    gate = null;
+  }
+  assert.equal(current().path, b.path);
+  assert.equal(current().status, 'playing');
+  assert.equal(player().isPlaying, true);
+  assert.equal(calls.filter((method) => method === 'audio.load').length, 1);
+});
 
 await test('a song click records one song even when it queues a full list', async () => {
   usePlayerStore.setState({ metadata: null });

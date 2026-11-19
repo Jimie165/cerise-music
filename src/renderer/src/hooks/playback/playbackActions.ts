@@ -104,6 +104,23 @@ function resumeOrReload(state: PlayerState, song: SongMetadata, path: string) {
       );
 }
 
+async function restorePlayback(song: SongMetadata) {
+  if (!song.path || usePlayerStore.getState().metadata) return;
+
+  // Load the saved selection paused so native can publish it to SMTC at startup.
+  const loading = loadAudio(song.path, song, 'restore', false);
+  const requestId = currentAudioLoadRequest();
+  try {
+    const snapshot = await loading;
+    if (requestId === currentAudioLoadRequest())
+      usePlayerStore.getState().setPlaybackSnapshot(snapshot);
+  } catch (error) {
+    // Keep the selection so a failed startup load can be retried from the play button.
+    if (requestId === currentAudioLoadRequest())
+      console.warn('Failed to restore current audio', error);
+  }
+}
+
 async function retryPendingPlayback() {
   const state = usePlayerStore.getState();
   const pending = state.pendingQueuePlayback;
@@ -535,6 +552,7 @@ async function handlePlaybackEnded() {
 }
 
 export const playbackActions = {
+  restorePlayback,
   handlePlaybackFailure,
   playSong,
   playList,
