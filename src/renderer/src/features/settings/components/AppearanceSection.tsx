@@ -31,6 +31,9 @@ export default function AppearanceSection() {
   const lyricsScrollbarEnabled = useThemeStore((state) => state.lyricsScrollbarEnabled);
   const setLyricsScrollbarEnabled = useThemeStore((state) => state.setLyricsScrollbarEnabled);
 
+  const gpuLyricsEnabled = useThemeStore((state) => state.gpuLyricsEnabled);
+  const setGpuLyricsEnabled = useThemeStore((state) => state.setGpuLyricsEnabled);
+
   const backgroundPlaybackSync = useThemeStore((state) => state.backgroundPlaybackSync);
   const setBackgroundPlaybackSync = useThemeStore((state) => state.setBackgroundPlaybackSync);
 
@@ -107,6 +110,16 @@ export default function AppearanceSection() {
                   label="音乐律动背景"
                   checked={reactiveBackgroundEnabled}
                   onChange={setReactiveBackgroundEnabled}
+                />
+              </SettingsRow>
+              <SettingsRow
+                label="GPU 歌词渲染"
+                description="用 WebGL 绘制非当前歌词行，减少换行掉帧"
+              >
+                <SettingsSwitch
+                  label="GPU 歌词渲染"
+                  checked={gpuLyricsEnabled}
+                  onChange={setGpuLyricsEnabled}
                 />
               </SettingsRow>
             </motion.div>

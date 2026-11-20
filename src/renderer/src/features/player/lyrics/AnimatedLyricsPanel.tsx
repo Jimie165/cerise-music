@@ -50,6 +50,10 @@ import InterludeItem from '@/features/player/lyrics/InterludeItem';
 import LyricsLineItem from '@/features/player/lyrics/LyricsLineItem';
 import type { LyricsPanelProps } from '@/features/player/lyrics/types';
 import { createAnimatedLyricsTimeline } from '@/features/player/lyrics/animatedLyricsTimeline';
+import {
+  LyricsGpuRenderer,
+  type LyricsGpuContext,
+} from '@/features/player/lyrics/lyricsGpuRenderer';
 
 const narrowScrollMaskStyle = {
   maskImage:
@@ -75,6 +79,13 @@ function AnimatedLyricsPanel({
     : narrowScrollMaskStyle.maskImage;
   const isPlaying = usePlayerStore(selectPlaybackAdvancing);
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
+  const lyricFloatMode = useThemeStore((state) => state.lyricFloatMode);
+  const gpuLyricsEnabled = useThemeStore((state) => state.gpuLyricsEnabled);
+  const translationLanguage = useThemeStore((state) => state.lyricsTranslationLanguage);
+  const translationVisible = useThemeStore((state) => state.lyricsTranslationVisible);
+  const romanizationVisible = useThemeStore((state) => state.lyricsRomanizationVisible);
+  const gpuCanvasRef = useRef<HTMLCanvasElement>(null);
+  const gpuRendererRef = useRef<LyricsGpuRenderer | null>(null);
   const lines = useMemo(() => lyricsDocument?.lines ?? [], [lyricsDocument]);
   const hasTimestamps = (lyricsDocument?.timing_mode ?? 'none') !== 'none';
   const isTtml = lyricsDocument?.origin === 'native-ttml';
@@ -453,6 +464,7 @@ function AnimatedLyricsPanel({
     getAutoFollowDelay,
     getScrollOffset,
     subscribeScroll,
+    forEachMountedRow,
   } = useAnimatedLyricsAnimator({
     manualScrollRef: manualScrollActiveRef,
     activeDisplayIndex,
@@ -475,6 +487,57 @@ function AnimatedLyricsPanel({
     onVisibleIndicesChange: updateSpringVisibleIndices,
     syncRevision,
   });
+
+  const gpuContext: LyricsGpuContext = {
+    itemTops,
+    variant,
+    isLive: (index) =>
+      activeIndices.has(parentDisplayIndexMap.get(index) ?? index) ||
+      activeIndices.has(index) ||
+      karaokeActiveIndices.has(index) ||
+      (seekExit?.items === displayItems && seekExit.indices.includes(index)),
+    isEligible: (index) => displayItems[index]?.type === 'line',
+    appearanceKey: [
+      lyricLineBlendEnabled,
+      lyricFloatMode,
+      translationLanguage,
+      translationVisible,
+      romanizationVisible,
+    ].join('|'),
+  };
+  const gpuContextRef = useRef(gpuContext);
+  useInsertionEffect(() => {
+    gpuContextRef.current = gpuContext;
+  });
+  useLayoutEffect(() => {
+    const canvas = gpuCanvasRef.current;
+    if (!gpuLyricsEnabled || !canvas) return;
+    let renderer: LyricsGpuRenderer;
+    try {
+      renderer = new LyricsGpuRenderer(
+        canvas,
+        frameScheduler,
+        forEachMountedRow,
+        subscribeScroll,
+        gpuContextRef.current,
+      );
+    } catch (error) {
+      console.error('GPU 歌词渲染初始化失败，继续使用 DOM 渲染', error);
+      return;
+    }
+    gpuRendererRef.current = renderer;
+    return () => {
+      renderer.dispose();
+      gpuRendererRef.current = null;
+    };
+  }, [forEachMountedRow, frameScheduler, gpuLyricsEnabled, subscribeScroll]);
+  useLayoutEffect(() => {
+    gpuRendererRef.current?.setContext(gpuContextRef.current);
+  });
+  const rowShellOf = (target: EventTarget) =>
+    target instanceof Element
+      ? target.closest<HTMLElement>('[data-animated-lyrics-row-key]')
+      : null;
 
   useEffect(() => {
     if (!isPlaying || !isUserScrolling) return;
@@ -561,11 +624,26 @@ function AnimatedLyricsPanel({
               handleManualDelta(-info.delta.y, true)
             }
           >
+            {gpuLyricsEnabled && (
+              <canvas
+                ref={gpuCanvasRef}
+                aria-hidden
+                className="pointer-events-none absolute inset-0 size-full"
+              />
+            )}
             {hasLyrics && (
               <div
                 className="relative"
                 data-animated-display-count={displayItems.length}
                 style={{ height: contentHeight }}
+                onPointerOver={(event) =>
+                  gpuRendererRef.current?.setInteracting('hover', rowShellOf(event.target))
+                }
+                onPointerLeave={() => gpuRendererRef.current?.setInteracting('hover', null)}
+                onFocus={(event) =>
+                  gpuRendererRef.current?.setInteracting('focus', rowShellOf(event.target))
+                }
+                onBlur={() => gpuRendererRef.current?.setInteracting('focus', null)}
               >
                 {renderedIndices.map((displayIndex) => {
                   const item = displayItems[displayIndex];
@@ -644,6 +722,7 @@ function AnimatedLyricsPanel({
                           variant={variant}
                           isBackground={item.line.role === 'background'}
                           hasDuetLine={hasDuetLine}
+                          staticInactiveKaraoke={gpuLyricsEnabled}
                         />
                       )}
                     </AnimatedLyricsLayoutItem>

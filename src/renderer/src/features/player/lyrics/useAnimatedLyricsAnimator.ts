@@ -46,6 +46,18 @@ interface RowAnimationState {
   pendingVisual: AnimatedLyricsRowVisualStyle | null;
 }
 
+export interface MountedLyricsRow {
+  index: number;
+  element: HTMLDivElement;
+  scaleElement: HTMLElement | null;
+  /** Row translateY, including the manual-scroll offset. */
+  y: number;
+  scale: number;
+  /** CSS values last written to the row; their CSS transitions run from these targets. */
+  filter: string | null;
+  opacity: string | null;
+}
+
 interface AnimatedLyricsAnimatorArgs {
   manualScrollRef?: RefObject<boolean>;
   activeDisplayIndex: number;
@@ -174,6 +186,22 @@ export class AnimatedLyricsAnimator {
   constructor(frameScheduler: LyricsFrameScheduler) {
     this.frameScheduler = frameScheduler;
   }
+
+  /** Current motion and submitted visual of every mounted row, for the GPU renderer. */
+  forEachMountedRow = (callback: (row: MountedLyricsRow) => void) => {
+    this.mountedRows.forEach((state) => {
+      if (!state.element) return;
+      callback({
+        index: state.index,
+        element: state.element,
+        scaleElement: state.scaleElement,
+        y: this.getRowY(state),
+        scale: state.scale.getPosition(),
+        filter: state.lastRenderedFilter,
+        opacity: state.lastRenderedOpacity,
+      });
+    });
+  };
 
   subscribeScroll = (listener: () => void) => {
     this.scrollListeners.add(listener);
@@ -1030,5 +1058,6 @@ export function useAnimatedLyricsAnimator({
     getAutoFollowDelay,
     getScrollOffset,
     subscribeScroll: animator.subscribeScroll,
+    forEachMountedRow: animator.forEachMountedRow,
   };
 }

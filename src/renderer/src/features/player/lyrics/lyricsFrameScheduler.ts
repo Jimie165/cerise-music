@@ -2,16 +2,17 @@ import { useThemeStore } from '@/store/useThemeStore';
 import { createContext, useContext } from 'react';
 import { getLyricsDebugSink } from '@/features/player/lyrics/lyricsDebug';
 
-export type LyricsFramePhase = 'clock' | 'motion' | 'content';
+export type LyricsFramePhase = 'clock' | 'motion' | 'content' | 'paint';
 export type LyricsFrameCallback = (now: number, deltaMs: number) => void;
-const LYRICS_FRAME_PHASES: readonly LyricsFramePhase[] = ['clock', 'motion', 'content'];
+const LYRICS_FRAME_PHASES: readonly LyricsFramePhase[] = ['clock', 'motion', 'content', 'paint'];
 
-/** 一个歌词面板只使用一个 rAF，按时钟、行运动、内容动画的顺序统一推进。 */
+/** 一个歌词面板只使用一个 rAF，按时钟、行运动、内容动画、GPU 绘制的顺序统一推进。 */
 export class LyricsFrameScheduler {
   private readonly tasks: Record<LyricsFramePhase, Set<LyricsFrameCallback>> = {
     clock: new Set(),
     motion: new Set(),
     content: new Set(),
+    paint: new Set(),
   };
   private taskCount = 0;
   private frame: number | null = null;
@@ -20,15 +21,18 @@ export class LyricsFrameScheduler {
   private lastTime = 0;
   private running = false;
   private dispatching = false;
+  private dispatchPhase = -1;
   private readonly pendingAdds: Record<LyricsFramePhase, Set<LyricsFrameCallback>> = {
     clock: new Set(),
     motion: new Set(),
     content: new Set(),
+    paint: new Set(),
   };
   private readonly pendingRemoves: Record<LyricsFramePhase, Set<LyricsFrameCallback>> = {
     clock: new Set(),
     motion: new Set(),
     content: new Set(),
+    paint: new Set(),
   };
 
   subscribe(phase: LyricsFramePhase, callback: LyricsFrameCallback) {
@@ -45,7 +49,10 @@ export class LyricsFrameScheduler {
       }
       return () => undefined;
     }
-    if (this.dispatching) pendingAdds.add(callback);
+    // A later phase has not started iterating yet: joining it directly lets a
+    // motion callback request this frame's paint instead of the next one.
+    if (this.dispatching && LYRICS_FRAME_PHASES.indexOf(phase) <= this.dispatchPhase)
+      pendingAdds.add(callback);
     else phaseTasks.add(callback);
     this.taskCount += 1;
     getLyricsDebugSink()?.({
@@ -63,12 +70,15 @@ export class LyricsFrameScheduler {
     this.tasks.clock.clear();
     this.tasks.motion.clear();
     this.tasks.content.clear();
+    this.tasks.paint.clear();
     this.pendingAdds.clock.clear();
     this.pendingAdds.motion.clear();
     this.pendingAdds.content.clear();
+    this.pendingAdds.paint.clear();
     this.pendingRemoves.clock.clear();
     this.pendingRemoves.motion.clear();
     this.pendingRemoves.content.clear();
+    this.pendingRemoves.paint.clear();
     this.taskCount = 0;
     this.stop();
   }
@@ -163,7 +173,8 @@ export class LyricsFrameScheduler {
     const deltaMs = Math.max(0, now - this.lastTime);
     this.lastTime = now;
     this.dispatching = true;
-    LYRICS_FRAME_PHASES.forEach((phase) => {
+    LYRICS_FRAME_PHASES.forEach((phase, index) => {
+      this.dispatchPhase = index;
       // New subscriptions are kept in pendingAdds, so iterating the
       // existing set does not allocate a callback snapshot per frame.
       this.tasks[phase].forEach((callback) => {
@@ -171,6 +182,7 @@ export class LyricsFrameScheduler {
       });
     });
     this.dispatching = false;
+    this.dispatchPhase = -1;
     this.applyPendingSubscriptions();
 
     if (this.taskCount > 0) {
@@ -186,11 +198,15 @@ export class LyricsFrameScheduler {
       deltaMs,
       taskCount: this.taskCount,
       pendingAdds:
-        this.pendingAdds.clock.size + this.pendingAdds.motion.size + this.pendingAdds.content.size,
+        this.pendingAdds.clock.size +
+        this.pendingAdds.motion.size +
+        this.pendingAdds.content.size +
+        this.pendingAdds.paint.size,
       pendingRemoves:
         this.pendingRemoves.clock.size +
         this.pendingRemoves.motion.size +
-        this.pendingRemoves.content.size,
+        this.pendingRemoves.content.size +
+        this.pendingRemoves.paint.size,
       pendingRaf: this.frame !== null,
     });
   };

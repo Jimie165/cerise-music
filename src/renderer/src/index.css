@@ -953,6 +953,13 @@ body {
   will-change: transform;
 }
 
+/* Drawn by the GPU lyrics canvas; the row stays for layout, input and accessibility.
+   It fades out against the canvas fade-in (HANDOFF_MS) and returns at once. */
+.animated-lyrics-row-shell[data-lyrics-gpu] > * {
+  opacity: 0;
+  transition: opacity 250ms linear;
+}
+
 .lyrics-motion-row[data-in-lyrics-viewport] .lyrics-line-scale-layer {
   will-change: transform;
 }

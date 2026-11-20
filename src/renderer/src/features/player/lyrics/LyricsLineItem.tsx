@@ -32,6 +32,8 @@ interface LyricsLineItemProps {
   variant?: 'side' | 'narrow';
   isBackground?: boolean;
   hasDuetLine?: boolean;
+  /** GPU lyrics: rows away from the active line render static text instead of KaraokeText. */
+  staticInactiveKaraoke?: boolean;
   onBackgroundHeight?: (height: number) => void;
 }
 
@@ -72,6 +74,7 @@ function LyricsLineItem({
   motionDelay = 0,
   isBackground = false,
   hasDuetLine = false,
+  staticInactiveKaraoke = false,
   onBackgroundHeight,
 }: LyricsLineItemProps) {
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
@@ -108,6 +111,15 @@ function LyricsLineItem({
   const karaokeWords = line.words ?? [];
   const shouldRenderKaraoke =
     karaokeWords.length > 0 && (animatedMotion || isKaraokeActive || retainKaraoke);
+  // Rows away from the active line are drawn by the GPU canvas from static text, which keeps
+  // KaraokeText's line breaks and glyph boxes but none of its per-character compositing layers.
+  // Neighbours keep KaraokeText so the next line can fade in and the previous one fade out.
+  const staticKaraoke =
+    staticInactiveKaraoke &&
+    !isActive &&
+    !isKaraokeActive &&
+    !isSeekExiting &&
+    distanceFromActive > 1;
   // 背景和声只在主句激活时显示，未激活完全不可见。
   // 行保持完整高度（内容常驻），由面板的 visualShifts 在未激活时上移后续行补偿，
   // 与间奏三点同一机制：出现时撑开距离 + 淡入，消失时淡出 + 后续行顶上来。
@@ -306,6 +318,16 @@ function LyricsLineItem({
               </span>
             )}
           </>
+        ) : shouldRenderKaraoke && staticKaraoke ? (
+          // KaraokeText's resting (dim) colour, without its per-character layers.
+          <span
+            style={{
+              display: 'block',
+              color: `rgba(255,255,255,${lyricLineBlendEnabled ? (isBackground ? 0.08 : 0.2) : 0.3})`,
+            }}
+          >
+            <StaticKaraokeText words={karaokeWords} />
+          </span>
         ) : shouldRenderKaraoke ? (
           <KaraokeText
             words={karaokeWords}
@@ -465,6 +487,8 @@ const areLyricsLineItemPropsEqual = (prev: LyricsLineItemProps, next: LyricsLine
     prev.motionDelay === next.motionDelay) &&
   prev.variant === next.variant &&
   prev.isBackground === next.isBackground &&
-  prev.hasDuetLine === next.hasDuetLine;
+  prev.hasDuetLine === next.hasDuetLine &&
+  prev.staticInactiveKaraoke === next.staticInactiveKaraoke &&
+  (!next.staticInactiveKaraoke || prev.distanceFromActive > 1 === next.distanceFromActive > 1);
 
 export default memo(LyricsLineItem, areLyricsLineItemPropsEqual);
