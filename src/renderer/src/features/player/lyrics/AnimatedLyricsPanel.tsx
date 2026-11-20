@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useDeferredValue,
   useEffect,
   useInsertionEffect,
   useLayoutEffect,
@@ -141,6 +142,9 @@ function AnimatedLyricsPanel({
     activeIndices,
     karaokeActiveIndices,
   } = useMemo(() => timeline.getSnapshot(renderCurrentMs, true), [timeline, renderCurrentMs]);
+  // Swapping a row between static text and KaraokeText mounts its DOM and measures it. A deferred
+  // render keeps that work out of the line-change commit; active rows ignore it.
+  const staticKaraokeIndex = useDeferredValue(activeDisplayIndex);
   const { exitingInterludeIndex, interludeExitKey, keepCurrentInterludeForExit, playbackSyncKey } =
     useAnimatedLyricsInterlude({
       activeDisplayIndex,
@@ -651,6 +655,7 @@ function AnimatedLyricsPanel({
                   const interludeShift = visualInterludeShifts[displayIndex] ?? 0;
                   const isActive = activeIndices.has(displayIndex);
                   const isKaraokeActive = karaokeActiveIndices.has(displayIndex);
+                  const parentIndex = parentDisplayIndexMap.get(displayIndex) ?? displayIndex;
 
                   return (
                     <AnimatedLyricsLayoutItem
@@ -691,12 +696,7 @@ function AnimatedLyricsPanel({
                           isUserScrolling={isUserScrolling}
                           pausedScroll={pausedScroll}
                           distanceFromActive={
-                            activeDisplayIndex >= 0
-                              ? Math.abs(
-                                  activeDisplayIndex -
-                                    (parentDisplayIndexMap.get(displayIndex) ?? displayIndex),
-                                )
-                              : 0
+                            activeDisplayIndex >= 0 ? Math.abs(activeDisplayIndex - parentIndex) : 0
                           }
                           interludeShift={interludeShift}
                           interludeShiftDurationMs={interludeGapOpenDurationMs}
@@ -722,7 +722,11 @@ function AnimatedLyricsPanel({
                           variant={variant}
                           isBackground={item.line.role === 'background'}
                           hasDuetLine={hasDuetLine}
-                          staticInactiveKaraoke={gpuLyricsEnabled}
+                          staticInactiveKaraoke={
+                            gpuLyricsEnabled &&
+                            staticKaraokeIndex >= 0 &&
+                            Math.abs(staticKaraokeIndex - parentIndex) > 1
+                          }
                         />
                       )}
                     </AnimatedLyricsLayoutItem>

@@ -32,7 +32,7 @@ interface LyricsLineItemProps {
   variant?: 'side' | 'narrow';
   isBackground?: boolean;
   hasDuetLine?: boolean;
-  /** GPU lyrics: rows away from the active line render static text instead of KaraokeText. */
+  /** GPU lyrics: this row, while inactive, renders static text instead of KaraokeText. */
   staticInactiveKaraoke?: boolean;
   onBackgroundHeight?: (height: number) => void;
 }
@@ -114,12 +114,7 @@ function LyricsLineItem({
   // Rows away from the active line are drawn by the GPU canvas from static text, which keeps
   // KaraokeText's line breaks and glyph boxes but none of its per-character compositing layers.
   // Neighbours keep KaraokeText so the next line can fade in and the previous one fade out.
-  const staticKaraoke =
-    staticInactiveKaraoke &&
-    !isActive &&
-    !isKaraokeActive &&
-    !isSeekExiting &&
-    distanceFromActive > 1;
+  const staticKaraoke = staticInactiveKaraoke && !isActive && !isKaraokeActive && !isSeekExiting;
   // 背景和声只在主句激活时显示，未激活完全不可见。
   // 行保持完整高度（内容常驻），由面板的 visualShifts 在未激活时上移后续行补偿，
   // 与间奏三点同一机制：出现时撑开距离 + 淡入，消失时淡出 + 后续行顶上来。
@@ -488,7 +483,6 @@ const areLyricsLineItemPropsEqual = (prev: LyricsLineItemProps, next: LyricsLine
   prev.variant === next.variant &&
   prev.isBackground === next.isBackground &&
   prev.hasDuetLine === next.hasDuetLine &&
-  prev.staticInactiveKaraoke === next.staticInactiveKaraoke &&
-  (!next.staticInactiveKaraoke || prev.distanceFromActive > 1 === next.distanceFromActive > 1);
+  prev.staticInactiveKaraoke === next.staticInactiveKaraoke;
 
 export default memo(LyricsLineItem, areLyricsLineItemPropsEqual);

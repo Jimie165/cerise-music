@@ -21,7 +21,7 @@ const LIVE_HOLD_MS = 900;
 const SETTLE_MS = 600;
 // Room around the row box for the widest blur (3σ of 5.4px) and glyph overflow, in CSS px.
 const RASTER_PAD = 24;
-const RASTERS_PER_FRAME = 2;
+const RASTERS_PER_FRAME = 1;
 // DOM-to-canvas cross-fade; keep in sync with the `[data-lyrics-gpu]` opacity transition.
 const HANDOFF_MS = 250;
 // Matches `.animated-lyrics-row-shell` (filter) and `[data-animated-lyrics-scale]` (opacity).
@@ -316,6 +316,15 @@ export class LyricsGpuRenderer {
     focus: null,
   };
   private canvasSize = { width: 0, height: 0, dpr: 1 };
+  // Reading the canvas box each frame would force style recalc whenever a frame dirtied styles.
+  private canvasBox = { width: 0, height: 0 };
+  // CPU-backed scratch canvases: new or GPU-backed ones each cost a synchronous GPU round trip.
+  private readonly scratch = [0, 1].map(() => {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) throw new Error('Canvas 2D 不可用');
+    return { canvas, context };
+  });
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -349,7 +358,10 @@ export class LyricsGpuRenderer {
         row.observedSize = size;
       });
     });
-    this.canvasObserver = new ResizeObserver(() => this.wake());
+    this.canvasObserver = new ResizeObserver(([entry]) => {
+      this.canvasBox = { width: entry.contentRect.width, height: entry.contentRect.height };
+      this.wake();
+    });
     this.canvasObserver.observe(canvas);
     canvas.addEventListener('webglcontextlost', this.handleContextLost);
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
@@ -505,11 +517,10 @@ export class LyricsGpuRenderer {
       .transformOrigin.split(' ')
       .map((value) => Number.parseFloat(value));
 
-    const sharp = document.createElement('canvas');
+    const [{ canvas: sharp, context }, { canvas: blurred, context: blurContext }] = this.scratch;
+    // Resizing also clears the canvas and resets its state.
     sharp.width = Math.ceil((width + RASTER_PAD * 2) * dpr);
     sharp.height = Math.ceil((height + RASTER_PAD * 2) * dpr);
-    const context = sharp.getContext('2d');
-    if (!context) return;
     context.setTransform(dpr, 0, 0, dpr, RASTER_PAD * dpr, RASTER_PAD * dpr);
     context.textBaseline = 'alphabetic';
     const empty = paintRowText(context, scaleElement, box, ancestorScale * ownScale);
@@ -530,11 +541,8 @@ export class LyricsGpuRenderer {
       for (const blur of this.blurSteps) {
         // Blurred copies need far fewer pixels; keep at least ~2.5 device px of σ per texel.
         const reduction = Math.min(1, Math.max(0.25, 2.5 / (blur * dpr)));
-        const blurred = document.createElement('canvas');
         blurred.width = Math.max(1, Math.round(sharp.width * reduction));
         blurred.height = Math.max(1, Math.round(sharp.height * reduction));
-        const blurContext = blurred.getContext('2d');
-        if (!blurContext) return;
         blurContext.filter = `blur(${blur * dpr * reduction}px)`;
         blurContext.drawImage(sharp, 0, 0, blurred.width, blurred.height);
         textures.push(upload(blurred));
@@ -555,8 +563,7 @@ export class LyricsGpuRenderer {
 
   private syncCanvasSize(resources: GlResources) {
     const dpr = window.devicePixelRatio || 1;
-    const width = this.canvas.clientWidth;
-    const height = this.canvas.clientHeight;
+    const { width, height } = this.canvasBox;
     const size = this.canvasSize;
     if (size.width !== width || size.height !== height || size.dpr !== dpr) {
       if (size.dpr !== dpr) this.epoch++;
