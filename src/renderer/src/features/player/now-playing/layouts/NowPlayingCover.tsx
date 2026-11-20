@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { motion } from 'framer-motion';
 import CoverImage from '@/components/common/CoverImage';
 import type { SongMetadata } from '@/types';
-import { usePlayerStore } from '@/store/usePlayerStore';
+import type { CoverArtwork } from '@/features/player/now-playing/hooks/useCoverBackground';
 
 const COVER_SPRING = { type: 'spring', stiffness: 200, damping: 24, mass: 1 } as const;
 // 接近临界阻尼，缩放过程不回弹。
@@ -20,14 +20,14 @@ export interface NowPlayingCoverFrame {
 
 export function NowPlayingCover({
   metadata,
-  bgImageSrc,
+  artwork,
   coverScale,
   isPlaying,
   frame,
   coverRef,
 }: {
   metadata: SongMetadata | null;
-  bgImageSrc: string | null;
+  artwork: CoverArtwork;
   coverScale: number;
   isPlaying: boolean;
   /** 窄窗口布局计算出的封面位置与尺寸；省略时填满父级。 */
@@ -42,13 +42,12 @@ export function NowPlayingCover({
     setLastCompact(compact);
     setFrameAnimating(true);
   }
-  const smartMix = usePlayerStore((state) => state.autoMixEnabled && state.mixing);
-  // 智能混音带来的换封面保留旧图垫底，新图淡入完成后再移除；其余换封面仍直接替换。
-  const [cover, setCover] = useState({ src: bgImageSrc, previous: null as string | null });
-  if (cover.src !== bgImageSrc) {
+  const [cover, setCover] = useState({ src: artwork.src, previous: null as string | null });
+  if (cover.src !== artwork.src) {
+    const base = cover.previous ?? cover.src;
     setCover({
-      src: bgImageSrc,
-      previous: smartMix && cover.src && bgImageSrc ? cover.src : null,
+      src: artwork.src,
+      previous: artwork.crossfade && artwork.src && base !== artwork.src ? base : null,
     });
   }
 
@@ -86,29 +85,32 @@ export function NowPlayingCover({
           boxShadow: FRAME_SPRING,
         }}
       >
-        {cover.previous && (
-          <img
-            src={cover.previous}
-            className="absolute inset-0 w-full h-full object-cover"
-            alt=""
-            aria-hidden="true"
-          />
-        )}
         {cover.src ? (
-          <motion.img
-            key={cover.src}
-            src={cover.src}
-            className="relative w-full h-full object-cover"
-            alt={metadata?.title || 'Cover'}
-            initial={cover.previous ? { opacity: 0 } : false}
-            animate={{ opacity: 1 }}
-            transition={SMART_MIX_COVER_FADE}
-            onAnimationComplete={() =>
-              setCover((current) =>
-                current.src === cover.src ? { ...current, previous: null } : current,
-              )
-            }
-          />
+          // 旧封面用同一个节点垫底，直到新封面完整盖住它。
+          (cover.previous ? [cover.previous, cover.src] : [cover.src]).map((src) => {
+            const previous = src === cover.previous;
+            const fading = !previous && cover.previous !== null;
+            return (
+              <motion.img
+                key={src}
+                src={src}
+                className="absolute inset-0 w-full h-full object-cover"
+                alt={previous ? '' : metadata?.title || 'Cover'}
+                aria-hidden={previous || undefined}
+                initial={fading ? { opacity: 0 } : false}
+                animate={{ opacity: 1 }}
+                transition={SMART_MIX_COVER_FADE}
+                onAnimationComplete={
+                  fading
+                    ? () =>
+                        setCover((current) =>
+                          current === cover ? { ...current, previous: null } : current,
+                        )
+                    : undefined
+                }
+              />
+            );
+          })
         ) : (
           <CoverImage
             song={metadata}

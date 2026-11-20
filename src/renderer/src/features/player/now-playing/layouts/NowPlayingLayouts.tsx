@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import clsx from 'clsx';
 import { motion } from 'framer-motion';
+import type { CoverArtwork } from '@/features/player/now-playing/hooks/useCoverBackground';
 import type { SongMetadata, LyricsDocument } from '@/types';
 import type { ViewState } from '@/store/useNavigationStore';
 import NowPlayingControlsSection, {
@@ -26,7 +27,7 @@ const NARROW_PROGRESS_EDGE = `calc(${NARROW_GUTTER} + (100% - 2 * ${NARROW_GUTTE
 
 interface BaseLayoutProps {
   metadata: SongMetadata | null;
-  bgImageSrc: string | null;
+  artwork: CoverArtwork;
   coverScale: number;
   isPlaying: boolean;
   isShuffling: boolean;
@@ -61,7 +62,7 @@ interface BaseLayoutProps {
 
 export function NowPlayingNarrowLayout({
   metadata,
-  bgImageSrc,
+  artwork,
   coverScale,
   isPlaying,
   isShuffling,
@@ -225,7 +226,7 @@ export function NowPlayingNarrowLayout({
           {coverFrame && (
             <NowPlayingCover
               metadata={metadata}
-              bgImageSrc={bgImageSrc}
+              artwork={artwork}
               coverScale={coverScale}
               isPlaying={isPlaying}
               frame={coverFrame}
@@ -234,7 +235,7 @@ export function NowPlayingNarrowLayout({
 
           <motion.div
             className={clsx(
-              'shrink-0 px-[4.4cqw] mt-[calc(0.75rem_+_var(--np-fit)_*_0.118)] mb-[calc(0.5rem_+_var(--np-fit)_*_0.118)]',
+              'shrink-0 px-[4.4cqw] mt-[calc(0.75rem+var(--np-fit)*0.118)] mb-[calc(0.5rem+var(--np-fit)*0.118)]',
               !isPanelOpen && 'pointer-events-auto',
             )}
             initial={false}
@@ -277,7 +278,7 @@ export function NowPlayingNarrowLayout({
 
         <motion.div
           ref={narrowControlsRef}
-          className="relative shrink-0 flex flex-col px-[4.4cqw] gap-[calc(0.5rem_+_var(--np-fit)_*_0.118)]"
+          className="relative shrink-0 flex flex-col px-[4.4cqw] gap-[calc(0.5rem+var(--np-fit)*0.118)]"
           onPointerEnter={handleNarrowControlsPointerEnter}
           onPointerMove={handleNarrowControlsPointerMove}
           onPointerLeave={handleNarrowControlsPointerLeave}
@@ -326,7 +327,7 @@ export function NowPlayingNarrowLayout({
 
 export function NowPlayingStandardLayout({
   metadata,
-  bgImageSrc,
+  artwork,
   coverScale,
   isPlaying,
   isShuffling,
@@ -377,12 +378,12 @@ export function NowPlayingStandardLayout({
             : 'w-full px-[clamp(1rem,4vw,3rem)]',
         )}
       >
-        <div className="grid w-full h-full max-w-[var(--np-control-base)] grid-rows-[minmax(0,var(--np-control-base))_auto] content-center justify-items-center gap-[2vh] mx-auto">
-          <div className="min-h-0 flex items-center justify-center w-full h-full [container-type:size]">
+        <div className="grid w-full h-full max-w-(--np-control-base) grid-rows-[minmax(0,var(--np-control-base))_auto] content-center justify-items-center gap-[2vh] mx-auto">
+          <div className="min-h-0 flex items-center justify-center w-full h-full @container-size">
             <div ref={coverShellRef} className="relative size-[min(100cqw,100cqh)] shrink-0">
               <NowPlayingCover
                 metadata={metadata}
-                bgImageSrc={bgImageSrc}
+                artwork={artwork}
                 coverScale={coverScale}
                 isPlaying={isPlaying}
                 coverRef={coverRef}

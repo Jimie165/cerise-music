@@ -67,7 +67,7 @@ export default function NowPlayingView({
   const [resourcesMounted, setResourcesMounted] = useState(false);
   if (isOpen && !resourcesMounted) setResourcesMounted(true);
   const visibleMetadata = resourcesMounted ? metadata : null;
-  const bgImageSrc = useCoverBackground(visibleMetadata);
+  const artwork = useCoverBackground(visibleMetadata);
   const coverRef = useRef<HTMLDivElement>(null);
   const coverShellRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -154,7 +154,7 @@ export default function NowPlayingView({
 
   const layoutProps = {
     metadata: visibleMetadata,
-    bgImageSrc,
+    artwork,
     coverScale,
     isPlaying,
     isShuffling,
@@ -208,7 +208,7 @@ export default function NowPlayingView({
       onPointerCancel={handleNarrowPointerMove}
     >
       <PlayerBackground
-        src={bgImageSrc}
+        src={artwork.src}
         active={isOpen}
         variant={playerEffectMode === 'animation' ? 'fluid' : 'isolation'}
         pulseRef={pulseRef}
