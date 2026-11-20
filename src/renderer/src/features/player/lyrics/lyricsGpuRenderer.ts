@@ -21,7 +21,6 @@ const LIVE_HOLD_MS = 900;
 const SETTLE_MS = 600;
 // Room around the row box for the widest blur (3σ of 5.4px) and glyph overflow, in CSS px.
 const RASTER_PAD = 24;
-const RASTERS_PER_FRAME = 1;
 // DOM-to-canvas cross-fade; keep in sync with the `[data-lyrics-gpu]` opacity transition.
 const HANDOFF_MS = 250;
 // Glyph offset, in CSS px, past which a text run restarts at the DOM position.
@@ -57,6 +56,14 @@ interface RowRaster {
   originX: number;
   originY: number;
   empty: boolean;
+}
+
+interface RasterJob {
+  row: GpuRow;
+  key: string;
+  startedAt: number;
+  dpr: number;
+  raster: RowRaster;
 }
 
 interface GpuRow {
@@ -318,6 +325,8 @@ export class LyricsGpuRenderer {
     hover: null,
     focus: null,
   };
+  // The row being rasterized: one texture per idle frame, as a full row costs several frames.
+  private job: RasterJob | null = null;
   private canvasSize = { width: 0, height: 0, dpr: 1 };
   // Reading the canvas box each frame would force style recalc whenever a frame dirtied styles.
   private canvasBox = { width: 0, height: 0 };
@@ -404,6 +413,7 @@ export class LyricsGpuRenderer {
     this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
     this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
     document.fonts.removeEventListener('loadingdone', this.invalidateAll);
+    this.dropJob();
     this.rows.forEach((row, element) => {
       element.removeAttribute(ROW_ATTRIBUTE);
       this.releaseRaster(row);
@@ -434,6 +444,7 @@ export class LyricsGpuRenderer {
   private readonly handleContextLost = (event: Event) => {
     event.preventDefault();
     this.resources = null;
+    this.job = null;
     // Textures died with the context; every row falls back to its DOM until restored.
     this.rows.forEach((row, element) => {
       row.raster = null;
@@ -505,10 +516,34 @@ export class LyricsGpuRenderer {
     return row;
   }
 
-  private rasterize(row: GpuRow, element: HTMLElement, scaleElement: HTMLElement, dpr: number) {
-    const resources = this.resources;
-    if (!resources) return;
-    const { gl } = resources;
+  private upload(gl: WebGL2RenderingContext, source: HTMLCanvasElement) {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    return texture;
+  }
+
+  private dropJob() {
+    const job = this.job;
+    this.job = null;
+    if (job && this.resources)
+      job.raster.textures.forEach((texture) => this.resources?.gl.deleteTexture(texture));
+  }
+
+  /** Paints the row's text into the sharp scratch canvas and uploads it; blur steps follow. */
+  private startRaster(
+    gl: WebGL2RenderingContext,
+    row: GpuRow,
+    key: string,
+    element: HTMLElement,
+    scaleElement: HTMLElement,
+    dpr: number,
+    now: number,
+  ) {
     const width = scaleElement.offsetWidth;
     const height = scaleElement.offsetHeight;
     const shellBox = element.getBoundingClientRect();
@@ -520,7 +555,7 @@ export class LyricsGpuRenderer {
       .transformOrigin.split(' ')
       .map((value) => Number.parseFloat(value));
 
-    const [{ canvas: sharp, context }, { canvas: blurred, context: blurContext }] = this.scratch;
+    const [{ canvas: sharp, context }] = this.scratch;
     // Resizing also clears the canvas and resets its state.
     sharp.width = Math.ceil((width + RASTER_PAD * 2) * dpr);
     sharp.height = Math.ceil((height + RASTER_PAD * 2) * dpr);
@@ -528,40 +563,47 @@ export class LyricsGpuRenderer {
     context.textBaseline = 'alphabetic';
     const empty = paintRowText(context, scaleElement, box, ancestorScale * ownScale);
 
-    this.releaseRaster(row);
-    const upload = (source: HTMLCanvasElement) => {
-      const texture = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      return texture;
+    this.job = {
+      row,
+      key,
+      startedAt: now,
+      dpr,
+      raster: {
+        textures: empty ? [] : [this.upload(gl, sharp)],
+        blurs: [0, ...this.blurSteps],
+        width,
+        height,
+        offsetX: (box.left - shellBox.left) / ancestorScale - (1 - ownScale) * originX,
+        offsetY: (box.top - shellBox.top) / ancestorScale - (1 - ownScale) * originY,
+        originX,
+        originY,
+        empty,
+      },
     };
-    const textures = empty ? [] : [upload(sharp)];
-    if (!empty) {
-      for (const blur of this.blurSteps) {
-        // Blurred copies need far fewer pixels; keep at least ~2.5 device px of σ per texel.
-        const reduction = Math.min(1, Math.max(0.25, 2.5 / (blur * dpr)));
-        blurred.width = Math.max(1, Math.round(sharp.width * reduction));
-        blurred.height = Math.max(1, Math.round(sharp.height * reduction));
-        blurContext.filter = `blur(${blur * dpr * reduction}px)`;
-        blurContext.drawImage(sharp, 0, 0, blurred.width, blurred.height);
-        textures.push(upload(blurred));
-      }
-    }
-    row.raster = {
-      textures,
-      blurs: [0, ...this.blurSteps],
-      width,
-      height,
-      offsetX: (box.left - shellBox.left) / ancestorScale - (1 - ownScale) * originX,
-      offsetY: (box.top - shellBox.top) / ancestorScale - (1 - ownScale) * originY,
-      originX,
-      originY,
-      empty,
-    };
+    this.finishJobIfComplete();
+  }
+
+  /** Blurs the job's sharp scratch canvas into its next blur step and uploads it. */
+  private continueRaster(gl: WebGL2RenderingContext, job: RasterJob) {
+    const [{ canvas: sharp }, { canvas: blurred, context: blurContext }] = this.scratch;
+    const blur = job.raster.blurs[job.raster.textures.length];
+    // Blurred copies need far fewer pixels; keep at least ~2.5 device px of σ per texel.
+    const reduction = Math.min(1, Math.max(0.25, 2.5 / (blur * job.dpr)));
+    blurred.width = Math.max(1, Math.round(sharp.width * reduction));
+    blurred.height = Math.max(1, Math.round(sharp.height * reduction));
+    blurContext.filter = `blur(${blur * job.dpr * reduction}px)`;
+    blurContext.drawImage(sharp, 0, 0, blurred.width, blurred.height);
+    job.raster.textures.push(this.upload(gl, blurred));
+    this.finishJobIfComplete();
+  }
+
+  private finishJobIfComplete() {
+    const job = this.job;
+    if (!job || (!job.raster.empty && job.raster.textures.length < job.raster.blurs.length)) return;
+    this.job = null;
+    this.releaseRaster(job.row);
+    job.row.raster = job.raster;
+    job.row.rasterKey = job.key;
   }
 
   private syncCanvasSize(resources: GlResources) {
@@ -626,7 +668,16 @@ export class LyricsGpuRenderer {
     resources.gl.clear(resources.gl.COLOR_BUFFER_BIT);
     this.frame++;
     let busy = false;
-    let rasterBudget = RASTERS_PER_FRAME;
+    const key = `${this.epoch}`;
+    const job = this.job;
+    if (job && (job.key !== key || job.row.dirtyAt > job.startedAt)) this.dropJob();
+    // Rasterizing forces layout and draws on the main thread: at most one texture per frame, and
+    // only in frames that move no rows, typically after a line change brought a new row in.
+    let rasterBudget = woken ? 0 : 1;
+    if (this.job && rasterBudget > 0) {
+      rasterBudget--;
+      this.continueRaster(resources.gl, this.job);
+    }
     const context = this.context;
     const { hover, focus } = this.interacting;
 
@@ -646,17 +697,12 @@ export class LyricsGpuRenderer {
         element !== hover &&
         element !== focus;
 
-      const key = `${this.epoch}`;
       if (wantsCanvas && row.rasterKey !== key) {
-        // Rasterizing forces layout and draws text on the main thread; keep it out of the frames
-        // that move rows, typically a line change bringing a new row into the overscan.
-        if (!woken && rasterBudget > 0 && now - row.dirtyAt >= SETTLE_MS) {
+        if (!this.job && rasterBudget > 0 && now - row.dirtyAt >= SETTLE_MS) {
           rasterBudget--;
-          this.rasterize(row, element, scaleElement, dpr);
-          row.rasterKey = key;
-        } else {
-          busy = true;
+          this.startRaster(resources.gl, row, key, element, scaleElement, dpr, now);
         }
+        if (row.rasterKey !== key) busy = true;
       }
       const drawn = wantsCanvas && row.rasterKey === key && row.raster !== null;
       if (drawn !== row.drawn) {
@@ -681,6 +727,7 @@ export class LyricsGpuRenderer {
         this.resizeObserver.unobserve(row.scaleElement);
         this.elementsByScale.delete(row.scaleElement);
       }
+      if (this.job?.row === row) this.dropJob();
       this.releaseRaster(row);
       this.rows.delete(element);
     });
