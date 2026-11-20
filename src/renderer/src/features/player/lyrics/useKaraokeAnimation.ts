@@ -13,7 +13,6 @@ import {
 } from '@/features/player/lyrics/karaokeLayout';
 import type { IndexedCharItem } from '@/features/player/lyrics/karaokeLayout';
 import {
-  karaokeExitDurationMs,
   regularLiftMinDurationMs,
   syllableLiftEm,
   restingCharTransform,
@@ -72,6 +71,21 @@ type KaraokeRuntimeState = {
   frameCallback: (() => void) | null;
   syncNow: (() => void) | null;
 };
+
+// Every glyph of an exiting line runs its own CSS transitions, and each fires transitionrun, start
+// and end, which React's root listener resolves against the fiber tree: about 140 events and 3 ms
+// per line change. Nothing handles them, so they stop before reaching the root.
+for (const type of ['transitionrun', 'transitionstart', 'transitionend', 'transitioncancel']) {
+  window.addEventListener(
+    type,
+    (event) => {
+      const { classList } = event.target as Element;
+      if (classList?.contains('karaoke-char') || classList?.contains('karaoke-word-motion'))
+        event.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
+}
 
 /** Owns the DOM runtime and its ordered synchronization, subscription and exit effects. */
 export function useKaraokeAnimation({
@@ -288,16 +302,26 @@ export function useKaraokeAnimation({
         element?.style.setProperty('animation', 'none');
       });
     }
-    const lineFill = createLineFill(
-      wordGroups,
-      charElements,
-      charRuntimes,
-      words,
-      lineEndMs,
-      wordFloat,
-    );
-
     const runtimeState = runtime;
+    // The fill plan reads glyph boxes. Read here, in the commit that mounted the line (typically a
+    // line change), they would force a synchronous style recalc of everything the commit touched;
+    // a ResizeObserver's first notification arrives after the frame's own layout, where they are
+    // free. Until then the line stays unfilled, and the notification precedes the frame's paint.
+    let lineFill: ReturnType<typeof createLineFill> | null = null;
+    const fillObserver = new ResizeObserver(() => {
+      fillObserver.disconnect();
+      lineFill = createLineFill(
+        wordGroups,
+        charElements,
+        charRuntimes,
+        words,
+        lineEndMs,
+        wordFloat,
+      );
+      runtimeState.needsVisualSync = true;
+      runtimeState.syncNow?.();
+    });
+    if (contentRef.current) fillObserver.observe(contentRef.current);
     let debugWrites: { transform: number; fill: number; glow: number } | null = null;
 
     const updateCharStyles = (flatIndex: number, style: KaraokeCharStyle, motionOnly = false) => {
@@ -347,7 +371,7 @@ export function useKaraokeAnimation({
       const changedWords = runtimeState.changedWordIndices;
       changedWords.length = 0;
       let evaluatedWordCount = 0;
-      lineFill.update(timeMs);
+      lineFill?.update(timeMs);
       if (wordFloat) {
         // The line-wide gradient spills across word boundaries, so group fills
         // change outside their own motion windows. Clamped values keep groups
@@ -355,7 +379,7 @@ export function useKaraokeAnimation({
         wordGroups.forEach((group, wordIndex) => {
           const el = group?.length ? wordRefs.current[group[0].flatIndex] : null;
           if (el) {
-            writeFillStop(el, group[0].flatIndex, lineFill.getWordFillStop(wordIndex) ?? -100);
+            writeFillStop(el, group[0].flatIndex, lineFill?.getWordFillStop(wordIndex) ?? -100);
           }
         });
       }
@@ -395,7 +419,7 @@ export function useKaraokeAnimation({
             (wordFloat && !charRuntime.isLongTone && !wordCharacterLift[wordIndex])
           )
             return;
-          const fillStop = wordFloat ? 0 : (lineFill.getFillStop(wordIndex, charRuntime) ?? -100);
+          const fillStop = wordFloat ? 0 : (lineFill?.getFillStop(wordIndex, charRuntime) ?? -100);
           const style = getKaraokeCharStyle(
             charRuntime,
             timeMs,
@@ -526,6 +550,7 @@ export function useKaraokeAnimation({
     runtimeState.syncNow = tick;
 
     return () => {
+      fillObserver.disconnect();
       if (runtimeState.frameCallback === tick) runtimeState.frameCallback = null;
       if (runtimeState.syncNow === tick) runtimeState.syncNow = null;
     };
@@ -639,29 +664,14 @@ export function useKaraokeAnimation({
     // 聚焦→失焦：行级退出过渡。只移除 inline transform/--kg（每字 2 次写入），
     // 由 .karaoke-text-exiting 的 transition 统一驱动退出动画，
     // 不再为每字写 4 个退出变量 + 创建 CSS 动画。
-    const exitContent = contentRef.current;
-    exitContent?.classList.add('karaoke-text-exiting');
+    // 退出后 CSS 默认值即静止状态，类保留到下次聚焦再移除：结束时移除类并回写静止值
+    // 会让整行的字符再做一次样式重算，耗时与换行本身相当。
+    contentRef.current?.classList.add('karaoke-text-exiting');
     allMotionElements.forEach((el) => {
       if (!el) return;
       el.style.transform = '';
       el.style.removeProperty('--kg');
     });
-
-    const releaseTimer = window.setTimeout(() => {
-      if (contentRef.current !== exitContent || isFocusedRef.current) return;
-      exitContent?.classList.remove('karaoke-text-exiting');
-      allMotionElements.forEach((el) => {
-        if (!el) return;
-        el.style.transform = el.classList.contains('karaoke-char-long-tone')
-          ? 'translate(0, 0) scale(1)'
-          : restingCharTransform;
-        el.style.setProperty('--kg', '0');
-      });
-    }, karaokeExitDurationMs);
-
-    return () => {
-      window.clearTimeout(releaseTimer);
-    };
   }, [
     flatChars,
     visualFocused,

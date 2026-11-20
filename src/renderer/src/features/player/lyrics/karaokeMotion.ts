@@ -36,7 +36,6 @@ export type WordMotionWindow = {
   endMs: number;
 };
 
-export const karaokeExitDurationMs = 250;
 const animationHeadstartMs = 100;
 const wordFillLiftDelayMs = 100;
 export const regularLiftMinDurationMs = 1000;

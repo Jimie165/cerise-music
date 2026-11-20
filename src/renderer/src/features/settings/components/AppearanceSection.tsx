@@ -113,11 +113,11 @@ export default function AppearanceSection() {
                 />
               </SettingsRow>
               <SettingsRow
-                label="GPU 歌词渲染"
-                description="用 WebGL 绘制非当前歌词行，减少换行掉帧"
+                label="歌词渲染优化"
+                description="用 WebGL 绘制非当前歌词行，提升歌词动画性能"
               >
                 <SettingsSwitch
-                  label="GPU 歌词渲染"
+                  label="歌词渲染优化"
                   checked={gpuLyricsEnabled}
                   onChange={setGpuLyricsEnabled}
                 />
