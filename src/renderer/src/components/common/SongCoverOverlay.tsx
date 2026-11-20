@@ -25,20 +25,20 @@ export default function SongCoverOverlay({
   isActive,
   trackNumber,
 }: SongCoverOverlayProps) {
-  const metadata = usePlayerStore((state) => state.metadata);
-  const isPlaying = usePlayerStore((state) => state.isPlaying);
-  const { togglePlayback } = usePlaybackActions();
-
   // Determine if this is the currently active song
-  // Prioritize manual isActive prop, then ID match, fallback to path match
-  const isCurrent =
+  // Prioritize manual isActive prop, then ID match, fallback to path match.
+  // Selecting the boolean keeps every other overlay from re-rendering on a track change.
+  const isCurrent = usePlayerStore(({ metadata }) =>
     isActive !== undefined
       ? isActive
       : !!metadata &&
         ((song.id !== undefined &&
           metadata.id !== undefined &&
           String(song.id) === String(metadata.id)) ||
-          song.path === metadata.path);
+          song.path === metadata.path),
+  );
+  const isPlaying = usePlayerStore((state) => state.isPlaying);
+  const { togglePlayback } = usePlaybackActions();
 
   const activate = async () => {
     if (isCurrent) {

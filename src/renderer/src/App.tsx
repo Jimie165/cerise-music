@@ -69,8 +69,6 @@ function App() {
       .catch(console.error);
   }, [backgroundPlaybackSync]);
   const pageAppearance = usePageAppearance();
-  const playlist = useLibraryStore((state) => state.playlist);
-  const currentSongIndex = useLibraryStore((state) => state.currentSongIndex);
   const { restorePlayback } = usePlaybackActions();
 
   useEffect(() => initTheme(), [initTheme]);
@@ -110,13 +108,23 @@ function App() {
     };
   }, []);
 
+  // Subscribing outside React: a store selector here would re-render the whole app on every
+  // track change, while this only needs the first restorable song.
   const isRestored = useRef(false);
   useEffect(() => {
-    const song = playlist[currentSongIndex];
-    if (isRestored.current || !song?.path) return;
-    isRestored.current = true;
-    void restorePlayback(song);
-  }, [playlist, currentSongIndex, restorePlayback]);
+    const restore = ({
+      playlist,
+      currentSongIndex,
+    }: ReturnType<typeof useLibraryStore.getState>) => {
+      const song = playlist[currentSongIndex];
+      if (isRestored.current || !song?.path) return;
+      isRestored.current = true;
+      void restorePlayback(song);
+    };
+    restore(useLibraryStore.getState());
+    if (isRestored.current) return;
+    return useLibraryStore.subscribe(restore);
+  }, [restorePlayback]);
 
   const {
     currentPage,

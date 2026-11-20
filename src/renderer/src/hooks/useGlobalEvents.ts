@@ -14,7 +14,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 export function useGlobalEvents() {
-  const { refreshFavorites, refreshRecentHistory, triggerLibraryUpdate } = useLibraryStore();
+  // Select the actions alone: the whole store would re-render App on every library change.
+  const refreshFavorites = useLibraryStore((state) => state.refreshFavorites);
+  const refreshRecentHistory = useLibraryStore((state) => state.refreshRecentHistory);
+  const triggerLibraryUpdate = useLibraryStore((state) => state.triggerLibraryUpdate);
   const { togglePlayback } = usePlaybackActions();
 
   useEffect(() => {
