@@ -177,6 +177,8 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
             oldCount && newCount ? std::min(oldCount, newCount) : std::max(oldCount, newCount);
         const auto* input = static_cast<const float*>(source);
         const auto* nextInput = static_cast<const float*>(nextSource);
+        // Leave 1.5 dB for inter-sample peaks while summing two mastered tracks.
+        const auto peakCeiling = smartMixing && oldCount && newCount ? 0.841395F : 1.0F;
         // Pre-volume mono for the pulse analysis; frames that do not fit are dropped.
         ma_uint32 monoCount = reactive ? available : 0;
         void* monoTarget = nullptr;
@@ -226,6 +228,10 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                                               clock->leadBeat, clock->leadBody)
                                    : clock->bands(p * duration);
                 const auto sweep = !clock->filterKnots.empty();
+                // Fade the incoming sweep back into the band-only path before the overlap ends.
+                const auto sweepWet =
+                    std::min(1.0F, static_cast<float>(deck->fadeTotal - 1 - deck->fadeDone - i) *
+                                       player.rampStep_);
                 if (sweep && (i == 0 || (deck->fadeDone + i) % 16 == 0)) {
                     const auto cutoff = clock->cutoffs(p * duration);
                     deck->sweepLow.setCutoff(cutoff[0], deck->sampleRate);
@@ -235,15 +241,16 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                     auto a = oldCount
                                  ? deck->bands.process(input[i * channels + c], c, g[0], g[1], g[2])
                                  : 0;
-                    if (oldCount && deck->bandWet < 1)
-                        a = input[i * channels + c] * (1 - deck->bandWet) + a * deck->bandWet;
                     auto b = newCount ? following->bands.process(nextInput[i * channels + c], c,
                                                                  g[3], g[4], g[5])
                                       : 0;
                     if (sweep) {
                         a = deck->sweepLow.process(a, c);
-                        b = following->sweepHigh.process(b, c);
+                        b = std::lerp(b, following->sweepHigh.process(b, c), sweepWet);
                     }
+                    // Blend the whole filter path in together, including a cold sweep.
+                    if (oldCount && deck->bandWet < 1)
+                        a = std::lerp(input[i * channels + c], a, deck->bandWet);
                     // The level match returns to unity over the overlap.
                     return a * deck->normalGain +
                            (newCount
@@ -281,7 +288,7 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
             tag.currentPosition = sourcePosition(tag.current, tag.currentBuffer);
             if (tag.tail)
                 tag.tailPosition = sourcePosition(tag.tail, tag.tailBuffer);
-            player.outputFrame(samples + (copied + i) * channels, left, right, tag);
+            player.outputFrame(samples + (copied + i) * channels, left, right, tag, peakCeiling);
         }
         if (monoCount)
             ma_pcm_rb_commit_write(&player.monoRing_, monoCount);
@@ -347,14 +354,16 @@ void Player::resetOutput() {
             tag.tail->pendingFrames.fetch_sub(1);
     });
 }
-void Player::outputFrame(float* output, float left, float right, OutputTag tag) noexcept {
+void Player::outputFrame(float* output, float left, float right, OutputTag tag,
+                         float peakCeiling) noexcept {
     volumeGain_ +=
         std::clamp(volume_.load(std::memory_order_relaxed) - volumeGain_, -rampStep_, rampStep_);
     if (tag.current)
         tag.current->pendingFrames.fetch_add(1);
     if (tag.tail)
         tag.tail->pendingFrames.fetch_add(1);
-    const auto frame = limiter_.process({left * volumeGain_, right * volumeGain_, tag});
+    const auto frame =
+        limiter_.process({left * volumeGain_, right * volumeGain_, tag}, peakCeiling);
     const bool muted = muted_.load();
     if (muted || frame.tag.current)
         gateGain_ =
@@ -734,7 +743,18 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
                                 const auto* clock = deck.clock.load();
                                 if (tempo && tempo->stretched() &&
                                     (!clock || deck.sourcePosition >= clock->stretchEnd)) {
-                                    block = tempo->returnToNative(input);
+                                    std::optional<std::size_t> remainingFrames;
+                                    if (clock) {
+                                        const auto joinFrame = static_cast<std::uint64_t>(
+                                            std::llround(clock->output(deck.sourcePosition) *
+                                                         deck.sampleRate));
+                                        const auto produced = written + processed.size() / channels;
+                                        remainingFrames =
+                                            joinFrame > produced
+                                                ? static_cast<std::size_t>(joinFrame - produced)
+                                                : 0;
+                                    }
+                                    block = tempo->returnToNative(input, remainingFrames);
                                     tempo.reset();
                                 } else if (tempo) {
                                     tempo->push(input,

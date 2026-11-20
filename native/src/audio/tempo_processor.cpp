@@ -64,11 +64,16 @@ void TempoProcessor::push(std::span<const float> samples, double speed) {
     frames_ += static_cast<std::int64_t>(samples.size() / 2);
 }
 void TempoProcessor::finish() { avChecked(av_buffersrc_add_frame_flags(input_, nullptr, 0)); }
-std::vector<float> TempoProcessor::returnToNative(std::span<const float> samples) {
+std::vector<float> TempoProcessor::returnToNative(std::span<const float> samples,
+                                                  std::optional<std::size_t> remainingFrames) {
     // Feed the first native block to both paths so the join covers the same source audio.
     push(samples, 1);
     finish();
     auto result = pull();
+    // The flush may emit extra frames beyond the source clock's native-speed join.
+    // Keep the continuous prefix, then use the first native block as the crossfade.
+    if (remainingFrames)
+        result.resize(std::min(result.size(), *remainingFrames * 2 + samples.size()));
     const auto count = std::min(result.size(), samples.size());
     const auto start = result.size() - count;
     for (std::size_t i = 0; i < count; ++i) {

@@ -39,11 +39,12 @@ template <class Tag> class OutputLimiter {
         releaseStep_ = 1.0 / (rate * 0.05);
     }
     unsigned pending() const { return pending_.load(); }
-    Frame process(Frame input) noexcept {
+    Frame process(Frame input, float ceiling = 1.0F) noexcept {
         frames_[write_] = input;
         if (input.tag.current)
             pending_.fetch_add(1);
-        const float required = 1 / std::max({1.0F, std::abs(input.left), std::abs(input.right)});
+        const float required =
+            ceiling / std::max({ceiling, std::abs(input.left), std::abs(input.right)});
         const auto oldest = position_ >= latency ? position_ - latency : 0;
         while (count_ && minima_[head_].position < oldest) {
             head_ = (head_ + 1) % size;

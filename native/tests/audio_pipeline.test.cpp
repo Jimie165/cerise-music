@@ -103,7 +103,7 @@ void overloadTest(unsigned rate) {
     }
     check(limiter.pending() == 0, "dense peak tail failed to drain");
 }
-void limiterTest(float volume, unsigned rate) {
+void limiterTest(float volume, unsigned rate, float ceiling = 1.0F) {
     Limiter limiter;
     limiter.setSampleRate(rate);
     constexpr std::size_t count = 8192, peak = 1024;
@@ -113,13 +113,14 @@ void limiterTest(float volume, unsigned rate) {
         const float input = i == peak ? 1.8F : 0.4F;
         const auto output = limiter.process(
             i < count ? Limiter::Frame{input * volume, input * volume * 0.5F, {true}}
-                      : Limiter::Frame{});
+                      : Limiter::Frame{},
+            ceiling);
         if (!output.tag.current) {
             check(i < limiter.latency, "lookahead dropped an audio frame");
             continue;
         }
         check(outputCount == i - limiter.latency, "lookahead latency changed");
-        check(std::abs(output.left) <= 1.000001F, "lookahead failed to limit a peak");
+        check(std::abs(output.left) <= ceiling + 0.000001F, "lookahead failed to limit a peak");
         check(std::abs(output.right - output.left * 0.5F) < 0.000001F,
               "limiter changed stereo image");
         const float original = (outputCount == peak ? 1.8F : 0.4F) * volume;
@@ -186,6 +187,7 @@ int main(int argc, char** argv) {
         for (const unsigned rate : {44100U, 48000U, 96000U, 192000U}) {
             limiterTest(1, rate);
             limiterTest(0.3F, rate);
+            limiterTest(1, rate, 0.841395F);
             overloadTest(rate);
         }
         std::puts("PCM growth/wrap and lookahead tests passed");

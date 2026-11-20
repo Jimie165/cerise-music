@@ -40,7 +40,7 @@ await test('native output follows planned band knots and rejects discontinuous e
   const a = join(directory, 'a.wav'),
     b = join(directory, 'b.wav');
   tone(a, 440, 10);
-  tone(b, 4000, 12);
+  tone(b, 60, 12);
   const core = new LocalCore(executable, join(directory, 'data'), () => {}, true);
   t.after(async () => {
     await core.close();
@@ -61,10 +61,12 @@ await test('native output follows planned band knots and rejects discontinuous e
     await call('audio.queueNext', { session, path: b, duration: 12, token: 'pair' }),
     true,
   );
+  // Start on a crest so switching a cold sweep into the path would create a waveform step.
+  const cue = 5 + 1 / (4 * 440);
   const plan = {
     session,
     token: 'pair',
-    a_start: 5,
+    a_start: cue,
     b_entry: 1,
     duration: 4,
     handover: 2,
@@ -73,8 +75,8 @@ await test('native output follows planned band knots and rejects discontinuous e
     lead_beat: true,
     lead_body: true,
     clock_a: [
-      [0, 5],
-      [4, 9],
+      [0, cue],
+      [4, cue + 4],
     ],
     clock_b: [
       [0, 1],
@@ -85,6 +87,10 @@ await test('native output follows planned band knots and rejects discontinuous e
       [1, 0.8, 0.8, 0.8, 0.4, 0.4, 0.4],
       [3, 0.8, 0.8, 0.8, 0.4, 0.4, 0.4],
       [4, 0, 0, 0, 1, 1, 1],
+    ],
+    filter_knots: [
+      [0, 16000, 10],
+      [4, 16000, 10],
     ],
   };
   await assert.rejects(
@@ -108,10 +114,23 @@ await test('native output follows planned band knots and rejects discontinuous e
   }
   const pre = magnitude(pcm, 48000, 440),
     during = magnitude(pcm, Math.round(6.5 * 48000), 440);
-  const incoming = magnitude(pcm, Math.round(6.5 * 48000), 4000),
-    solo = magnitude(pcm, Math.round(9.5 * 48000), 4000);
+  const incoming = magnitude(pcm, Math.round(6.5 * 48000), 60),
+    solo = magnitude(pcm, Math.round(9.5 * 48000), 60);
   assert.ok(during / pre > 0.72 && during / pre < 0.88, 'outgoing gain is 0.8');
   assert.ok(incoming / solo > 0.32 && incoming / solo < 0.48, 'incoming gain is 0.4');
+  for (const [edge, at] of [
+    ['start', cue],
+    ['end', cue + 4],
+  ] as const) {
+    const joinFrame = Math.round((at + 0.005) * 48000);
+    let jump = 0;
+    for (let frame = joinFrame - 64; frame <= joinFrame + 64; frame++)
+      for (let channel = 0; channel < 2; channel++) {
+        const i = frame * 2 + channel;
+        jump = Math.max(jump, Math.abs(pcm[i]! - pcm[i - 2]!));
+      }
+    assert.ok(jump < 0.02, `filter sweep ${edge} caused a waveform step of ${jump}`);
+  }
 });
 function magnitude(pcm: number[], first: number, frequency: number) {
   let real = 0,
@@ -234,6 +253,11 @@ await test('stretched incoming audio follows the source clock and returns to raw
     if (pcm[frame * 2]! > pcm[impulse * 2]!) impulse = frame;
   }
   assert.ok(Math.abs(pcm[impulse * 2]! - 0.3 / Math.SQRT2) < 1e-6);
+  const expectedImpulse = 5 + 2 + (3.22 - 3.1) + 0.005;
+  assert.ok(
+    Math.abs(impulse / 48000 - expectedImpulse) < 0.008,
+    `raw PCM returned ${((impulse / 48000 - expectedImpulse) * 1000).toFixed(1)} ms off its source clock`,
+  );
   for (let offset = 1; offset <= 480; offset++) {
     const n = 154560 + offset;
     const expected = (0.1 * (((n * n) % 997) / 498 - 1)) / Math.SQRT2;

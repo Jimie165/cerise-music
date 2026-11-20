@@ -106,7 +106,8 @@ class Player {
     std::atomic<ma_uint32> transitionFrames_{0};
     void setCrossfade(double seconds);
     void resetOutput();
-    void outputFrame(float* output, float left, float right, OutputTag tag = {}) noexcept;
+    void outputFrame(float* output, float left, float right, OutputTag tag = {},
+                     float peakCeiling = 1.0F) noexcept;
     std::unique_ptr<SystemMedia> systemMedia_;
     std::atomic_bool playing_{false}, unavailable_{false};
     std::atomic<float> volume_{1};

@@ -1,6 +1,7 @@
 #pragma once
 #include "core/ffmpeg.hpp"
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 struct AVFilterGraph;
@@ -31,7 +32,8 @@ class TempoProcessor {
     TempoProcessor& operator=(const TempoProcessor&) = delete;
     void push(std::span<const float> samples, double speed);
     bool stretched() const noexcept { return stretched_; }
-    std::vector<float> returnToNative(std::span<const float> samples);
+    std::vector<float> returnToNative(std::span<const float> samples,
+                                      std::optional<std::size_t> remainingFrames);
     void finish();
     std::vector<float> pull();
 };
