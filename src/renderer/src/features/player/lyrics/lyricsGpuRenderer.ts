@@ -24,6 +24,8 @@ const RASTER_PAD = 24;
 const RASTERS_PER_FRAME = 1;
 // DOM-to-canvas cross-fade; keep in sync with the `[data-lyrics-gpu]` opacity transition.
 const HANDOFF_MS = 250;
+// Glyph offset, in CSS px, past which a text run restarts at the DOM position.
+const RUN_DRIFT_PX = 0.25;
 // Matches `.animated-lyrics-row-shell` (filter) and `[data-animated-lyrics-scale]` (opacity).
 const BLUR_TRANSITION_MS = 380;
 const OPACITY_TRANSITION_MS = 350;
@@ -266,13 +268,9 @@ function paintRowText(
     context.fillStyle = style.color;
     context.globalAlpha = alpha;
 
-    range.selectNodeContents(node);
-    const rects = range.getClientRects();
-    if (rects.length === 1) {
-      paintRun(node.data, rects[0]);
-      continue;
-    }
-    // A wrapped text node is drawn line by line, each run at its first grapheme.
+    // Drawn in runs, each at its first grapheme's DOM box. A run also ends where canvas shaping
+    // drifts from the DOM layout (collapsed whitespace, CJK/Latin autospace, punctuation trim),
+    // which would otherwise shift the following glyphs at the DOM-to-canvas handoff.
     let run = '';
     let runRect: DOMRect | null = null;
     let offset = 0;
@@ -282,7 +280,12 @@ function paintRowText(
       offset += segment.length;
       const rect = range.getClientRects()[0];
       if (!rect) continue;
-      if (runRect && Math.abs(rect.top - runRect.top) < 1) {
+      if (
+        runRect &&
+        Math.abs(rect.top - runRect.top) < 1 &&
+        Math.abs(runRect.left + context.measureText(run).width * scale - rect.left) <
+          RUN_DRIFT_PX * scale
+      ) {
         run += segment;
         continue;
       }
