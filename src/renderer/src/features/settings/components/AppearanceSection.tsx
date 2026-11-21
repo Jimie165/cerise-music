@@ -131,8 +131,8 @@ export default function AppearanceSection() {
             value={lyricFloatMode}
             onChange={setLyricFloatMode}
             options={[
-              { value: 'character', label: '逐字符上浮' },
               { value: 'word', label: '逐词组上浮' },
+              { value: 'character', label: '逐字符上浮' },
             ]}
           />
         </SettingsRow>

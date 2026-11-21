@@ -19,7 +19,7 @@ interface OnlineMusicSettings {
 export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
   persist(
     (set, get) => ({
-      enabled: false,
+      enabled: true,
       autoSwitchSource: false,
       setAutoSwitchSource: (autoSwitchSource) => set({ autoSwitchSource }),
       provider: 'netease',
