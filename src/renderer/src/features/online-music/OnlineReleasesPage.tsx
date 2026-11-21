@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
+import LoadingRing from '@/components/common/LoadingRing';
 import OnlineAlbumCard from '@/features/online-music/OnlineAlbumCard';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 import {
@@ -158,7 +159,7 @@ export default function OnlineReleasesPage({
         </header>
         {loading && albums.length === 0 && (
           <div aria-live="polite" className="online-detail-status">
-            正在加载…
+            <LoadingRing label="正在加载…" />
           </div>
         )}
         {error && albums.length === 0 && (
@@ -184,7 +185,7 @@ export default function OnlineReleasesPage({
           <div className="flex flex-col gap-10">
             {groups.map((group) => (
               <section key={group.key} aria-label={group.label}>
-                <h2 className="mb-3.5 text-[18px] font-bold leading-[24px] tracking-[-0.015em] text-on-surface">
+                <h2 className="mb-3.5 text-[18px] font-bold leading-6 tracking-[-0.015em] text-on-surface">
                   {group.label}
                 </h2>
                 <ReleaseSectionGrid albums={group.albums} provider={provider} />

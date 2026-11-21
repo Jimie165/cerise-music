@@ -5,6 +5,7 @@ import InfoDialog from '@/components/common/InfoDialog';
 import '@/features/online-music/OnlineDetailPage.css';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
+import LoadingRing from '@/components/common/LoadingRing';
 import SongListView from '@/features/library/components/SongListView';
 import AlbumDetailHeader from '@/features/library/components/AlbumDetailHeader';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
@@ -282,7 +283,7 @@ export default function OnlineDetailPage({
       <main className={`online-detail-content online-detail-${kind}`}>
         {loading && (
           <div aria-live="polite" className="online-detail-status">
-            正在加载…
+            <LoadingRing label="正在加载…" />
           </div>
         )}
         {error && (
@@ -433,7 +434,7 @@ export default function OnlineDetailPage({
                     <div ref={albumEndRef} aria-hidden="true" className="h-px" />
                     {loadingAlbums && (
                       <p aria-live="polite" className="detail-secondary">
-                        正在加载…
+                        <LoadingRing label="正在加载…" />
                       </p>
                     )}
                   </>

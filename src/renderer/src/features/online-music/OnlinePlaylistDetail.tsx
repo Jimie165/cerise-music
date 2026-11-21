@@ -4,6 +4,7 @@ import { IoPlay, IoShuffle, IoAdd } from 'react-icons/io5';
 import { toast } from 'react-hot-toast';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import CustomTooltip from '@/components/common/CustomTooltip';
+import LoadingRing from '@/components/common/LoadingRing';
 import SharedCover from '@/components/common/SharedCover';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import SongListView from '@/features/library/components/SongListView';
@@ -245,11 +246,12 @@ export default function OnlinePlaylistDetail({
               <button
                 type="button"
                 disabled={!tracks.length || playing || loading}
+                aria-busy={playing}
                 onClick={() => void play(0, [], undefined, 'play')}
                 className="flex items-center gap-2 px-6 py-2.5 bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary rounded-full hover:bg-primary/90 base-theme:dark:hover:bg-primary-container/80 transition-all font-medium shadow-xs hover:shadow-sm active:scale-95 disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none"
               >
-                <IoPlay className="text-2xl" />
-                {playing ? '正在加载…' : '播放'}
+                {playing ? <LoadingRing className="size-6" /> : <IoPlay className="text-2xl" />}
+                播放
               </button>
               <button
                 type="button"
@@ -298,7 +300,7 @@ export default function OnlinePlaylistDetail({
         )}
         {loading && !error && (
           <p aria-live="polite" className="py-6 text-center text-sm text-on-surface-variant">
-            正在加载…
+            <LoadingRing label="正在加载…" />
           </p>
         )}
         {!songs.length && !loading && !prefetching && !error && (

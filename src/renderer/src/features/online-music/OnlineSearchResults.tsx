@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { toast } from 'react-hot-toast';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
+import LoadingRing from '@/components/common/LoadingRing';
 import SectionChevron from '@/components/common/SectionChevron';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
@@ -54,7 +55,7 @@ function CategoryStatus({
     <>
       {loading && (
         <p aria-live="polite" className="search-status">
-          正在加载…
+          <LoadingRing label="正在加载…" />
         </p>
       )}
       {error && (

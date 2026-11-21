@@ -5,14 +5,7 @@ import { audioService } from '@/services/audioService';
 import type { SongEditFormValues } from '@/features/library/dialogs/song-edit/songEditForm';
 import { getSelectedPath } from '@/utils/dialogSelection';
 import { usePlayerStore } from '@/store/usePlayerStore';
-import '@/features/library/dialogs/song-edit/SongLyricsFields.css';
-
-const progressWave =
-  Array.from({ length: 289 }, (_, index) => {
-    const angle = (index / 288) * Math.PI * 2;
-    const radius = 22 - 1.6 + Math.cos(angle * 9) * 1.6;
-    return `${index === 0 ? 'M' : 'L'}${24 + Math.cos(angle) * radius},${24 + Math.sin(angle) * radius}`;
-  }).join(' ') + 'Z';
+import LoadingRing from '@/components/common/LoadingRing';
 
 interface SongLyricsFieldsProps {
   songPath?: string;
@@ -137,26 +130,7 @@ export default function SongLyricsFields({
           >
             {searching ? (
               <>
-                <svg
-                  aria-label="正在搜索歌词"
-                  viewBox="0 0 48 48"
-                  className="lyrics-search-ring mb-4 h-12 w-12 text-primary"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="4"
-                  strokeLinecap="round"
-                >
-                  <g className="lyrics-search-ring-spin">
-                    <circle
-                      cx="24"
-                      cy="24"
-                      r="22"
-                      pathLength="100"
-                      className="lyrics-search-ring-track"
-                    />
-                    <path d={progressWave} pathLength="100" className="lyrics-search-ring-arc" />
-                  </g>
-                </svg>
+                <LoadingRing className="mb-4 size-12 text-primary" />
                 <div className="text-[18px]">正在搜索歌词...</div>
               </>
             ) : (

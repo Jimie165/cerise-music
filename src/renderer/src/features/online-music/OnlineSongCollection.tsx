@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'react';
+import LoadingRing from '@/components/common/LoadingRing';
 import SongListView from '@/features/library/components/SongListView';
 
 export function OnlineCollectionHeader({ name, title }: { name: string; title: string }) {
@@ -30,7 +31,7 @@ export default function OnlineSongCollection({
       <SongListView {...listProps} enableDelete={false} disableSort footerSpacerClassName="h-0" />
       {loading && (
         <p aria-live="polite" className="detail-secondary">
-          正在加载…
+          <LoadingRing label="正在加载…" />
         </p>
       )}
       {error && (

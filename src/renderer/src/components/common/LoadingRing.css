@@ -1,0 +1,75 @@
+@property --loading-ring-progress {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 10;
+}
+
+/* M3 Expressive retreat motion: 6s grow/shrink cycle, constant rotation plus
+   a 90deg spin over 500ms every 1500ms. No React updates or animation timers. */
+.loading-ring {
+  --loading-ring-progress: 10;
+  transform: rotate(-90deg);
+  animation:
+    loading-ring-rotate 6s linear infinite,
+    loading-ring-retreat 6s cubic-bezier(0.2, 0, 0, 1) infinite;
+}
+
+.loading-ring-spin {
+  transform-origin: 24px 24px;
+  animation: loading-ring-spin 6s cubic-bezier(0.2, 0, 0, 1) infinite;
+}
+
+.loading-ring-arc {
+  stroke-dasharray: calc(var(--loading-ring-progress) - 2.9)
+    calc(102.9 - var(--loading-ring-progress));
+  stroke-dashoffset: -1.45;
+}
+
+/* Only the remaining track is visible; round caps and the gap never overlap. */
+.loading-ring-track {
+  stroke: var(--md-sys-color-secondary-container, currentColor);
+  stroke-dasharray: calc(91.32 - var(--loading-ring-progress))
+    calc(8.68 + var(--loading-ring-progress));
+  stroke-dashoffset: calc(-4.34 - var(--loading-ring-progress));
+}
+
+@keyframes loading-ring-rotate {
+  from {
+    transform: rotate(-90deg);
+  }
+  to {
+    transform: rotate(990deg);
+  }
+}
+
+@keyframes loading-ring-retreat {
+  0%,
+  100% {
+    --loading-ring-progress: 10;
+  }
+  50% {
+    --loading-ring-progress: 87;
+  }
+}
+
+@keyframes loading-ring-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  8.333333%,
+  25% {
+    transform: rotate(90deg);
+  }
+  33.333333%,
+  50% {
+    transform: rotate(180deg);
+  }
+  58.333333%,
+  75% {
+    transform: rotate(270deg);
+  }
+  83.333333%,
+  100% {
+    transform: rotate(360deg);
+  }
+}

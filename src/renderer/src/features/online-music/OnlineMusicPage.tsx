@@ -46,7 +46,7 @@ import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSe
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import { listenDesktopEvent } from '@/services/eventService';
 import MusicPlatformIcon from '@/features/online-music/MusicPlatformIcon';
-import RefreshIcon from '@/components/common/RefreshIcon';
+import LoadingRing from '@/components/common/LoadingRing';
 import RefreshButton from '@/components/common/RefreshButton';
 
 const errorMessage = (error: unknown) =>
@@ -578,7 +578,7 @@ function PlatformPanel({
 
         {loading && (
           <p aria-live="polite" className="py-6 text-center text-sm text-on-surface-variant">
-            正在加载…
+            <LoadingRing label="正在加载…" />
           </p>
         )}
 
@@ -587,11 +587,12 @@ function PlatformPanel({
             <button
               type="button"
               disabled={loading}
+              aria-busy={loading}
               onClick={() => void load(page + 1)}
               className="inline-flex items-center gap-2 px-6 py-2 rounded-full border border-black/10 dark:border-white/10 bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface transition-all disabled:opacity-40 select-none shadow-xs"
             >
-              {loading && <RefreshIcon spinning className="text-sm" />}
-              <span>{loading ? '正在加载…' : '加载更多'}</span>
+              {loading && <LoadingRing className="size-4" />}
+              加载更多
             </button>
           </div>
         )}
