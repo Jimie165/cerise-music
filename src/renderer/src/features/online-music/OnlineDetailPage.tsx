@@ -1,9 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { IoPlay, IoShuffle, IoInformationCircleOutline } from 'react-icons/io5';
+import { IoPlay, IoShuffle } from 'react-icons/io5';
 import { toast } from 'react-hot-toast';
 import InfoDialog from '@/components/common/InfoDialog';
 import '@/features/online-music/OnlineDetailPage.css';
-import CoverImage from '@/components/common/CoverImage';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import SongListView from '@/features/library/components/SongListView';
@@ -27,6 +26,7 @@ import {
   openOnlineArtistCollection,
 } from '@/features/online-music/onlineNavigation';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
+import OnlineArtistHeader from '@/features/online-music/OnlineArtistHeader';
 
 import SectionChevron from '@/components/common/SectionChevron';
 import OnlineAlbumCard, { OnlineAlbumCover } from '@/features/online-music/OnlineAlbumCard';
@@ -88,7 +88,8 @@ export default function OnlineDetailPage({
     [album, artist],
   );
   const cover = album?.album.cover ?? artist?.cover;
-  useContentArtworkTheme(cover, active);
+  // The page palette follows the header photo.
+  useContentArtworkTheme(album?.album.cover ?? (artist?.banner || artist?.cover), active);
 
   useEffect(() => {
     if (artistSnapshot && retry === 0) return;
@@ -332,7 +333,7 @@ export default function OnlineDetailPage({
                     <>
                       <button
                         type="button"
-                        className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
+                        className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-5 rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
                         disabled={!metadata.length}
                         onClick={() => playAll()}
                       >
@@ -341,7 +342,7 @@ export default function OnlineDetailPage({
                       </button>
                       <button
                         type="button"
-                        className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-4 whitespace-nowrap rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
+                        className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-4 whitespace-nowrap rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
                         disabled={!metadata.length}
                         onClick={() => playAll(true)}
                       >
@@ -441,33 +442,13 @@ export default function OnlineDetailPage({
             )}
             {artist && !section && (
               <>
-                <header className="online-artist-hero">
-                  <div className="online-detail-artwork online-artist-portrait">
-                    <CoverImage src={cover} thumbnail={false} fallback="artist" />
-                  </div>
-                  <h1>{artist.name}</h1>
-                  <div className="online-artist-actions">
-                    {artist.description && (
-                      <button
-                        type="button"
-                        aria-label="艺人信息"
-                        className="online-detail-icon online-artist-info"
-                        onClick={() => setBioOpen(true)}
-                      >
-                        <IoInformationCircleOutline />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      aria-label={`播放 ${artist.name}`}
-                      className="online-artist-play"
-                      disabled={!metadata.length}
-                      onClick={() => playAll()}
-                    >
-                      <IoPlay />
-                    </button>
-                  </div>
-                </header>
+                <OnlineArtistHeader
+                  key={artist.id}
+                  artist={artist}
+                  playable={!!metadata.length}
+                  onPlay={() => playAll()}
+                  onInfo={() => setBioOpen(true)}
+                />
                 <div
                   className={`online-artist-overview${latest ? '' : ' online-artist-overview-no-release'}`}
                 >

@@ -774,6 +774,13 @@ export async function catalog(
         p === 'qq'
           ? `https://y.gtimg.cn/music/photo_new/T001R800x800M000${value}.jpg`
           : first(x, 'avatar', 'sizable_avatar').replace('{size}', '800'),
+      // Kugou only publishes a square avatar.
+      banner:
+        p === 'netease'
+          ? first(x, 'cover')
+          : p === 'qq'
+            ? first(f(x, 'pic'), 'big_black', 'big_white')
+            : '',
       description: p === 'qq' ? str(f(x, 'ex_info', 'desc')) : first(x, 'briefDesc', 'intro'),
       songs: songs.items,
       songs_has_more: songs.has_more,

@@ -1,0 +1,119 @@
+import { useEffect, useRef, useState } from 'react';
+import { IoInformationCircleOutline, IoPlay } from 'react-icons/io5';
+import CoverImage from '@/components/common/CoverImage';
+import type { OnlineArtistDetail } from '@/features/online-music/types';
+
+/**
+ * A tiny pre-blurred copy drawn once and scaled up by the GPU. It stands in for a large CSS blur,
+ * which the compositor would otherwise recompute on every scroll frame.
+ */
+function BlurredArtwork({
+  image,
+  width,
+  blur,
+  className,
+}: {
+  image: HTMLImageElement | null;
+  width: number;
+  blur: number;
+  className: string;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || !image?.naturalWidth) return;
+    canvas.width = width;
+    canvas.height = Math.max(1, Math.round((width * image.naturalHeight) / image.naturalWidth));
+    const context = canvas.getContext('2d')!;
+    context.imageSmoothingQuality = 'high';
+    context.filter = `blur(${blur}px)`;
+    // Overdraw past the edges so the blur does not fade into transparency at the border.
+    const bleed = blur * 3;
+    context.drawImage(image, -bleed, -bleed, width + bleed * 2, canvas.height + bleed * 2);
+  }, [image, width, blur]);
+  return <canvas ref={ref} aria-hidden="true" className={className} />;
+}
+
+export default function OnlineArtistHeader({
+  artist,
+  playable,
+  onPlay,
+  onInfo,
+}: {
+  artist: OnlineArtistDetail;
+  playable: boolean;
+  onPlay: () => void;
+  onInfo: () => void;
+}) {
+  const [image, setImage] = useState<HTMLImageElement | null>(null);
+  const banner = artist.banner;
+  const content = (
+    <>
+      <h1>{artist.name}</h1>
+      <div className="online-artist-actions">
+        {artist.description && (
+          <button
+            type="button"
+            aria-label="艺人信息"
+            className="online-detail-icon online-artist-info"
+            onClick={onInfo}
+          >
+            <IoInformationCircleOutline />
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label={`播放 ${artist.name}`}
+          className="online-artist-play"
+          disabled={!playable}
+          onClick={onPlay}
+        >
+          <IoPlay />
+        </button>
+      </div>
+    </>
+  );
+
+  if (banner)
+    return (
+      <header className="online-artist-hero online-artist-banner">
+        <div aria-hidden="true" className="online-artist-banner-backdrop">
+          <div className="online-artist-banner-photo">
+            <CoverImage
+              src={banner}
+              thumbnail={false}
+              fallback="artist"
+              className="online-artist-banner-image"
+              onImageLoad={setImage}
+            />
+            <BlurredArtwork
+              image={image}
+              width={160}
+              blur={3}
+              className="online-artist-banner-image online-artist-banner-soft"
+            />
+          </div>
+          <BlurredArtwork
+            image={image}
+            width={160}
+            blur={3}
+            className="online-artist-banner-image online-artist-banner-frame"
+          />
+          <div className="online-artist-banner-tint" />
+        </div>
+        {content}
+      </header>
+    );
+
+  return (
+    <header className="online-artist-hero">
+      <div aria-hidden="true" className="online-artist-glow">
+        <BlurredArtwork image={image} width={48} blur={3} className="online-artist-glow-image" />
+      </div>
+      <div className="online-detail-artwork online-artist-portrait">
+        <CoverImage src={artist.cover} thumbnail={false} fallback="artist" onImageLoad={setImage} />
+      </div>
+      {content}
+    </header>
+  );
+}

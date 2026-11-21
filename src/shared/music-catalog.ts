@@ -60,6 +60,8 @@ export interface OnlineArtistDetail {
   id: string;
   name: string;
   cover: string;
+  /** Wide header photo; empty when the platform has none for this artist. */
+  banner: string;
   description: string;
   songs: OnlineTrack[];
   songs_has_more: boolean;

@@ -6,11 +6,12 @@
   color: var(--color-on-surface);
 }
 .online-detail-content {
+  --online-detail-gutter: clamp(20px, 4cqw, 56px);
   min-width: 0;
-  padding: 64px clamp(20px, 4%, 56px) 0;
+  padding: 64px var(--online-detail-gutter) 0;
 }
 .online-detail-content:has(.horizontal-shelf) {
-  padding-inline: clamp(40px, 4%, 56px);
+  --online-detail-gutter: clamp(40px, 4cqw, 56px);
 }
 .online-detail :is(button:not(:disabled), a[href], summary) {
   cursor: pointer;
@@ -99,26 +100,179 @@
 .online-detail-empty {
   padding: 32px 12px;
 }
+/* Artist header: a wide photo when the platform has one, otherwise the round portrait
+   over a faint glow of itself. Every blur is a small pre-blurred canvas scaled up, and
+   scrolling only animates opacity and transform, so the compositor never re-runs a blur. */
 .online-artist-hero {
+  position: relative;
+  z-index: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 20px 0 38px;
+  padding: 30px 0 24px;
   text-align: center;
 }
+/* The header backdrop reaches past its box; the sections below stay above it. */
+.online-artist-overview,
+.online-artist-albums {
+  position: relative;
+  z-index: 1;
+}
 .online-artist-portrait {
-  width: clamp(180px, 15cqw, 260px);
+  width: 190px;
   flex: none;
   border-radius: 50%;
 }
+.online-artist-glow {
+  position: absolute;
+  z-index: -1;
+  top: calc(278px - 57cqw);
+  left: 50%;
+  width: 114cqw;
+  aspect-ratio: 1;
+  translate: -50%;
+  opacity: 0.3;
+  pointer-events: none;
+  mask-image: radial-gradient(closest-side, #000 45%, transparent);
+}
+.online-artist-glow-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 .online-artist-hero h1 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  line-clamp: 2;
   max-width: 100%;
-  margin: 58px 0 24px;
+  margin: 33px 0 12px;
+  overflow: hidden;
   overflow-wrap: anywhere;
-  font-size: clamp(34px, 3cqw, 48px);
+  font-size: 42px;
   font-weight: 700;
-  line-height: 1.12;
-  letter-spacing: -0.025em;
+  line-height: 1.19;
+}
+.online-artist-hero h1:lang(zh) {
+  font-weight: 600;
+}
+.online-detail-content:has(> .online-artist-banner) {
+  padding-top: 0;
+}
+/* Full bleed from the window top, under the transparent 40px scroll header. */
+.online-artist-banner {
+  justify-content: flex-end;
+  height: clamp(400px, calc(100cqw / 2.12), 705px);
+  margin: -40px calc(-1 * var(--online-detail-gutter)) 0;
+  padding: 0 var(--online-detail-gutter) 20px;
+}
+.online-artist-banner h1 {
+  margin-top: 0;
+}
+.online-artist-banner-backdrop {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow-x: clip;
+  pointer-events: none;
+}
+.online-artist-banner-photo {
+  position: absolute;
+  inset: 0;
+}
+.online-artist-banner-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+/* Outside the top-centre ellipse the photo softens into its blurred copy. */
+.online-artist-banner-frame {
+  mask-image: radial-gradient(ellipse 100% 150% at 50% 0%, transparent 40%, #000 62%);
+}
+/* Fades the photo into the page colour. It stays opaque while scrolling: being the page colour,
+   fading it changes nothing, and below the header it hides the edges of the drifting photo. */
+.online-artist-banner-tint {
+  position: absolute;
+  inset: 0 0 -100%;
+  background: var(--color-surface-container);
+  mask-image: radial-gradient(
+    ellipse 120% 50% at 50% 0%,
+    transparent 50%,
+    rgb(0 0 0 / 0.45) 75%,
+    rgb(0 0 0 / 0.85) 90%,
+    #000 100%
+  );
+}
+.online-artist-banner-soft {
+  opacity: 0;
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* Progress runs from the header's top edge leaving the viewport to its bottom edge. */
+    .online-artist-banner {
+      view-timeline: --online-artist-banner block;
+    }
+    .online-artist-banner-photo,
+    .online-artist-banner-soft,
+    .online-artist-banner-frame {
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: --online-artist-banner;
+      animation-range: exit-crossing;
+      will-change: opacity, transform;
+    }
+    .online-artist-banner-photo {
+      animation-name: online-artist-banner-photo;
+    }
+    .online-artist-banner-soft {
+      animation-name: online-artist-banner-soft;
+    }
+    .online-artist-banner-frame {
+      animation-name: online-artist-banner-frame;
+    }
+  }
+}
+/* The photo drifts down, swells and fades; crossfading to its blurred copy reads as the blur
+   deepening without animating a filter. */
+@keyframes online-artist-banner-photo {
+  0% {
+    opacity: 1;
+    transform: none;
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(6%);
+  }
+  50% {
+    opacity: 0;
+    transform: translateY(20%) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(40%) scale(1.135);
+  }
+}
+@keyframes online-artist-banner-soft {
+  0%,
+  15% {
+    opacity: 0;
+  }
+  45%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes online-artist-banner-frame {
+  0%,
+  15% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
 }
 .online-artist-actions {
   position: relative;
@@ -284,8 +438,8 @@
   .album-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .online-artist-hero h1 {
-    margin-top: 36px;
+  .online-artist-portrait {
+    width: 174px;
   }
 }
 @container content-width (max-width: 519px) {
