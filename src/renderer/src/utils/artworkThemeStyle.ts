@@ -6,7 +6,7 @@ export function getArtworkThemeStyle(
 ): CSSProperties & Record<string, string | undefined> {
   if (!theme) return {};
   const foreground = theme.isDark ? '#ffffffeb' : '#000000e0';
-  const secondary = theme.isDark ? '#ffffffa3' : '#00000099';
+  const secondary = theme.secondaryForeground;
   const style: CSSProperties & Record<string, string | undefined> = {
     colorScheme: theme.isDark ? 'dark' : 'light',
     '--artwork-background': theme.background,

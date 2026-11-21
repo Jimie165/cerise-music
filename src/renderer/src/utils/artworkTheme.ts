@@ -3,6 +3,7 @@ import { QuantizerWu, hexFromArgb } from '@material/material-color-utilities';
 export interface ArtworkTheme {
   background: string;
   sidebarBackground: string;
+  secondaryForeground: string;
   isDark: boolean;
 }
 
@@ -58,13 +59,21 @@ function fromOklab({ lightness, a, b }: Oklab): number {
   return (0xff000000 | (encoded[0] << 16) | (encoded[1] << 8) | encoded[2]) >>> 0;
 }
 
+type Rgb = [number, number, number];
+
+function toArgb([r, g, b]: Rgb): number {
+  return (0xff000000 | (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b)) >>> 0;
+}
+
 function sameFamily(first: Oklab, second: Oklab): boolean {
-  if (Math.abs(first.lightness - second.lightness) > 0.2) return false;
+  const lightness = Math.abs(first.lightness - second.lightness);
   const firstChroma = Math.hypot(first.a, first.b);
   const secondChroma = Math.hypot(second.a, second.b);
-  // Pale tints may merge with white; all other colors must also agree in hue.
+  // Pale tints may merge with white. Neutrals stay within a narrow lightness step, otherwise a mid
+  // gray chains black shadows and white backgrounds into one family that averages to dull gray.
   if (Math.min(firstChroma, secondChroma) < 0.025)
-    return Math.max(firstChroma, secondChroma) < 0.045;
+    return lightness <= 0.1 && Math.max(firstChroma, secondChroma) < 0.045;
+  if (lightness > 0.2) return false;
   if (Math.min(firstChroma, secondChroma) / Math.max(firstChroma, secondChroma) < 0.5) return false;
   const angle = Math.abs(Math.atan2(first.b, first.a) - Math.atan2(second.b, second.a));
   return Math.min(angle, 2 * Math.PI - angle) < Math.PI / 6;
@@ -212,6 +221,69 @@ export function selectArtworkColor(pixels: Uint8ClampedArray, width: number): nu
   });
 }
 
+/** D50-adapted coefficients rounded to three decimals. */
+function luminance(color: number): number {
+  const linear = (channel: number) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return +(
+    0.2224951982 * linear((color >>> 16) & 255) +
+    0.7168950438 * linear((color >>> 8) & 255) +
+    0.0606097579 * linear(color & 255)
+  ).toFixed(3);
+}
+
+function withOklch(color: number, lightness: number, chroma: number): number {
+  const source = toOklab(color);
+  const scale = Math.hypot(source.a, source.b) === 0 ? 0 : chroma / Math.hypot(source.a, source.b);
+  return fromOklab({ lightness, a: source.a * scale, b: source.b * scale });
+}
+
+/** Adjusts the cover color per appearance before using it as the page background. */
+function adjustBackground(
+  color: number,
+  systemDark: boolean,
+): { background: number; isDark: boolean } {
+  const source = toOklab(color);
+  const chroma = Math.hypot(source.a, source.b);
+  if (systemDark)
+    return {
+      background: withOklch(color, Math.min(source.lightness, 0.3), Math.min(chroma, 0.125)),
+      isDark: true,
+    };
+  const isDark = luminance(color) <= 0.43;
+  let lightness = source.lightness;
+  let nextChroma = chroma;
+  if (chroma > 0.13) {
+    lightness /= 1 + 0.11 * lightness;
+    nextChroma /= 1 + 0.9 * chroma;
+  }
+  let background = withOklch(color, Math.max(lightness, 0.18), nextChroma);
+  const level = luminance(background);
+  if (isDark && level > 0.15) {
+    const shift = level * 0.25 * 255;
+    background = toArgb([
+      Math.max(0, ((background >>> 16) & 255) - shift),
+      Math.max(0, ((background >>> 8) & 255) - shift),
+      Math.max(0, (background & 255) - shift),
+    ]);
+  }
+  return { background, isDark };
+}
+
+/** Tint secondary text by adding (dark) or multiplying (light) its vibrant gray. */
+function blendSecondary(background: number, isDark: boolean): number {
+  const channels = [16, 8, 0].map((shift) => (background >>> shift) & 255);
+  if (isDark) {
+    const vibrant = [0xa1, 0xa1, 0xa6];
+    return toArgb(channels.map((value, index) => Math.min(255, value + vibrant[index])) as Rgb);
+  }
+  // #0000008f composited over the background, then multiplied with it.
+  const alpha = 0x8f / 255;
+  return toArgb(channels.map((value) => (value * value * (1 - alpha)) / 255) as Rgb);
+}
+
 function computeGlassColor(argb: number, isDark: boolean): string {
   const r = (argb >>> 16) & 0xff;
   const g = (argb >>> 8) & 0xff;
@@ -239,33 +311,12 @@ function computeGlassColor(argb: number, isDark: boolean): string {
   return hexFromArgb(out);
 }
 
-/** Approximate the observed material without forcing every cover into a pastel palette. */
 export function createArtworkTheme(color: number, systemDark: boolean): ArtworkTheme {
-  const source = toOklab(color);
-  const chroma = Math.hypot(source.a, source.b);
-  let lightness = source.lightness;
-  if (systemDark) lightness = Math.max(0.18, Math.min(0.4, lightness * 0.45));
-  else if (lightness < 0.18) lightness = 0.18;
-  else if ((lightness >= 0.56 && lightness < 0.75) || (lightness >= 0.75 && chroma > 0.14))
-    lightness -= 0.06;
-  // Strong colors lose some chroma with lightness; avoid turning red/yellow into clipped neon.
-  const chromaScale =
-    !systemDark && chroma > 0.14 && lightness < source.lightness
-      ? (lightness / source.lightness) ** 2
-      : 1;
-  const background = fromOklab({ lightness, a: source.a * chromaScale, b: source.b * chromaScale });
-  const linear = (channel: number) => {
-    const value = channel / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  };
-  const luminance =
-    0.2126 * linear((background >>> 16) & 255) +
-    0.7152 * linear((background >>> 8) & 255) +
-    0.0722 * linear(background & 255);
-  const isDark = luminance < 0.32;
+  const { background, isDark } = adjustBackground(color, systemDark);
   return {
     background: hexFromArgb(background),
     sidebarBackground: computeGlassColor(background, isDark),
+    secondaryForeground: hexFromArgb(blendSecondary(background, isDark)),
     isDark,
   };
 }

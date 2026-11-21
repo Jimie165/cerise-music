@@ -110,14 +110,18 @@ export function useContentArtworkTheme(path: string | null | undefined, active: 
   );
   const background = nextTheme?.background;
   const sidebarBackground = nextTheme?.sidebarBackground;
+  const secondaryForeground = nextTheme?.secondaryForeground;
   const isDark = nextTheme?.isDark;
   // Preserve the published object when different source colors produce the same final palette.
   const theme = useMemo(
     () =>
-      background !== undefined && sidebarBackground !== undefined && isDark !== undefined
-        ? { background, sidebarBackground, isDark }
+      background !== undefined &&
+      sidebarBackground !== undefined &&
+      secondaryForeground !== undefined &&
+      isDark !== undefined
+        ? { background, sidebarBackground, secondaryForeground, isDark }
         : null,
-    [background, sidebarBackground, isDark],
+    [background, sidebarBackground, secondaryForeground, isDark],
   );
 
   useLayoutEffect(() => {
