@@ -158,12 +158,16 @@
 .online-detail-content:has(> .online-artist-banner) {
   padding-top: 0;
 }
-/* Full bleed from the window top, under the transparent 40px scroll header. */
+/* Full bleed under the scroll header, floating sidebar and queue. */
 .online-artist-banner {
+  --banner-start: calc(var(--online-detail-gutter) + var(--navigation-inset, 0px));
+  --banner-end: calc(var(--online-detail-gutter) + var(--queue-inset, 0px));
+  /* Centre masks on the visible content area. */
+  --banner-center: calc(50% + (var(--navigation-inset, 0px) - var(--queue-inset, 0px)) / 2);
   justify-content: flex-end;
   height: clamp(400px, calc(100cqw / 2.12), 705px);
-  margin: -40px calc(-1 * var(--online-detail-gutter)) 0;
-  padding: 0 var(--online-detail-gutter) 20px;
+  margin: -40px calc(-1 * var(--banner-end)) 0 calc(-1 * var(--banner-start));
+  padding: 0 var(--banner-end) 20px var(--banner-start);
 }
 .online-artist-banner h1 {
   margin-top: 0;
@@ -189,7 +193,11 @@
 }
 /* Outside the top-centre ellipse the photo softens into its blurred copy. */
 .online-artist-banner-frame {
-  mask-image: radial-gradient(ellipse 100% 150% at 50% 0%, transparent 40%, #000 62%);
+  mask-image: radial-gradient(
+    ellipse 100% 150% at var(--banner-center) 0%,
+    transparent 40%,
+    #000 62%
+  );
 }
 /* Fades the photo into the page colour. It stays opaque while scrolling: being the page colour,
    fading it changes nothing, and below the header it hides the edges of the drifting photo. */
@@ -198,7 +206,7 @@
   inset: 0 0 -100%;
   background: var(--color-surface-container);
   mask-image: radial-gradient(
-    ellipse 120% 50% at 50% 0%,
+    ellipse 120% 50% at var(--banner-center) 0%,
     transparent 50%,
     rgb(0 0 0 / 0.45) 75%,
     rgb(0 0 0 / 0.85) 90%,
@@ -382,7 +390,7 @@
   font-size: 16px;
   line-height: 1.3;
 }
-/* Same column steps as the Apple Music shelves: the card size follows the window width. */
+/* Same column steps as the horizontal shelves: the card size follows the window width. */
 .online-artist-albums {
   margin-top: 44px;
 }
@@ -430,10 +438,53 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 28px;
   }
+  /* Full-width glass card without a visible heading; white fill and inner highlight lift the card
+     on both light and dark themes. */
+  .online-latest-release h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   .online-latest-card {
-    max-width: 380px;
-    grid-template-columns: 140px minmax(0, 1fr);
-    gap: 20px;
+    --cover-button-inset: 6px;
+    grid-template-columns: 88px minmax(0, 1fr);
+    gap: 14px;
+    min-height: 100px;
+    padding: 12px 20px 12px 12px;
+    border-radius: 16px;
+    background: rgb(255 255 255 / 0.04);
+    box-shadow:
+      0 2px 6px -4px rgb(0 0 0 / 0.4),
+      inset 0 0 2px rgb(255 255 255 / 0.1),
+      inset 0 0 0 0.75px rgb(255 255 255 / 0.08);
+    backdrop-filter: blur(20px) saturate(1.4);
+  }
+  .online-latest-card > :first-child {
+    border-radius: 8px;
+  }
+  /* Compact corner buttons so both fit the small cover. */
+  .online-latest-card .cover-card-button {
+    width: 22px;
+    height: 22px;
+  }
+  .online-latest-card .cover-card-button > svg {
+    width: 12px;
+    height: 12px;
+  }
+  .online-latest-card .cover-card-button > .cover-card-menu-icon {
+    width: 14px;
+    height: 14px;
+  }
+  .online-latest-text {
+    gap: 2px;
+  }
+  .online-latest-title {
+    line-clamp: 2;
+    font-size: 15px;
+    line-height: 20px;
   }
   .album-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

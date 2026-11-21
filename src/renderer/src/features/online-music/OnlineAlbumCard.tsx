@@ -91,14 +91,18 @@ export function OnlineAlbumCover({
       >
         <CardPlayButton
           variant="cover"
-          className={compact ? 'bottom-1/2! left-1/2! -translate-x-1/2 translate-y-1/2' : undefined}
+          className={
+            compact
+              ? 'bottom-1/2! left-1/2! -translate-x-1/2 translate-y-1/2'
+              : 'bottom-(--cover-button-inset,0.75rem) left-(--cover-button-inset,0.75rem)'
+          }
           onClick={() => {
             void play();
           }}
         />
         {!compact && (
           <MusicContextMenu
-            className="absolute bottom-3 right-3"
+            className="absolute bottom-(--cover-button-inset,0.75rem) right-(--cover-button-inset,0.75rem)"
             variant="cover"
             tooltipText="更多"
             type="album"
