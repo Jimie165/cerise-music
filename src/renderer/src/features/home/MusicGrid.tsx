@@ -42,7 +42,8 @@ function HomeRecentGrid({
   const recentHistory = useVisibleRecentHistory();
   return (
     <section>
-      <div className="mb-1 flex items-center justify-between">
+      {/* The grid below pads its first row by 12px. */}
+      <div className="mb-[calc(var(--section-heading-gap)-12px)] flex items-center justify-between">
         <h2 className="text-[17px] font-bold leading-5.5 tracking-[-0.015em] text-on-surface">
           最近播放
         </h2>

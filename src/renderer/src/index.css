@@ -1,5 +1,18 @@
 @import 'tailwindcss';
 
+/* Section content sits 13px below its heading; horizontal shelves already pad 4px at the top. */
+:root {
+  --section-heading-space: 13px;
+  --section-heading-gap: var(--section-heading-space);
+}
+:is(h2, header):has(+ .horizontal-shelf) {
+  --section-heading-gap: calc(var(--section-heading-space) - 4px);
+}
+/* Song shelves measure to the first thumbnail, which their rows pad 11px further down. */
+:is(h2, header):has(+ .song-shelf) {
+  --section-heading-gap: calc(var(--section-heading-space) - 15px);
+}
+
 .page-content-inset {
   padding-inline: clamp(16px, 3.5%, 40px);
 }

@@ -336,10 +336,14 @@
 }
 .online-artist-overview h2,
 .online-artist-albums h2 {
-  margin-bottom: 16px;
+  margin-bottom: var(--section-heading-gap);
   font-size: 18px;
   line-height: 24px;
   font-weight: 700;
+}
+/* Keep the first song thumbnail at --section-heading-space below the heading (4px shelf + 11px row padding). */
+.online-artist-overview h2 {
+  margin-bottom: calc(var(--section-heading-space) - 15px);
 }
 .online-artist-top h2 > button,
 .online-artist-albums h2 > button {
@@ -366,18 +370,35 @@
 .online-artist-top {
   min-width: 0;
 }
+/* Span the cover from the first to third song thumbnail, deriving row height from the adjacent shelf via size containment (4px top, 12px bottom padding, 42px thumbnails). */
+.online-latest-release {
+  display: flex;
+  flex-direction: column;
+}
 .online-latest-card {
+  --shelf-row: calc((100cqh - 16px) / 3);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
+  flex: 1;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
   gap: 16px;
   width: 100%;
+  min-height: 208px;
+  container-type: size;
   text-align: left;
+}
+.online-latest-card > * {
+  height: calc(2 * var(--shelf-row) + 42px);
+  margin-top: calc(4px + (var(--shelf-row) - 42px) / 2);
+}
+.online-latest-card > :first-child {
+  width: calc(2 * var(--shelf-row) + 42px);
 }
 .online-latest-text {
   display: flex;
   min-width: 0;
   flex-direction: column;
+  justify-content: center;
   gap: 4px;
 }
 .online-latest-title {
@@ -451,8 +472,10 @@
   .online-latest-card {
     --cover-button-inset: 6px;
     grid-template-columns: 88px minmax(0, 1fr);
+    align-items: center;
     gap: 14px;
     min-height: 100px;
+    container-type: normal;
     padding: 12px 20px 12px 12px;
     border-radius: 16px;
     background: rgb(255 255 255 / 0.04);
@@ -462,7 +485,12 @@
       inset 0 0 0 0.75px rgb(255 255 255 / 0.08);
     backdrop-filter: blur(20px) saturate(1.4);
   }
+  .online-latest-card > * {
+    height: auto;
+    margin-top: 0;
+  }
   .online-latest-card > :first-child {
+    width: 100%;
     border-radius: 8px;
   }
   /* Compact corner buttons so both fit the small cover. */
