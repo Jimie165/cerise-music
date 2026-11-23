@@ -3335,6 +3335,7 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   const dolbyQuality = audioModule.dolbySourceQuality;
   // The platform may return fewer candidates once one has failed.
   let dolbyPrefixes = ['D003', 'D001'];
+  let rejectDolby = true;
   let probes = 0;
   const bindings = {
     app: { isPackaged: true, getPath: () => directory },
@@ -3354,7 +3355,16 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
       invoke(method: string, args: Record<string, unknown>) {
         calls.push({ method, args });
         if (method === 'audio.beginLoad') return Promise.resolve(4);
-        if (method === 'audio.play' && args['quality'] === dolbyQuality) {
+        if (method === 'audio.snapshot') {
+          const playing = calls.findLast((call) => call.method === 'audio.play')?.args;
+          return Promise.resolve({
+            session_id: playing?.['session'],
+            path: playing?.['identity'],
+            position: 2,
+            status: 'playing',
+          });
+        }
+        if (method === 'audio.play' && args['quality'] === dolbyQuality && rejectDolby) {
           dolbyPrefixes = ['D001'];
           return Promise.reject(new Error('Cannot decode Dolby test stream'));
         }
@@ -3530,4 +3540,39 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
     'a corrupt candidate and a non-JOC one both give way to the selected quality',
   );
   assert.equal(calls.filter((call) => call.method === 'stream.details').length, 3);
+
+  rejectDolby = false;
+  await invoke(event, 'audio.online', {
+    track: a,
+    quality: 'lossless',
+    preferDolbyAtmos: true,
+    preserveState: true,
+    session,
+  });
+  assert.equal(
+    calls.at(-1)?.args['quality'],
+    'high',
+    'quality changes only resolve ordinary audio',
+  );
+  await invoke(event, 'audio.online', {
+    track: a,
+    quality: 'high',
+    preferDolbyAtmos: true,
+    autoplay: true,
+    session,
+  });
+  const playingDolby = calls.at(-1)!;
+  assert.equal(playingDolby.args['quality'], dolbyQuality);
+  assert.equal(
+    await invoke(event, 'audio.online', {
+      track: a,
+      quality: 'lossless',
+      preferDolbyAtmos: true,
+      preserveState: true,
+      session,
+    }),
+    null,
+  );
+  assert.equal(calls.at(-1), playingDolby, 'changing ordinary quality does not reload Dolby');
+  assert.equal(await status(playingDolby.args['path'] as string), 200);
 });

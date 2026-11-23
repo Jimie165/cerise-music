@@ -173,7 +173,11 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       }
     };
     try {
-      if (args['preferDolbyAtmos'] === true && track.provider !== 'kugou') {
+      if (
+        args['preferDolbyAtmos'] === true &&
+        args['preserveState'] !== true &&
+        track.provider !== 'kugou'
+      ) {
         const resolveDolby = async (requestSignal?: AbortSignal) =>
           resolveDolbyAudio(
             track,
@@ -517,10 +521,15 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     if (method === 'audio.online') {
       const track = args['track'] as OnlineTrack;
       const signal = fallbackSearch.signal;
-      const source =
+      const current =
         args['preserveState'] === true && currentStream?.identity === identity(track)
-          ? currentStream.source
-          : track;
+          ? currentStream
+          : null;
+      if (current && args['session'] === loadingSession && !signal.aborted) {
+        const stream = streams.stream(current.url);
+        if (stream && dolbyCandidates.has(stream)) return null;
+      }
+      const source = current?.source ?? track;
       return recordingLoadFailure(args, identity(track), () =>
         loadWithFallback(track, {
           enabled: args['autoSwitchSource'] === true && args['preserveState'] !== true,
