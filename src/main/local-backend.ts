@@ -147,6 +147,13 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   let loadingSession = 0;
   let fallbackSearch = new AbortController();
   const identity = (track: OnlineTrack) => `online://${track.provider}/${track.id}`;
+  // Loudness belongs to what is actually heard: the source track, the platform file and its
+  // content version, so a file replaced under the same name is measured again.
+  const loudnessKey = (url: string) => {
+    const stream = streams.stream(url)!;
+    // The version is encoded, so the last '@' always separates it (an ETag may contain one).
+    return `${identity(streamSources.get(stream)!)}#${stream.file}@${encodeURIComponent(stream.version)}`;
+  };
   const openStream = async (
     track: OnlineTrack,
     args: Record<string, unknown>,
@@ -427,6 +434,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
             ...args,
             path,
             identity: song?.path,
+            ...(song?.online && { loudness_key: loudnessKey(path) }),
             metadata: song?.online
               ? { ...song, cover_path: await coverFile(song.online.cover, true) }
               : song,
@@ -625,6 +633,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
         quality: streams.stream(url)!.quality,
         position,
         identity: key,
+        loudness_key: loudnessKey(url),
         duration: source.duration,
         metadata: metadata && { ...metadata, cover_path: loadedCoverPath },
         session,

@@ -13,6 +13,8 @@ import { audioService } from '@/services/audioService';
 interface PlayerState {
   isPlaying: boolean;
   volume: number;
+  volumeBalanceEnabled: boolean;
+  setVolumeBalanceEnabled: (enabled: boolean) => void;
   crossfadeEnabled: boolean;
   autoMixEnabled: boolean;
   autoMixMode: AutoMixMode;
@@ -82,6 +84,11 @@ export const usePlayerStore = create<PlayerState>()(
       isPlaying: false,
       volume: 70,
       crossfadeEnabled: false,
+      volumeBalanceEnabled: false,
+      setVolumeBalanceEnabled: (volumeBalanceEnabled) => {
+        set({ volumeBalanceEnabled });
+        void audioService.setVolumeBalance(volumeBalanceEnabled).catch(console.error);
+      },
       autoMixEnabled: false,
       autoMixMode: 'standard',
       setAutoMixMode: (autoMixMode) => set({ autoMixMode }),
@@ -283,6 +290,7 @@ export const usePlayerStore = create<PlayerState>()(
       name: 'player-store',
       partialize: (state) => ({
         volume: state.volume,
+        volumeBalanceEnabled: state.volumeBalanceEnabled,
         crossfadeEnabled: state.crossfadeEnabled,
         autoMixEnabled: state.autoMixEnabled,
         autoMixMode: state.autoMixMode,
@@ -309,6 +317,7 @@ export const usePlayerStore = create<PlayerState>()(
         }
 
         if (state) {
+          state.setVolumeBalanceEnabled(state.volumeBalanceEnabled === true);
           const volume = Math.round(Math.max(0, Math.min(100, state.volume)));
           state.setVolume(volume);
           void audioService.setVolume(volume / 100).catch((restoreError) => {

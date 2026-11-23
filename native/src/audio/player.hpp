@@ -7,11 +7,13 @@
 #include "audio/prepared_audio.hpp"
 #include "audio/pulse_analysis.hpp"
 #include "audio/spatial_playback.hpp"
+#include "audio/volume_balance.hpp"
 #include "core/common.hpp"
 #include "platform/system_media.hpp"
 #include <array>
 #include <atomic>
 #include <condition_variable>
+#include <functional>
 #include <miniaudio.h>
 #include <mutex>
 #include <thread>
@@ -59,6 +61,16 @@ class Player {
         // Protected by progressMutex_: source input consumed by the tempo processor.
         double sourcePosition = 0;
         std::uint64_t sourceEndFrame = 0;
+        // Volume balance: set when the deck's track is assigned, never while it plays.
+        std::string loudnessKey, loudnessStamp;
+        // The stored level, looked up with the track; its policy waits for the decoded format.
+        std::optional<Loudness> stored;
+        std::atomic<float> balanceGain{1};
+        float pcmBalance = 1, spatialBalance = 1;
+        bool loudnessMeasured = false;
+        // Published by a reader that decoded the whole track from its start.
+        std::optional<Loudness> measured;
+        std::atomic_bool measuredReady{false};
     };
     std::unique_ptr<Deck> current_ = std::make_unique<Deck>(), next_, retiring_;
     std::atomic<Deck*> audible_{current_.get()}, queued_{nullptr}, fading_{nullptr};
@@ -94,11 +106,17 @@ class Player {
     bool outputErrorReported_ = false;
     bool spatialBuffering_ = false;
     bool spatialArmed_ = false;
+    std::atomic_bool volumeBalance_{false};
     PreparedAudio prepared_;
     std::unique_ptr<SpatialPlayback> spatial_, spatialNext_, spatialTail_;
     std::wstring spatialEndpoint_;
     double spatialFadeSeconds_ = 0, spatialFadeProgress_ = 0;
     void spatialGains();
+    float balanceTarget(const Deck& deck) const;
+    float spatialBalance(Deck& deck) const;
+    void findDeckLoudness(Deck& deck);
+    void assignLoudness(Deck& deck, bool joc);
+    void saveMeasuredLoudness();
     void finishSpatialTail(std::string_view reason);
     void beginSpatialTransition(double duration, double position);
     void updateSpatialTransition(SpatialPlayback::Status status);
@@ -202,5 +220,15 @@ class Player {
     double position() const;
     std::int64_t listenedMs() const;
     Json dispatch(std::string_view method, const Json& args, std::uint64_t loadSession);
+    // Persisted loudness by track key; the player itself never touches storage. A lookup also
+    // returns the content stamp the track has now, which a later save must still match.
+    struct StoredLoudness {
+        std::optional<Loudness> loudness;
+        std::string stamp;
+    };
+    std::function<StoredLoudness(const std::string& key)> findLoudness;
+    // Must not block: called on the audio thread.
+    std::function<void(const std::string& key, const std::string& stamp, const Loudness& loudness)>
+        saveLoudness;
 };
 } // namespace cerise

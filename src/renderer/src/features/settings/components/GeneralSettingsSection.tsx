@@ -15,6 +15,8 @@ import { usePlayerStore } from '@/store/usePlayerStore';
 import RefreshButton from '@/components/common/RefreshButton';
 
 export default function GeneralSettingsSection() {
+  const volumeBalanceEnabled = usePlayerStore((s) => s.volumeBalanceEnabled);
+  const setVolumeBalanceEnabled = usePlayerStore((s) => s.setVolumeBalanceEnabled);
   const autoMixMode = usePlayerStore((s) => s.autoMixMode);
   const setAutoMixMode = usePlayerStore((s) => s.setAutoMixMode);
   const autoMixEnabled = usePlayerStore((s) => s.autoMixEnabled);
@@ -126,6 +128,13 @@ export default function GeneralSettingsSection() {
             </motion.div>
           )}
         </AnimatePresence>
+        <SettingsRow label="音量平衡" description="将歌曲播放音量调节到相同水平">
+          <SettingsSwitch
+            label="音量平衡"
+            checked={volumeBalanceEnabled}
+            onChange={setVolumeBalanceEnabled}
+          />
+        </SettingsRow>
         <SettingsRow
           label="获取音频失败时自动跳过"
           description="确认音频无法获取时播放下一首，缓冲时不会跳过"

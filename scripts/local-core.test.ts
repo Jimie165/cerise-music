@@ -2531,6 +2531,256 @@ await test('transitions: pause, resume, seek, volume and manual replacement use 
   assert.equal(pcm.at(-1), 0);
 });
 
+await test('volume balance measures a track once and applies its level from the start', async (t) => {
+  const file = join(root, 'volume-balance.wav');
+  ffmpeg([
+    '-f',
+    'lavfi',
+    '-i',
+    'aevalsrc=0.4*sin(2*PI*1000*t)|0.4*sin(2*PI*1000*t):s=48000:d=3',
+    '-c:a',
+    'pcm_f32le',
+    '-y',
+    file,
+  ]);
+  const player = new LocalCore(executable, join(root, 'volume-balance'), () => {}, true);
+  t.after(() => player.close());
+  await player.invoke('audio.captureStart');
+  await player.invoke('audio.setVolumeBalance', { enabled: true });
+  // Another connection holds the write lock throughout: the measurement cannot be stored yet,
+  // and the replay must still use it.
+  const { DatabaseSync } = await import('node:sqlite');
+  // The core may still be writing its startup state.
+  const database = new DatabaseSync(join(root, 'volume-balance', 'library.sqlite3'), {
+    timeout: 5000,
+  });
+  database.exec('BEGIN IMMEDIATE');
+  const unlock = () => {
+    if (database.isOpen) {
+      database.exec('ROLLBACK');
+      database.close();
+    }
+  };
+  t.after(unlock);
+  const waitForPeak = async (minimum: number, maximum: number) => {
+    const deadline = Date.now() + 2500;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 70));
+      const samples = (await player.invoke('audio.captureRead')) as number[];
+      const peak = samples.reduce((value, sample) => Math.max(value, Math.abs(sample)), 0);
+      if (minimum <= peak && peak <= maximum) return;
+    }
+    assert.fail(`Expected a PCM peak between ${minimum} and ${maximum}`);
+  };
+  // Unmeasured, the first play keeps its level steady while it is measured on the way.
+  const first = await player.invoke('audio.beginLoad');
+  await player.invoke('audio.play', { path: file, session: first });
+  await waitForPeak(0.38, 0.42);
+  const deadline = Date.now() + 6000;
+  while (((await player.invoke('audio.snapshot')) as { status: string }).status !== 'ended') {
+    if (Date.now() > deadline) assert.fail('The first play did not end');
+    await new Promise((resolve) => setTimeout(resolve, 70));
+  }
+  await player.invoke('audio.captureRead');
+  // About -8.6 LUFS, brought to -16 LUFS: 0.4 * 10^(-7.4 / 20).
+  const session = await player.invoke('audio.beginLoad');
+  await player.invoke('audio.play', { path: file, session });
+  await waitForPeak(0.15, 0.19);
+  const before = (await player.invoke('audio.snapshot')) as { position: number };
+  await player.invoke('audio.setVolumeBalance', { enabled: false });
+  await waitForPeak(0.38, 0.42);
+  const after = (await player.invoke('audio.snapshot')) as {
+    session_id: number;
+    position: number;
+  };
+  assert.equal(after.session_id, session);
+  assert.ok(after.position > before.position);
+  unlock();
+});
+
+await test('volume balance keys loudness by the source actually played', async (t) => {
+  const file = join(root, 'volume-balance-source.wav');
+  ffmpeg([
+    '-f',
+    'lavfi',
+    '-i',
+    'aevalsrc=0.1*sin(2*PI*1000*t)|0.1*sin(2*PI*1000*t):s=48000:d=3',
+    '-c:a',
+    'pcm_f32le',
+    '-y',
+    file,
+  ]);
+  const player = new LocalCore(executable, join(root, 'volume-balance-source'), () => {}, true);
+  t.after(() => player.close());
+  const call = (method: string, args: Record<string, unknown> = {}) =>
+    player.invoke(method as LocalMethod, args);
+  // A loud stereo master was measured for this song; the library average is -16.6 LUFS.
+  await call('loudness.set', {
+    key: 'online://qq/song#M800song.mp3',
+    stamp: '',
+    lufs: -8.6,
+    peak: 0.4,
+  });
+  await call('loudness.set', {
+    key: 'online://qq/other#M800other.mp3',
+    stamp: '',
+    lufs: -24.6,
+    peak: 0.1,
+  });
+  await call('audio.captureStart');
+  await call('audio.setVolumeBalance', { enabled: true });
+  const peakOf = async (loudnessKey: string) => {
+    const session = await call('audio.beginLoad');
+    await call('audio.play', {
+      path: file,
+      session,
+      identity: 'online://qq/song',
+      loudness_key: loudnessKey,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await call('audio.captureRead');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const samples = (await call('audio.captureRead')) as number[];
+    return samples.reduce((value, sample) => Math.max(value, Math.abs(sample)), 0);
+  };
+  // The same song from another file is unmeasured: the typical level asks for no boost.
+  const unmeasured = await peakOf('online://qq/song#F000song.flac');
+  assert.ok(unmeasured > 0.09 && unmeasured < 0.11, `unmeasured source peak ${unmeasured}`);
+  // Its own measured file is turned down to -16 LUFS: 0.1 * 10^(-7.4 / 20).
+  const measured = await peakOf('online://qq/song#M800song.mp3');
+  assert.ok(measured > 0.035 && measured < 0.05, `measured source peak ${measured}`);
+});
+
+await test('loudness measured from replaced content is not saved', async (t) => {
+  const file = join(root, 'volume-balance-replaced.wav');
+  const write = (seconds: number) =>
+    ffmpeg([
+      '-f',
+      'lavfi',
+      '-i',
+      `aevalsrc=0.2|0.2:s=48000:d=${seconds}`,
+      '-c:a',
+      'pcm_f32le',
+      '-y',
+      file,
+    ]);
+  write(1);
+  const library = new LocalCore(executable, join(root, 'volume-balance-replaced'), () => {}, true);
+  t.after(() => library.close());
+  const call = (method: string, args: Record<string, unknown> = {}) =>
+    library.invoke(method as LocalMethod, args);
+  const before = (await call('loudness.get', { key: file })) as { stamp: string };
+  // The old content was loud; the rest of the library is quiet.
+  await call('loudness.set', { key: file, stamp: before.stamp, lufs: -8, peak: 0.2 });
+  await call('loudness.set', {
+    key: 'online://qq/quiet#M800quiet.mp3@1:',
+    stamp: '',
+    lufs: -20,
+    peak: 0.1,
+  });
+  // The file is replaced while the old content is being measured.
+  write(2);
+  // The outdated measurement no longer counts towards the typical level either.
+  const replaced = (await call('loudness.get', { key: file })) as {
+    lufs: number;
+    measured: boolean;
+  };
+  assert.equal(replaced.measured, false);
+  assert.equal(replaced.lufs, -20);
+  assert.equal(
+    await call('loudness.set', { key: file, stamp: before.stamp, lufs: -20, peak: 0.2 }),
+    false,
+  );
+  assert.notEqual(
+    ((await call('loudness.get', { key: file })) as { measured?: boolean }).measured,
+    true,
+  );
+  const current = (await call('loudness.get', { key: file })) as { stamp: string };
+  assert.equal(
+    await call('loudness.set', { key: file, stamp: current.stamp, lufs: -20, peak: 0.2 }),
+    true,
+  );
+  assert.equal(
+    ((await call('loudness.get', { key: file })) as { measured?: boolean }).measured,
+    true,
+  );
+});
+
+await test('only the current version of an online source shapes the typical level', async (t) => {
+  const library = new LocalCore(executable, join(root, 'volume-balance-versions'), () => {}, true);
+  t.after(() => library.close());
+  const call = (method: string, args: Record<string, unknown> = {}) =>
+    library.invoke(method as LocalMethod, args);
+  // The platform replaced the file under the same name; the new version was measured later.
+  // Versions are encoded into the key, since an ETag may itself contain '@'.
+  const version = (etag: string) =>
+    `online://qq/song#F000song.flac@${encodeURIComponent(`100:"${etag}"`)}`;
+  await call('loudness.set', {
+    key: version('old@shard'),
+    stamp: '',
+    lufs: -8,
+    peak: 0.4,
+  });
+  await call('loudness.set', {
+    key: 'online://qq/quiet#F000quiet.flac@1',
+    stamp: '',
+    lufs: -20,
+    peak: 0.1,
+  });
+  type Level = { lufs: number; measured: boolean };
+  // Before the new version is measured, no version of its own source shapes its estimate.
+  const first = (await call('loudness.get', { key: version('new@shard') })) as Level;
+  assert.equal(first.measured, false);
+  assert.equal(first.lufs, -20);
+  await call('loudness.set', {
+    key: version('new@shard'),
+    stamp: '',
+    lufs: -14,
+    peak: 0.1,
+  });
+  // Once it is, the old version leaves the typical level of every other song as well.
+  const typical = (await call('loudness.get', { key: 'online://qq/new#F000new.flac@1' })) as Level;
+  assert.equal(typical.measured, false);
+  assert.equal(typical.lufs, -17);
+});
+
+await test('a local file unavailable while measured is measured again once it is back', async (t) => {
+  const file = join(root, 'volume-balance-offline.wav');
+  ffmpeg(['-f', 'lavfi', '-i', 'aevalsrc=0.2|0.2:s=48000:d=1', '-c:a', 'pcm_f32le', '-y', file]);
+  const data = join(root, 'volume-balance-offline');
+  const library = new LocalCore(executable, data, () => {}, true);
+  t.after(() => library.close());
+  const call = (method: string, args: Record<string, unknown> = {}) =>
+    library.invoke(method as LocalMethod, args);
+  const { DatabaseSync } = await import('node:sqlite');
+  const rows = () => {
+    const database = new DatabaseSync(join(data, 'library.sqlite3'), { readOnly: true });
+    try {
+      return (
+        database.prepare('SELECT count(*) AS n FROM loudness WHERE key=?').get(file) as {
+          n: number;
+        }
+      ).n;
+    } finally {
+      database.close();
+    }
+  };
+  // The file is moved away while measured: the failure is recorded against its absence.
+  renameSync(file, `${file}.away`);
+  const away = (await call('loudness.get', { key: file })) as { stamp: string };
+  assert.equal(
+    await call('loudness.set', { key: file, stamp: away.stamp, lufs: null, peak: null }),
+    true,
+  );
+  // While it stays away, the cleanup keeps the record, so it is not retried in a loop.
+  await call('loudness.cleanup');
+  assert.equal(rows(), 1);
+  // Back again, the record goes and the song is pending once more.
+  renameSync(`${file}.away`, file);
+  await call('loudness.cleanup');
+  assert.equal(rows(), 0);
+});
+
 await test('transitions: three short tracks preserve PCM and history while older delay tags drain', async (t) => {
   for (const seconds of [0.301, 0.309]) {
     const files = [0, 1, 2].map((i) => join(root, `short-${seconds}-${i}.wav`));

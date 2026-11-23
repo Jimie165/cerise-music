@@ -80,6 +80,27 @@ std::string normal(const fs::path& value) {
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return result;
 }
+// A local file's loudness is valid only for the content it was measured from.
+// An online loudness key ends with its encoded resource version after the last '@'; the part
+// up to and including it names the source, shared by all its versions. Empty for local keys.
+std::string loudnessSource(const std::string& key) {
+    const auto version = key.rfind('@');
+    return key.starts_with("online://") && version != std::string::npos ? key.substr(0, version + 1)
+                                                                        : std::string{};
+}
+// Online keys carry their version instead and have no stamp. A local file that cannot be read
+// gets a stamp of its own, so a failure recorded meanwhile goes once the file is back.
+std::string loudnessStamp(const std::string& key) {
+    if (key.starts_with("online://"))
+        return {};
+    std::error_code error;
+    const auto file = path(key);
+    const auto size = fs::file_size(file, error);
+    if (error)
+        return "unavailable";
+    const auto written = fs::last_write_time(file, error);
+    return error ? "unavailable" : std::format("{}:{}", size, written.time_since_epoch().count());
+}
 } // namespace
 Library::Library(const fs::path& data, Emit emit) : media_(data), emit_(std::move(emit)) {
     fs::create_directories(data);
@@ -121,6 +142,9 @@ Library::Library(const fs::path& data, Emit emit) : media_(data), emit_(std::mov
     query("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)");
     query("CREATE TABLE IF NOT EXISTS online_lyrics(path TEXT PRIMARY KEY,lyrics_text "
           "TEXT,offset_ms INTEGER NOT NULL)");
+    // Measured track loudness by playback key. A null level marks a file that cannot be measured.
+    query("CREATE TABLE IF NOT EXISTS loudness(key TEXT PRIMARY KEY COLLATE NOCASE,lufs REAL,"
+          "peak REAL,stamp TEXT NOT NULL)");
     // v2: listening history. Behaviour tables keep media_path so rows outlive removed songs.
     if (current == 1) {
         query("ALTER TABLE playlist_items ADD COLUMN added_at INTEGER");
@@ -819,6 +843,64 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
             if (entry.is_regular_file() && Media::audioFile(entry.path()))
                 result.push_back(media_.metadata(entry.path()));
         return result;
+    }
+    // The audio thread reads loudness, so a lookup never writes: a row measured from replaced
+    // content is ignored here and overwritten by the next measurement.
+    if (method == "loudness.get") {
+        const auto key = a.at("key").get<std::string>();
+        const auto stamp = loudnessStamp(key);
+        const auto rows = query("SELECT lufs,peak,stamp FROM loudness WHERE key=?", {key});
+        if (!rows.empty() && rows[0].at("stamp") == stamp && !rows[0].at("lufs").is_null())
+            return Json{{"lufs", rows[0].at("lufs")},
+                        {"peak", rows[0].at("peak")},
+                        {"measured", true},
+                        {"stamp", stamp}};
+        // Until measured, a track is assumed to be as loud as the rest of the listener's music,
+        // its own outdated measurements (any version of an online source) excluded.
+        const auto typical =
+            query("SELECT avg(lufs) AS lufs FROM loudness WHERE lufs IS NOT NULL AND key<>?1 AND "
+                  "(?2='' OR substr(key,1,length(?2))<>?2)",
+                  {key, loudnessSource(key)})[0]
+                .at("lufs");
+        return typical.is_null()
+                   ? Json{{"stamp", stamp}}
+                   : Json{{"lufs", typical}, {"peak", 0}, {"measured", false}, {"stamp", stamp}};
+    }
+    // A measurement carries the stamp its content had when measuring began; content replaced
+    // since then is measured again instead of inheriting the old result.
+    if (method == "loudness.set") {
+        const auto key = a.at("key").get<std::string>();
+        const auto stamp = a.at("stamp").get<std::string>();
+        if (stamp != loudnessStamp(key))
+            return false;
+        query("INSERT INTO loudness(key,lufs,peak,stamp) VALUES(?,?,?,?) ON CONFLICT(key) DO "
+              "UPDATE SET lufs=excluded.lufs,peak=excluded.peak,stamp=excluded.stamp",
+              {key, a.at("lufs"), a.at("peak"), stamp});
+        // Only the current version of an online source may shape the typical level.
+        if (const auto source = loudnessSource(key); !source.empty())
+            query("DELETE FROM loudness WHERE substr(key,1,length(?1))=?1 AND key<>?2",
+                  {source, key});
+        return true;
+    }
+    // Called by the background loudness thread on its own schedule, apart from picking songs:
+    // it checks every local measurement against its file.
+    if (method == "loudness.cleanup") {
+        // Measurements of local content since replaced, removed or made readable again leave the
+        // typical level; their library songs become pending again. Online keys have no stamp.
+        for (const auto& row :
+             query("SELECT key,stamp FROM loudness WHERE key NOT LIKE 'online://%'")) {
+            const auto key = row.at("key").get<std::string>();
+            if (row.at("stamp") != loudnessStamp(key))
+                query("DELETE FROM loudness WHERE key=? AND stamp=?", {key, row.at("stamp")});
+        }
+        return nullptr;
+    }
+    if (method == "loudness.pending") {
+        auto rows = query("SELECT s.path FROM songs s LEFT JOIN loudness l ON l.key=s.path WHERE "
+                          "s.status='active' AND l.key IS NULL ORDER BY s.id LIMIT 16");
+        for (auto& row : rows)
+            row["stamp"] = loudnessStamp(row.at("path").get<std::string>());
+        return rows;
     }
     if (method == "onlineLyrics.get" || method == "onlineLyrics.save") {
         const auto key = a.at("path").get<std::string>();

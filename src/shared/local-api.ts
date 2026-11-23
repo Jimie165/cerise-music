@@ -24,6 +24,7 @@ export const LOCAL_METHODS = [
   'audio.metadata',
   'audio.snapshot',
   'audio.setVolume',
+  'audio.setVolumeBalance',
   'audio.outputs',
   'audio.output',
   'audio.setOutput',

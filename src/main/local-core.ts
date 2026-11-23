@@ -149,6 +149,7 @@ export class LocalCore {
         resolve: (value) => {
           if (
             method === 'audio.setVolume' ||
+            method === 'audio.setVolumeBalance' ||
             method === 'audio.setOutput' ||
             method === 'audio.setReactive' ||
             method === 'audio.setCrossfade' ||

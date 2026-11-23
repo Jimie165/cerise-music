@@ -3576,3 +3576,139 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   assert.equal(calls.at(-1), playingDolby, 'changing ordinary quality does not reload Dolby');
   assert.equal(await status(playingDolby.args['path'] as string), 200);
 });
+
+await test('an online resource version tells same-length contents apart without validators', async (t) => {
+  let content = Buffer.alloc(1000, 1);
+  t.mock.method(globalThis, 'fetch', () =>
+    Promise.resolve(
+      new Response(new Uint8Array(content), {
+        status: 206,
+        headers: { 'Content-Range': 'bytes 0-999/1000' },
+      }),
+    ),
+  );
+  const version = async () =>
+    (
+      await new streamModule.AudioStream({ url: 'https://test/same', referer: '' }, () =>
+        Promise.reject(new Error('unused')),
+      ).open()
+    ).version;
+  const first = await version();
+  assert.equal(await version(), first, 'the same content keeps its version');
+  // Replaced under the same address and length, with no ETag or Last-Modified.
+  content = Buffer.alloc(1000, 2);
+  assert.notEqual(await version(), first);
+});
+
+await test('a renewed address with other content under the same length is refused', async (t) => {
+  const size = 1024 * 1024;
+  const original = Buffer.alloc(size, 1);
+  let renewed = Buffer.alloc(size, 2);
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+    const endpoint = input instanceof Request ? input.url : String(input);
+    const start = Number(/^bytes=(\d+)-/.exec(new Headers(init?.headers).get('Range')!)![1]);
+    // The signed address has expired by the second range.
+    if (endpoint.endsWith('/expiring') && start > 0)
+      return Promise.resolve(new Response(null, { status: 403 }));
+    const bytes = endpoint.endsWith('/expiring') ? original : renewed;
+    const end = Math.min(start + 512 * 1024, size);
+    return Promise.resolve(
+      new Response(new Uint8Array(bytes.subarray(start, end)), {
+        status: 206,
+        headers: { 'Content-Range': `bytes ${start}-${end - 1}/${size}` },
+      }),
+    );
+  });
+  const open = () =>
+    new streamModule.AudioStream({ url: 'https://test/expiring', referer: '' }, () =>
+      Promise.resolve({ url: 'https://test/renewed', referer: '' }),
+    ).open();
+  // No validator and the same length: only the first range shows the content changed.
+  await assert.rejects((await open()).chunk(1), /音频资源发生变化/);
+  renewed = original;
+  assert.deepEqual(await (await open()).chunk(1), original.subarray(512 * 1024));
+});
+
+await test('renewal checks read no more than the first range', async (t) => {
+  const size = 1024 * 1024;
+  const original = Buffer.alloc(size, 1);
+  let pulled = 0;
+  // A body that keeps producing 64 KiB parts, counting what is actually read.
+  const endless = () =>
+    new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 64 * 1024;
+        controller.enqueue(new Uint8Array(64 * 1024).fill(1));
+      },
+    });
+  let renewed: () => Response;
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+    const endpoint = input instanceof Request ? input.url : String(input);
+    const start = Number(/^bytes=(\d+)-/.exec(new Headers(init?.headers).get('Range')!)![1]);
+    if (endpoint.endsWith('/renewed')) return Promise.resolve(renewed());
+    if (start > 0) return Promise.resolve(new Response(null, { status: 403 }));
+    return Promise.resolve(
+      new Response(new Uint8Array(original.subarray(0, 512 * 1024)), {
+        status: 206,
+        headers: { 'Content-Range': `bytes 0-${512 * 1024 - 1}/${size}` },
+      }),
+    );
+  });
+  const open = () =>
+    new streamModule.AudioStream({ url: 'https://test/expiring', referer: '' }, () =>
+      Promise.resolve({ url: 'https://test/renewed', referer: '' }),
+    ).open();
+  // The CDN ignores Range and starts sending the whole 3 MiB song.
+  renewed = () =>
+    new Response(endless(), { status: 200, headers: { 'Content-Length': String(3 * size) } });
+  await assert.rejects((await open()).chunk(1), /不支持范围读取/);
+  assert.ok(pulled <= 128 * 1024, `read ${pulled} bytes of a refused response`);
+  // The range is declared correctly, but the body runs past it.
+  pulled = 0;
+  renewed = () =>
+    new Response(endless(), {
+      status: 206,
+      headers: { 'Content-Range': `bytes 0-${512 * 1024 - 1}/${size}` },
+    });
+  await assert.rejects((await open()).chunk(1), /错误的数据范围/);
+  assert.ok(pulled <= 512 * 1024 + 128 * 1024, `read ${pulled} bytes past the first range`);
+});
+
+await test('a late refusal of an already renewed address retries on the current one', async (t) => {
+  const range = 512 * 1024;
+  const size = 3 * range;
+  const bytes = Buffer.alloc(size);
+  for (let i = 0; i < size; i++) bytes[i] = i % 251;
+  const reads: { first?: Promise<Buffer> } = {};
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+    const endpoint = input instanceof Request ? input.url : String(input);
+    const start = Number(/^bytes=(\d+)-/.exec(new Headers(init?.headers).get('Range')!)![1]);
+    const send = () => {
+      const end = Math.min(start + range, size);
+      return new Response(new Uint8Array(bytes.subarray(start, end)), {
+        status: 206,
+        headers: { 'Content-Range': `bytes ${start}-${end - 1}/${size}` },
+      });
+    };
+    if (endpoint.endsWith('/renewed') || start === 0) return Promise.resolve(send());
+    // The old address has expired; the refusal of the third range arrives only after the
+    // second range has renewed the address and finished.
+    const refused = new Response(null, { status: 403 });
+    return start === 2 * range && reads.first
+      ? reads.first.then(() => refused)
+      : Promise.resolve(refused);
+  });
+  let refreshes = 0;
+  const stream = await new streamModule.AudioStream(
+    { url: 'https://test/expiring', referer: '' },
+    () =>
+      ++refreshes === 1
+        ? Promise.resolve({ url: 'https://test/renewed', referer: '' })
+        : Promise.reject(new Error('a second renewal is refused')),
+  ).open();
+  reads.first = stream.chunk(1);
+  const late = stream.chunk(2);
+  assert.deepEqual(await reads.first, bytes.subarray(range, 2 * range));
+  assert.deepEqual(await late, bytes.subarray(2 * range));
+  assert.equal(refreshes, 1);
+});

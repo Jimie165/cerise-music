@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { once } from 'node:events';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import type { AudioFileCache } from '@main/online/audio-cache.js';
 import type { OnlineStream } from '@main/online/audio.js';
@@ -11,6 +11,21 @@ const MAX_CHUNKS = 8;
 const READ_AHEAD = 2;
 const REFRESH_STATUS = [401, 403, 404, 410];
 const PREFETCH_MAX_AGE = 5 * 60 * 1000;
+const digest = (head: Buffer) => createHash('sha256').update(head).digest('hex').slice(0, 16);
+
+/** Reads exactly one range; a body running past it stops there, whatever its headers said. */
+async function readRange(body: ReadableStream<Uint8Array>, expected: number): Promise<Buffer> {
+  const parts: Uint8Array[] = [];
+  let received = 0;
+  // Leaving the loop early cancels the rest of the body.
+  for await (const part of body) {
+    received += part.byteLength;
+    if (received > expected) throw new Error('音频服务器返回了错误的数据范围');
+    parts.push(part);
+  }
+  if (received !== expected) throw new Error('音频传输中断，数据不完整，请重新播放');
+  return Buffer.concat(parts, received);
+}
 
 /**
  * A platform audio resource read in bounded 512 KiB ranges. At most eight chunks stay in memory;
@@ -19,6 +34,8 @@ const PREFETCH_MAX_AGE = 5 * 60 * 1000;
 export class AudioStream {
   readonly quality: string;
   readonly mediaType: string;
+  /** The platform file behind the signed address; stays the same across refreshes. */
+  readonly file: string;
   private spec: OnlineStream;
   private length: number | undefined;
   private position = 0;
@@ -38,6 +55,7 @@ export class AudioStream {
   private cachedFile: string | null = null;
   private materializing: Promise<string> | null = null;
   private validator: string | undefined;
+  private headDigest = '';
   private readonly cache: AudioFileCache | undefined;
   constructor(
     spec: OnlineStream,
@@ -51,6 +69,7 @@ export class AudioStream {
     this.refresh = refresh;
     this.quality = spec.quality ?? '';
     this.mediaType = spec.mediaType ?? 'application/octet-stream';
+    this.file = new URL(spec.url).pathname.split('/').pop() ?? '';
     if (signal) {
       const cancel = () => this.close();
       signal.addEventListener('abort', cancel, { once: true });
@@ -66,9 +85,16 @@ export class AudioStream {
     if (this.length === undefined) throw new Error('音频流尚未打开');
     return this.length;
   }
+  /** The opened resource's content version: unchanged by refreshes, which reject a new one. */
+  get version(): string {
+    if (!this.headDigest) throw new Error('音频流尚未打开');
+    // The first range tells same-length contents apart where the server sends no validator.
+    return `${this.size}:${this.validator ?? ''}:${this.headDigest}`;
+  }
   /** Reads the first range, which establishes the resource size. */
   async open(): Promise<this> {
     const head = await this.chunk(0);
+    this.headDigest = digest(head);
     if (this.cache) {
       this.cacheKey = this.cache.key(this.spec.url, this.quality, this.size, this.validator ?? '');
       this.cachedFile = await this.cache.find(this.cacheKey, this.size, head);
@@ -206,13 +232,47 @@ export class AudioStream {
   }
   private async renew(): Promise<void> {
     this.refreshing ??= this.refresh(this.controller.signal)
-      .then((spec) => {
+      .then(async (spec) => {
+        // The same length and no validator can still be other content: a renewed address is
+        // accepted only with the first range this stream opened with.
+        if (this.headDigest && (await this.headDigestOf(spec)) !== this.headDigest)
+          throw new Error('音频资源发生变化，请重新播放');
         this.spec = spec;
       })
       .finally(() => {
         this.refreshing = null;
       });
     return this.refreshing;
+  }
+  private async headDigestOf(spec: OnlineStream): Promise<string> {
+    const endpoint = new URL(spec.url);
+    if (!['http:', 'https:'].includes(endpoint.protocol)) throw new Error('无效平台音频地址');
+    const response = await fetch(endpoint, {
+      headers: {
+        Referer: spec.referer,
+        Range: `bytes=0-${CHUNK_SIZE - 1}`,
+        'Accept-Encoding': 'identity',
+      },
+      signal: AbortSignal.any([this.controller.signal, AbortSignal.timeout(20000)]),
+    });
+    // Only the first range is read: the headers are checked before the body, and a body that
+    // runs past the range stops there.
+    const expected = Math.min(CHUNK_SIZE, this.size);
+    const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('Content-Range') ?? '');
+    const problem = !response.ok
+      ? `音频服务器拒绝读取（HTTP ${response.status}），请重新播放`
+      : response.status !== 206 || !range || !response.body
+        ? '音频服务器不支持范围读取'
+        : Number(range[3]) !== this.size
+          ? '音频资源发生变化，请重新播放'
+          : Number(range[1]) !== 0 || Number(range[2]) !== expected - 1
+            ? '音频服务器返回了错误的数据范围'
+            : null;
+    if (problem) {
+      await response.body?.cancel().catch(() => {});
+      throw new Error(problem);
+    }
+    return digest(await readRange(response.body!, expected));
   }
   private async fetchChunk(index: number, requestSignal: AbortSignal): Promise<Buffer> {
     const start = index * CHUNK_SIZE;
@@ -223,11 +283,13 @@ export class AudioStream {
     ]);
     let response: Response | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const endpoint = new URL(this.spec.url);
+      // One address per attempt, even if another request renews it meanwhile.
+      const spec = this.spec;
+      const endpoint = new URL(spec.url);
       if (!['http:', 'https:'].includes(endpoint.protocol)) throw new Error('无效平台音频地址');
       response = await fetch(endpoint, {
         headers: {
-          Referer: this.spec.referer,
+          Referer: spec.referer,
           Range: `bytes=${start}-${start + CHUNK_SIZE - 1}`,
           'Accept-Encoding': 'identity',
         },
@@ -237,7 +299,9 @@ export class AudioStream {
         // The expired response is discarded either way; a dropped connection must not skip
         // the renewal.
         await response.body?.cancel().catch(() => {});
-        await this.renew();
+        // A late refusal of an address another request has already renewed retries on the
+        // current one instead of renewing again.
+        if (this.spec === spec) await this.renew();
         continue;
       }
       break;
@@ -276,9 +340,7 @@ export class AudioStream {
       throw new Error('音频资源版本发生变化，请重新播放');
     }
     this.validator = validator;
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.byteLength !== Math.min(CHUNK_SIZE, total - start))
-      throw new Error('音频传输中断，数据不完整，请重新播放');
+    const bytes = await readRange(response.body, Math.min(CHUNK_SIZE, total - start));
     signal.throwIfAborted();
     this.keep(index, bytes);
     return bytes;

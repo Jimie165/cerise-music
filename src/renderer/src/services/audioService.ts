@@ -72,6 +72,8 @@ export const audioService = {
     invokeLocal('audio.seek', { position, session }),
   getPlaybackSnapshot: (): Promise<PlaybackSnapshot> => invokeLocal('audio.snapshot'),
   setVolume: (volume: number): Promise<void> => invokeLocal('audio.setVolume', { volume }),
+  setVolumeBalance: (enabled: boolean): Promise<void> =>
+    invokeLocal('audio.setVolumeBalance', { enabled }),
   getCurrentTime: async (): Promise<number> => (await audioService.getPlaybackSnapshot()).position,
   getLyrics: async (path: string): Promise<LyricsDocument> => {
     if (path.startsWith('online://')) {

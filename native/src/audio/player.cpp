@@ -1,6 +1,7 @@
 #include "audio/player.hpp"
 #include "audio/audio_timing.hpp"
 #include "audio/tempo_processor.hpp"
+#include "audio/volume_balance.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -197,6 +198,13 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
         const auto approach = [&player](float value, float target) {
             return value + std::clamp(target - value, -player.rampStep_, player.rampStep_);
         };
+        // Switching volume balance glides over 200 ms instead of the 10 ms command ramp.
+        const auto glide = [&player](float value, float target) {
+            const auto step = player.rampStep_ / 20;
+            return value + std::clamp(target - value, -step, step);
+        };
+        const auto deckBalance = player.balanceTarget(*deck);
+        const auto followingBalance = newCount ? player.balanceTarget(*following) : 1;
         for (ma_uint32 i = 0; i < available; ++i) {
             deck->bandWet = approach(deck->bandWet, smartMixing ? 1.0F : 0.0F);
             float outgoing = 1, incoming = 0;
@@ -217,6 +225,12 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                 deck->recoveryGain = approach(deck->recoveryGain, 1);
                 outgoing = deck->recoveryGain;
             }
+            deck->pcmBalance = glide(deck->pcmBalance, deckBalance);
+            if (newCount)
+                following->pcmBalance = glide(following->pcmBalance, followingBalance);
+            outgoing *= deck->pcmBalance;
+            if (newCount)
+                incoming *= following->pcmBalance;
             auto left = (oldCount ? input[i * channels] * outgoing : 0) +
                         (newCount ? nextInput[i * channels] * incoming : 0);
             auto right = (oldCount ? input[i * channels + 1] * outgoing : 0) +
@@ -260,10 +274,12 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                     if (oldCount && deck->bandWet < 1)
                         a = std::lerp(input[i * channels + c], a, deck->bandWet);
                     // The level match returns to unity over the overlap.
-                    return a * deck->normalGain +
+                    return a * deck->normalGain * deck->pcmBalance +
                            (newCount
-                                ? b * (following->normalGain +
-                                       (1 - following->normalGain) * static_cast<float>(smooth(p)))
+                                ? b *
+                                      (following->normalGain + (1 - following->normalGain) *
+                                                                   static_cast<float>(smooth(p))) *
+                                      following->pcmBalance
                                 : 0);
                 };
                 left = channel(0);
@@ -645,6 +661,8 @@ void Player::startDecoder(double position, bool allowSpatial) {
         current_->preparedPcm_.clear();
         throw Error("DECODE", "Dolby source is not DD+ JOC");
     }
+    // The decoded format, not the label, decides the policy; a local JOC file has no label.
+    assignLoudness(*current_, joc);
     if (joc) {
         if (quality_.empty())
             quality_ = dolbyAudioQuality;
@@ -652,8 +670,8 @@ void Player::startDecoder(double position, bool allowSpatial) {
             spatialEndpoint_ = preference_ && device_.playback.pID
                                    ? std::wstring(device_.playback.pID->wasapi)
                                    : std::wstring{};
-            spatial_ =
-                SpatialPlayback::open(inputPath_, spatialEndpoint_, position, volume_.load());
+            spatial_ = SpatialPlayback::open(inputPath_, spatialEndpoint_, position,
+                                             volume_.load() * current_->spatialBalance);
             if (spatial_) {
                 nativeDeck_.store(current_.get());
                 cancelNext(false);
@@ -741,8 +759,24 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
                       mapping->output(static_cast<double>(deck.sourceEndFrame) / rate_) * rate_))
                 : deck.sourceEndFrame);
         deck.sourcePosition = position;
-        deck.reader_ = std::jthread([this, &deck, &next,
+        // An unmeasured track read from its start is measured on the way, at no decoding cost.
+        const bool measure = volumeBalance_.load() && !deck.loudnessMeasured && position == 0;
+        deck.reader_ = std::jthread([this, &deck, &next, measure,
                                      initial = std::move(deck.preparedPcm_)](std::stop_token stop) {
+            std::unique_ptr<LoudnessMeter> meter;
+            // Measuring is incidental: a meter failure must never fail playback.
+            const auto meterCall = [&](auto operation) {
+                try {
+                    operation();
+                } catch (const std::exception& error) {
+                    std::println(stderr, "[audio-balance] {}", error.what());
+                    meter.reset();
+                }
+            };
+            if (measure)
+                meterCall([&] {
+                    meter = std::make_unique<LoudnessMeter>(static_cast<int>(deck.sampleRate));
+                });
             // Locking before notifying keeps a waiter from missing progress between its check
             // and its wait.
             const auto signal = [&deck] {
@@ -770,6 +804,19 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
                     first = false;
                     std::vector<float> processed;
                     const bool end = samples.empty();
+                    if (meter)
+                        meterCall([&] {
+                            if (!end) {
+                                meter->push(samples);
+                                return;
+                            }
+                            if (auto result = meter->finish()) {
+                                const std::lock_guard lock(deck.progressMutex_);
+                                deck.measured = result;
+                                deck.measuredReady.store(true);
+                            }
+                            meter.reset();
+                        });
                     // Start priming on demand, then retain the processor for this reader even
                     // if AutoMix is disabled. Unity playback remains a sample-exact passthrough.
                     if (!tempo && (autoMix_.load() || deck.clock.load()))
@@ -1013,15 +1060,67 @@ void Player::updateSystemMedia() {
         systemMedia_.reset();
     }
 }
+float Player::balanceTarget(const Deck& deck) const {
+    return volumeBalance_.load(std::memory_order_relaxed)
+               ? deck.balanceGain.load(std::memory_order_relaxed)
+               : 1;
+}
+float Player::spatialBalance(Deck& deck) const {
+    // MediaPlayer volume cannot exceed unity, so native Atmos playback is only attenuated.
+    const auto target = std::min(1.0F, balanceTarget(deck));
+    deck.spatialBalance += std::clamp(target - deck.spatialBalance, -0.1F, 0.1F);
+    return deck.spatialBalance;
+}
+void Player::findDeckLoudness(Deck& deck) {
+    // The key the track is remembered under: the source the main process names (an online
+    // track's platform file), else its identity, else its canonical file. A different source of
+    // the same song, its Atmos release included, is a different mix.
+    const auto input = deck.args.at("path").get<std::string>();
+    const auto identity = deck.args.value(
+        "identity", loopbackStream(input) ? input : utf8(fs::weakly_canonical(path(input))));
+    deck.loudnessKey = deck.args.value("loudness_key", identity);
+    auto found = findLoudness ? findLoudness(deck.loudnessKey) : StoredLoudness{};
+    deck.stored = found.loudness;
+    deck.loudnessStamp = std::move(found.stamp);
+    deck.loudnessMeasured = deck.stored && deck.stored->measured;
+    deck.measuredReady.store(false);
+}
+void Player::assignLoudness(Deck& deck, bool joc) {
+    auto loudness = deck.stored;
+    // The library's typical level describes stereo masters. An Atmos mix is delivered far
+    // quieter (around -18 LUFS), and native Atmos playback is never measured, so an unmeasured
+    // one keeps unity gain instead of being turned down further.
+    if (joc && loudness && !loudness->measured)
+        loudness.reset();
+    deck.balanceGain.store(loudness ? balanceGain(*loudness) : 1);
+    // The deck is not audible yet: start at the target rather than gliding into it.
+    deck.pcmBalance = balanceTarget(deck);
+    deck.spatialBalance = std::min(1.0F, deck.pcmBalance);
+}
+void Player::saveMeasuredLoudness() {
+    for (auto* deck : {current_.get(), next_.get(), retiring_.get()}) {
+        if (!deck || !deck->measuredReady.exchange(false))
+            continue;
+        std::optional<Loudness> measured;
+        {
+            const std::lock_guard lock(deck->progressMutex_);
+            measured = std::exchange(deck->measured, std::nullopt);
+        }
+        // The level found now applies from the next play; this one stays steady.
+        deck->loudnessMeasured = true;
+        if (measured && saveLoudness)
+            saveLoudness(deck->loudnessKey, deck->loudnessStamp, *measured);
+    }
+}
 void Player::spatialGains() {
     const auto angle = static_cast<float>(spatialFadeProgress_) * std::numbers::pi_v<float> / 2;
     const auto volume = volume_.load();
     const auto incoming = std::sin(angle);
     const auto outgoing = std::cos(angle);
     if (spatial_)
-        spatial_->volume(volume * incoming);
+        spatial_->volume(volume * incoming * spatialBalance(*current_));
     if (spatialTail_)
-        spatialTail_->volume(volume * outgoing);
+        spatialTail_->volume(volume * outgoing * spatialBalance(*retiring_));
     if (!spatial_ || !spatialTail_)
         pcmTransitionGain_.store(spatial_ ? outgoing : incoming);
 }
@@ -1056,7 +1155,7 @@ void Player::finishSpatialTail(std::string_view reason) {
     retiredReason_ = reason;
     if (spatial_) {
         try {
-            spatial_->rampVolume(volume_.load());
+            spatial_->rampVolume(volume_.load() * current_->spatialBalance);
         } catch (const Error& error) {
             std::println(stderr, "[audio-spatial] {}", error.what());
         }
@@ -1159,6 +1258,7 @@ void Player::updateSpatialTransition(SpatialPlayback::Status status) {
 }
 std::optional<Player::Outcome> Player::tick() {
     std::optional<Outcome> outcome;
+    saveMeasuredLoudness();
     const auto outputCheckTime = steadyMilliseconds();
     if (deviceReady_ && !path_.empty() && !rerouted_.load() &&
         (nullOutputFormatChanged_ ||
@@ -1180,6 +1280,14 @@ std::optional<Player::Outcome> Player::tick() {
         const auto status = spatial_->update();
         spatialBuffering_ = status == SpatialPlayback::Status::buffering;
         updateSpatialTransition(status);
+        if (playing_.load() && !spatialTail_ && !pcmTail_.load() &&
+            current_->spatialBalance != std::min(1.0F, balanceTarget(*current_))) {
+            try {
+                spatial_->volume(volume_.load() * spatialBalance(*current_));
+            } catch (const Error& error) {
+                std::println(stderr, "[audio-balance] {}", error.what());
+            }
+        }
         if (deviceReady_ && !pcmTail_.load() && (rerouted_.load() || unavailable_.load())) {
             if (next_ && !hasSpatialNext())
                 cancelNext();
@@ -1341,6 +1449,11 @@ std::optional<Player::Outcome> Player::tick() {
     return outcome;
 }
 Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t loadSession) {
+    if (method == "audio.setVolumeBalance") {
+        // Gains are known per deck, so every loaded track follows at once.
+        volumeBalance_.store(args.at("enabled").get<bool>());
+        return nullptr;
+    }
     if (method == "audio.setAutoMix") {
         const bool enabled = args.at("enabled");
         if (enabled == autoMix_)
@@ -1514,6 +1627,8 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             buffer.ring.setBudget(std::max(rate_ * 2, fadeFrames + rate_));
         }
         deck->args = args;
+        findDeckLoudness(*deck);
+        assignLoudness(*deck, joc);
         if (joc) {
             if (!spatial_)
                 spatialEndpoint_ = preference_ && device_.playback.pID
@@ -1627,7 +1742,7 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             if (playing_.load())
                 spatialGains();
         } else if (spatial_)
-            spatial_->volume(volume);
+            spatial_->volume(volume * current_->spatialBalance);
         volume_.store(volume);
         emit_("audio:state-changed", snapshot());
         return nullptr;
@@ -1668,6 +1783,7 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             current_->crossfadeSeekFrame.store(0);
         }
         current_->args = args;
+        findDeckLoudness(*current_);
         session_ = loadSession;
         inputPath_ = input;
         path_ = args.value("identity", inputPath_);
@@ -1784,7 +1900,8 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             if (spatialTail_) {
                 const auto angle =
                     static_cast<float>(spatialFadeProgress_) * std::numbers::pi_v<float> / 2;
-                spatialTail_->rampVolume(volume_.load() * std::cos(angle));
+                spatialTail_->rampVolume(volume_.load() * std::cos(angle) *
+                                         retiring_->spatialBalance);
             }
         } else if (method == "audio.seek") {
             fadeOut();
