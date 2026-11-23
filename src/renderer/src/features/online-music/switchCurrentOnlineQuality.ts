@@ -5,6 +5,7 @@ import { usePlayerStore } from '@/store/usePlayerStore';
 export async function switchCurrentOnlineQuality(
   track: OnlineTrack,
   quality: OnlineQuality,
+  preferDolbyAtmos?: boolean,
 ): Promise<void> {
   const path = `online://${track.provider}/${track.id}`;
   const playback = usePlayerStore.getState();
@@ -13,6 +14,7 @@ export async function switchCurrentOnlineQuality(
     track,
     quality,
     playback.playbackSessionId,
+    preferDolbyAtmos,
   );
   const current = usePlayerStore.getState();
   if (

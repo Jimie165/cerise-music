@@ -3336,12 +3336,15 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   // The platform may return fewer candidates once one has failed.
   let dolbyPrefixes = ['D003', 'D001'];
   let rejectDolby = true;
+  let playbackStatus = 'playing';
   let probes = 0;
   const bindings = {
     app: { isPackaged: true, getPath: () => directory },
     BrowserWindow: { getAllWindows: () => [], fromWebContents: () => ({}) },
     dialog: {},
     net: {},
+    safeStorage: {},
+    session: {},
     protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {}, unhandle: () => {} },
     ipcMain: {
       handle: (name: string, handler: (event: unknown, ...args: unknown[]) => Promise<unknown>) =>
@@ -3361,7 +3364,7 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
             session_id: playing?.['session'],
             path: playing?.['identity'],
             position: 2,
-            status: 'playing',
+            status: playbackStatus,
           });
         }
         if (method === 'audio.play' && args['quality'] === dolbyQuality && rejectDolby) {
@@ -3407,7 +3410,10 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   const globals = globalThis as unknown as Record<string, unknown>;
   globals['__gaplessBackend'] = bindings;
   const mocked = new Map([
-    ['electron', ['app', 'BrowserWindow', 'dialog', 'net', 'protocol', 'ipcMain']],
+    [
+      'electron',
+      ['app', 'BrowserWindow', 'dialog', 'net', 'protocol', 'ipcMain', 'safeStorage', 'session'],
+    ],
     ['@main/local-core.js', ['LocalCore', 'localExecutable']],
     [
       '@main/online/audio.js',
@@ -3575,6 +3581,42 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   );
   assert.equal(calls.at(-1), playingDolby, 'changing ordinary quality does not reload Dolby');
   assert.equal(await status(playingDolby.args['path'] as string), 200);
+
+  const toggleDolby = (preferDolbyAtmos: boolean) =>
+    invoke(event, 'audio.online', {
+      track: a,
+      quality: 'lossless',
+      preferDolbyAtmos,
+      switchDolby: true,
+      preserveState: true,
+      session,
+    });
+  playbackStatus = 'paused';
+  await toggleDolby(false);
+  const ordinary = calls.at(-1)!;
+  assert.equal(ordinary.method, 'audio.load');
+  assert.equal(ordinary.args['position'], 2);
+  assert.equal(ordinary.args['quality'], 'high');
+  assert.equal(ordinary.args['session'], session);
+  dolbyPrefixes = [];
+  assert.equal(await toggleDolby(true), null);
+  assert.equal(calls.at(-1), ordinary, 'an unsupported song keeps playing its existing stream');
+  assert.equal(await status(ordinary.args['path'] as string), 200);
+
+  playbackStatus = 'playing';
+  dolbyPrefixes = ['D003', 'D001'];
+  await Promise.all([toggleDolby(true), toggleDolby(false)]);
+  assert.deepEqual(
+    calls
+      .filter((call) => call.method === 'audio.play')
+      .slice(-2)
+      .map(({ args }) => [args['quality'], args['position'], args['session']]),
+    [
+      [dolbyQuality, 2, session],
+      ['high', 2, session],
+    ],
+    'rapid toggles apply in order while preserving the position and active session',
+  );
 });
 
 await test('an online resource version tells same-length contents apart without validators', async (t) => {

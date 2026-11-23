@@ -1,7 +1,6 @@
 import { activityRecorder } from '@/services/activityService';
 import type { CatalogResults } from '@shared/music-catalog';
 import { invokeLocal } from '@/services/localService';
-import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import type {
   MusicProvider,
   OnlineAccount,
@@ -80,11 +79,12 @@ export const onlineMusicService = {
     track: OnlineTrack,
     quality: OnlineQuality,
     session: number,
+    preferDolbyAtmos?: boolean,
   ): Promise<PlaybackSnapshot | null> =>
     invokeLocal('audio.online', {
       track,
       quality,
-      preferDolbyAtmos: useOnlineMusicSettings.getState().preferDolbyAtmos,
+      ...(preferDolbyAtmos !== undefined && { preferDolbyAtmos, switchDolby: true }),
       session,
       preserveState: true,
       metadata: onlineTrackMetadata(track),

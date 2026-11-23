@@ -288,7 +288,7 @@ export function startOnlineAudioPrefetch() {
       (state.audioLoadingCount > 0 && previous.audioLoadingCount === 0) ||
       (state.audioLoadingCount === 0 && previous.audioLoadingCount > 0)
     ) {
-      invalidate();
+      invalidate(state.audioQuality !== previous.audioQuality);
     }
   });
   const unsubscribeSettings = useOnlineMusicSettings.subscribe((state, previous) => {

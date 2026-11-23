@@ -146,6 +146,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   let retiringStream: { url: string } | null = null;
   let loadingSession = 0;
   let fallbackSearch = new AbortController();
+  let onlineReload = Promise.resolve();
   const identity = (track: OnlineTrack) => `online://${track.provider}/${track.id}`;
   // Loudness belongs to what is actually heard: the source track, the platform file and its
   // content version, so a file replaced under the same name is measured again.
@@ -182,7 +183,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     try {
       if (
         args['preferDolbyAtmos'] === true &&
-        args['preserveState'] !== true &&
+        (args['preserveState'] !== true || args['switchDolby'] === true) &&
         track.provider !== 'kugou'
       ) {
         const resolveDolby = async (requestSignal?: AbortSignal) =>
@@ -529,40 +530,53 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     if (method === 'audio.online') {
       const track = args['track'] as OnlineTrack;
       const signal = fallbackSearch.signal;
-      const current =
-        args['preserveState'] === true && currentStream?.identity === identity(track)
-          ? currentStream
-          : null;
-      if (current && args['session'] === loadingSession && !signal.aborted) {
-        const stream = streams.stream(current.url);
-        if (stream && dolbyCandidates.has(stream)) return null;
-      }
-      const source = current?.source ?? track;
-      return recordingLoadFailure(args, identity(track), () =>
-        loadWithFallback(track, {
-          enabled: args['autoSwitchSource'] === true && args['preserveState'] !== true,
-          check: () => {
-            if (args['session'] !== loadingSession || signal.aborted) throw new Error(superseded);
-          },
-          providers: async () =>
-            (await accounts.accounts(false))
-              .filter((account) => account.connected && !account.expired)
-              .map((account) => account.provider),
-          search: async (provider, keyword) => {
-            const result = await catalog(
-              'search',
-              provider,
-              keyword.slice(0, 500),
-              1,
-              await accounts.catalogCredentials(provider),
-              signal,
-            );
-            return (result as { items: OnlineTrack[] }).items;
-          },
-          load: (candidate) =>
-            loadOnline(track, args, candidate === track ? source : candidate, signal),
-        }),
+      const preserveState = args['preserveState'] === true;
+      const load = async () => {
+        if (preserveState && (args['session'] !== loadingSession || signal.aborted)) return null;
+        const current =
+          preserveState && currentStream?.identity === identity(track) ? currentStream : null;
+        const stream = current && streams.stream(current.url);
+        if (stream) {
+          const dolby = dolbyCandidates.has(stream);
+          if (args['switchDolby'] === true ? dolby === (args['preferDolbyAtmos'] === true) : dolby)
+            return null;
+        }
+        const source = current?.source ?? track;
+        return recordingLoadFailure(args, identity(track), () =>
+          loadWithFallback(track, {
+            enabled: args['autoSwitchSource'] === true && !preserveState,
+            check: () => {
+              if (args['session'] !== loadingSession || signal.aborted) throw new Error(superseded);
+            },
+            providers: async () =>
+              (await accounts.accounts(false))
+                .filter((account) => account.connected && !account.expired)
+                .map((account) => account.provider),
+            search: async (provider, keyword) => {
+              const result = await catalog(
+                'search',
+                provider,
+                keyword.slice(0, 500),
+                1,
+                await accounts.catalogCredentials(provider),
+                signal,
+              );
+              return (result as { items: OnlineTrack[] }).items;
+            },
+            load: (candidate) =>
+              loadOnline(track, args, candidate === track ? source : candidate, signal),
+          }),
+        );
+      };
+      if (!preserveState) return load();
+      // Reloads share the native session. A later request must inspect the stream left by the
+      // previous one, especially when the Dolby switch is toggled twice in quick succession.
+      const reload = onlineReload.then(load);
+      onlineReload = reload.then(
+        () => undefined,
+        () => undefined,
       );
+      return reload;
     }
     return core.invoke(method as LocalMethod, args);
   });
@@ -603,6 +617,15 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     if (session !== loadingSession || signal?.aborted) {
       stream.close();
       throw new Error('音频加载请求已被替代');
+    }
+    if (
+      args['switchDolby'] === true &&
+      args['preferDolbyAtmos'] === true &&
+      !dolbyCandidates.has(stream)
+    ) {
+      // An unsupported song can keep playing its current ordinary stream.
+      stream.close();
+      return null;
     }
     source = streamSources.get(stream)!;
     let position = 0;

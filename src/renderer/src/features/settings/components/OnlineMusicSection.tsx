@@ -63,6 +63,22 @@ export default function OnlineMusicSection() {
     }
   };
 
+  const changeDolbyAtmos = async (value: boolean) => {
+    setPreferDolbyAtmos(value);
+    const { metadata } = usePlayerStore.getState();
+    if (!metadata?.online || !metadata.path) return;
+    try {
+      await switchCurrentOnlineQuality(
+        metadata.online,
+        useOnlineMusicSettings.getState().qualityFor(metadata.path),
+        value,
+      );
+    } catch (error) {
+      if (useOnlineMusicSettings.getState().preferDolbyAtmos === value)
+        toast.error(error instanceof Error ? error.message : String(error));
+    }
+  };
+
   return (
     <SettingsGroup title="在线音乐">
       <SettingsRow
@@ -104,7 +120,7 @@ export default function OnlineMusicSection() {
             <SettingsSwitch
               label="杜比全景声"
               checked={preferDolbyAtmos}
-              onChange={setPreferDolbyAtmos}
+              onChange={(value) => void changeDolbyAtmos(value)}
             />
           </SettingsRow>
           <SettingsRow label="播放列表显示歌曲来源" description="艺人改为显示在歌曲标题下方">
