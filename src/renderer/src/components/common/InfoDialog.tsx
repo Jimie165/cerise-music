@@ -92,6 +92,10 @@ export default function InfoDialog({
 
   const displayMeta = fullMetadata?.path === initialMetadata?.path ? fullMetadata : initialMetadata;
   const onlineQuality = fullMetadata?.path === initialMetadata?.path ? fullMetadata?.quality : null;
+  const quality = playingQuality || onlineQuality;
+  // A Dolby source is labelled by how it plays; its format is Atmos either way.
+  const audioFormat =
+    quality && /^Dolby (?:Atmos|Audio) 输出$/.test(quality) ? '杜比全景声' : quality;
   const sourceProvider =
     fullMetadata?.path === initialMetadata?.path ? fullMetadata?.source_provider : undefined;
   const sourcePath =
@@ -211,11 +215,9 @@ export default function InfoDialog({
                           (metadataError ? '未知' : '正在读取')}
                       </div>
                       <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
-                        音质
+                        音频格式
                       </div>
-                      <div className="text-on-surface select-text">
-                        {playingQuality || onlineQuality || '正在读取'}
-                      </div>
+                      <div className="text-on-surface select-text">{audioFormat || '正在读取'}</div>
                     </>
                   )}
                   <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
@@ -239,19 +241,24 @@ export default function InfoDialog({
                     {formatSampleRate(displayMeta?.sample_rate)}
                   </div>
 
-                  <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
-                    位深
-                  </div>
-                  <div className="text-on-surface font-mono select-text">
-                    {displayMeta?.bit_depth ? `${displayMeta.bit_depth} bit` : '未知'}
-                  </div>
+                  {/* Like Apple Music, an online track describes its format, not its file layout. */}
+                  {!displayMeta?.online && (
+                    <>
+                      <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
+                        位深
+                      </div>
+                      <div className="text-on-surface font-mono select-text">
+                        {displayMeta?.bit_depth ? `${displayMeta.bit_depth} bit` : '未知'}
+                      </div>
 
-                  <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
-                    声道
-                  </div>
-                  <div className="text-on-surface font-mono select-text">
-                    {formatChannels(displayMeta?.channels)}
-                  </div>
+                      <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
+                        声道
+                      </div>
+                      <div className="text-on-surface font-mono select-text">
+                        {formatChannels(displayMeta?.channels)}
+                      </div>
+                    </>
+                  )}
 
                   <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
                     路径
