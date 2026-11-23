@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstring>
 #include <format>
+#include <numbers>
+#include <print>
 #include <ranges>
 #include <utility>
 namespace cerise {
@@ -78,9 +80,13 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
     } const epoch(player.callbackEpoch_);
     if (!player.playing_.load())
         return;
-    auto* deck = player.fading_.load();
+    auto* deck = player.pcmTail_.load();
+    if (!deck)
+        deck = player.fading_.load();
     if (!deck)
         deck = player.audible_.load();
+    if (deck == player.nativeDeck_.load())
+        return;
     ma_uint32 copied = 0;
     const bool reactive = player.reactive_.load(std::memory_order_relaxed);
     while (copied < frameCount) {
@@ -343,7 +349,7 @@ void Player::setCrossfade(double seconds) {
     crossfadeSeconds_ = seconds;
     transitionFrames_.store(autoMix_ ? 0 : static_cast<ma_uint32>(seconds * rate_));
     const auto budget =
-        static_cast<ma_uint32>((autoMix_ ? 2.0 : std::max(2.0, seconds + 1)) * rate_);
+        static_cast<ma_uint32>((autoMix_ && !spatial_ ? 2.0 : std::max(2.0, seconds + 1)) * rate_);
     for (auto* deck : {current_.get(), next_.get()})
         if (deck)
             for (auto& buffer : deck->buffers_)
@@ -358,8 +364,9 @@ void Player::resetOutput() {
 }
 void Player::outputFrame(float* output, float left, float right, OutputTag tag,
                          float peakCeiling) noexcept {
-    volumeGain_ +=
-        std::clamp(volume_.load(std::memory_order_relaxed) - volumeGain_, -rampStep_, rampStep_);
+    const auto target = volume_.load(std::memory_order_relaxed) *
+                        pcmTransitionGain_.load(std::memory_order_relaxed);
+    volumeGain_ += std::clamp(target - volumeGain_, -rampStep_, rampStep_);
     if (tag.current)
         tag.current->pendingFrames.fetch_add(1);
     if (tag.tail)
@@ -567,6 +574,7 @@ void Player::cancelNext(bool restoreClock) {
     current_->fadeTotal = current_->fadeDone = 0;
     // An already audible deck must be adopted before it can be retired.
     if (next_ && audible_.load() != next_.get()) {
+        spatialNext_.reset();
         emit_("audio:next-cleared", {{"token", next_->args.at("token")}});
         stopDeck(*next_);
         next_.reset();
@@ -591,6 +599,7 @@ void Player::stopDecoder(std::string_view tailReason, bool clearNext) {
     fadeOut();
     playing_.store(false);
     endTransition(tailReason);
+    nativeDeck_.store(nullptr);
     // With playing_ cleared and no callback in flight, the callback leaves the SPSC buffers
     // alone, so they can be reset without stopping the device.
     waitForCallback();
@@ -640,11 +649,13 @@ void Player::startDecoder(double position, bool allowSpatial) {
         if (quality_.empty())
             quality_ = dolbyAudioQuality;
         if (allowSpatial && !nullOutput_ && context_.backend == ma_backend_wasapi) {
-            const auto endpoint = preference_ && device_.playback.pID
-                                      ? std::wstring(device_.playback.pID->wasapi)
-                                      : std::wstring{};
-            spatial_ = SpatialPlayback::open(inputPath_, endpoint, position, volume_.load());
+            spatialEndpoint_ = preference_ && device_.playback.pID
+                                   ? std::wstring(device_.playback.pID->wasapi)
+                                   : std::wstring{};
+            spatial_ =
+                SpatialPlayback::open(inputPath_, spatialEndpoint_, position, volume_.load());
             if (spatial_) {
+                nativeDeck_.store(current_.get());
                 cancelNext(false);
                 current_->decoder_.reset();
                 current_->preparedPcm_.clear();
@@ -889,16 +900,20 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
 std::optional<Json> Player::retiredSnapshot() const {
     if (!retiring_)
         return std::nullopt;
-    const bool done = fading_.load() != retiring_.get() && retiring_->pendingFrames.load() == 0;
+    const bool done = !spatialTail_ && !pcmTail_.load() && fading_.load() != retiring_.get() &&
+                      retiring_->pendingFrames.load() == 0;
 
+    const auto position =
+        spatialTail_ ? spatialTail_->position() : retiring_->active_.load()->outputPosition.load();
+    const auto heard =
+        static_cast<std::int64_t>(retiring_->listened_.load() * 1000 / retiring_->sampleRate);
     return Json{{"done", done},
-                {"position_ms", static_cast<std::int64_t>(
-                                    retiring_->active_.load()->outputPosition.load() * 1000)},
-                {"listened_ms", static_cast<std::int64_t>(retiring_->listened_.load() * 1000 /
-                                                          retiring_->sampleRate)},
+                {"position_ms", static_cast<std::int64_t>(position * 1000)},
+                {"listened_ms", heard + (spatialTail_ ? spatialTail_->listenedMs() : 0)},
                 {"reason", retiredReason_}};
 }
 void Player::releaseRetired() {
+    finishSpatialTail("interrupted");
     waitForCallback();
     if (fading_.load() == retiring_.get() || retiring_->pendingFrames.load()) {
         // Early release: the callback and the limiter's delay line must stop referencing it.
@@ -930,6 +945,12 @@ Json Player::advance(std::uint64_t session) {
     // Always hand the outgoing deck to the same retirement path, even if its delay drained.
     retiring_ = std::move(current_);
     current_ = std::move(next_);
+    if (spatial_ || spatialNext_) {
+        spatialTail_ = std::move(spatial_);
+        spatial_ = std::move(spatialNext_);
+        nativeDeck_.store(spatial_ ? current_.get() : nullptr);
+        spatialFadeProgress_ = 0;
+    }
     session_ = session;
     const auto& args = current_->args;
     inputPath_ = args.at("path");
@@ -963,7 +984,7 @@ Json Player::snapshot() {
         {"path", path_.empty() ? Json{} : Json(path_)},
         {"position", position()},
         {"playback_rate", current_->clock.load() ? current_->clock.load()->rate(position()) : 1},
-        {"mixing", fading_.load() != nullptr},
+        {"mixing", spatialTail_ || pcmTail_.load() || fading_.load() != nullptr},
         {"duration", duration_ > 0 ? Json(duration_) : Json{}},
         {"quality", spatial_ && spatial_->atmosActive() ? Json("Dolby Atmos 输出")
                     : quality_.empty()                  ? Json{}
@@ -973,7 +994,7 @@ Json Player::snapshot() {
          playing_.load() && (spatial_ ? spatialBuffering_
                                       : !current_->eof_.load() &&
                                             current_->active_.load()->ring.available() == 0)},
-        {"output_unavailable", unavailable_.load()}};
+        {"output_unavailable", !spatial_ && unavailable_.load()}};
 }
 double Player::position() const {
     return spatial_ ? spatial_->position() : current_->active_.load()->outputPosition.load();
@@ -992,12 +1013,182 @@ void Player::updateSystemMedia() {
         systemMedia_.reset();
     }
 }
+void Player::spatialGains() {
+    const auto angle = static_cast<float>(spatialFadeProgress_) * std::numbers::pi_v<float> / 2;
+    const auto volume = volume_.load();
+    const auto incoming = std::sin(angle);
+    const auto outgoing = std::cos(angle);
+    if (spatial_)
+        spatial_->volume(volume * incoming);
+    if (spatialTail_)
+        spatialTail_->volume(volume * outgoing);
+    if (!spatial_ || !spatialTail_)
+        pcmTransitionGain_.store(spatial_ ? outgoing : incoming);
+}
+void Player::finishSpatialTail(std::string_view reason) {
+    if (!spatialTail_ && !pcmTail_.load())
+        return;
+    if (spatialTail_) {
+        if (reason == "interrupted" && playing_.load()) {
+            try {
+                spatialTail_->rampVolume(0);
+            } catch (const Error& error) {
+                std::println(stderr, "[audio-spatial] {}", error.what());
+            }
+        }
+        spatialTail_->update();
+        retiring_->active_.load()->outputPosition.store(spatialTail_->position());
+        retiring_->listened_.fetch_add(static_cast<std::uint64_t>(spatialTail_->listenedMs()) *
+                                       retiring_->sampleRate / 1000);
+        spatialTail_.reset();
+    }
+    if (pcmTail_.load()) {
+        if (reason == "interrupted")
+            fadeOut();
+        pcmTail_.store(nullptr);
+        waitForCallback();
+        discardDevice();
+        resetOutput();
+        rerouted_.store(false);
+        unavailable_.store(false);
+    }
+    pcmTransitionGain_.store(1);
+    retiredReason_ = reason;
+    if (spatial_) {
+        try {
+            spatial_->rampVolume(volume_.load());
+        } catch (const Error& error) {
+            std::println(stderr, "[audio-spatial] {}", error.what());
+        }
+    }
+}
+void Player::beginSpatialTransition(double duration, double position) {
+    if (!spatialArmed_ || advanced() || !playing_.load() || crossfadeSeconds_ <= 0 ||
+        spatialTail_ || pcmTail_.load() || fading_.load())
+        return;
+    const auto remaining = duration - position;
+    const auto window = std::min(crossfadeSeconds_, duration / 2);
+    if (remaining <= 0)
+        return;
+    if (hasSpatialNext()) {
+        if (!spatialNext_ && remaining <= window + 4) {
+            spatialNext_ = SpatialPlayback::open(next_->args.at("path").get<std::string>(),
+                                                 spatialEndpoint_, 0, 0, false);
+            if (!spatialNext_) {
+                cancelNext();
+                return;
+            }
+        }
+        if (!spatialNext_)
+            return;
+        const auto status = spatialNext_->openingStatus();
+        if (status == SpatialPlayback::Status::failed ||
+            (status == SpatialPlayback::Status::ready && spatialNext_->duration() <= 0)) {
+            cancelNext();
+            return;
+        }
+        if (status != SpatialPlayback::Status::ready)
+            return;
+    }
+    const auto nextDuration =
+        spatialNext_ ? spatialNext_->duration() : next_->args.value("duration", 0.0);
+    if (remaining > window || (nextDuration > 0 && remaining > nextDuration / 2))
+        return;
+    if (!spatialNext_ && deviceReady_ &&
+        (rerouted_.load() || unavailable_.load() || !ma_device_is_started(&device_) ||
+         outputFormatChanged())) {
+        cancelNext();
+        discardDevice();
+        rerouted_.store(false);
+        unavailable_.store(false);
+        return;
+    }
+    if (!spatialNext_ &&
+        (!deviceReady_ || unavailable_.load() || next_->failed_.load() ||
+         next_->active_.load()->ring.available() < static_cast<std::uint64_t>(remaining * rate_)))
+        return;
+    try {
+        if (spatialNext_)
+            spatialNext_->play();
+    } catch (const Error& error) {
+        std::println(stderr, "[audio-spatial] {}", error.what());
+        cancelNext();
+        return;
+    }
+    if (!spatial_) {
+        pcmTail_.store(current_.get());
+        nativeDeck_.store(next_.get());
+    } else if (!spatialNext_) {
+        // The running WASAPI callback has been silent while the native deck owns playback.
+        pcmTransitionGain_.store(0);
+        volumeGain_ = 0;
+        muted_.store(false);
+    }
+    spatialFadeSeconds_ = remaining;
+    current_->sampleRate = rate_;
+    current_->fadeRequested = static_cast<ma_uint32>(crossfadeSeconds_ * rate_);
+    current_->fadeTotal = static_cast<ma_uint32>(remaining * rate_);
+    audible_.store(next_.get());
+}
+void Player::updateSpatialTransition(SpatialPlayback::Status status) {
+    if (!spatialTail_ && !pcmTail_.load())
+        return;
+    const auto* pcm = pcmTail_.load();
+    const auto tailStatus = spatialTail_ ? spatialTail_->update()
+                            : pcm->failed_.load() || unavailable_.load() || rerouted_.load()
+                                ? SpatialPlayback::Status::failed
+                            : pcm->eof_.load() && pcm->active_.load()->ring.available() == 0 &&
+                                    pcm->pendingFrames.load() == 0
+                                ? SpatialPlayback::Status::ended
+                                : SpatialPlayback::Status::ready;
+    spatialFadeProgress_ = std::clamp(position() / spatialFadeSeconds_, 0.0, 1.0);
+    if (status == SpatialPlayback::Status::failed || status == SpatialPlayback::Status::ended ||
+        tailStatus == SpatialPlayback::Status::failed ||
+        tailStatus == SpatialPlayback::Status::ended || spatialFadeProgress_ >= 1) {
+        finishSpatialTail(tailStatus == SpatialPlayback::Status::failed ? "error" : "completed");
+        emit_("audio:state-changed", snapshot());
+    } else if (playing_.load()) {
+        try {
+            spatialGains();
+        } catch (const Error& error) {
+            std::println(stderr, "[audio-spatial] {}", error.what());
+            finishSpatialTail("interrupted");
+            emit_("audio:state-changed", snapshot());
+        }
+    }
+}
 std::optional<Player::Outcome> Player::tick() {
     std::optional<Outcome> outcome;
+    const auto outputCheckTime = steadyMilliseconds();
+    if (deviceReady_ && !path_.empty() && !rerouted_.load() &&
+        (nullOutputFormatChanged_ ||
+         (context_.backend == ma_backend_wasapi && outputCheckTime - lastOutputCheck_ >= 1000))) {
+        const auto epoch = callbackEpoch_.load();
+        const bool changed = outputFormatChanged();
+        const bool stalled = context_.backend == ma_backend_wasapi && epoch == lastOutputEpoch_;
+        lastOutputCheck_ = outputCheckTime;
+        lastOutputEpoch_ = epoch;
+        if (changed || stalled) {
+            deviceStale_ = true;
+            reroutedAt_.store(outputCheckTime - 1000);
+            reroutedRate_.store(rate_);
+            rerouted_.store(true);
+        }
+    }
     if (spatial_) {
         const bool wasAtmos = spatial_->atmosActive(), wasBuffering = spatialBuffering_;
         const auto status = spatial_->update();
         spatialBuffering_ = status == SpatialPlayback::Status::buffering;
+        updateSpatialTransition(status);
+        if (deviceReady_ && !pcmTail_.load() && (rerouted_.load() || unavailable_.load())) {
+            if (next_ && !hasSpatialNext())
+                cancelNext();
+            discardDevice();
+            rerouted_.store(false);
+            unavailable_.store(false);
+        }
+        if (status == SpatialPlayback::Status::ready)
+            beginSpatialTransition(spatial_->duration(), position());
         if (status == SpatialPlayback::Status::failed) {
             const auto at = position();
             const bool resume = playing_.load();
@@ -1015,6 +1206,7 @@ std::optional<Player::Outcome> Player::tick() {
             }
             emit_("audio:state-changed", snapshot());
         } else if (status == SpatialPlayback::Status::ended && playing_.exchange(false)) {
+            cancelNext();
             state_ = "ended";
             emit_("audio:state-changed", snapshot());
             emit_("audio:ended", session_);
@@ -1037,22 +1229,6 @@ std::optional<Player::Outcome> Player::tick() {
         armNext();
         emit_("audio:mix-skipped",
               {{"reason", "Audio supply could not sustain the planned transition"}});
-    }
-    const auto outputCheckTime = steadyMilliseconds();
-    if (deviceReady_ && !path_.empty() && !rerouted_.load() &&
-        (nullOutputFormatChanged_ ||
-         (context_.backend == ma_backend_wasapi && outputCheckTime - lastOutputCheck_ >= 1000))) {
-        const auto epoch = callbackEpoch_.load();
-        const bool changed = outputFormatChanged();
-        const bool stalled = context_.backend == ma_backend_wasapi && epoch == lastOutputEpoch_;
-        lastOutputCheck_ = outputCheckTime;
-        lastOutputEpoch_ = epoch;
-        if (changed || stalled) {
-            deviceStale_ = true;
-            reroutedAt_.store(outputCheckTime - 1000);
-            reroutedRate_.store(rate_);
-            rerouted_.store(true);
-        }
     }
     // WASAPI publishes rerouted before calling ma_device_start(). Do not tear down a
     // loaded output in that gap. If the restart fails, allow a fresh open after one second.
@@ -1122,6 +1298,16 @@ std::optional<Player::Outcome> Player::tick() {
                                      {"unavailable", true}});
         emit_("audio:state-changed", snapshot());
     }
+    const auto pcmStatus =
+        current_->failed_.load() ? SpatialPlayback::Status::failed
+        : current_->eof_.load() && current_->active_.load()->ring.available() == 0
+            ? SpatialPlayback::Status::ended
+            : SpatialPlayback::Status::ready;
+    updateSpatialTransition(pcmStatus);
+    if (hasSpatialNext() && pcmStatus == SpatialPlayback::Status::ended)
+        cancelNext();
+    if (hasSpatialNext() && pcmStatus == SpatialPlayback::Status::ready && !unavailable_.load())
+        beginSpatialTransition(duration_, position());
     if (!next_ && playing_.load() && current_->eof_.load(std::memory_order_acquire) &&
         current_->active_.load()->ring.available() == 0 && limiter_.pending() == 0 &&
         current_->pendingFrames.load() == 0) {
@@ -1173,7 +1359,7 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         return nullptr;
     }
     if (method == "audio.setMixPlan") {
-        if (!autoMix_ || !next_ || fading_.load() ||
+        if (!autoMix_ || !next_ || spatial_ || hasSpatialNext() || spatialTail_ || fading_.load() ||
             args.at("session").get<std::uint64_t>() != session_ ||
             args.at("token") != next_->args.at("token"))
             return false;
@@ -1307,22 +1493,37 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         const auto input = args.at("path").get<std::string>();
         if (input.empty())
             return true;
-        if (spatial_)
+        if (spatialTail_ || pcmTail_.load())
             return false;
-        auto ready = prepared_.take(input, false);
+        const auto allowSpatial =
+            crossfadeSeconds_ > 0 && !nullOutput_ && context_.backend == ma_backend_wasapi;
+        auto ready = prepared_.take(input, allowSpatial);
+        if (!ready)
+            return false;
+        const bool joc = ready->decoder->isDolbyJoc();
         // A labelled Dolby candidate that is not JOC loads normally, where it is rejected.
-        if (!ready || args.value("quality", "") == dolbyAudioQuality)
+        if (!joc && ((spatial_ && crossfadeSeconds_ <= 0) ||
+                     args.value("quality", "") == dolbyAudioQuality))
             return false;
         auto deck = std::make_unique<Deck>();
+        // A native deck can become the current deck before a PCM fallback or reload.
+        const auto fadeFrames =
+            spatial_ ? static_cast<ma_uint32>(crossfadeSeconds_ * rate_) : transitionFrames_.load();
         for (auto& buffer : deck->buffers_) {
             buffer.ring.setSampleRate(rate_);
-            buffer.ring.setBudget(std::max(rate_ * 2, transitionFrames_.load() + rate_));
+            buffer.ring.setBudget(std::max(rate_ * 2, fadeFrames + rate_));
         }
-        deck->decoder_ = std::move(ready->decoder);
-        deck->preparedPcm_ = std::move(ready->pcm);
-
         deck->args = args;
-        seekDecoder(0, *deck);
+        if (joc) {
+            if (!spatial_)
+                spatialEndpoint_ = preference_ && device_.playback.pID
+                                       ? std::wstring(device_.playback.pID->wasapi)
+                                       : std::wstring{};
+        } else {
+            deck->decoder_ = std::move(ready->decoder);
+            deck->preparedPcm_ = std::move(ready->pcm);
+            seekDecoder(0, *deck);
+        }
         next_ = std::move(deck);
 
         return true;
@@ -1333,15 +1534,17 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             prepared_.cancel();
             return false;
         }
-        if (spatial_)
+        if (spatial_ && crossfadeSeconds_ <= 0)
             return false;
         if (!deviceReady_)
             createDevice();
+        const auto allowSpatial =
+            crossfadeSeconds_ > 0 && !nullOutput_ && context_.backend == ma_backend_wasapi;
         if (loopbackStream(input))
-            return prepared_.prepare(input, static_cast<int>(rate_), false);
+            return prepared_.prepare(input, static_cast<int>(rate_), allowSpatial);
         const auto file = fs::weakly_canonical(path(input));
         localFile(file);
-        return prepared_.prepare(utf8(file), static_cast<int>(rate_), false);
+        return prepared_.prepare(utf8(file), static_cast<int>(rate_), allowSpatial);
     }
     if (method == "audio.snapshot")
         return snapshot();
@@ -1419,7 +1622,11 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         const auto volume = args.at("volume").get<float>();
         if (!std::isfinite(volume) || volume < 0 || volume > 1)
             throw Error("INVALID_INPUT", "Volume must be between zero and one");
-        if (spatial_)
+        if (spatialTail_ || pcmTail_.load()) {
+            volume_.store(volume);
+            if (playing_.load())
+                spatialGains();
+        } else if (spatial_)
             spatial_->volume(volume);
         volume_.store(volume);
         emit_("audio:state-changed", snapshot());
@@ -1516,6 +1723,10 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
     try {
         if (spatial_) {
             if (method == "audio.pause") {
+                if (pcmTail_.load())
+                    fadeOut();
+                if (spatialTail_)
+                    spatialTail_->pause();
                 spatial_->pause();
                 playing_.store(false);
                 state_ = "paused";
@@ -1523,9 +1734,14 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
                 if (state_ == "ended")
                     spatial_->seek(0);
                 spatial_->play();
+                if (spatialTail_)
+                    spatialTail_->play();
+                if (pcmTail_.load())
+                    muted_.store(false);
                 playing_.store(true);
                 state_ = "playing";
             } else if (method == "audio.seek") {
+                finishSpatialTail("interrupted");
                 spatial_->seek(duration_ > 0 ? std::min(seekPosition, duration_) : seekPosition);
                 emit_("audio:state-changed", snapshot());
                 return position();
@@ -1536,10 +1752,24 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             return snapshot();
         }
         if (method == "audio.pause") {
+            if (spatialTail_) {
+                muted_.store(true);
+                try {
+                    spatialTail_->rampVolume(0);
+                    spatialTail_->pause();
+                } catch (...) {
+                    muted_.store(false);
+                    throw;
+                }
+            }
             fadeOut();
             playing_.store(false);
             state_ = "paused";
         } else if (method == "audio.resume") {
+            if (spatialTail_) {
+                spatialTail_->volume(0);
+                spatialTail_->play();
+            }
             if (!current_->decoder_) {
                 startDecoder(position());
                 if (spatial_)
@@ -1551,9 +1781,14 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             playing_.store(true);
             muted_.store(false);
             state_ = "playing";
+            if (spatialTail_) {
+                const auto angle =
+                    static_cast<float>(spatialFadeProgress_) * std::numbers::pi_v<float> / 2;
+                spatialTail_->rampVolume(volume_.load() * std::cos(angle));
+            }
         } else if (method == "audio.seek") {
             fadeOut();
-            endTransition();
+            endTransition(spatialTail_ ? "interrupted" : "completed");
             dropIncomingClock();
             const bool resume = playing_.load();
             const auto target = duration_ > 0 ? std::min(seekPosition, duration_) : seekPosition;

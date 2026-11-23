@@ -63,6 +63,7 @@ class Player {
     std::unique_ptr<Deck> current_ = std::make_unique<Deck>(), next_, retiring_;
     std::atomic<Deck*> audible_{current_.get()}, queued_{nullptr}, fading_{nullptr};
     std::atomic<Deck*> mixFollowing_{nullptr};
+    std::atomic<Deck*> pcmTail_{nullptr}, nativeDeck_{nullptr};
     void cancelNext(bool restoreClock = true);
     void cancelMixPlan();
     // Restarts a queued deck from source zero at native speed; call with the queue held.
@@ -92,8 +93,15 @@ class Player {
     bool captureReady_ = false;
     bool outputErrorReported_ = false;
     bool spatialBuffering_ = false;
+    bool spatialArmed_ = false;
     PreparedAudio prepared_;
-    std::unique_ptr<SpatialPlayback> spatial_;
+    std::unique_ptr<SpatialPlayback> spatial_, spatialNext_, spatialTail_;
+    std::wstring spatialEndpoint_;
+    double spatialFadeSeconds_ = 0, spatialFadeProgress_ = 0;
+    void spatialGains();
+    void finishSpatialTail(std::string_view reason);
+    void beginSpatialTransition(double duration, double position);
+    void updateSpatialTransition(SpatialPlayback::Status status);
     std::string retiredReason_ = "completed";
     struct OutputTag {
         Deck* current;
@@ -107,6 +115,7 @@ class Player {
     };
     OutputLimiter<OutputTag> limiter_;
     std::atomic<ma_uint32> transitionFrames_{0};
+    std::atomic<float> pcmTransitionGain_{1};
     void setCrossfade(double seconds);
     void resetOutput();
     void outputFrame(float* output, float left, float right, OutputTag tag = {},
@@ -135,6 +144,8 @@ class Player {
     void discardDevice() noexcept;
     bool rerouteTimedOut() const;
     bool outputFormatChanged();
+    // Only the JOC queue path publishes a deck without a PCM decoder.
+    bool hasSpatialNext() const { return next_ && !next_->decoder_; }
     void startDecoder(double position, bool allowSpatial = true);
     void updateSystemMedia();
     void seekDecoder(double position, Deck& deck, bool preserveClock = false);
@@ -155,17 +166,20 @@ class Player {
     Player(const Player&) = delete;
     Player& operator=(const Player&) = delete;
     void holdNext() {
+        spatialArmed_ = false;
         queued_.store(nullptr);
         waitForCallback();
     }
     void armNext() {
-        if (next_)
+        spatialArmed_ = next_ && (spatial_ || hasSpatialNext());
+        if (next_ && !spatialArmed_)
             queued_.store(next_.get());
     }
     bool advanced() const { return audible_.load() != current_.get(); }
     void endTransition(std::string_view reason = "completed") {
         if (reason == "app_exit")
             fadeOut();
+        finishSpatialTail(reason);
         const bool resume = playing_.exchange(false);
         waitForCallback();
         if (fading_.load())

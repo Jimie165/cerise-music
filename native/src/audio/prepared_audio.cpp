@@ -20,7 +20,9 @@ PreparedAudio::PreparedAudio()
                   ready = std::make_unique<Ready>();
                   ready->decoder = std::make_unique<AudioDecoder>(target, rate, cancellation);
                   const auto samples = static_cast<std::size_t>(rate * AudioDecoder::channels / 2);
-                  while (ready->pcm.size() < samples && !cancellation.stop_requested()) {
+                  // Windows opens JOC directly. A PCM fallback can decode from the untouched head.
+                  while (!ready->decoder->isDolbyJoc() && ready->pcm.size() < samples &&
+                         !cancellation.stop_requested()) {
                       const auto pcm = ready->decoder->read();
                       if (pcm.empty())
                           break;
@@ -34,7 +36,7 @@ PreparedAudio::PreparedAudio()
               lock.lock();
               if (revision != revision_ || cancellation.stop_requested())
                   continue;
-              if (ready && !ready->pcm.empty())
+              if (ready && (ready->decoder->isDolbyJoc() || !ready->pcm.empty()))
                   ready_ = std::move(ready);
               else
                   // A later request for this same URL may retry after a transient failure.

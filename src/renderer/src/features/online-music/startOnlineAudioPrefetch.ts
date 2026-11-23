@@ -253,13 +253,19 @@ export function startOnlineAudioPrefetch() {
       invalidate();
   });
   const unsubscribePlayer = usePlayerStore.subscribe((state, previous) => {
+    const enabledCrossfade = state.crossfadeEnabled && !previous.crossfadeEnabled;
     if (
       state.crossfadeEnabled !== previous.crossfadeEnabled ||
       state.autoMixEnabled !== previous.autoMixEnabled ||
       state.autoMixMode !== previous.autoMixMode ||
       state.crossfadeSeconds !== previous.crossfadeSeconds
-    )
-      void syncCrossfade().catch(console.error);
+    ) {
+      void syncCrossfade()
+        .then(() => {
+          if (enabledCrossfade && !disposed) invalidate();
+        })
+        .catch(console.error);
+    }
     if (adopting) return;
     if (state.audioLoadingCount === 0 && previous.audioLoadingCount > 0 && pendingAdvance) {
       const event = pendingAdvance;

@@ -77,6 +77,7 @@ struct SpatialPlayback::State {
     Apartment apartment;
     MediaPlayer player{activationFactory<MediaPlayer>().ActivateInstance<MediaPlayer>()};
     MediaPlaybackSession session{player.PlaybackSession()};
+    MediaPlaybackItem item{nullptr};
     winrt::hstring device;
     struct Events {
         std::atomic_bool opened{false}, failed{false}, ended{false}, seeking{false};
@@ -86,8 +87,8 @@ struct SpatialPlayback::State {
     MediaPlayer::MediaFailed_revoker failed{};
     MediaPlayer::MediaEnded_revoker ended{};
     MediaPlaybackSession::SeekCompleted_revoker sought{};
-    std::chrono::steady_clock::time_point last{}, nextFormatCheck{};
-    double position = 0, listened = 0;
+    std::chrono::steady_clock::time_point last{}, nextFormatCheck{}, openDeadline{};
+    double position = 0, listened = 0, duration = 0;
     bool active = true;
     bool running = false;
 };
@@ -102,7 +103,8 @@ SpatialPlayback::~SpatialPlayback() {
 }
 std::unique_ptr<SpatialPlayback> SpatialPlayback::open(const std::string& input,
                                                        const std::wstring& endpoint,
-                                                       double position, float volume) {
+                                                       double position, float volume,
+                                                       bool waitForReady) {
     try {
         auto playback = std::make_unique<SpatialPlayback>();
         auto& s = *playback->state_;
@@ -162,24 +164,20 @@ std::unique_ptr<SpatialPlayback> SpatialPlayback::open(const std::string& input,
                 return nullptr;
             source = sources.CreateFromStorageFile(file.get());
         }
-        const auto item =
-            activationFactory<MediaPlaybackItem, IMediaPlaybackItemFactory>().Create(source);
-        s.player.Source(item);
-        const auto deadline = std::chrono::steady_clock::now() + 4s;
-        while (!s.events->opened.load() && !s.events->failed.load() &&
-               std::chrono::steady_clock::now() < deadline)
-            std::this_thread::sleep_for(5ms);
-        if (!s.events->opened.load() || s.events->failed.load())
-            return nullptr;
-        const auto tracks = item.AudioTracks();
-        const auto selected = tracks.SelectedIndex();
-        if (tracks.Size() == 0 || !tracks.GetAt(static_cast<unsigned>(std::max(0, selected)))
-                                       .GetEncodingProperties()
-                                       .IsSpatial())
-            return nullptr;
-        s.last = std::chrono::steady_clock::now();
-        if (position > 0)
-            playback->seek(position);
+        s.item = activationFactory<MediaPlaybackItem, IMediaPlaybackItemFactory>().Create(source);
+        s.player.Source(s.item);
+        s.openDeadline = std::chrono::steady_clock::now() + 4s;
+        if (waitForReady) {
+            auto status = playback->openingStatus();
+            while (status == Status::buffering) {
+                std::this_thread::sleep_for(5ms);
+                status = playback->openingStatus();
+            }
+            if (status != Status::ready)
+                return nullptr;
+            if (position > 0)
+                playback->seek(position);
+        }
         return playback;
     } catch (const winrt::hresult_error& error) {
         std::println(stderr, "[audio-spatial] {}", winrt::to_string(error.message()));
@@ -187,6 +185,32 @@ std::unique_ptr<SpatialPlayback> SpatialPlayback::open(const std::string& input,
     } catch (const Error& error) {
         std::println(stderr, "[audio-spatial] {}", error.what());
         return nullptr;
+    }
+}
+
+SpatialPlayback::Status SpatialPlayback::openingStatus() {
+    auto& s = *state_;
+    if (s.events->failed.load())
+        return Status::failed;
+    if (!s.events->opened.load())
+        return std::chrono::steady_clock::now() < s.openDeadline ? Status::buffering
+                                                                 : Status::failed;
+    try {
+        if (!s.item)
+            return Status::ready;
+        const auto tracks = s.item.AudioTracks();
+        const auto selected = tracks.SelectedIndex();
+        if (tracks.Size() == 0 || !tracks.GetAt(static_cast<unsigned>(std::max(0, selected)))
+                                       .GetEncodingProperties()
+                                       .IsSpatial())
+            return Status::failed;
+        s.last = std::chrono::steady_clock::now();
+        s.duration = std::chrono::duration<double>(s.session.NaturalDuration()).count();
+        s.item = nullptr;
+        return Status::ready;
+    } catch (const winrt::hresult_error& error) {
+        std::println(stderr, "[audio-spatial] {}", winrt::to_string(error.message()));
+        return Status::failed;
     }
 }
 
@@ -214,6 +238,19 @@ void SpatialPlayback::seek(double seconds) {
 }
 void SpatialPlayback::volume(float value) {
     playbackCall([&] { state_->player.Volume(value); });
+}
+void SpatialPlayback::rampVolume(float value) {
+    playbackCall([&] {
+        const auto start = state_->player.Volume();
+        if (std::abs(start - value) < 0.01) {
+            state_->player.Volume(value);
+            return;
+        }
+        for (int step = 1; step <= 4; ++step) {
+            std::this_thread::sleep_for(5ms);
+            state_->player.Volume(std::lerp(start, static_cast<double>(value), step / 4.0));
+        }
+    });
 }
 
 SpatialPlayback::Status SpatialPlayback::update() {
@@ -251,6 +288,7 @@ SpatialPlayback::Status SpatialPlayback::update() {
     }
 }
 double SpatialPlayback::position() const { return state_->position; }
+double SpatialPlayback::duration() const { return state_->duration; }
 std::int64_t SpatialPlayback::listenedMs() const { return std::llround(state_->listened * 1000); }
 bool SpatialPlayback::atmosActive() const { return state_->active; }
 } // namespace cerise
