@@ -6,7 +6,6 @@
 .now-playing-standard-layout {
   --np-control-base: min(43vh, 38vw);
   --np-metadata-action-size: max(1.625rem, calc(var(--np-control-base) * 0.06875));
-  --np-quality-font-size: 0.9625rem;
   --np-lyric-font-size: max(1.75rem, 4.8vh);
   --np-background-lyric-font-size: max(calc(var(--np-lyric-font-size) * 0.7), 10px);
   --np-annotation-font-size: max(calc(var(--np-lyric-font-size) * 0.5), 10px);
@@ -17,12 +16,6 @@
     10px
   );
   font-size: 1rem;
-}
-
-@media (max-height: 1080px) {
-  .now-playing-standard-layout {
-    --np-quality-font-size: 0.6875rem;
-  }
 }
 
 @media (max-height: 768px) {
