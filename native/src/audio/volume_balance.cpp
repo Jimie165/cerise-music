@@ -19,9 +19,9 @@ struct GraphCloser {
 };
 } // namespace
 
-float balanceGain(const Loudness& loudness) {
-    // Close to Apple Music's Sound Check level; quiet tracks may rise by at most 6 dB.
-    constexpr double target = -16, maxBoost = 6, peakCeiling = -1;
+float balanceGain(const Loudness& loudness, double target) {
+    // Quiet tracks may rise by at most 6 dB.
+    constexpr double maxBoost = 6, peakCeiling = -1;
     auto gain = target - loudness.lufs;
     if (gain > 0) {
         // Only a known peak proves the headroom, and a typical level is no reason to boost.

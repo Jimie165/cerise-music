@@ -65,7 +65,9 @@ export default function OnlineMusicSection() {
 
   const changeDolbyAtmos = async (value: boolean) => {
     setPreferDolbyAtmos(value);
-    const { metadata } = usePlayerStore.getState();
+    const { metadata, volumeBalanceEnabled, setVolumeBalanceEnabled } = usePlayerStore.getState();
+    // Volume balance meets native Atmos at its lower level while Dolby Atmos is on.
+    setVolumeBalanceEnabled(volumeBalanceEnabled);
     if (!metadata?.online || !metadata.path) return;
     try {
       await switchCurrentOnlineQuality(

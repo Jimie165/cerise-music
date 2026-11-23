@@ -12,8 +12,13 @@ struct Loudness {
     // False for the library's typical loudness, used until a track has been measured.
     bool measured = true;
 };
-// Gain that brings a track to the playback target without driving its peaks into clipping.
-float balanceGain(const Loudness& loudness);
+// Close to Apple Music's Sound Check level.
+inline constexpr double loudnessTarget = -16;
+// The level native Atmos is delivered at. Its playback can only be turned down, so with Dolby
+// Atmos on, PCM playback meets it there and the output device makes up the difference.
+inline constexpr double atmosLoudnessTarget = -18;
+// Gain that brings a track to the target (LUFS) without driving its peaks into clipping.
+float balanceGain(const Loudness& loudness, double target);
 // Measures interleaved stereo fed in playback order.
 class LoudnessMeter {
     struct State;

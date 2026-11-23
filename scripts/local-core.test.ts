@@ -2591,7 +2591,7 @@ await test('volume balance measures a track once and applies its level from the 
   const player = new LocalCore(executable, join(root, 'volume-balance'), () => {}, true);
   t.after(() => player.close());
   await player.invoke('audio.captureStart');
-  await player.invoke('audio.setVolumeBalance', { enabled: true });
+  await player.invoke('audio.setVolumeBalance', { enabled: true, dolbyAtmos: false });
   // Another connection holds the write lock throughout: the measurement cannot be stored yet,
   // and the replay must still use it.
   const { DatabaseSync } = await import('node:sqlite');
@@ -2632,7 +2632,7 @@ await test('volume balance measures a track once and applies its level from the 
   await player.invoke('audio.play', { path: file, session });
   await waitForPeak(0.15, 0.19);
   const before = (await player.invoke('audio.snapshot')) as { position: number };
-  await player.invoke('audio.setVolumeBalance', { enabled: false });
+  await player.invoke('audio.setVolumeBalance', { enabled: false, dolbyAtmos: false });
   await waitForPeak(0.38, 0.42);
   const after = (await player.invoke('audio.snapshot')) as {
     session_id: number;
@@ -2673,7 +2673,7 @@ await test('volume balance keys loudness by the source actually played', async (
     peak: 0.1,
   });
   await call('audio.captureStart');
-  await call('audio.setVolumeBalance', { enabled: true });
+  await call('audio.setVolumeBalance', { enabled: true, dolbyAtmos: false });
   const peakOf = async (loudnessKey: string) => {
     const session = await call('audio.beginLoad');
     await call('audio.play', {
@@ -2694,6 +2694,32 @@ await test('volume balance keys loudness by the source actually played', async (
   // Its own measured file is turned down to -16 LUFS: 0.1 * 10^(-7.4 / 20).
   const measured = await peakOf('online://qq/song#M800song.mp3');
   assert.ok(measured > 0.035 && measured < 0.05, `measured source peak ${measured}`);
+  // A rejected request leaves balance on: the playback stays at its measured level.
+  await assert.rejects(call('audio.setVolumeBalance', { enabled: false }));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await call('audio.captureRead');
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const kept = ((await call('audio.captureRead')) as number[]).reduce(
+    (value, sample) => Math.max(value, Math.abs(sample)),
+    0,
+  );
+  assert.ok(Math.abs(kept / measured - 1) < 0.02, `level after a rejected request ${kept}`);
+  // Dolby Atmos lowers the same playback to -18 LUFS, 2 dB down, without reloading it.
+  type Snapshot = { session_id: number; position: number };
+  const before = (await call('audio.snapshot')) as Snapshot;
+  await call('audio.setVolumeBalance', { enabled: true, dolbyAtmos: true });
+  let ratio = 0;
+  const deadline = Date.now() + 2500;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 70));
+    const samples = (await call('audio.captureRead')) as number[];
+    ratio = samples.reduce((value, sample) => Math.max(value, Math.abs(sample)), 0) / measured;
+    if (Math.abs(ratio - 10 ** (-2 / 20)) < 0.02) break;
+  }
+  assert.ok(Math.abs(ratio - 10 ** (-2 / 20)) < 0.02, `Dolby Atmos level ratio ${ratio}`);
+  const after = (await call('audio.snapshot')) as Snapshot;
+  assert.equal(after.session_id, before.session_id);
+  assert.ok(after.position > before.position);
 });
 
 await test('loudness measured from replaced content is not saved', async (t) => {

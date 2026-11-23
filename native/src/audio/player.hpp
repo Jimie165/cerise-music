@@ -71,11 +71,11 @@ class Player {
         std::string loudnessKey, loudnessStamp;
         // The stored level, looked up with the track; its policy waits for the decoded format.
         std::optional<Loudness> stored;
-        std::atomic<float> balanceGain{1};
+        // Published by a reader that decoded the whole track from its start (measuredReady).
+        std::optional<Loudness> measured;
+        std::atomic<float> balanceGain{1}, atmosBalanceGain{1};
         float pcmBalance = 1, spatialBalance = 1;
         bool loudnessMeasured = false;
-        // Published by a reader that decoded the whole track from its start.
-        std::optional<Loudness> measured;
         std::atomic_bool measuredReady{false};
     };
     std::unique_ptr<Deck> current_ = std::make_unique<Deck>(), next_, retiring_;
@@ -112,7 +112,7 @@ class Player {
     bool outputErrorReported_ = false;
     bool spatialBuffering_ = false;
     bool spatialArmed_ = false;
-    std::atomic_bool volumeBalance_{false};
+    std::atomic_bool volumeBalance_{false}, atmosBalance_{false};
     PreparedAudio prepared_;
     std::unique_ptr<SpatialPlayback> spatial_, spatialNext_, spatialTail_;
     std::wstring spatialEndpoint_;
@@ -130,6 +130,7 @@ class Player {
     bool advanceSpatialAtEnd();
     void spatialGains();
     float balanceTarget(const Deck& deck) const;
+    float spatialTarget(const Deck& deck) const;
     float spatialBalance(Deck& deck) const;
     void findDeckLoudness(Deck& deck);
     void assignLoudness(Deck& deck, bool joc);

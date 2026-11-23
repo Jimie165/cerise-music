@@ -73,7 +73,10 @@ export const audioService = {
   getPlaybackSnapshot: (): Promise<PlaybackSnapshot> => invokeLocal('audio.snapshot'),
   setVolume: (volume: number): Promise<void> => invokeLocal('audio.setVolume', { volume }),
   setVolumeBalance: (enabled: boolean): Promise<void> =>
-    invokeLocal('audio.setVolumeBalance', { enabled }),
+    invokeLocal('audio.setVolumeBalance', {
+      enabled,
+      dolbyAtmos: useOnlineMusicSettings.getState().preferDolbyAtmos,
+    }),
   getCurrentTime: async (): Promise<number> => (await audioService.getPlaybackSnapshot()).position,
   getLyrics: async (path: string): Promise<LyricsDocument> => {
     if (path.startsWith('online://')) {
