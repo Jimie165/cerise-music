@@ -15,7 +15,7 @@ registerHooks({
     return next(specifier, context);
   },
 });
-const { planMix, quietBlend } = await import('@main/automix/planner.js');
+const { planMix, planSpatialMix, quietBlend } = await import('@main/automix/planner.js');
 const { MixCoordinator } = await import('@main/automix/coordinator.js');
 const { bandGains } = await import('@main/automix/bands.js');
 const { AudioFileCache } = await import('@main/online/audio-cache.js');
@@ -524,6 +524,62 @@ await test('both deck clocks follow common beat phase and incoming returns to na
   }
   const [p, q] = plan.clock_b.slice(-2) as [[number, number], [number, number]];
   assert.ok(Math.abs((q[1] - p[1]) / (q[0] - p[0]) - 1) < 0.001);
+});
+await test('spatial mixes use native-speed cues and preserve vocal limits', () => {
+  const a = analysis(),
+    b = analysis();
+  b.rms.fill(0, 0, 15);
+  assert.deepEqual(planSpatialMix(a, b, 0, 'standard'), {
+    a_start: 59,
+    b_entry: 1.5,
+    duration: 1,
+    fade_in: 0,
+  });
+  a.vocal_ratio.fill(1);
+  b.vocal_ratio.fill(1);
+  assert.equal(planSpatialMix(a, b, 0, 'conservative'), null);
+  assert.ok(planSpatialMix(a, b, 0, 'aggressive'));
+  assert.equal(planSpatialMix(a, b, 56, 'aggressive'), null);
+});
+await test('the coordinator plans PCM into Atmos and revokes an expired cue after a seek', async () => {
+  let position = 0;
+  const a = analysis(),
+    b = analysis();
+  a.rms.fill(0, 570);
+  b.rms.fill(0, 0, 15);
+  const calls: unknown[] = [];
+  const coordinator = new MixCoordinator(
+    { analyze: (file) => Promise.resolve(file === 'A' ? a : b) },
+    (method, args) => {
+      if (method === 'audio.snapshot')
+        return Promise.resolve({
+          session_id: 1,
+          path: 'A',
+          position,
+          spatial_playback: false,
+          spatial_next: true,
+        });
+      calls.push(args);
+      return Promise.resolve(true);
+    },
+  );
+  const source = (identity: string) => ({
+    identity,
+    duration: 60,
+    file: () => Promise.resolve(identity),
+  });
+  coordinator.setEnabled(true);
+  coordinator.setCurrent(1, source('A'));
+  coordinator.setNext('next', source('B'));
+  await new Promise<void>((done) => setImmediate(done));
+  const plan = planSpatialMix(a, b, position, 'standard');
+  assert.ok(plan && plan.fade_in > 0);
+  assert.deepEqual(calls, [{ session: 1, token: 'next', spatial: plan }]);
+  position = 57;
+  coordinator.refresh();
+  await new Promise<void>((done) => setImmediate(done));
+  assert.deepEqual(calls[1], { session: 1, token: 'next', spatial: null });
+  await coordinator.close();
 });
 await test('queue replacement aborts analysis and stale replies cannot install any transition', async () => {
   let finish: ((value: TrackAnalysis) => void) | undefined;

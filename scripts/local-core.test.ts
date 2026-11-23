@@ -2367,7 +2367,7 @@ await test('crossfade: one-sided starvation and early outgoing EOF keep availabl
   };
   const local = join(root, 'starvation-local.wav');
   writeFileSync(local, wav(14, 0.4));
-  for (const scenario of ['incoming', 'outgoing', 'early-eof']) {
+  for (const scenario of ['incoming', 'outgoing', 'early-eof', 'automix-outgoing']) {
     await t.test(scenario, async (t) => {
       const source = wav(14, 0.4);
       // FFmpeg probes several seconds of WAV before exposing the decoder.
@@ -2426,17 +2426,54 @@ await test('crossfade: one-sided starvation and early outgoing EOF keep availabl
         method: LocalMethod | InternalLocalMethod,
         args: Record<string, unknown> = {},
       ) => player.invoke(method, args) as Promise<T>;
-      await call('audio.setCrossfade', { seconds: 7 });
+      const smart = scenario === 'automix-outgoing';
+      if (smart) await call('audio.setAutoMix', { enabled: true });
+      else await call('audio.setCrossfade', { seconds: 7 });
       await call('audio.captureStart');
       const session = await call<number>('audio.beginLoad');
-      await call('audio.load', { path: scenario === 'incoming' ? local : url, session });
+      await call('audio.load', {
+        path: scenario === 'incoming' ? local : url,
+        session,
+        duration: 14,
+      });
       const next = scenario === 'incoming' ? url : local;
       const deadline = Date.now() + 25000;
       while (!(await call<boolean>('audio.prepare', { path: next }))) {
         assert.ok(Date.now() < deadline, 'gated decoder preparation timed out');
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
-      await call('audio.queueNext', { path: next, session, token: scenario });
+      await call('audio.queueNext', { path: next, session, token: scenario, duration: 14 });
+      if (smart) {
+        assert.equal(
+          await call('audio.setMixPlan', {
+            session,
+            token: scenario,
+            a_start: 6,
+            b_entry: 0,
+            duration: 6,
+            handover: 2,
+            announce: 0.25,
+            incoming_gain: 1,
+            lead_beat: true,
+            lead_body: false,
+            clock_a: [
+              [0, 6],
+              [6, 12],
+            ],
+            clock_b: [
+              [0, 0],
+              [6, 6],
+            ],
+            band_knots: [
+              [0, 1, 1, 1, 0, 0, 0],
+              [0.1, 1, 1, 1, 1, 1, 1],
+              [5.9, 1, 1, 1, 1, 1, 1],
+              [6, 0, 0, 0, 1, 1, 1],
+            ],
+          }),
+          true,
+        );
+      }
       await call('audio.resume', { session });
       while (!advanced) {
         assert.ok(Date.now() < deadline, 'gated transition never started');
@@ -2447,7 +2484,7 @@ await test('crossfade: one-sided starvation and early outgoing EOF keep availabl
           advanced.transition.seconds > 5.3 && advanced.transition.seconds < 5.6,
           'overlap must fit buffered PCM',
         );
-      else
+      else if (!smart)
         assert.ok(advanced.transition.seconds > 6.9, 'test must begin before actual EOF is known');
       await call('audio.captureRead');
       if (scenario === 'early-eof') {
@@ -2459,7 +2496,8 @@ await test('crossfade: one-sided starvation and early outgoing EOF keep availabl
         }
         await call('audio.captureRead');
       }
-      const wait = scenario === 'incoming' ? 3 : scenario === 'early-eof' ? 0.25 : 1.3;
+      const wait =
+        scenario === 'incoming' ? 3 : scenario === 'early-eof' ? 0.25 : smart ? 1.7 : 1.3;
       const chunks: number[][] = [];
       let captured = 0;
       // Null-backend callbacks do not advance in lockstep with wall time. Measure the
@@ -2472,6 +2510,13 @@ await test('crossfade: one-sided starvation and early outgoing EOF keep availabl
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
       const pcm = chunks.flat();
+      if (smart) {
+        assert.ok(retired, 'an exhausted beat-matched deck must retire before it can refill');
+        assert.ok(pcm[0]! > 0.7, 'both decks were audible before starvation');
+        assert.ok(pcm.at(-2)! < 0.45, 'only the incoming deck remains after starvation');
+        for (let i = 2; i < pcm.length; i += 2)
+          assert.ok(Math.abs(pcm[i]! - pcm[i - 2]!) < 0.02, 'outgoing starvation caused a step');
+      }
       // Past the gate, the available side must still reach the device at full gain.
       for (
         // After retirement allow the 10 ms gain recovery plus 5 ms limiter lookahead.

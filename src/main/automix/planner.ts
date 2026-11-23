@@ -737,10 +737,13 @@ function allows(a: TrackAnalysis, b: TrackAnalysis, plan: MixPlan, mode: AutoMix
     sungB = lines(b);
   let masked = 0,
     overlap = 0;
-  for (let t = 0; t < plan.duration; t += 0.1) {
+  for (let t = 0; t < plan.duration - 1e-6; t += 0.1) {
     const va = singsAt(a, sungA, sourceAt(plan.clock_a, t)),
       vb = singsAt(b, sungB, sourceAt(plan.clock_b, t));
-    const g = bandGains(plan.band_knots, t);
+    const angle = (t / plan.duration) * (Math.PI / 2);
+    const gains = plan.band_knots.length ? bandGains(plan.band_knots, t) : [];
+    const outgoing = gains[1] ?? Math.cos(angle),
+      incoming = gains[4] ?? Math.sin(angle);
     const knots = plan.filter_knots;
     let low = OPEN_LOW,
       high = OPEN_HIGH;
@@ -754,8 +757,9 @@ function allows(a: TrackAnalysis, b: TrackAnalysis, plan: MixPlan, mode: AutoMix
     }
     // A vocal counts as lost only once its words cannot be made out: A's formants filtered away,
     // B left with its sibilance, or either band turned down to about -14 dB.
-    if ((va && (g[1]! < 0.2 || low < 500)) || (vb && (g[4]! < 0.2 || high > 2000))) masked += 0.1;
-    if (va && vb && g[1]! > 0.25 && g[4]! > 0.25 && low > 500 && high < 1500) overlap += 0.1;
+    if ((va && (outgoing < 0.2 || low < 500)) || (vb && (incoming < 0.2 || high > 2000)))
+      masked += 0.1;
+    if (va && vb && outgoing > 0.25 && incoming > 0.25 && low > 500 && high < 1500) overlap += 0.1;
   }
   return masked <= limits.maskedVoice + 1e-6 && overlap <= limits.overlapVoice + 1e-6;
 }
@@ -866,4 +870,22 @@ export function planMix(
     );
   }
   return transition(a, b, position, mode) ?? quietBlend(a, b, position);
+}
+
+/** WinRT renders Atmos itself, with native-speed playback and whole-track gains. */
+export function planSpatialMix(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  position: number,
+  mode: AutoMixMode,
+) {
+  const quiet = quietBlend(a, b, position);
+  if (quiet) {
+    const { a_start, b_entry, duration, band_knots } = quiet;
+    return { a_start, b_entry, duration, fade_in: band_knots[1]![0] };
+  }
+  const plan = blend(a, b, position);
+  if (!plan || (mode !== 'aggressive' && !allows(a, b, plan, mode))) return null;
+  const { a_start, b_entry, duration } = plan;
+  return { a_start, b_entry, duration, fade_in: 0 };
 }

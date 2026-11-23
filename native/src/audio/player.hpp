@@ -54,9 +54,15 @@ class Player {
         std::vector<std::unique_ptr<MixClock>> clocks;
         MixBands bands;
         float bandWet = 0;
+        struct IncomingBands {
+            std::array<double, 3> gains;
+            bool sweep;
+        };
+        std::optional<IncomingBands> incomingBands;
         // The outgoing deck's sweep and the incoming deck's; only plans with filter knots use them.
         SweepFilter sweepLow{false}, sweepHigh{true};
         float normalGain = 1;
+        float mixLevel = 1, mixExitGain = 1;
         std::atomic_bool mixMissed{false};
         // Protected by progressMutex_: source input consumed by the tempo processor.
         double sourcePosition = 0;
@@ -110,7 +116,18 @@ class Player {
     PreparedAudio prepared_;
     std::unique_ptr<SpatialPlayback> spatial_, spatialNext_, spatialTail_;
     std::wstring spatialEndpoint_;
-    double spatialFadeSeconds_ = 0, spatialFadeProgress_ = 0;
+    struct SpatialMix {
+        double cue, entry, duration, fadeIn;
+    };
+    std::optional<SpatialMix> spatialMix_;
+    double spatialNextEntry_ = 0;
+    std::int64_t spatialEndWaitUntil_ = 0;
+    double spatialFadeSeconds_ = 0, spatialFadeRequested_ = 0, spatialFadeProgress_ = 0;
+    double spatialFadeEntry_ = 0, spatialFadeInSeconds_ = 0;
+    void clearSpatialMix();
+    SpatialPlayback::Status prepareSpatialEntry(double entry);
+    bool startSpatialTransition(double remaining, double requested, double entry, double fadeIn);
+    bool advanceSpatialAtEnd();
     void spatialGains();
     float balanceTarget(const Deck& deck) const;
     float spatialBalance(Deck& deck) const;
@@ -194,6 +211,7 @@ class Player {
             queued_.store(next_.get());
     }
     bool advanced() const { return audible_.load() != current_.get(); }
+    bool spatialTransitionActive() const { return spatialTail_ || pcmTail_.load(); }
     void endTransition(std::string_view reason = "completed") {
         if (reason == "app_exit")
             fadeOut();

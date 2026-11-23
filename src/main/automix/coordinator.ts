@@ -1,6 +1,6 @@
 import type { AutoMixMode } from '@shared/automix.js';
 import type { MixAnalyzer } from '@main/automix/analyzer.js';
-import { planMix } from '@main/automix/planner.js';
+import { planMix, planSpatialMix } from '@main/automix/planner.js';
 import type { TrackAnalysis } from '@main/automix/planner.js';
 
 export interface MixSource {
@@ -127,21 +127,27 @@ export class MixCoordinator {
         session_id: number;
         path: string;
         position: number;
+        spatial_playback: boolean;
+        spatial_next: boolean;
       };
       signal.throwIfAborted();
       if (snapshot.session_id !== current.session || snapshot.path !== current.source.identity)
         return;
-      const plan = planMix(a, b, snapshot.position, mode);
+      const spatial = snapshot.spatial_playback || snapshot.spatial_next;
+      const plan = spatial
+        ? planSpatialMix(a, b, snapshot.position, mode)
+        : planMix(a, b, snapshot.position, mode);
+      const pair = { session: current.session, token: next.token };
       if (!plan) {
+        if (spatial) await this.invoke('audio.setMixPlan', { ...pair, spatial: null });
         console.info('[automix] No covered, confident transition; playing in sequence');
         return;
       }
       signal.throwIfAborted();
-      const accepted = await this.invoke('audio.setMixPlan', {
-        ...plan,
-        session: current.session,
-        token: next.token,
-      });
+      const accepted = await this.invoke(
+        'audio.setMixPlan',
+        spatial ? { ...pair, spatial: plan } : { ...pair, ...plan },
+      );
       if (!accepted)
         console.info('[automix] Plan arrived after its preparation deadline; playing in sequence');
       else

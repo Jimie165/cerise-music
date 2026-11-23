@@ -34,10 +34,10 @@ class Queue {
         pending_.push_back(std::move(request));
         condition_.notify_one();
     }
-    std::optional<Request> pop(std::stop_token stop) {
+    std::optional<Request> pop(std::stop_token stop,
+                               std::chrono::milliseconds timeout = std::chrono::milliseconds(30)) {
         std::unique_lock lock(mutex_);
-        condition_.wait_for(lock, stop, std::chrono::milliseconds(30),
-                            [&] { return !pending_.empty(); });
+        condition_.wait_for(lock, stop, timeout, [&] { return !pending_.empty(); });
         if (stop.stop_requested() || pending_.empty())
             return std::nullopt;
         auto item = std::move(pending_.front());
@@ -337,7 +337,8 @@ int serve(int argc, char* argv[]) {
                 }
             };
             while (!stop.stop_requested()) {
-                const auto request = audioQueue.pop(stop);
+                const auto request = audioQueue.pop(
+                    stop, std::chrono::milliseconds(player.spatialTransitionActive() ? 10 : 30));
                 const bool held =
                     player.advanced() ||
                     (request &&

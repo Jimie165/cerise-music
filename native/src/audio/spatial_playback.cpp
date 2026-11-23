@@ -166,7 +166,7 @@ std::unique_ptr<SpatialPlayback> SpatialPlayback::open(const std::string& input,
         }
         s.item = activationFactory<MediaPlaybackItem, IMediaPlaybackItemFactory>().Create(source);
         s.player.Source(s.item);
-        s.openDeadline = std::chrono::steady_clock::now() + 4s;
+        s.openDeadline = std::chrono::steady_clock::now() + (waitForReady ? 4s : 15s);
         if (waitForReady) {
             auto status = playback->openingStatus();
             while (status == Status::buffering) {
@@ -229,10 +229,15 @@ void SpatialPlayback::seek(double seconds) {
     auto& s = *state_;
     s.events->ended.store(false);
     s.events->seeking.store(true);
-    playbackCall([&] {
-        s.session.Position(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(
-            std::chrono::duration<double>(seconds)));
-    });
+    try {
+        playbackCall([&] {
+            s.session.Position(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(
+                std::chrono::duration<double>(seconds)));
+        });
+    } catch (...) {
+        s.events->seeking.store(false);
+        throw;
+    }
     s.position = seconds;
     s.last = std::chrono::steady_clock::now();
 }

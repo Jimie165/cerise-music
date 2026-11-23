@@ -253,7 +253,9 @@ export function startOnlineAudioPrefetch() {
       invalidate();
   });
   const unsubscribePlayer = usePlayerStore.subscribe((state, previous) => {
-    const enabledCrossfade = state.crossfadeEnabled && !previous.crossfadeEnabled;
+    const enabledTransition =
+      (state.crossfadeEnabled && !previous.crossfadeEnabled) ||
+      (state.autoMixEnabled && !previous.autoMixEnabled);
     if (
       state.crossfadeEnabled !== previous.crossfadeEnabled ||
       state.autoMixEnabled !== previous.autoMixEnabled ||
@@ -262,7 +264,7 @@ export function startOnlineAudioPrefetch() {
     ) {
       void syncCrossfade()
         .then(() => {
-          if (enabledCrossfade && !disposed) invalidate();
+          if (enabledTransition && !disposed) invalidate();
         })
         .catch(console.error);
     }
