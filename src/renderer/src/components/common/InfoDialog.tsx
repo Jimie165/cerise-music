@@ -37,6 +37,7 @@ export default function InfoDialog({
   const requestedQuality = useOnlineMusicSettings((state) =>
     initialMetadata?.path ? state.qualityFor(initialMetadata.path) : state.quality,
   );
+  const preferDolbyAtmos = useOnlineMusicSettings((state) => state.preferDolbyAtmos);
   const playingQuality = usePlayerStore((state) =>
     state.metadata?.path === initialMetadata?.path ? state.audioQuality : null,
   );
@@ -51,7 +52,11 @@ export default function InfoDialog({
       setMetadataError('');
       try {
         const details = initialMetadata.online
-          ? await onlineMusicService.audioDetails(initialMetadata.online, requestedQuality)
+          ? await onlineMusicService.audioDetails(
+              initialMetadata.online,
+              requestedQuality,
+              preferDolbyAtmos,
+            )
           : await fileService.getMetadata(initialMetadata.path ?? '');
         if (!cancelled)
           setFullMetadata({
@@ -75,7 +80,15 @@ export default function InfoDialog({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, initialMetadata, requestedQuality, playingQuality, playbackSessionId, description]);
+  }, [
+    isOpen,
+    initialMetadata,
+    requestedQuality,
+    preferDolbyAtmos,
+    playingQuality,
+    playbackSessionId,
+    description,
+  ]);
 
   const displayMeta = fullMetadata?.path === initialMetadata?.path ? fullMetadata : initialMetadata;
   const onlineQuality = fullMetadata?.path === initialMetadata?.path ? fullMetadata?.quality : null;
@@ -201,7 +214,7 @@ export default function InfoDialog({
                         音质
                       </div>
                       <div className="text-on-surface select-text">
-                        {onlineQuality || playingQuality || '正在读取'}
+                        {playingQuality || onlineQuality || '正在读取'}
                       </div>
                     </>
                   )}

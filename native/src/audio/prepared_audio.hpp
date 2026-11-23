@@ -16,9 +16,9 @@ class PreparedAudio {
     };
     PreparedAudio();
     ~PreparedAudio();
-    bool prepare(const std::string& path, int outputRate);
+    bool prepare(const std::string& path, int outputRate, bool allowDolbyJoc = true);
     void cancel();
-    std::unique_ptr<Ready> take(const std::string& path);
+    std::unique_ptr<Ready> take(const std::string& path, bool allowDolbyJoc = true);
 
   private:
     std::mutex mutex_;

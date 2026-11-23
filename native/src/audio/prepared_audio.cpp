@@ -46,10 +46,10 @@ PreparedAudio::~PreparedAudio() {
     cancel();
     changed_.notify_all();
 }
-bool PreparedAudio::prepare(const std::string& path, int outputRate) {
+bool PreparedAudio::prepare(const std::string& path, int outputRate, bool allowDolbyJoc) {
     const std::lock_guard lock(mutex_);
     if (target_ == path && rate_ == outputRate)
-        return ready_ != nullptr;
+        return ready_ && (allowDolbyJoc || !ready_->decoder->isDolbyJoc());
     cancellation_.request_stop();
     cancellation_ = std::stop_source{};
     target_ = path;
@@ -68,9 +68,10 @@ void PreparedAudio::cancel() {
     pending_ = false;
     ready_.reset();
 }
-std::unique_ptr<PreparedAudio::Ready> PreparedAudio::take(const std::string& path) {
+std::unique_ptr<PreparedAudio::Ready> PreparedAudio::take(const std::string& path,
+                                                          bool allowDolbyJoc) {
     const std::lock_guard lock(mutex_);
-    if (target_ != path || !ready_)
+    if (target_ != path || !ready_ || (!allowDolbyJoc && ready_->decoder->isDolbyJoc()))
         return nullptr;
     ready_->decoder->finishPreparation();
     target_.clear();

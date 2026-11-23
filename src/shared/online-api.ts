@@ -49,6 +49,7 @@ export interface OnlineApi {
     track: OnlineTrack | null,
     quality: OnlineQuality,
     autoSwitchSource?: boolean,
+    preferDolbyAtmos?: boolean,
   ): Promise<boolean>;
   /** Caches platform artwork and returns a path relative to the data directory. */
   cover(url: string, cacheOnly: boolean): Promise<OnlineCoverResult>;

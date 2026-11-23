@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { ChildProcessByStdio } from 'node:child_process';
+import type { Readable, Writable } from 'node:stream';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 import { join } from 'node:path';
@@ -14,8 +15,9 @@ interface Pending {
 // left down instead of being restarted again.
 const crashLimit = 3;
 const crashWindowMs = 60_000;
+type Core = ChildProcessByStdio<Writable, null, Readable>;
 export class LocalCore {
-  private process: ChildProcessWithoutNullStreams | null = null;
+  private process: Core | null = null;
   private nextId = 0;
   private readonly pending = new Map<number, Pending>();
   private failure: Error | null = null;
@@ -39,18 +41,19 @@ export class LocalCore {
     this.nullAudio = nullAudio;
   }
 
-  private start(): ChildProcessWithoutNullStreams {
+  private start(): Core {
     if (this.failure) throw this.failure;
     if (this.stopping) throw new Error('Local core is shutting down');
     if (this.process) return this.process;
     const child = spawn(
       this.executable,
       ['--serve', this.data, ...(this.nullAudio ? ['--null-audio'] : [])],
-      { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
-    );
+      // Responses arrive on fd 3; stdout only collects diagnostics from system media components.
+      { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe', 'pipe'] },
+    ) as Core;
     this.process = child;
     this.stderr = '';
-    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    const lines = createInterface({ input: child.stdio[3] as Readable, crlfDelay: Infinity });
     // One failure can surface several ways (a fatal message, then the exit); handle it once.
     let failed = false;
     const fail = (error: Error) => {
@@ -128,7 +131,7 @@ export class LocalCore {
     method: LocalMethod | InternalLocalMethod,
     args: Record<string, unknown> = {},
   ): Promise<unknown> {
-    let child: ChildProcessWithoutNullStreams;
+    let child: Core;
     try {
       child = this.start();
     } catch (error) {

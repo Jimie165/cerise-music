@@ -25,6 +25,8 @@ export default function OnlineMusicSection() {
   const enabled = useOnlineMusicSettings((state) => state.enabled);
   const autoSwitchSource = useOnlineMusicSettings((state) => state.autoSwitchSource);
   const setAutoSwitchSource = useOnlineMusicSettings((state) => state.setAutoSwitchSource);
+  const preferDolbyAtmos = useOnlineMusicSettings((state) => state.preferDolbyAtmos);
+  const setPreferDolbyAtmos = useOnlineMusicSettings((state) => state.setPreferDolbyAtmos);
   const setEnabled = useOnlineMusicSettings((state) => state.setEnabled);
   const quality = useOnlineMusicSettings((state) => state.quality);
   const setQuality = useOnlineMusicSettings((state) => state.setQuality);
@@ -93,6 +95,16 @@ export default function OnlineMusicSection() {
               value={quality}
               onChange={(value) => void changeQuality(value)}
               options={qualityOptions}
+            />
+          </SettingsRow>
+          <SettingsRow
+            label="杜比全景声"
+            description="以杜比全景声和其他杜比音效格式播放支持的歌曲"
+          >
+            <SettingsSwitch
+              label="杜比全景声"
+              checked={preferDolbyAtmos}
+              onChange={setPreferDolbyAtmos}
             />
           </SettingsRow>
           <SettingsRow label="播放列表显示歌曲来源" description="艺人改为显示在歌曲标题下方">

@@ -8,7 +8,138 @@ export interface OnlineStream {
   url: string;
   referer: string;
   quality?: string;
+  mediaType?: 'audio/mp4';
 }
+
+export const dolbySourceQuality = 'Dolby Audio 输出';
+
+/** A platform audio address, or null when it is malformed or not HTTP(S). */
+function httpAddress(value: string, base?: string): URL | null {
+  const address = value ? URL.parse(value, base) : null;
+  return address && (address.protocol === 'http:' || address.protocol === 'https:')
+    ? address
+    : null;
+}
+
+/** The platform's Dolby candidates, best first; each is only a DD+ JOC claim until decoded. */
+export async function resolveDolbyAudio(
+  track: OnlineTrack,
+  c: Credentials,
+  signal?: AbortSignal,
+): Promise<OnlineStream[]> {
+  signal?.throwIfAborted();
+  if (track.provider === 'netease' && /^\d+$/.test(track.id)) {
+    const result = await neRequest(
+      c,
+      '/api/song/enhance/player/url/v1',
+      { ids: `[${track.id}]`, level: 'dolby', encodeType: 'mp4' },
+      signal,
+    );
+    const data = list(f(result, 'data'))[0] ?? null;
+    const address = httpAddress(str(f(data, 'url')));
+    if (
+      address &&
+      f(data, 'code') === 200 &&
+      f(data, 'freeTrialInfo') === null &&
+      str(f(data, 'level')).toLowerCase() === 'dolby'
+    ) {
+      return [
+        {
+          url: address.href,
+          referer: 'https://music.163.com/',
+          quality: dolbySourceQuality,
+          mediaType: 'audio/mp4',
+        },
+      ];
+    }
+  } else if (track.provider === 'qq' && /^[a-z\d_-]+$/i.test(track.id)) {
+    const media = await qqMediaId(track, c, signal);
+    const ids = [...new Set([media, track.id].filter(Boolean))];
+    // D003 (768 kbps) and D001 (448 kbps) are DD+ JOC, best first; QQ's D004 is AC-4.
+    const prefixes = ['D003', 'D001'];
+    const filenames = prefixes.flatMap((prefix) =>
+      ids.flatMap((id) => [`${prefix}${id}${id}.mp4`, `${prefix}${id}.mp4`]),
+    );
+    const result = await qqRequest(
+      c,
+      'music.vkey.GetVkey',
+      'UrlGetVkey',
+      {
+        guid: String(Date.now()),
+        songmid: filenames.map(() => track.id),
+        songtype: filenames.map(() => 0),
+        uin: c.user_id || '0',
+        loginflag: 1,
+        platform: '23',
+        filename: filenames,
+      },
+      false,
+      signal,
+    );
+    const bases = list(f(result, 'sip')).map(str).filter(Boolean);
+    if (!bases.length) bases.push('https://ws.stream.qqmusic.qq.com/');
+    // Like ordinary QQ audio, a relative file is tried on every CDN host; an absolute address
+    // needs no host. A malformed address or host only drops that one candidate.
+    const candidates = new Map<string, { priority: number; stream: OnlineStream }>();
+    for (const info of list(f(result, 'midurlinfo'))) {
+      const purl = str(f(info, 'purl'));
+      if (f(info, 'result') !== 0 || !purl) continue;
+      const absolute = httpAddress(purl);
+      const addresses = absolute ? [absolute] : bases.map((base) => httpAddress(purl, base));
+      for (const address of addresses) {
+        if (!address) continue;
+        const filename = address.pathname.split('/').pop() ?? '';
+        const prefix = /^(?:M8)?(D00[13])[\w-]+\.mp4$/i.exec(filename)?.[1]?.toUpperCase();
+        const key = `${address.host}/${filename}`;
+        if (prefix && !candidates.has(key))
+          candidates.set(key, {
+            priority: prefixes.indexOf(prefix),
+            stream: {
+              url: address.href,
+              referer: 'https://y.qq.com/',
+              quality: dolbySourceQuality,
+              mediaType: 'audio/mp4',
+            },
+          });
+      }
+    }
+    // The response order is the platform's; quality order is ours. The sort keeps host order.
+    return [...candidates.values()]
+      .sort((a, b) => a.priority - b.priority)
+      .map((candidate) => candidate.stream);
+  }
+  return [];
+}
+
+/** The audio file of a Dolby candidate; a file that cannot decode fails on every host. */
+export const dolbyCandidateFile = (stream: OnlineStream): string =>
+  new URL(stream.url).pathname.split('/').pop() ?? '';
+
+/** Identifies a Dolby candidate (host and file) across signed-address refreshes. */
+export const dolbyCandidateKey = (stream: OnlineStream): string =>
+  `${new URL(stream.url).host}/${dolbyCandidateFile(stream)}`;
+
+async function qqMediaId(track: OnlineTrack, c: Credentials, signal?: AbortSignal) {
+  let media = track.media_id;
+  if (!media) {
+    // The detail lookup only adds candidate file names; the song id itself is still tried.
+    const detail = await qqRequest(
+      c,
+      'music.pf_song_detail_svr',
+      'get_song_detail_yqq',
+      { song_mid: track.id },
+      false,
+      signal,
+    ).catch(() => {
+      signal?.throwIfAborted();
+      return null;
+    });
+    media = detail ? normalizeTrack('qq', f(detail, 'track_info')).media_id : '';
+  }
+  if (media && !/^[a-z\d_-]+$/i.test(media)) throw new Error('无效 QQ 音频标识');
+  return media;
+}
+
 export async function resolveAudio(
   track: OnlineTrack,
   quality: OnlineQuality,
@@ -70,25 +201,7 @@ export async function resolveAudio(
         };
     }
   } else if (track.provider === 'qq') {
-    let media = track.media_id;
-    if (!media) {
-      // The detail lookup only adds candidate file names; the song id itself is still tried.
-      const detail = await qqRequest(
-        c,
-        'music.pf_song_detail_svr',
-        'get_song_detail_yqq',
-        {
-          song_mid: track.id,
-        },
-        false,
-        signal,
-      ).catch(() => {
-        signal?.throwIfAborted();
-        return null;
-      });
-      media = detail ? normalizeTrack('qq', f(detail, 'track_info')).media_id : '';
-    }
-    if (media && !/^[a-z\d_-]+$/i.test(media)) throw new Error('无效 QQ 音频标识');
+    const media = await qqMediaId(track, c, signal);
     const formats =
       quality === 'hires'
         ? ['RS01:flac', 'F000:flac', 'M800:mp3', 'M500:mp3', 'C400:m4a']
@@ -122,25 +235,40 @@ export async function resolveAudio(
       signal,
     );
     const rejected: number[] = [];
+    let invalid = false,
+      unreachable = false;
     for (const info of list(f(v, 'midurlinfo'))) {
       const purl = str(f(info, 'purl'));
       if (f(info, 'result') !== 0 || !purl) continue;
       const bases = list(f(v, 'sip')).map(str).filter(Boolean);
       if (!bases.length) bases.push('https://ws.stream.qqmusic.qq.com/');
-      for (const base of bases) {
-        const address = new URL(purl, base);
-        if (!['http:', 'https:'].includes(address.protocol)) throw new Error('无效 QQ 音频地址');
-        const response = await fetch(address, {
-          headers: {
-            Referer: 'https://y.qq.com/',
-            Range: 'bytes=0-0',
-            'Accept-Encoding': 'identity',
-          },
-          signal: signal
-            ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
-            : AbortSignal.timeout(8000),
-        });
-        await response.body?.cancel();
+      // A malformed or unreachable address only skips itself; an absolute one needs no host.
+      const absolute = httpAddress(purl);
+      for (const address of absolute ? [absolute] : bases.map((base) => httpAddress(purl, base))) {
+        if (!address) {
+          invalid = true;
+          continue;
+        }
+        let response: Response;
+        try {
+          response = await fetch(address, {
+            headers: {
+              Referer: 'https://y.qq.com/',
+              Range: 'bytes=0-0',
+              'Accept-Encoding': 'identity',
+            },
+            signal: signal
+              ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
+              : AbortSignal.timeout(8000),
+          });
+          // A host that drops the connection after its headers is unreachable too.
+          await response.body?.cancel();
+        } catch (error) {
+          signal?.throwIfAborted();
+          console.debug('QQ 音频地址无法连接', error instanceof Error ? error.name : 'Error');
+          unreachable = true;
+          continue;
+        }
         if (response.ok) {
           const prefix = str(f(info, 'filename')).slice(0, 4) || purl.split('/').pop()?.slice(0, 4);
           return {
@@ -168,6 +296,8 @@ export async function resolveAudio(
       throw new Error(
         `QQ 音频服务器拒绝读取（HTTP ${[...new Set(rejected)].join(' / ')}），已尝试其他音质和地址`,
       );
+    if (unreachable) throw new Error('无法连接 QQ 音频服务器，已尝试其他音质和地址');
+    if (invalid) throw new Error('无效 QQ 音频地址');
     const codes = infos.map((info) => str(f(info, 'result'))).filter(Boolean);
     throw new Error(
       `平台未返回此曲的完整音频（返回码：${codes.join(' / ')}），可能是账号授权、地区或曲目可用性限制`,

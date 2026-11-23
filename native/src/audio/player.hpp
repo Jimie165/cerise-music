@@ -6,6 +6,7 @@
 #include "audio/pcm_queue.hpp"
 #include "audio/prepared_audio.hpp"
 #include "audio/pulse_analysis.hpp"
+#include "audio/spatial_playback.hpp"
 #include "core/common.hpp"
 #include "platform/system_media.hpp"
 #include <array>
@@ -90,7 +91,9 @@ class Player {
     ma_pcm_rb captureRing_{};
     bool captureReady_ = false;
     bool outputErrorReported_ = false;
+    bool spatialBuffering_ = false;
     PreparedAudio prepared_;
+    std::unique_ptr<SpatialPlayback> spatial_;
     std::string retiredReason_ = "completed";
     struct OutputTag {
         Deck* current;
@@ -132,7 +135,8 @@ class Player {
     void discardDevice() noexcept;
     bool rerouteTimedOut() const;
     bool outputFormatChanged();
-    void startDecoder(double position);
+    void startDecoder(double position, bool allowSpatial = true);
+    void updateSystemMedia();
     void seekDecoder(double position, Deck& deck, bool preserveClock = false);
     void stopReader(Deck& deck);
     // Returns once no device callback is still using a buffer pointer or playing_ value it read

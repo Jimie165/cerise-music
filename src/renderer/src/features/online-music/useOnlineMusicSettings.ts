@@ -5,6 +5,8 @@ import type { MusicProvider, OnlineQuality } from '@/features/online-music/types
 interface OnlineMusicSettings {
   enabled: boolean;
   autoSwitchSource: boolean;
+  preferDolbyAtmos: boolean;
+  setPreferDolbyAtmos: (enabled: boolean) => void;
   setAutoSwitchSource: (enabled: boolean) => void;
   provider: MusicProvider;
   quality: OnlineQuality;
@@ -21,6 +23,8 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
     (set, get) => ({
       enabled: true,
       autoSwitchSource: false,
+      preferDolbyAtmos: false,
+      setPreferDolbyAtmos: (preferDolbyAtmos) => set({ preferDolbyAtmos }),
       setAutoSwitchSource: (autoSwitchSource) => set({ autoSwitchSource }),
       provider: 'netease',
       quality: 'high',
@@ -39,9 +43,17 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
     }),
     {
       name: 'online-music-settings',
-      partialize: ({ enabled, autoSwitchSource, provider, quality, trackQualities }) => ({
+      partialize: ({
         enabled,
         autoSwitchSource,
+        preferDolbyAtmos,
+        provider,
+        quality,
+        trackQualities,
+      }) => ({
+        enabled,
+        autoSwitchSource,
+        preferDolbyAtmos,
         provider,
         quality,
         trackQualities,

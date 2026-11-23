@@ -108,6 +108,12 @@ AudioDecoder::AudioDecoder(const std::string& input, int outputRate, std::stop_t
 AudioDecoder::~AudioDecoder() = default;
 void AudioDecoder::finishPreparation() { state_->preparation = {}; }
 void AudioDecoder::interrupt(bool enabled) { state_->interrupted.store(enabled); }
+bool AudioDecoder::isDolbyJoc() const {
+    const auto& s = *state_;
+    return s.codec->codec_id == AV_CODEC_ID_EAC3 &&
+           (s.stream->codecpar->profile == AV_PROFILE_EAC3_DDP_ATMOS ||
+            s.codec->profile == AV_PROFILE_EAC3_DDP_ATMOS);
+}
 std::optional<std::uint64_t> AudioDecoder::endFrame() const {
     const auto& s = *state_;
     const auto* descriptor = avcodec_descriptor_get(s.codec->codec_id);

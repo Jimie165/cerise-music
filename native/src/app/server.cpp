@@ -4,6 +4,7 @@
 #include "library/library.hpp"
 #include <array>
 #include <condition_variable>
+#include <cstdio>
 #include <deque>
 #include <expected>
 #include <mutex>
@@ -46,11 +47,19 @@ int serve(int argc, char* argv[]) {
     const auto data = path(argv[2]);
     if (!data.is_absolute())
         throw Error("INVALID_INPUT", "Data directory must be absolute");
+    // RPC responses use their own inherited pipe (fd 3). System media transforms write
+    // diagnostics through stdout handles cached by other CRTs, so stdout is never closed or
+    // redirected: a closed handle value can be reused by the database file.
+    auto* const pipe = _fdopen(3, "w");
+    if (!pipe)
+        throw Error("PROTOCOL", "Native response pipe (fd 3) is unavailable");
+    const std::unique_ptr<FILE, decltype(&std::fclose)> protocol(pipe, &std::fclose);
     std::mutex output;
     const auto write = [&](const Json& value) {
         const std::lock_guard lock(output);
-        std::println("{}", value.dump(-1, ' ', false, Json::error_handler_t::replace));
-        std::fflush(stdout);
+        std::println(protocol.get(), "{}",
+                     value.dump(-1, ' ', false, Json::error_handler_t::replace));
+        std::fflush(protocol.get());
     };
     std::atomic_bool stopping{false};
     std::atomic<std::uint64_t> latest{0}, serial{0};

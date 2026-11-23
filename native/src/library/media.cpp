@@ -77,6 +77,7 @@ struct Probe {
     Json tags = Json::object();
     double duration = 0, size = 0, bitrate = 0;
     int sampleRate = 0, channels = 0, bitDepth = 0;
+    bool dolbyJoc = false;
     // Encoded bytes of the attached cover, empty when there is none.
     std::vector<std::uint8_t> picture;
 };
@@ -100,6 +101,8 @@ Probe probe(const std::string& input) {
     result.bitrate = static_cast<double>(std::max<std::int64_t>(format->bit_rate, 0)) / 1000;
     result.sampleRate = parameters->sample_rate;
     result.channels = parameters->ch_layout.nb_channels;
+    result.dolbyJoc = parameters->codec_id == AV_CODEC_ID_EAC3 &&
+                      parameters->profile == AV_PROFILE_EAC3_DDP_ATMOS;
     result.bitDepth = parameters->bits_per_raw_sample > 0
                           ? parameters->bits_per_raw_sample
                           : av_get_bits_per_sample(parameters->codec_id);
@@ -208,7 +211,8 @@ Json Media::streamDetails(const std::string& url) const {
     const auto media = probe(url);
     return {{"duration", media.duration},      {"size", media.size},
             {"sample_rate", media.sampleRate}, {"channels", media.channels},
-            {"bitrate", media.bitrate},        {"bit_depth", media.bitDepth}};
+            {"bitrate", media.bitrate},        {"bit_depth", media.bitDepth},
+            {"dolby_joc", media.dolbyJoc}};
 }
 fs::path Media::coverCopy(const fs::path& source) const {
     localFile(source);

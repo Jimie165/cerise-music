@@ -28,11 +28,13 @@ async function loadLocal(
       throw new Error('在线歌曲信息缺失，请重新选择歌曲');
     // A played track joins the library (hidden, like a loved one) so its listens have a song.
     await libraryService.ensureSong(song);
+    const settings = useOnlineMusicSettings.getState();
     snapshot = await invokeLocal('audio.online', {
       session,
       track: song.online,
-      autoSwitchSource: useOnlineMusicSettings.getState().autoSwitchSource,
-      quality: useOnlineMusicSettings.getState().qualityFor(path),
+      autoSwitchSource: settings.autoSwitchSource,
+      preferDolbyAtmos: settings.preferDolbyAtmos,
+      quality: settings.qualityFor(path),
       metadata: song,
       autoplay,
       history: info,

@@ -1,5 +1,6 @@
 import { usePlayerStore } from '@/store/usePlayerStore';
 import clsx from 'clsx';
+import { SiDolby } from 'react-icons/si';
 import losslessIcon from '@/assets/lossless-icon.png';
 
 function badgeLabel(quality: string): string | null {
@@ -22,7 +23,23 @@ export default function OnlineAudioQuality({
   const quality = usePlayerStore((state) =>
     state.playbackPath === path ? state.audioQuality : null,
   );
-  if (!path?.startsWith('online://') || !quality) return null;
+  if (!path || !quality) return null;
+  const dolby = /^Dolby (?:Atmos|Audio)(?= 输出$)/.exec(quality)?.[0];
+  if (!path.startsWith('online://') && !dolby) return null;
+  if (variant === 'badge' && dolby) {
+    return (
+      <span
+        aria-label={quality}
+        className={clsx(
+          'inline-flex items-center gap-[0.25em] whitespace-nowrap text-[length:var(--np-quality-font-size,0.6875rem)] leading-[1.45] font-medium text-white opacity-45',
+          className,
+        )}
+      >
+        <SiDolby aria-hidden="true" className="size-[1.1em] shrink-0" />
+        {dolby}
+      </span>
+    );
+  }
   const label = badgeLabel(quality);
   if (variant === 'badge' && !label) return null;
   return (

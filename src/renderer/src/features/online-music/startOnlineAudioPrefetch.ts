@@ -142,9 +142,8 @@ export function startOnlineAudioPrefetch() {
       player.isAudioLoaded &&
       current?.path === player.metadata?.path;
     const track = eligible ? (next?.online ?? null) : null;
-    const quality = track
-      ? useOnlineMusicSettings.getState().qualityFor(`online://${track.provider}/${track.id}`)
-      : 'high';
+    const settings = useOnlineMusicSettings.getState();
+    const quality = track ? settings.qualityFor(`online://${track.provider}/${track.id}`) : 'high';
     const token = `${player.playbackSessionId}:${revision}`;
     if (queuedToken === token) return;
     const key = `${revision}:${player.metadata?.path ?? ''}:${next?.path ?? ''}:${quality}`;
@@ -155,11 +154,12 @@ export function startOnlineAudioPrefetch() {
       if (!eligible || !next?.path) return clearCache();
       let ready: boolean;
       if (track) {
-        if (!useOnlineMusicSettings.getState().enabled) return clearCache();
+        if (!settings.enabled) return clearCache();
         ready = await onlineMusicService.prefetch(
           track,
           quality,
-          useOnlineMusicSettings.getState().autoSwitchSource,
+          settings.autoSwitchSource,
+          settings.preferDolbyAtmos,
         );
       } else {
         const localKey = `${player.playbackSessionId}:${next.path}`;
@@ -179,7 +179,8 @@ export function startOnlineAudioPrefetch() {
           token,
           song: next,
           quality,
-          autoSwitchSource: useOnlineMusicSettings.getState().autoSwitchSource,
+          autoSwitchSource: settings.autoSwitchSource,
+          preferDolbyAtmos: settings.preferDolbyAtmos,
           queue_index: getNextIndexFn(queue, player.repeatMode),
           history: playbackHistory(next, player.repeatMode === 'one' ? 'repeat' : 'auto'),
         });
@@ -214,6 +215,7 @@ export function startOnlineAudioPrefetch() {
       next?.online ? settings.qualityFor(next.path!) : '',
       next?.online ? settings.enabled : true,
       next?.online ? settings.autoSwitchSource : false,
+      next?.online ? settings.preferDolbyAtmos : false,
     ]);
   };
   const invalidate = (force = false) => {
@@ -287,7 +289,8 @@ export function startOnlineAudioPrefetch() {
       state.trackQualities !== previous.trackQualities ||
       state.enabled !== previous.enabled ||
       state.provider !== previous.provider ||
-      state.autoSwitchSource !== previous.autoSwitchSource
+      state.autoSwitchSource !== previous.autoSwitchSource ||
+      state.preferDolbyAtmos !== previous.preferDolbyAtmos
     ) {
       clear();
     }

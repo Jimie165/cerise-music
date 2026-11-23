@@ -2347,6 +2347,124 @@ await test('online audio refuses trial-only tracks and unsafe track IDs', async 
   await assert.rejects(audioModule.resolveAudio(song, 'standard', c), /完整音频/);
   await assert.rejects(audioModule.resolveAudio({ ...song, id: '../123' }, 'standard', c), /无效/);
 });
+
+await test('Dolby audio accepts full NetEase Dolby streams and rejects fallback and trial responses', async (t) => {
+  const c = { cookie: '', user_id: '', nickname: '', device_id: 'device' };
+  const song: OnlineTrack = {
+    provider: 'netease',
+    id: '123',
+    media_id: '',
+    album_id: '',
+    title: 'Song',
+    artist: 'Artist',
+    album: 'Album',
+    cover: '',
+    duration: 10,
+  };
+  let address = 'https://example.com/123.mp4';
+  let level = 'dolby';
+  let freeTrialInfo: Json = null;
+  t.mock.method(globalThis, 'fetch', () =>
+    reply({ code: 200, data: [{ code: 200, url: address, freeTrialInfo, level }] }),
+  );
+  const [spec, ...rest] = await audioModule.resolveDolbyAudio(song, c);
+  assert.equal(spec?.url, address);
+  assert.equal(spec?.quality, audioModule.dolbySourceQuality);
+  assert.deepEqual(rest, []);
+  level = 'hires';
+  assert.deepEqual(await audioModule.resolveDolbyAudio(song, c), []);
+  level = 'dolby';
+  freeTrialInfo = { start: 0, end: 5 };
+  assert.deepEqual(await audioModule.resolveDolbyAudio(song, c), []);
+  freeTrialInfo = null;
+  for (address of ['http://[malformed', 'ftp://example.com/123.mp4'])
+    assert.deepEqual(
+      await audioModule.resolveDolbyAudio(song, c),
+      [],
+      'an invalid address is no candidate, so playback falls back to the selected quality',
+    );
+});
+
+await test('Dolby audio requests QQ DD+ JOC (D003, then D001) and ignores ordinary streams returned by vkey', async (t) => {
+  const c = { cookie: '', user_id: '', nickname: '', device_id: 'device' };
+  const song: OnlineTrack = {
+    provider: 'qq',
+    id: 'song',
+    media_id: 'media',
+    album_id: '',
+    title: 'Song',
+    artist: 'Artist',
+    album: 'Album',
+    cover: '',
+    duration: 10,
+  };
+  let purls = ['M500media.mp3'];
+  let sip = ['https://stream.example.com/'];
+  const mock = t.mock.method(
+    globalThis,
+    'fetch',
+    (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(init?.body as string) as Json;
+      assert.equal(http.field(body, 'req_0', 'method'), 'UrlGetVkey');
+      assert.deepEqual(http.list(http.field(body, 'req_0', 'param', 'filename')).slice(0, 5), [
+        'D003mediamedia.mp4',
+        'D003media.mp4',
+        'D003songsong.mp4',
+        'D003song.mp4',
+        'D001mediamedia.mp4',
+      ]);
+      return reply({
+        code: 0,
+        req_0: {
+          code: 0,
+          data: {
+            sip,
+            midurlinfo: purls.map((purl) => ({ result: 0, purl })),
+          },
+        },
+      });
+    },
+  );
+  assert.deepEqual(await audioModule.resolveDolbyAudio(song, c), []);
+  purls = [
+    'http://[malformed',
+    'D003mediamedia.mp4',
+    'D003mediamedia.mp4',
+    'M500media.mp3',
+    'D001mediamedia.mp4',
+  ];
+  const candidates = await audioModule.resolveDolbyAudio(song, c);
+  assert.deepEqual(
+    candidates.map((candidate) => candidate.url),
+    [
+      'https://stream.example.com/D003mediamedia.mp4',
+      'https://stream.example.com/D001mediamedia.mp4',
+    ],
+    'every distinct JOC candidate is kept, best first, past a malformed address',
+  );
+  assert.equal(candidates[0]?.quality, audioModule.dolbySourceQuality);
+  sip = ['http://[malformed', 'https://a.example.com/', 'https://b.example.com/'];
+  purls = ['D001mediamedia.mp4', 'D003mediamedia.mp4'];
+  assert.deepEqual(
+    (await audioModule.resolveDolbyAudio(song, c)).map((candidate) => candidate.url),
+    [
+      'https://a.example.com/D003mediamedia.mp4',
+      'https://b.example.com/D003mediamedia.mp4',
+      'https://a.example.com/D001mediamedia.mp4',
+      'https://b.example.com/D001mediamedia.mp4',
+    ],
+    'each file is offered on every valid CDN host, D003 first whatever the response order',
+  );
+  sip = ['http://[malformed'];
+  purls = ['https://full.example.com/D003mediamedia.mp4?vkey=1'];
+  assert.deepEqual(
+    (await audioModule.resolveDolbyAudio(song, c)).map((candidate) => candidate.url),
+    ['https://full.example.com/D003mediamedia.mp4?vkey=1'],
+    'an absolute address needs no CDN host',
+  );
+  assert.deepEqual(await audioModule.resolveDolbyAudio({ ...song, provider: 'kugou' }, c), []);
+  assert.equal(mock.mock.callCount(), 4);
+});
 const streamModule = (await import(
   pathToFileURL(resolve('src/main/online/stream.ts')).href
 )) as typeof StreamModule;
@@ -2430,6 +2548,53 @@ await test('QQ skips a 404 high-quality URL and reports the readable bitrate', a
   });
   assert.equal(spec.url, 'https://stream.test/available.mp3');
   assert.equal(spec.quality, 'MP3 · 128 kbps');
+});
+await test('QQ audio skips malformed and unreachable addresses without dropping the rest', async (t) => {
+  const song = { ...fallbackTrack, provider: 'qq', id: 'song', media_id: 'media' } as OnlineTrack;
+  let sip = ['http://[malformed', 'https://down.test/', 'https://stream.test/'];
+  let infos = [
+    { result: 0, filename: 'M800media.mp3', purl: 'http://[malformed' },
+    { result: 0, filename: 'M500media.mp3', purl: 'available.mp3' },
+  ];
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+    if (init?.body) return reply({ code: 0, req_0: { code: 0, data: { sip, midurlinfo: infos } } });
+    const endpoint = input instanceof Request ? input.url : String(input);
+    if (endpoint.includes('down.test')) return Promise.reject(new TypeError('fetch failed'));
+    // Headers arrive, then the connection drops while the body is discarded.
+    if (endpoint.includes('dropped.test'))
+      return Promise.resolve(
+        new Response(
+          new ReadableStream({
+            cancel() {
+              throw new TypeError('terminated');
+            },
+          }),
+          { status: 206 },
+        ),
+      );
+    return Promise.resolve(new Response(new Uint8Array([1]), { status: 206 }));
+  });
+  const c = { cookie: '', user_id: '', nickname: '', device_id: 'device' };
+  assert.equal(
+    (await audioModule.resolveAudio(song, 'high', c)).url,
+    'https://stream.test/available.mp3',
+  );
+  sip = ['http://[malformed'];
+  infos = [{ result: 0, filename: 'M800media.mp3', purl: 'https://full.test/M800media.mp3' }];
+  assert.equal(
+    (await audioModule.resolveAudio(song, 'high', c)).url,
+    'https://full.test/M800media.mp3',
+    'an absolute address needs no CDN host',
+  );
+  sip = ['https://dropped.test/', 'https://stream.test/'];
+  infos = [{ result: 0, filename: 'M500media.mp3', purl: 'available.mp3' }];
+  assert.equal(
+    (await audioModule.resolveAudio(song, 'high', c)).url,
+    'https://stream.test/available.mp3',
+    'a host that drops after its headers gives way to the next one',
+  );
+  sip = ['https://down.test/'];
+  await assert.rejects(audioModule.resolveAudio(song, 'high', c), /无法连接 QQ 音频服务器/);
 });
 await test(
   'opened streams remain cancellable during pending native reads until adoption',
@@ -3058,9 +3223,16 @@ await test('artwork within the limit keeps its original bytes and failed resizin
   t.mock.method(globalThis, 'fetch', () => {
     calls++;
     if (calls === 1) return Promise.resolve(new Response(image));
+    // Both discarded bodies lose their connection while being cancelled.
+    const dropped = () =>
+      new ReadableStream({
+        cancel() {
+          throw new TypeError('terminated');
+        },
+      });
     if (calls === 2)
-      return Promise.resolve(new Response(null, { headers: { 'Content-Length': '6000000' } }));
-    return Promise.resolve(new Response(null, { status: 503 }));
+      return Promise.resolve(new Response(dropped(), { headers: { 'Content-Length': '6000000' } }));
+    return Promise.resolve(new Response(dropped(), { status: 503 }));
   });
   const original = await artworkModule.cacheCover(
     directory,
@@ -3160,6 +3332,10 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>();
   const calls: { method: string; args: Record<string, unknown> }[] = [];
   let emitCore: (name: string, payload: unknown) => void = () => {};
+  const dolbyQuality = audioModule.dolbySourceQuality;
+  // The platform may return fewer candidates once one has failed.
+  let dolbyPrefixes = ['D003', 'D001'];
+  let probes = 0;
   const bindings = {
     app: { isPackaged: true, getPath: () => directory },
     BrowserWindow: { getAllWindows: () => [], fromWebContents: () => ({}) },
@@ -3177,6 +3353,24 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
       }
       invoke(method: string, args: Record<string, unknown>) {
         calls.push({ method, args });
+        if (method === 'audio.beginLoad') return Promise.resolve(4);
+        if (method === 'audio.play' && args['quality'] === dolbyQuality) {
+          dolbyPrefixes = ['D001'];
+          return Promise.reject(new Error('Cannot decode Dolby test stream'));
+        }
+        // The first probed Dolby candidate has a corrupt container.
+        if (method === 'stream.details' && ++probes === 1)
+          return Promise.reject(new Error('Invalid data found when processing input'));
+        if (method === 'stream.details')
+          return Promise.resolve({
+            size: 3,
+            duration: 1,
+            bitrate: 320,
+            sample_rate: 48000,
+            channels: 2,
+            bit_depth: 0,
+            dolby_joc: false,
+          });
         return Promise.resolve(true);
       }
       close() {
@@ -3186,6 +3380,16 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
     localExecutable: () => 'unused',
     resolveAudio: (track: OnlineTrack) =>
       Promise.resolve({ url: `https://audio.test/${track.id}`, referer: '', quality: 'high' }),
+    resolveDolbyAudio: (track: OnlineTrack) =>
+      Promise.resolve(
+        dolbyPrefixes.map((prefix) => ({
+          url: `https://audio.test/${prefix}${track.id}.mp4`,
+          referer: '',
+          quality: dolbyQuality,
+        })),
+      ),
+    dolbyCandidateFile: audioModule.dolbyCandidateFile,
+    dolbyCandidateKey: audioModule.dolbyCandidateKey,
     cacheCover: () => Promise.resolve(null),
     loadWithFallback: (track: OnlineTrack, options: { load: (track: OnlineTrack) => unknown }) =>
       options.load(track),
@@ -3195,7 +3399,10 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   const mocked = new Map([
     ['electron', ['app', 'BrowserWindow', 'dialog', 'net', 'protocol', 'ipcMain']],
     ['@main/local-core.js', ['LocalCore', 'localExecutable']],
-    ['@main/online/audio.js', ['resolveAudio']],
+    [
+      '@main/online/audio.js',
+      ['resolveAudio', 'resolveDolbyAudio', 'dolbyCandidateFile', 'dolbyCandidateKey'],
+    ],
     ['@main/online/artwork.js', ['cacheCover']],
     ['@main/online/fallback.js', ['loadWithFallback']],
   ]);
@@ -3220,6 +3427,7 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   )) as typeof BackendModule;
   const backend = await module.setupLocalBackend({
     withSession: (_provider: string, operation: (credentials: object) => unknown) => operation({}),
+    catalogCredentials: () => Promise.resolve({}),
   } as unknown as Parameters<typeof module.setupLocalBackend>[0]);
   t.after(async () => {
     await backend.close();
@@ -3290,4 +3498,36 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   emitCore('audio:retired', {});
   assert.equal(await status(outgoing), 404, 'retirement releases the outgoing stream');
   assert.equal(await status(incoming), 200);
+
+  await prefetch(event, a, 'high', false, true);
+  assert.equal(
+    await invoke(event, 'audio.queueNext', { ...args(a, 'ordinary'), session: 3 }),
+    false,
+    'ordinary playback must not adopt a Dolby prefetch',
+  );
+  const session = await invoke(event, 'audio.beginLoad', {});
+  await invoke(event, 'audio.online', {
+    track: a,
+    quality: 'high',
+    preferDolbyAtmos: true,
+    autoplay: true,
+    session,
+  });
+  assert.deepEqual(
+    calls.filter((call) => call.method === 'audio.play').map((call) => call.args['quality']),
+    [dolbyQuality, dolbyQuality, 'high'],
+    'a Dolby decoder failure tries the remaining candidates by file, then the selected quality',
+  );
+  dolbyPrefixes = ['D003', 'D001'];
+  const details = (await invoke(event, 'audio.details', {
+    track: b,
+    quality: 'high',
+    preferDolbyAtmos: true,
+  })) as { quality: string };
+  assert.equal(
+    details.quality,
+    'high',
+    'a corrupt candidate and a non-JOC one both give way to the selected quality',
+  );
+  assert.equal(calls.filter((call) => call.method === 'stream.details').length, 3);
 });

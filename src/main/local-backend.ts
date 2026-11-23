@@ -3,7 +3,13 @@ import { SeekQueue } from '@main/online/seek.js';
 import { AudioStream, PrefetchSlot, StreamServer } from '@main/online/stream.js';
 import { cacheCover } from '@main/online/artwork.js';
 import type { OnlineTrack, OnlineQuality, OnlineAudioDetails } from '@shared/music-catalog.js';
-import { resolveAudio } from '@main/online/audio.js';
+import {
+  dolbyCandidateFile,
+  dolbyCandidateKey,
+  resolveAudio,
+  resolveDolbyAudio,
+} from '@main/online/audio.js';
+import type { OnlineStream } from '@main/online/audio.js';
 import { catalog, refreshTrack } from '@main/online/catalog.js';
 import { musicProvider } from '@main/online/accounts.js';
 import { loadWithFallback } from '@main/online/fallback.js';
@@ -126,10 +132,12 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   const streams = await StreamServer.start();
   const prefetched = new PrefetchSlot();
   const streamSources = new WeakMap<AudioStream, OnlineTrack>();
+  // The candidate file of streams opened from a platform's Dolby candidates.
+  const dolbyCandidates = new WeakMap<AudioStream, string>();
   let prefetchRevision = 0;
   let nextRequests = Promise.resolve();
-  const prefetchKey = (track: OnlineTrack, quality: OnlineQuality, fallback: boolean) =>
-    `${identity(track)}:${quality}:${fallback}`;
+  const prefetchKey = (track: OnlineTrack, args: Record<string, unknown>) =>
+    `${identity(track)}:${String(args['quality'])}:${args['autoSwitchSource'] === true}:${args['preferDolbyAtmos'] === true}`;
   // The loopback address the native player currently reads; released once playback moves on.
   let currentStream: { identity: string; url: string; source: OnlineTrack } | null = null;
   let queuedStream: { identity: string; url: string; source: OnlineTrack; token: string } | null =
@@ -139,20 +147,76 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   let loadingSession = 0;
   let fallbackSearch = new AbortController();
   const identity = (track: OnlineTrack) => `online://${track.provider}/${track.id}`;
-  const openStream = async (track: OnlineTrack, quality: OnlineQuality, signal?: AbortSignal) => {
+  const openStream = async (
+    track: OnlineTrack,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) => {
     signal?.throwIfAborted();
-    signal?.throwIfAborted();
+    const quality = args['quality'] as OnlineQuality;
     const resolve = (requestSignal?: AbortSignal) =>
       accounts.withSession(track.provider, (credentials) =>
         resolveAudio(track, quality, credentials, requestSignal),
       );
-    let stream: AudioStream | undefined;
+    const open = async (
+      spec: OnlineStream,
+      refresh: (signal: AbortSignal) => Promise<OnlineStream>,
+    ) => {
+      const stream = new AudioStream(spec, refresh, signal, audioCache);
+      try {
+        await stream.open();
+        streamSources.set(stream, track);
+        return stream;
+      } catch (error) {
+        stream.close();
+        throw error;
+      }
+    };
     try {
-      stream = new AudioStream(await resolve(signal), resolve, signal, audioCache);
-      streamSources.set(stream, track);
-      return await stream.open();
+      if (args['preferDolbyAtmos'] === true && track.provider !== 'kugou') {
+        const resolveDolby = async (requestSignal?: AbortSignal) =>
+          resolveDolbyAudio(
+            track,
+            await accounts.catalogCredentials(track.provider),
+            requestSignal,
+          );
+        const failed = (error: unknown) => {
+          signal?.throwIfAborted();
+          console.debug('杜比音源读取失败', {
+            track: identity(track),
+            error: error instanceof Error ? error.name : 'Error',
+          });
+        };
+        // Candidates that already failed to decode (or are not JOC) for this load.
+        const tried = (args['dolbyTried'] as string[] | undefined) ?? [];
+        const candidates = await resolveDolby(signal).catch((error: unknown) => {
+          failed(error);
+          return [];
+        });
+        for (const spec of candidates) {
+          const file = dolbyCandidateFile(spec);
+          if (tried.includes(file)) continue;
+          const key = dolbyCandidateKey(spec);
+          try {
+            const stream = await open(spec, async (requestSignal) => {
+              // The same host is preferred; the CDN list can change between refreshes, and the
+              // stream itself rejects a different file size.
+              const fresh = await resolveDolby(requestSignal);
+              const refreshed =
+                fresh.find((candidate) => dolbyCandidateKey(candidate) === key) ??
+                fresh.find((candidate) => dolbyCandidateFile(candidate) === file);
+              if (!refreshed) throw new Error('平台未提供原杜比音源');
+              return refreshed;
+            });
+            dolbyCandidates.set(stream, file);
+            return stream;
+          } catch (error) {
+            failed(error);
+          }
+        }
+      }
+      return await open(await resolve(signal), resolve);
     } catch (error) {
-      stream?.close();
       signal?.throwIfAborted();
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`AUDIO_UNAVAILABLE: ${message}`, { cause: error });
@@ -213,7 +277,13 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   };
   ipcMain.handle(
     'online:prefetch',
-    async (event, track: OnlineTrack | null, quality: unknown, autoSwitchSource: unknown) => {
+    async (
+      event,
+      track: OnlineTrack | null,
+      quality: unknown,
+      autoSwitchSource: unknown,
+      preferDolbyAtmos: unknown,
+    ) => {
       sender(event);
       const revision = ++prefetchRevision;
       if (!track) {
@@ -221,37 +291,34 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
         await core.invoke('audio.prepare', { path: '' });
         return true;
       }
-      const q = quality as OnlineQuality;
-      const stream = await prefetched.prepare(
-        prefetchKey(track, q, autoSwitchSource === true),
-        async (signal) => {
-          const stream = await loadWithFallback(track, {
-            enabled: autoSwitchSource === true,
-            check: () => signal.throwIfAborted(),
-            providers: async () =>
-              (await accounts.accounts(false))
-                .filter((account) => account.connected && !account.expired)
-                .map((account) => account.provider),
-            search: async (provider, keyword) => {
-              const result = await catalog(
-                'search',
-                provider,
-                keyword.slice(0, 500),
-                1,
-                await accounts.catalogCredentials(provider),
-                signal,
-              );
-              return (result as { items: OnlineTrack[] }).items;
-            },
-            load: (source) => openStream(source, q, signal),
-          });
-          if (signal.aborted) {
-            stream.close();
-            signal.throwIfAborted();
-          }
-          return stream;
-        },
-      );
+      const args = { quality, autoSwitchSource, preferDolbyAtmos };
+      const stream = await prefetched.prepare(prefetchKey(track, args), async (signal) => {
+        const stream = await loadWithFallback(track, {
+          enabled: autoSwitchSource === true,
+          check: () => signal.throwIfAborted(),
+          providers: async () =>
+            (await accounts.accounts(false))
+              .filter((account) => account.connected && !account.expired)
+              .map((account) => account.provider),
+          search: async (provider, keyword) => {
+            const result = await catalog(
+              'search',
+              provider,
+              keyword.slice(0, 500),
+              1,
+              await accounts.catalogCredentials(provider),
+              signal,
+            );
+            return (result as { items: OnlineTrack[] }).items;
+          },
+          load: (source) => openStream(source, args, signal),
+        });
+        if (signal.aborted) {
+          stream.close();
+          signal.throwIfAborted();
+        }
+        return stream;
+      });
       if (revision !== prefetchRevision) return false;
       try {
         return await core.invoke('audio.prepare', { path: streams.register(stream) });
@@ -337,10 +404,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
           if (song?.online) {
             if (!queuedStream) {
               const track = song.online;
-              const quality = args['quality'] as OnlineQuality;
-              const task = prefetched.take(
-                prefetchKey(track, quality, args['autoSwitchSource'] === true),
-              );
+              const task = prefetched.take(prefetchKey(track, args));
               if (!task) return false;
               const stream = await task;
               stream.adopt();
@@ -415,21 +479,39 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     if (method === 'audio.details') {
       const track = args['track'] as OnlineTrack;
       const current = currentStream?.identity === identity(track) ? currentStream : null;
-      const url =
-        current?.url ?? streams.register(await openStream(track, args['quality'] as OnlineQuality));
-      try {
-        const info = (await core.invoke('stream.details', { url })) as OnlineAudioDetails;
-        return {
-          ...info,
-          source_provider: current?.source.provider ?? track.provider,
-          source_path: identity(current?.source ?? track),
-          size: info.size || streams.stream(url)!.size,
-          duration: info.duration || track.duration,
-          quality: streams.stream(url)!.quality,
-          bit_depth: info.bit_depth || null,
-        };
-      } finally {
-        if (!current) streams.release(url);
+      // Playback has already verified the current stream; others are probed here.
+      for (const dolbyTried: string[] = []; ;) {
+        const stream = current ? null : await openStream(track, { ...args, dolbyTried });
+        const url = current?.url ?? streams.register(stream!);
+        const dolbyFile = stream && dolbyCandidates.get(stream);
+        try {
+          const probed = core.invoke('stream.details', { url }) as Promise<
+            OnlineAudioDetails & { dolby_joc: boolean }
+          >;
+          // As in playback, a Dolby candidate that cannot be probed or is not JOC gives way to
+          // the next one.
+          const details = dolbyFile ? await probed.catch(() => null) : await probed;
+          if (!details) {
+            dolbyTried.push(dolbyFile!);
+            continue;
+          }
+          const { dolby_joc: joc, ...info } = details;
+          if (dolbyFile && !joc) {
+            dolbyTried.push(dolbyFile);
+            continue;
+          }
+          return {
+            ...info,
+            source_provider: current?.source.provider ?? track.provider,
+            source_path: identity(current?.source ?? track),
+            size: info.size || streams.stream(url)!.size,
+            duration: info.duration || track.duration,
+            quality: streams.stream(url)!.quality,
+            bit_depth: info.bit_depth || null,
+          };
+        } finally {
+          if (!current) streams.release(url);
+        }
       }
     }
     if (method === 'audio.online') {
@@ -473,7 +555,6 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     source = track,
     signal?: AbortSignal,
   ) => {
-    const quality = args['quality'] as OnlineQuality;
     const session = args['session'];
     const key = identity(track);
     if (session !== loadingSession || !session || signal?.aborted) throw new Error(superseded);
@@ -488,15 +569,15 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     const cached =
       args['preserveState'] === true || source !== track
         ? null
-        : prefetched.take(prefetchKey(track, quality, args['autoSwitchSource'] === true), signal);
+        : prefetched.take(prefetchKey(track, args), signal);
     let usingPrefetchedStream = cached !== null;
     let stream: AudioStream;
     try {
       stream = await (cached?.catch((error: unknown) => {
         usingPrefetchedStream = false;
         if (session !== loadingSession || signal?.aborted) throw error;
-        return openStream(source, quality, signal);
-      }) ?? openStream(source, quality, signal));
+        return openStream(source, args, signal);
+      }) ?? openStream(source, args, signal));
     } catch (error) {
       if (session !== loadingSession || signal?.aborted)
         throw new Error(superseded, { cause: error });
@@ -546,18 +627,26 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     };
     let url = streams.register(stream);
     let snapshot: unknown;
-    try {
-      snapshot = await play(url);
-    } catch (error) {
-      streams.release(url);
-      // A prefetched address may have expired; resolve once more before reporting failure.
-      if (!usingPrefetchedStream || session !== loadingSession || signal?.aborted) throw error;
-      url = streams.register(await openStream(source, quality, signal));
+    const dolbyTried: string[] = [];
+    for (let retried = false; ;) {
       try {
         snapshot = await play(url);
-      } catch (retryError) {
+        break;
+      } catch (error) {
         streams.release(url);
-        throw retryError;
+        const dolbyFile = dolbyCandidates.get(stream);
+        // A Dolby candidate that cannot decode (or is not JOC) moves on to the next candidate,
+        // then to the selected quality; an expired prefetch is retried once.
+        if (
+          (dolbyFile === undefined && (retried || !usingPrefetchedStream)) ||
+          session !== loadingSession ||
+          signal?.aborted
+        )
+          throw error;
+        retried = true;
+        if (dolbyFile !== undefined) dolbyTried.push(dolbyFile);
+        stream = await openStream(source, { ...args, dolbyTried }, signal);
+        url = streams.register(stream);
       }
     }
     releaseCurrent();

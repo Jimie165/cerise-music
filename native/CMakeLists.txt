@@ -87,7 +87,7 @@ cerise_configure_target(cerise_decoding)
 
 add_executable(cerise-core
   src/app/main.cpp src/app/server.cpp
-  src/audio/player.cpp src/audio/pulse_analysis.cpp src/audio/tempo_processor.cpp
+  src/audio/player.cpp src/audio/pulse_analysis.cpp src/audio/tempo_processor.cpp src/audio/spatial_playback.cpp
   src/library/library.cpp src/library/media.cpp src/library/artwork.cpp src/library/synced_lyrics.cpp
   src/platform/system_media.cpp)
 target_link_libraries(cerise-core PRIVATE cerise_decoding cerise_sqlite cerise_audio_device "${FFMPEG_DIR}/lib/avfilter.lib")

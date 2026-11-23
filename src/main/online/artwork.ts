@@ -55,8 +55,9 @@ async function downloadCover(
   } catch {
     return { error: '无法连接封面服务器', retryable: true };
   }
+  // The outcome is decided; a connection dropped while discarding the body changes nothing.
   if (!response.ok) {
-    await response.body?.cancel();
+    await response.body?.cancel().catch(() => {});
     return {
       error: `无法读取封面（HTTP ${response.status}）`,
       retryable: response.status >= 500 || response.status === 408 || response.status === 429,
@@ -64,7 +65,7 @@ async function downloadCover(
   }
   const length = Number(response.headers.get('Content-Length'));
   if (length > MAX_SIZE) {
-    await response.body?.cancel();
+    await response.body?.cancel().catch(() => {});
     return length;
   }
   const chunks: Uint8Array[] = [];

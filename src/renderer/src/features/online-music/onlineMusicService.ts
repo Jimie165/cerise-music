@@ -1,6 +1,7 @@
 import { activityRecorder } from '@/services/activityService';
 import type { CatalogResults } from '@shared/music-catalog';
 import { invokeLocal } from '@/services/localService';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import type {
   MusicProvider,
   OnlineAccount,
@@ -65,10 +66,16 @@ export const onlineMusicService = {
     track: OnlineTrack | null,
     quality: OnlineQuality,
     autoSwitchSource = false,
-  ): Promise<boolean> => window.cerise.online.prefetch(track, quality, autoSwitchSource),
+    preferDolbyAtmos = false,
+  ): Promise<boolean> =>
+    window.cerise.online.prefetch(track, quality, autoSwitchSource, preferDolbyAtmos),
 
-  audioDetails: (track: OnlineTrack, quality: OnlineQuality): Promise<OnlineAudioDetails> =>
-    invokeLocal('audio.details', { track, quality }),
+  audioDetails: (
+    track: OnlineTrack,
+    quality: OnlineQuality,
+    preferDolbyAtmos: boolean,
+  ): Promise<OnlineAudioDetails> =>
+    invokeLocal('audio.details', { track, quality, preferDolbyAtmos }),
   switchQuality: (
     track: OnlineTrack,
     quality: OnlineQuality,
@@ -77,6 +84,7 @@ export const onlineMusicService = {
     invokeLocal('audio.online', {
       track,
       quality,
+      preferDolbyAtmos: useOnlineMusicSettings.getState().preferDolbyAtmos,
       session,
       preserveState: true,
       metadata: onlineTrackMetadata(track),

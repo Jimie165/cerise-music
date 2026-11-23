@@ -18,6 +18,7 @@ const PREFETCH_MAX_AGE = 5 * 60 * 1000;
  */
 export class AudioStream {
   readonly quality: string;
+  readonly mediaType: string;
   private spec: OnlineStream;
   private length: number | undefined;
   private position = 0;
@@ -49,6 +50,7 @@ export class AudioStream {
     this.spec = spec;
     this.refresh = refresh;
     this.quality = spec.quality ?? '';
+    this.mediaType = spec.mediaType ?? 'application/octet-stream';
     if (signal) {
       const cancel = () => this.close();
       signal.addEventListener('abort', cancel, { once: true });
@@ -232,7 +234,9 @@ export class AudioStream {
         signal,
       });
       if (attempt === 0 && REFRESH_STATUS.includes(response.status)) {
-        await response.body?.cancel();
+        // The expired response is discarded either way; a dropped connection must not skip
+        // the renewal.
+        await response.body?.cancel().catch(() => {});
         await this.renew();
         continue;
       }
@@ -361,7 +365,7 @@ export class StreamServer {
       return;
     }
     response.writeHead(range ? 206 : 200, {
-      'Content-Type': 'application/octet-stream',
+      'Content-Type': stream.mediaType,
       'Accept-Ranges': 'bytes',
       'Content-Length': String(end - start + 1),
       ...(range ? { 'Content-Range': `bytes ${start}-${end}/${length}` } : {}),

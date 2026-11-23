@@ -12,6 +12,8 @@
 namespace cerise {
 namespace {
 constexpr ma_uint32 channels = AudioDecoder::channels;
+// The label of a platform Dolby candidate; only DD+ JOC may keep it.
+constexpr std::string_view dolbyAudioQuality = "Dolby Audio 输出";
 std::int64_t steadyMilliseconds() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
@@ -388,6 +390,8 @@ Json Player::outputs() {
     maChecked(ma_context_get_devices(&context_, &infos, &count, nullptr, nullptr));
     devices_ = Json::array();
     deviceIds_.clear();
+    if (spatial_ && !preference_)
+        activeDevice_.reset();
     for (ma_uint32 i = 0; i < count; ++i) {
         deviceIds_.push_back(infos[i].id);
         const std::string name = infos[i].name;
@@ -576,6 +580,14 @@ void Player::dropIncomingClock() {
     next_->args.erase("mix_entry");
 }
 void Player::stopDecoder(std::string_view tailReason, bool clearNext) {
+    if (spatial_) {
+        spatial_->update();
+        current_->listened_.fetch_add(static_cast<std::uint64_t>(spatial_->listenedMs()) * rate_ /
+                                      1000);
+        current_->active_.load()->outputPosition.store(spatial_->position());
+        spatial_.reset();
+        spatialBuffering_ = false;
+    }
     fadeOut();
     playing_.store(false);
     endTransition(tailReason);
@@ -595,7 +607,7 @@ void Player::stopDecoder(std::string_view tailReason, bool clearNext) {
         ma_pcm_rb_reset(&monoRing_);
     pulse_.reset();
 }
-void Player::startDecoder(double position) {
+void Player::startDecoder(double position, bool allowSpatial) {
     // Callers have stopped decoding before replacing any stale output and PCM state.
     if (deviceReady_ && deviceStale_)
         discardDevice();
@@ -618,6 +630,29 @@ void Player::startDecoder(double position) {
         current_->preparedPcm_ = std::move(prepared->pcm);
     } else
         current_->decoder_ = std::make_unique<AudioDecoder>(inputPath_, static_cast<int>(rate_));
+    const bool joc = current_->decoder_->isDolbyJoc();
+    if (!joc && quality_ == dolbyAudioQuality) {
+        current_->decoder_.reset();
+        current_->preparedPcm_.clear();
+        throw Error("DECODE", "Dolby source is not DD+ JOC");
+    }
+    if (joc) {
+        if (quality_.empty())
+            quality_ = dolbyAudioQuality;
+        if (allowSpatial && !nullOutput_ && context_.backend == ma_backend_wasapi) {
+            const auto endpoint = preference_ && device_.playback.pID
+                                      ? std::wstring(device_.playback.pID->wasapi)
+                                      : std::wstring{};
+            spatial_ = SpatialPlayback::open(inputPath_, endpoint, position, volume_.load());
+            if (spatial_) {
+                cancelNext(false);
+                current_->decoder_.reset();
+                current_->preparedPcm_.clear();
+                discardDevice();
+                return;
+            }
+        }
+    }
     seekDecoder(position, *current_);
 }
 void Player::stopReader(Deck& deck) {
@@ -930,18 +965,66 @@ Json Player::snapshot() {
         {"playback_rate", current_->clock.load() ? current_->clock.load()->rate(position()) : 1},
         {"mixing", fading_.load() != nullptr},
         {"duration", duration_ > 0 ? Json(duration_) : Json{}},
-        {"quality", quality_.empty() ? Json{} : Json(quality_)},
+        {"quality", spatial_ && spatial_->atmosActive() ? Json("Dolby Atmos 输出")
+                    : quality_.empty()                  ? Json{}
+                                                        : Json(quality_)},
         {"volume", volume_.load()},
-        {"buffering", playing_.load() && !current_->eof_.load() &&
-                          current_->active_.load()->ring.available() == 0},
+        {"buffering",
+         playing_.load() && (spatial_ ? spatialBuffering_
+                                      : !current_->eof_.load() &&
+                                            current_->active_.load()->ring.available() == 0)},
         {"output_unavailable", unavailable_.load()}};
 }
-double Player::position() const { return current_->active_.load()->outputPosition.load(); }
+double Player::position() const {
+    return spatial_ ? spatial_->position() : current_->active_.load()->outputPosition.load();
+}
 std::int64_t Player::listenedMs() const {
-    return static_cast<std::int64_t>(current_->listened_.load() * 1000 / rate_);
+    return static_cast<std::int64_t>(current_->listened_.load() * 1000 / rate_) +
+           (spatial_ ? spatial_->listenedMs() : 0);
+}
+void Player::updateSystemMedia() {
+    if (!systemMedia_)
+        return;
+    try {
+        systemMedia_->update(snapshot());
+    } catch (const std::exception& error) {
+        emit_("smtc:error", {{"message", error.what()}});
+        systemMedia_.reset();
+    }
 }
 std::optional<Player::Outcome> Player::tick() {
     std::optional<Outcome> outcome;
+    if (spatial_) {
+        const bool wasAtmos = spatial_->atmosActive(), wasBuffering = spatialBuffering_;
+        const auto status = spatial_->update();
+        spatialBuffering_ = status == SpatialPlayback::Status::buffering;
+        if (status == SpatialPlayback::Status::failed) {
+            const auto at = position();
+            const bool resume = playing_.load();
+            stopDecoder();
+            try {
+                startDecoder(at, false);
+                playing_.store(resume);
+                muted_.store(!resume);
+            } catch (const std::exception& error) {
+                stopDecoder();
+                state_ = "paused";
+                emit_("audio:playback-error",
+                      {{"session_id", session_}, {"message", error.what()}});
+                outcome = Outcome{"error", error.what()};
+            }
+            emit_("audio:state-changed", snapshot());
+        } else if (status == SpatialPlayback::Status::ended && playing_.exchange(false)) {
+            state_ = "ended";
+            emit_("audio:state-changed", snapshot());
+            emit_("audio:ended", session_);
+            outcome = Outcome{"completed", {}};
+        } else if (wasAtmos != spatial_->atmosActive() || wasBuffering != spatialBuffering_) {
+            emit_("audio:state-changed", snapshot());
+        }
+        updateSystemMedia();
+        return outcome;
+    }
     if (current_->mixMissed.exchange(false) ||
         (retiring_ && retiring_->mixMissed.exchange(false))) {
         endTransition("interrupted");
@@ -1022,14 +1105,7 @@ std::optional<Player::Outcome> Player::tick() {
             }
         }
     }
-    if (systemMedia_) {
-        try {
-            systemMedia_->update(snapshot());
-        } catch (const std::exception& error) {
-            emit_("smtc:error", {{"message", error.what()}});
-            systemMedia_.reset();
-        }
-    }
+    updateSystemMedia();
     if (current_->failed_.load(std::memory_order_acquire)) {
         playing_.store(false);
         state_ = "paused";
@@ -1231,8 +1307,11 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         const auto input = args.at("path").get<std::string>();
         if (input.empty())
             return true;
-        auto ready = prepared_.take(input);
-        if (!ready)
+        if (spatial_)
+            return false;
+        auto ready = prepared_.take(input, false);
+        // A labelled Dolby candidate that is not JOC loads normally, where it is rejected.
+        if (!ready || args.value("quality", "") == dolbyAudioQuality)
             return false;
         auto deck = std::make_unique<Deck>();
         for (auto& buffer : deck->buffers_) {
@@ -1254,13 +1333,15 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             prepared_.cancel();
             return false;
         }
+        if (spatial_)
+            return false;
         if (!deviceReady_)
             createDevice();
         if (loopbackStream(input))
-            return prepared_.prepare(input, static_cast<int>(rate_));
+            return prepared_.prepare(input, static_cast<int>(rate_), false);
         const auto file = fs::weakly_canonical(path(input));
         localFile(file);
-        return prepared_.prepare(utf8(file), static_cast<int>(rate_));
+        return prepared_.prepare(utf8(file), static_cast<int>(rate_), false);
     }
     if (method == "audio.snapshot")
         return snapshot();
@@ -1307,6 +1388,8 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         if (!path_.empty()) {
             try {
                 startDecoder(current.at("position"));
+                if (spatial_ && resume)
+                    spatial_->play();
             } catch (...) {
                 stopDecoder();
                 state_ = "paused";
@@ -1317,6 +1400,8 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         }
         emit_("audio:output-reset", Json{});
         emit_("audio:output-changed", activeDevice_ ? Json(*activeDevice_) : Json{});
+        if (!path_.empty())
+            emit_("audio:state-changed", snapshot());
         return nullptr;
     }
     if (method == "audio.setReactive") {
@@ -1334,6 +1419,8 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         const auto volume = args.at("volume").get<float>();
         if (!std::isfinite(volume) || volume < 0 || volume > 1)
             throw Error("INVALID_INPUT", "Volume must be between zero and one");
+        if (spatial_)
+            spatial_->volume(volume);
         volume_.store(volume);
         emit_("audio:state-changed", snapshot());
         return nullptr;
@@ -1389,7 +1476,10 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         }
         try {
             startDecoder(args.value("position", 0.0));
-            if (current_->active_.load()->ring.available() == 0)
+            if (spatial_) {
+                if (method == "audio.play")
+                    spatial_->play();
+            } else if (current_->active_.load()->ring.available() == 0)
                 throw Error("DECODE", "Audio decoder produced no samples");
         } catch (...) {
             stopDecoder();
@@ -1424,14 +1514,37 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             throw Error("INVALID_INPUT", "Seek position must be nonnegative");
     }
     try {
+        if (spatial_) {
+            if (method == "audio.pause") {
+                spatial_->pause();
+                playing_.store(false);
+                state_ = "paused";
+            } else if (method == "audio.resume") {
+                if (state_ == "ended")
+                    spatial_->seek(0);
+                spatial_->play();
+                playing_.store(true);
+                state_ = "playing";
+            } else if (method == "audio.seek") {
+                spatial_->seek(duration_ > 0 ? std::min(seekPosition, duration_) : seekPosition);
+                emit_("audio:state-changed", snapshot());
+                return position();
+            } else {
+                throw Error("UNSUPPORTED", "Unknown local audio operation");
+            }
+            emit_("audio:state-changed", snapshot());
+            return snapshot();
+        }
         if (method == "audio.pause") {
             fadeOut();
             playing_.store(false);
             state_ = "paused";
         } else if (method == "audio.resume") {
-            if (!current_->decoder_)
+            if (!current_->decoder_) {
                 startDecoder(position());
-            else if (state_ == "ended") {
+                if (spatial_)
+                    spatial_->play();
+            } else if (state_ == "ended") {
                 fadeOut();
                 seekDecoder(0, *current_);
             }
