@@ -12,6 +12,8 @@ export interface SongMetadata {
   cover_path?: string | null;
   embedded_cover_path?: string | null;
   artwork_path?: string | null;
+  video_artwork_path?: string | null;
+  portrait_video_artwork_path?: string | null;
   path?: string;
   size?: number;
   sample_rate?: number;

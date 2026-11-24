@@ -366,7 +366,8 @@ Json Library::upsert(Json item, std::optional<std::int64_t> folder) {
     if (!rows.empty()) {
         const auto& old = rows[0];
         for (const auto& key : {"is_favorite", "lyrics_text", "lyrics_source_path",
-                                "lyrics_offset_ms", "artwork_path", "metadata_overridden"})
+                                "lyrics_offset_ms", "artwork_path", "video_artwork_path",
+                                "portrait_video_artwork_path", "metadata_overridden"})
             if (old.contains(key))
                 item[key] = old[key];
         if (old.value("metadata_overridden", false))
@@ -375,8 +376,7 @@ Json Library::upsert(Json item, std::optional<std::int64_t> folder) {
                 if (old.contains(key))
                     item[key] = old[key];
         item["id"] = old["id"];
-        if (item.contains("artwork_path") && item["artwork_path"].is_string() &&
-            !Media::videoArtwork(path(item["artwork_path"])))
+        if (item.contains("artwork_path") && item["artwork_path"].is_string())
             item["cover_path"] = item["artwork_path"];
         save(item);
         if (old["status"] != "excluded")
@@ -1175,30 +1175,52 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
             std::ranges::reverse(list);
         return list;
     }
+    // 静态封面（artwork_path）、方形动态封面（video_artwork_path）与竖版动态封面
+    // （portrait_video_artwork_path）分别设置、互不覆盖。请求字段为 <类型>_source_path 与
+    // remove_<类型>。新文件先复制一次，返回的函数再把改动应用到每首歌。
+    static constexpr std::array artworkKinds{"artwork", "video_artwork", "portrait_video_artwork"};
+    const auto artworkChange = [&](const Json& request) {
+        struct Change {
+            std::string field;
+            Json source;
+            bool remove;
+        };
+        std::vector<Change> changes;
+        for (const std::string kind : artworkKinds) {
+            const auto source = request.value(kind + "_source_path", Json{});
+            changes.push_back(
+                {kind + "_path",
+                 source.is_string()
+                     ? Json(utf8(kind == "artwork" ? media_.coverCopy(path(source))
+                                                   : media_.videoCoverCopy(path(source))))
+                     : Json{},
+                 request.value("remove_" + kind, false)});
+        }
+        return [changes = std::move(changes)](Json& item) {
+            for (const auto& change : changes) {
+                if (!change.remove && change.source.is_null())
+                    continue;
+                item[change.field] = change.source;
+                if (change.field == "artwork_path")
+                    item["cover_path"] = change.source.is_null()
+                                             ? item.value("embedded_cover_path", Json{})
+                                             : change.source;
+            }
+        };
+    };
     if (method == "library.updateSongDetails") {
         const auto request = a.at("request");
-        const auto artwork =
-            request.value("artwork_source_path", Json{}).is_string()
-                ? Json(utf8(media_.coverCopy(path(request["artwork_source_path"]), true)))
-                : Json{};
+        const auto applyArtwork = artworkChange(request);
         return transaction([&] {
             auto item = song(request.at("id"));
             for (const auto& key : {"title", "artist", "album"})
                 if (!request.at(key).is_string() || request.at(key).get<std::string>().empty())
                     throw Error("INVALID_INPUT", "Title, artist and album cannot be empty");
             for (const auto& [key, value] : request.items())
-                if (key != "id" && key != "artwork_source_path" && key != "remove_artwork")
+                if (key != "id" && !key.ends_with("artwork_source_path") &&
+                    !key.starts_with("remove_"))
                     item[key] = value;
-            if (request.value("remove_artwork", false)) {
-                item["artwork_path"] = nullptr;
-                item["cover_path"] = item.value("embedded_cover_path", Json{});
-            }
-            if (!artwork.is_null()) {
-                item["artwork_path"] = artwork;
-                item["cover_path"] = Media::videoArtwork(path(artwork))
-                                         ? item.value("embedded_cover_path", Json{})
-                                         : artwork;
-            }
+            applyArtwork(item);
             save(item);
             return item;
         });
@@ -1206,9 +1228,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
     if (method == "library.updateAlbumDetails")
         return transaction([&] {
             const auto request = a.at("request");
-            auto artwork = Json{};
-            if (request.value("artwork_source_path", Json{}).is_string())
-                artwork = utf8(media_.coverCopy(path(request["artwork_source_path"]), true));
+            const auto applyArtwork = artworkChange(request);
             for (const auto& update : request.at("updates")) {
                 auto item = song(update.at("id"));
                 for (const auto& [key, value] : update.items())
@@ -1223,16 +1243,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
             auto result = Json::array();
             for (const auto& songId : request.at("ids")) {
                 auto item = song(songId);
-                if (request.value("remove_artwork", false)) {
-                    item["artwork_path"] = nullptr;
-                    item["cover_path"] = item.value("embedded_cover_path", Json{});
-                }
-                if (!artwork.is_null()) {
-                    item["artwork_path"] = artwork;
-                    item["cover_path"] = Media::videoArtwork(path(artwork))
-                                             ? item.value("embedded_cover_path", Json{})
-                                             : artwork;
-                }
+                applyArtwork(item);
                 save(item);
                 result.push_back(item);
             }

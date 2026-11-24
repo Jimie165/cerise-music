@@ -21,6 +21,10 @@ export interface UpdateSongDetailsRequest {
   lyrics_offset_ms: number;
   artwork_source_path?: string | null;
   remove_artwork?: boolean;
+  video_artwork_source_path?: string | null;
+  remove_video_artwork?: boolean;
+  portrait_video_artwork_source_path?: string | null;
+  remove_portrait_video_artwork?: boolean;
   metadata_overridden: boolean;
 }
 
@@ -47,6 +51,10 @@ export interface UpdateAlbumDetailsRequest {
   updates: UpdateAlbumSongDetails[];
   artwork_source_path?: string | null;
   remove_artwork?: boolean;
+  video_artwork_source_path?: string | null;
+  remove_video_artwork?: boolean;
+  portrait_video_artwork_source_path?: string | null;
+  remove_portrait_video_artwork?: boolean;
 }
 
 export interface AddLibraryFolderResult {

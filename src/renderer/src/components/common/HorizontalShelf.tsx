@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import ShelfArrow from '@/components/common/ShelfArrow';
 import '@/components/common/HorizontalShelf.css';
 import '@/components/common/ShelfItems.css';
 
@@ -119,28 +120,20 @@ export default function HorizontalShelf({
       >
         {children}
       </div>
-      <button
-        type="button"
+      <ShelfArrow
+        direction="previous"
         aria-label={`${label}：向左浏览`}
         disabled={!edges.previous}
         onClick={() => move(-1)}
         className="horizontal-shelf-arrow horizontal-shelf-previous"
-      >
-        <svg aria-hidden="true" viewBox="0 0 24 48">
-          <path d="M15 5 7 24 15 43" />
-        </svg>
-      </button>
-      <button
-        type="button"
+      />
+      <ShelfArrow
+        direction="next"
         aria-label={`${label}：向右浏览`}
         disabled={!edges.next}
         onClick={() => move(1)}
         className="horizontal-shelf-arrow horizontal-shelf-next"
-      >
-        <svg aria-hidden="true" viewBox="0 0 24 48">
-          <path d="m9 5 8 19-8 19" />
-        </svg>
-      </button>
+      />
     </section>
   );
 }

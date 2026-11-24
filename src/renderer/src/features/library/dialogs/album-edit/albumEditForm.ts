@@ -1,4 +1,9 @@
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
+import {
+  artworkRequest,
+  NO_ARTWORK_CHANGES,
+  type ArtworkFieldValues,
+} from '@/features/library/dialogs/metadata-edit/artworkChanges';
 import type {
   AlbumFieldUpdate,
   UpdateAlbumDetailsRequest,
@@ -26,10 +31,8 @@ export interface AlbumEditFieldState {
 
 export type AlbumEditFields = Record<AlbumEditFieldKey, AlbumEditFieldState>;
 
-export interface AlbumEditFormValues {
+export interface AlbumEditFormValues extends ArtworkFieldValues {
   fields: AlbumEditFields;
-  artworkSourcePath: string | null;
-  removeArtwork: boolean;
 }
 
 export type AlbumEditFormErrors = Partial<Record<AlbumEditFieldKey, string>>;
@@ -98,8 +101,7 @@ export function makeInitialAlbumEditForm(album: AlbumData): AlbumEditFormValues 
       discNumber: makeField(songs.map((song) => numberValue(song.disc_number))),
       discTotal: makeField(songs.map((song) => numberValue(song.disc_total))),
     },
-    artworkSourcePath: null,
-    removeArtwork: false,
+    ...NO_ARTWORK_CHANGES,
   };
 }
 
@@ -138,16 +140,12 @@ export function canRestoreAlbumField(
   );
 }
 
-export function getAlbumEditCoverPath(
-  album: AlbumData,
-  artworkSourcePath: string | null,
-  removeArtwork: boolean,
-) {
-  if (artworkSourcePath) return artworkSourcePath;
-  if (removeArtwork) {
+export function getAlbumEditCoverPath(album: AlbumData, values: ArtworkFieldValues) {
+  if (values.artworkSources.static) return values.artworkSources.static;
+  if (values.artworkRemovals.static) {
     return album.songs.find((song) => song.embedded_cover_path)?.embedded_cover_path ?? null;
   }
-  return album.songs[0]?.artwork_path ?? album.cover_path ?? album.cover ?? null;
+  return album.cover_path ?? album.cover ?? null;
 }
 
 function validateOptionalNumber(
@@ -271,8 +269,7 @@ export function buildUpdateAlbumDetailsRequest(
         const update = makeSongUpdate(song, fields, original);
         return update ? [update] : [];
       }),
-      artwork_source_path: values.artworkSourcePath,
-      remove_artwork: values.removeArtwork,
+      ...artworkRequest(values),
     },
     errors,
   };

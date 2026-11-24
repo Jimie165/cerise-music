@@ -1,13 +1,19 @@
 import ArtworkEditor from '@/features/library/dialogs/metadata-edit/ArtworkEditor';
+import {
+  editedArtwork,
+  removeArtwork,
+  selectArtwork,
+  type ArtworkFieldValues,
+} from '@/features/library/dialogs/metadata-edit/artworkChanges';
+import { getSongEditCoverPath } from '@/features/library/dialogs/song-edit/songEditForm';
 import type { SongMetadata } from '@/types';
 
 interface SongArtworkFieldsProps {
   song: SongMetadata;
   readOnly?: boolean;
   actionsContainer?: HTMLElement | null;
-  artworkSourcePath: string | null;
-  removeArtwork: boolean;
-  onChange: (patch: { artworkSourcePath: string | null; removeArtwork: boolean }) => void;
+  values: ArtworkFieldValues;
+  onChange: (values: ArtworkFieldValues) => void;
   onError: (message: string) => void;
 }
 
@@ -15,32 +21,34 @@ export default function SongArtworkFields({
   song,
   readOnly = false,
   actionsContainer,
-  artworkSourcePath,
-  removeArtwork,
+  values,
   onChange,
   onError,
 }: SongArtworkFieldsProps) {
-  const displayedCoverPath =
-    artworkSourcePath ??
-    (removeArtwork ? song.embedded_cover_path : (song.artwork_path ?? song.cover_path)) ??
-    null;
-  const hasCustomArtwork = Boolean(artworkSourcePath || (!removeArtwork && song.artwork_path));
+  const saved = {
+    static: song.artwork_path,
+    video: song.video_artwork_path,
+    portrait: song.portrait_video_artwork_path,
+  };
+  const video = editedArtwork(values, 'video', saved.video);
+  const portrait = editedArtwork(values, 'portrait', saved.portrait);
 
   return (
     <ArtworkEditor
       readOnly={readOnly}
       actionsContainer={actionsContainer}
       song={song}
-      coverPath={displayedCoverPath}
-      hasCustomArtwork={hasCustomArtwork}
+      artwork={{
+        static: {
+          path: getSongEditCoverPath(song, values),
+          custom: Boolean(editedArtwork(values, 'static', saved.static)),
+        },
+        video: { path: video, custom: Boolean(video) },
+        portrait: { path: portrait, custom: Boolean(portrait) },
+      }}
       removeMenuId="remove-artwork"
-      onSelect={(path) => onChange({ artworkSourcePath: path, removeArtwork: false })}
-      onRemove={() =>
-        onChange({
-          artworkSourcePath: null,
-          removeArtwork: Boolean(song.artwork_path),
-        })
-      }
+      onSelect={(kind, path) => onChange(selectArtwork(values, kind, path))}
+      onRemove={(kind) => onChange(removeArtwork(values, kind, Boolean(saved[kind])))}
       onError={onError}
     />
   );

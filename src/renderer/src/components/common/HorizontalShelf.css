@@ -30,25 +30,9 @@
   z-index: 20;
   top: var(--shelf-arrow-top, calc(50% - 4px));
   transform: translateY(-50%);
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 56px;
-  border-radius: 999px;
-  color: var(--color-on-surface);
-  background: color-mix(in srgb, var(--color-surface-container-high) 90%, transparent);
   opacity: 0;
   pointer-events: none;
   transition: opacity 150ms;
-}
-.horizontal-shelf-arrow > svg {
-  width: 12px;
-  height: 32px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 .horizontal-shelf-previous {
   /* As in Apple Music: 4px outside the content column on both sides, whatever the window size. */

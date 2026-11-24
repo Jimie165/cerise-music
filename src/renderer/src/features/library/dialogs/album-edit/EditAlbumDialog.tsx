@@ -14,6 +14,7 @@ import {
   type AlbumEditFormValues,
   type AlbumOriginalMetadata,
 } from '@/features/library/dialogs/album-edit/albumEditForm';
+import type { ArtworkFieldValues } from '@/features/library/dialogs/metadata-edit/artworkChanges';
 import MetadataEditDialogShell from '@/features/library/dialogs/metadata-edit/MetadataEditDialogShell';
 import { fileService } from '@/services/fileService';
 import { libraryService } from '@/services/libraryService';
@@ -123,10 +124,7 @@ export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDia
     setMessage('');
   };
 
-  const handleArtworkChange = (patch: {
-    artworkSourcePath: string | null;
-    removeArtwork: boolean;
-  }) => {
+  const handleArtworkChange = (patch: ArtworkFieldValues) => {
     setValues((current) => ({
       ...(current ?? makeInitialAlbumEditForm(album)),
       ...patch,
@@ -175,11 +173,7 @@ export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDia
     }
   };
 
-  const displayedCoverPath = getAlbumEditCoverPath(
-    album,
-    resolvedValues.artworkSourcePath,
-    resolvedValues.removeArtwork,
-  );
+  const displayedCoverPath = getAlbumEditCoverPath(album, resolvedValues);
   const displayedAlbumName = resolvedValues.fields.album.dirty
     ? resolvedValues.fields.album.mixed
       ? '混合'
@@ -237,8 +231,7 @@ export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDia
       ) : (
         <AlbumArtworkFields
           album={album}
-          artworkSourcePath={resolvedValues.artworkSourcePath}
-          removeArtwork={resolvedValues.removeArtwork}
+          values={resolvedValues}
           onChange={handleArtworkChange}
           onError={setMessage}
         />

@@ -375,14 +375,12 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
         throw new Error('Choose this file using the file dialog first');
     }
     if (method === 'library.updateSongDetails' || method === 'library.updateAlbumDetails') {
-      const source = (args['request'] as { artwork_source_path?: unknown } | undefined)
-        ?.artwork_source_path;
-      if (
-        typeof source === 'string' &&
-        extname(source).toLowerCase() === '.mp4' &&
-        !selected.has(await realpath(source))
-      )
-        throw new Error('请先在文件选择器中选择视频封面');
+      const request = args['request'] as Record<string, unknown> | undefined;
+      for (const key of ['video_artwork_source_path', 'portrait_video_artwork_source_path']) {
+        const source = request?.[key];
+        if (typeof source === 'string' && !selected.has(await realpath(source)))
+          throw new Error('请先在文件选择器中选择视频封面');
+      }
     }
     if (method === 'audio.beginLoad') {
       mixer.invalidate();

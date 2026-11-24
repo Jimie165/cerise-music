@@ -103,6 +103,8 @@ interface Song {
   unique_id: number;
   cover_path: string | null;
   artwork_path: string | null;
+  video_artwork_path: string | null;
+  portrait_video_artwork_path: string | null;
   embedded_cover_path: string | null;
   lyrics_offset_ms: number;
   artist: string;
@@ -114,9 +116,13 @@ const invoke = async <T>(
 ): Promise<T> => (await core.invoke(method, args)) as T;
 const songs = () => invoke<Song[]>('library.getLibrarySongs');
 const hash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
-await test('local MP4 artwork is saved separately from the embedded picture', async (t) => {
+await test('static, square video and portrait video artwork are stored separately', async (t) => {
   const video = join(root, 'video-cover.mp4');
+  const tall = join(root, 'portrait-video-cover.mp4');
+  const image = join(root, 'static-cover.png');
   ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=s=64x64:d=1', '-c:v', 'libx264', '-y', video]);
+  ffmpeg(['-f', 'lavfi', '-i', 'color=red:s=64x64', '-frames:v', '1', '-y', image]);
+  ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=s=48x64:d=1', '-c:v', 'libx264', '-y', tall]);
   const backend = new LocalCore(executable, join(root, 'video-artwork-data'), () => {}, true);
   t.after(() => backend.close());
   const result = (await backend.invoke('library.addFolder', { folder: music })) as {
@@ -125,15 +131,43 @@ await test('local MP4 artwork is saved separately from the embedded picture', as
   const song = result.songs.find((item) => item.path.endsWith('封面.flac'))!;
   const request = { id: song.id, title: song.title, artist: song.artist, album: song.album };
   assert.ok(song.embedded_cover_path);
-  const edited = (await backend.invoke('library.updateSongDetails', {
-    request: { ...request, artwork_source_path: video },
+  const withImage = (await backend.invoke('library.updateSongDetails', {
+    request: { ...request, artwork_source_path: image },
   })) as Song;
-  assert.equal(edited.cover_path, song.embedded_cover_path);
-  assert.ok(edited.artwork_path && edited.artwork_path.endsWith('.mp4'));
-  assert.equal(hash(edited.artwork_path), hash(video));
+  assert.ok(withImage.artwork_path);
+  assert.equal(withImage.cover_path, withImage.artwork_path);
+  const withVideo = (await backend.invoke('library.updateSongDetails', {
+    request: { ...request, video_artwork_source_path: video },
+  })) as Song;
+  const withPortrait = (await backend.invoke('library.updateSongDetails', {
+    request: { ...request, portrait_video_artwork_source_path: tall },
+  })) as Song;
+  assert.equal(withPortrait.video_artwork_path, withVideo.video_artwork_path);
+  const portraitPath = withPortrait.portrait_video_artwork_path;
+  assert.ok(portraitPath && portraitPath !== withVideo.video_artwork_path);
+  assert.equal(hash(portraitPath), hash(tall));
+  assert.equal(withVideo.artwork_path, withImage.artwork_path);
+  assert.equal(withVideo.cover_path, withImage.artwork_path);
+  const videoPath = withVideo.video_artwork_path;
+  assert.ok(videoPath && videoPath.endsWith('.mp4'));
+  assert.equal(hash(videoPath), hash(video));
+  await assert.rejects(
+    backend.invoke('library.updateSongDetails', {
+      request: { ...request, video_artwork_source_path: image },
+    }),
+  );
   await backend.invoke('library.refreshLibrary', {});
   const refreshed = (await backend.invoke('library.getLibrarySongs', {})) as Song[];
-  assert.equal(refreshed.find((item) => item.id === song.id)?.artwork_path, edited.artwork_path);
+  const kept = refreshed.find((item) => item.id === song.id);
+  assert.equal(kept?.artwork_path, withImage.artwork_path);
+  assert.equal(kept?.video_artwork_path, videoPath);
+  assert.equal(kept?.portrait_video_artwork_path, portraitPath);
+  const [withoutVideo] = (await backend.invoke('library.updateAlbumDetails', {
+    request: { ids: [song.id], updates: [], remove_video_artwork: true },
+  })) as Song[];
+  assert.equal(withoutVideo?.video_artwork_path, null);
+  assert.equal(withoutVideo?.artwork_path, withImage.artwork_path);
+  assert.equal(withoutVideo?.portrait_video_artwork_path, portraitPath);
   const [removed] = (await backend.invoke('library.updateAlbumDetails', {
     request: { ids: [song.id], updates: [], remove_artwork: true },
   })) as Song[];

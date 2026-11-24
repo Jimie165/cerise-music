@@ -1,7 +1,13 @@
+import {
+  artworkRequest,
+  editedArtwork,
+  NO_ARTWORK_CHANGES,
+  type ArtworkFieldValues,
+} from '@/features/library/dialogs/metadata-edit/artworkChanges';
 import type { SongMetadata } from '@/types';
 import type { UpdateSongDetailsRequest } from '@/services/libraryService';
 
-export interface SongEditFormValues {
+export interface SongEditFormValues extends ArtworkFieldValues {
   title: string;
   artist: string;
   album: string;
@@ -16,8 +22,6 @@ export interface SongEditFormValues {
   lyricsSourcePath: string;
   customLyricsEnabled: boolean;
   lyricsOffsetMs: number;
-  artworkSourcePath: string | null;
-  removeArtwork: boolean;
 }
 
 export interface SongEditFormErrors {
@@ -46,9 +50,17 @@ export const makeInitialSongEditForm = (song: SongMetadata): SongEditFormValues 
     ? song.lyrics_text !== null && song.lyrics_text !== undefined
     : Boolean(song.lyrics_text?.trim()),
   lyricsOffsetMs: song.lyrics_offset_ms ?? 0,
-  artworkSourcePath: null,
-  removeArtwork: false,
+  ...NO_ARTWORK_CHANGES,
 });
+
+/** 编辑后显示的静态封面；移除自定义封面后回到内嵌封面。 */
+export function getSongEditCoverPath(song: SongMetadata, values: ArtworkFieldValues) {
+  return (
+    editedArtwork(values, 'static', song.artwork_path) ??
+    (values.artworkRemovals.static ? song.embedded_cover_path : song.cover_path) ??
+    null
+  );
+}
 
 const optionalText = (value: string) => {
   const trimmed = value.trim();
@@ -111,8 +123,7 @@ export function buildUpdateSongDetailsRequest(
       lyrics_text: lyricsText,
       lyrics_source_path: lyricsText ? optionalText(values.lyricsSourcePath) : null,
       lyrics_offset_ms: values.lyricsOffsetMs,
-      artwork_source_path: values.artworkSourcePath,
-      remove_artwork: values.removeArtwork,
+      ...artworkRequest(values),
       metadata_overridden: hasMetadataOverrides(values, originalValues),
     },
     errors,

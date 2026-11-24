@@ -1,0 +1,19 @@
+/* Apple Music 风格的翻页箭头；尺寸可通过 --shelf-arrow-width / --shelf-arrow-height 调整。 */
+.shelf-arrow {
+  display: grid;
+  place-items: center;
+  width: var(--shelf-arrow-width, 28px);
+  height: var(--shelf-arrow-height, 56px);
+  border-radius: 999px;
+  color: var(--color-on-surface);
+  background: color-mix(in srgb, var(--color-surface-container-high) 90%, transparent);
+}
+.shelf-arrow > svg {
+  width: 43%;
+  height: 57%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

@@ -20,6 +20,7 @@ import OnlineLyricsSearch from '@/features/library/dialogs/song-edit/OnlineLyric
 import SongArtworkFields from '@/features/library/dialogs/song-edit/SongArtworkFields';
 import {
   buildUpdateSongDetailsRequest,
+  getSongEditCoverPath,
   makeInitialSongEditForm,
   type SongEditFormErrors,
   type SongEditFormValues,
@@ -262,10 +263,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
   const resolvedValues = values ?? (song ? makeInitialSongEditForm(song) : null);
   if (!song || !resolvedValues) return null;
 
-  const displayedCoverPath =
-    resolvedValues.artworkSourcePath ??
-    (resolvedValues.removeArtwork ? song.embedded_cover_path : song.cover_path) ??
-    null;
+  const displayedCoverPath = getSongEditCoverPath(song, resolvedValues);
 
   const lyricsFooter =
     activeTab === 'lyrics' ? (
@@ -408,8 +406,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
           readOnly={isOnline}
           actionsContainer={artworkActionsContainer}
           song={song}
-          artworkSourcePath={resolvedValues.artworkSourcePath}
-          removeArtwork={resolvedValues.removeArtwork}
+          values={resolvedValues}
           onChange={handleChange}
           onError={setMessage}
         />
