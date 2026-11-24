@@ -89,8 +89,13 @@ export default function OnlineDetailPage({
     [album, artist],
   );
   const cover = album?.album.cover ?? artist?.cover;
-  // The page palette follows the header photo.
-  useContentArtworkTheme(album?.album.cover ?? (artist?.banner || artist?.cover), active);
+  const [videoColor, setVideoColor] = useState<number | null>(null);
+  // The page palette follows the header photo, or the bottom of a full-bleed motion cover.
+  useContentArtworkTheme(
+    album?.album.cover ?? (artist?.banner || artist?.cover),
+    active,
+    videoColor,
+  );
 
   useEffect(() => {
     if (artistSnapshot && retry === 0) return;
@@ -313,6 +318,8 @@ export default function OnlineDetailPage({
                   }
                   cover={cover}
                   song={metadata[0]}
+                  playVideo={active}
+                  onBackdropColor={setVideoColor}
                   metadata={
                     <>
                       <span>

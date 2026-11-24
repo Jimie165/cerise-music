@@ -172,6 +172,35 @@
 .online-artist-banner h1 {
   margin-top: 0;
 }
+/* Full-bleed narrow album header: 4:3 of content width capped at 620px; side insets only widen it. */
+.online-detail-content:has(.album-video-hero) {
+  padding-top: 0;
+}
+.album-video-hero {
+  --hero-start: calc(var(--online-detail-gutter) + var(--navigation-inset, 0px));
+  --hero-end: calc(var(--online-detail-gutter) + var(--queue-inset, 0px));
+  /* 100cqw is the header width (AlbumDetailHeader's container). */
+  --hero-height: min((100cqw + 2 * var(--online-detail-gutter)) * 4 / 3, 620px);
+  margin-top: -40px;
+  padding-top: calc(var(--hero-height) * 0.78);
+}
+.album-video-hero-backdrop {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: calc(-1 * var(--hero-start));
+  width: calc(100% + var(--hero-start) + var(--hero-end));
+  height: var(--hero-height);
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: linear-gradient(
+    #000 52%,
+    rgb(0 0 0 / 0.8) 64%,
+    rgb(0 0 0 / 0.45) 78%,
+    rgb(0 0 0 / 0.15) 90%,
+    transparent
+  );
+}
 .online-artist-banner-backdrop {
   position: absolute;
   z-index: -1;

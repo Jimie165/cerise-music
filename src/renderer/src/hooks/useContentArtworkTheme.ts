@@ -12,7 +12,12 @@ export const ContentThemeContext = createContext<Dispatch<
   SetStateAction<ArtworkTheme | null>
 > | null>(null);
 
-export function useContentArtworkTheme(path: string | null | undefined, active: boolean) {
+/** `overrideColor` 不为 null 时替代从封面取得的颜色，例如铺满页面的动态封面底部颜色。 */
+export function useContentArtworkTheme(
+  path: string | null | undefined,
+  active: boolean,
+  overrideColor: number | null = null,
+) {
   const publishTheme = useContext(ContentThemeContext);
   const cache = useContext(ArtworkColorCacheContext);
   const publishPageTheme = useContext(PageArtworkThemeContext);
@@ -102,7 +107,8 @@ export function useContentArtworkTheme(path: string | null | undefined, active: 
 
   // Keep the last palette while revalidating artwork instead of briefly clearing the background.
   const cachedColor = path ? cache?.read(path, libraryVersion) : undefined;
-  const color = cachedColor !== undefined ? cachedColor : (sample?.color ?? null);
+  const color =
+    overrideColor ?? (cachedColor !== undefined ? cachedColor : (sample?.color ?? null));
   const hasArtwork = Boolean(path);
   const nextTheme = useMemo(
     () => (enabled && hasArtwork && color !== null ? createArtworkTheme(color, systemDark) : null),

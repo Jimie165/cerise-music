@@ -48,3 +48,38 @@ export function readVideoCoverCrop(video: HTMLVideoElement): VideoCoverCrop | nu
   // Step one sample into the artwork so the compressed boundary sits outside the viewport.
   return { top: (top + 1) / height, bottom: (bottom + 1) / height };
 }
+
+/** Average colour of the frame's bottom edge as ARGB; null when the pixels are unreadable. */
+export function readVideoBottomColor(video: HTMLVideoElement): number | null {
+  const width = 32;
+  const height = 4;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  const edge = video.videoHeight * 0.04;
+  context.drawImage(
+    video,
+    0,
+    video.videoHeight - edge,
+    video.videoWidth,
+    edge,
+    0,
+    0,
+    width,
+    height,
+  );
+  let pixels: Uint8ClampedArray;
+  try {
+    pixels = context.getImageData(0, 0, width, height).data;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'SecurityError') return null;
+    throw error;
+  }
+  const sum = [0, 0, 0];
+  for (let pixel = 0; pixel < pixels.length; pixel += 4)
+    for (let channel = 0; channel < 3; channel++) sum[channel] += pixels[pixel + channel];
+  const [r, g, b] = sum.map((value) => Math.round(value / (width * height)));
+  return (0xff000000 | (r << 16) | (g << 8) | b) >>> 0;
+}
