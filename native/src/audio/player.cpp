@@ -1123,21 +1123,13 @@ void Player::updateSystemMedia() {
     }
 }
 float Player::balanceTarget(const Deck& deck) const {
-    if (!volumeBalance_.load(std::memory_order_relaxed))
-        return 1;
-    return (atmosBalance_.load(std::memory_order_relaxed) ? deck.atmosBalanceGain
-                                                          : deck.balanceGain)
-        .load(std::memory_order_relaxed);
-}
-float Player::spatialTarget(const Deck& deck) const {
-    // MediaPlayer volume cannot exceed unity, so native Atmos playback is only attenuated. Its
-    // level stays put with Dolby Atmos on: only PCM is lowered to meet it.
     return volumeBalance_.load(std::memory_order_relaxed)
-               ? std::min(1.0F, deck.balanceGain.load(std::memory_order_relaxed))
+               ? deck.balanceGain.load(std::memory_order_relaxed)
                : 1;
 }
 float Player::spatialBalance(Deck& deck) const {
-    const auto target = spatialTarget(deck);
+    // MediaPlayer volume cannot exceed unity, so native Atmos playback is only attenuated.
+    const auto target = std::min(1.0F, balanceTarget(deck));
     deck.spatialBalance += std::clamp(target - deck.spatialBalance, -0.1F, 0.1F);
     return deck.spatialBalance;
 }
@@ -1162,11 +1154,10 @@ void Player::assignLoudness(Deck& deck, bool joc) {
     // one keeps unity gain instead of being turned down further.
     if (joc && loudness && !loudness->measured)
         loudness.reset();
-    deck.balanceGain.store(loudness ? balanceGain(*loudness, loudnessTarget) : 1);
-    deck.atmosBalanceGain.store(loudness ? balanceGain(*loudness, atmosLoudnessTarget) : 1);
+    deck.balanceGain.store(loudness ? balanceGain(*loudness) : 1);
     // The deck is not audible yet: start at the target rather than gliding into it.
     deck.pcmBalance = balanceTarget(deck);
-    deck.spatialBalance = spatialTarget(deck);
+    deck.spatialBalance = std::min(1.0F, deck.pcmBalance);
 }
 void Player::saveMeasuredLoudness() {
     for (auto* deck : {current_.get(), next_.get(), retiring_.get()}) {
@@ -1433,7 +1424,7 @@ std::optional<Player::Outcome> Player::tick() {
         spatialBuffering_ = status == SpatialPlayback::Status::buffering;
         updateSpatialTransition(status);
         if (playing_.load() && !spatialTail_ && !pcmTail_.load() &&
-            current_->spatialBalance != spatialTarget(*current_)) {
+            current_->spatialBalance != std::min(1.0F, balanceTarget(*current_))) {
             try {
                 spatial_->volume(volume_.load() * spatialBalance(*current_));
             } catch (const Error& error) {
@@ -1610,10 +1601,7 @@ std::optional<Player::Outcome> Player::tick() {
 Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t loadSession) {
     if (method == "audio.setVolumeBalance") {
         // Gains are known per deck, so every loaded track follows at once.
-        const auto enabled = args.at("enabled").get<bool>();
-        const auto dolbyAtmos = args.at("dolbyAtmos").get<bool>();
-        volumeBalance_.store(enabled);
-        atmosBalance_.store(dolbyAtmos);
+        volumeBalance_.store(args.at("enabled").get<bool>());
         return nullptr;
     }
     if (method == "audio.setAutoMix") {

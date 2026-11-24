@@ -669,12 +669,8 @@ int serve(int argc, char* argv[]) {
                 latest.store(++serial);
                 audioQueue.push(std::move(request));
             } else if (request.method.starts_with("audio.") && request.method != "audio.lyrics") {
-                if (request.method == "audio.setVolumeBalance") {
-                    // A request the player would reject leaves measuring as it was.
-                    const auto enabled = request.args.at("enabled").get<bool>();
-                    static_cast<void>(request.args.at("dolbyAtmos").get<bool>());
-                    volumeBalance.store(enabled);
-                }
+                if (request.method == "audio.setVolumeBalance")
+                    volumeBalance.store(request.args.at("enabled").get<bool>());
                 audioQueue.push(std::move(request));
             } else if (request.method == "library.scanLibrary" ||
                        request.method == "library.refreshLibrary" ||
