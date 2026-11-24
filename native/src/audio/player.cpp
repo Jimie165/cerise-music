@@ -1467,9 +1467,23 @@ std::optional<Player::Outcome> Player::tick() {
         } else if (wasAtmos != spatial_->atmosActive() || wasBuffering != spatialBuffering_) {
             emit_("audio:state-changed", snapshot());
         }
+        if (spatial_ && reactive_.load()) {
+            if (!spatialPulse_ || spatialPulse_->input() != inputPath_) {
+                spatialPulse_.reset();
+                pulse_.reset();
+                spatialPulse_ =
+                    std::make_unique<SpatialPulse>(inputPath_, static_cast<int>(rate_), position());
+            }
+            spatialPulse_->follow(position(), spatialMono_);
+            pulseReports_.clear();
+            pulse_.push(spatialMono_, pulseReports_);
+            emitPulse();
+        } else
+            spatialPulse_.reset();
         updateSystemMedia();
         return outcome;
     }
+    spatialPulse_.reset();
     if (current_->mixMissed.exchange(false) ||
         (retiring_ && retiring_->mixMissed.exchange(false))) {
         endTransition("interrupted");
@@ -1588,15 +1602,18 @@ std::optional<Player::Outcome> Player::tick() {
             if (ma_pcm_rb_commit_read(&monoRing_, available) != MA_SUCCESS)
                 break;
         }
-        if (!pulseReports_.empty()) {
-            const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                 std::chrono::system_clock::now().time_since_epoch())
-                                 .count();
-            emit_("audio:pulse",
-                  {{"generation", session_}, {"reports", pulseReports_}, {"sent_at_ms", now}});
-        }
+        emitPulse();
     }
     return outcome;
+}
+void Player::emitPulse() {
+    if (pulseReports_.empty())
+        return;
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::system_clock::now().time_since_epoch())
+                         .count();
+    emit_("audio:pulse",
+          {{"generation", session_}, {"reports", pulseReports_}, {"sent_at_ms", now}});
 }
 Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t loadSession) {
     if (method == "audio.setVolumeBalance") {

@@ -7,6 +7,7 @@
 #include "audio/prepared_audio.hpp"
 #include "audio/pulse_analysis.hpp"
 #include "audio/spatial_playback.hpp"
+#include "audio/spatial_pulse.hpp"
 #include "audio/volume_balance.hpp"
 #include "core/common.hpp"
 #include "platform/system_media.hpp"
@@ -171,6 +172,10 @@ class Player {
     std::optional<std::string> activeDevice_;
     PulseAnalysis pulse_;
     std::vector<float> pulseReports_;
+    // Native Atmos output bypasses the PCM callback; its pulse comes from a side decode.
+    std::unique_ptr<SpatialPulse> spatialPulse_;
+    std::vector<float> spatialMono_;
+    void emitPulse();
     static void callback(ma_device* device, void* output, const void* input,
                          ma_uint32 frames) noexcept;
     void stopDecoder(std::string_view tailReason = "completed", bool clearNext = true);
