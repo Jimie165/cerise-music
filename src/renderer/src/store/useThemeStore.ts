@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { generateThemeVariables, PRESET_COLORS } from '@/utils/themeColors';
 
 type ThemeMode = 'light' | 'dark' | 'system';
@@ -15,6 +16,8 @@ interface ThemeState {
   lyricFloatMode: LyricFloatMode;
   fullScreenMode: PlayerEffectMode;
   reactiveBackgroundEnabled: boolean;
+  videoCoversEnabled: boolean;
+  setVideoCoversEnabled: (enabled: boolean) => void;
   lyricLineBlendEnabled: boolean;
   /** Animated lyrics draw settled rows through WebGL instead of blurred DOM layers. */
   gpuLyricsEnabled: boolean;
@@ -63,6 +66,8 @@ export const useThemeStore = create<ThemeState>()(
       lyricFloatMode: 'word',
       fullScreenMode: 'performance',
       reactiveBackgroundEnabled: false,
+      videoCoversEnabled: false,
+      setVideoCoversEnabled: (videoCoversEnabled) => set({ videoCoversEnabled }),
       lyricLineBlendEnabled: false,
       gpuLyricsEnabled: false,
       lyricsScrollbarEnabled: true,
@@ -165,6 +170,7 @@ export const useThemeStore = create<ThemeState>()(
         lyricFloatMode: state.lyricFloatMode,
         fullScreenMode: state.fullScreenMode,
         reactiveBackgroundEnabled: state.reactiveBackgroundEnabled,
+        videoCoversEnabled: state.videoCoversEnabled,
         lyricLineBlendEnabled: state.lyricLineBlendEnabled,
         gpuLyricsEnabled: state.gpuLyricsEnabled,
         lyricsScrollbarEnabled: state.lyricsScrollbarEnabled,
@@ -191,6 +197,8 @@ export const useThemeStore = create<ThemeState>()(
           lyricFloatMode: persistedState?.lyricFloatMode === 'character' ? 'character' : 'word',
           fullScreenMode: playerEffectMode,
           reactiveBackgroundEnabled: persistedState?.reactiveBackgroundEnabled === true,
+          videoCoversEnabled:
+            persistedState?.videoCoversEnabled ?? useOnlineMusicSettings.getState().videoCovers,
           lyricLineBlendEnabled: persistedState?.lyricLineBlendEnabled === true,
           gpuLyricsEnabled: persistedState?.gpuLyricsEnabled === true,
           lyricsScrollbarEnabled: persistedState?.lyricsScrollbarEnabled !== false,

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useThemeStore } from '@/store/useThemeStore';
 import { createPortal } from 'react-dom';
 import { IoAdd, IoTrashOutline, IoVideocamOutline } from 'react-icons/io5';
 import clsx from 'clsx';
@@ -116,7 +117,10 @@ export default function ArtworkEditor({
     portrait: useMediaUrl(artwork.portrait.path),
   };
   const reduceMotion = useReducedMotion();
-  const { kind, direction } = page;
+  const videoCoversEnabled = useThemeStore((state) => state.videoCoversEnabled);
+  const kinds = videoCoversEnabled ? ARTWORK_KINDS : (['static'] as const);
+  const kind = videoCoversEnabled ? page.kind : 'static';
+  const { direction } = page;
   const slot = artwork[kind];
   const index = ARTWORK_KINDS.indexOf(kind);
   const ratio = kind === 'portrait' ? 3 / 4 : 1;
@@ -274,7 +278,7 @@ export default function ArtworkEditor({
               )}
             </motion.div>
           </AnimatePresence>
-          {!readOnly && (
+          {!readOnly && videoCoversEnabled && (
             <CustomTooltip
               text={KINDS[kind].hint ?? ''}
               disabled={!KINDS[kind].hint}
@@ -291,8 +295,8 @@ export default function ArtworkEditor({
               多个封面
             </span>
           )}
-          {!readOnly && pageArrow(ARTWORK_KINDS[index - 1], false)}
-          {!readOnly && pageArrow(ARTWORK_KINDS[index + 1], true)}
+          {!readOnly && pageArrow(kinds[index - 1], false)}
+          {!readOnly && pageArrow(kinds[index + 1], true)}
         </div>
         {!readOnly && !embedded && actions}
       </div>

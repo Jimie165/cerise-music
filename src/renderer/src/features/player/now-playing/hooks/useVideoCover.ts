@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { VideoCoverShape } from '@shared/online-api';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import { useThemeStore } from '@/store/useThemeStore';
 import type { SongMetadata } from '@/types';
 import { resolveLocalPath, resolveMediaPath } from '@/utils/mediaPath';
 
@@ -9,18 +10,22 @@ export function useVideoCover(
   active: boolean,
   shape: VideoCoverShape,
 ): string | null {
-  const onlineEnabled = useOnlineMusicSettings((state) => state.enabled && state.videoCovers);
+  const videoCoversEnabled = useThemeStore((state) => state.videoCoversEnabled);
+  const onlineEnabled = useOnlineMusicSettings((state) => state.enabled);
   const track = metadata?.online;
   // 本地歌曲优先用对应形状的动态封面，缺少时用另一种代替。
   const square = metadata?.video_artwork_path;
   const portrait = metadata?.portrait_video_artwork_path;
-  const localVideo = track
-    ? null
-    : shape === 'portrait'
-      ? (portrait ?? square)
-      : (square ?? portrait);
+  const localVideo =
+    !videoCoversEnabled || track
+      ? null
+      : shape === 'portrait'
+        ? (portrait ?? square)
+        : (square ?? portrait);
   const provider =
-    onlineEnabled && (track?.provider === 'netease' || track?.provider === 'qq')
+    videoCoversEnabled &&
+    onlineEnabled &&
+    (track?.provider === 'netease' || track?.provider === 'qq')
       ? track.provider
       : null;
   const songId = provider === 'netease' ? track?.id : undefined;

@@ -34,6 +34,9 @@ export default function AppearanceSection() {
   const gpuLyricsEnabled = useThemeStore((state) => state.gpuLyricsEnabled);
   const setGpuLyricsEnabled = useThemeStore((state) => state.setGpuLyricsEnabled);
 
+  const videoCoversEnabled = useThemeStore((state) => state.videoCoversEnabled);
+  const setVideoCoversEnabled = useThemeStore((state) => state.setVideoCoversEnabled);
+
   const backgroundPlaybackSync = useThemeStore((state) => state.backgroundPlaybackSync);
   const setBackgroundPlaybackSync = useThemeStore((state) => state.setBackgroundPlaybackSync);
 
@@ -73,6 +76,13 @@ export default function AppearanceSection() {
       </SettingsGroup>
 
       <SettingsGroup title="播放页">
+        <SettingsRow label="显示动态封面">
+          <SettingsSwitch
+            label="显示动态封面"
+            checked={videoCoversEnabled}
+            onChange={setVideoCoversEnabled}
+          />
+        </SettingsRow>
         <SettingsRow
           label="后台保持播放页同步"
           description="最小化时持续更新歌词和进度，会增加后台资源占用"
