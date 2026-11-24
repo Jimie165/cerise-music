@@ -102,6 +102,8 @@ interface Song {
   is_favorite: boolean;
   unique_id: number;
   cover_path: string | null;
+  artwork_path: string | null;
+  embedded_cover_path: string | null;
   lyrics_offset_ms: number;
   artist: string;
   album: string;
@@ -112,6 +114,32 @@ const invoke = async <T>(
 ): Promise<T> => (await core.invoke(method, args)) as T;
 const songs = () => invoke<Song[]>('library.getLibrarySongs');
 const hash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
+await test('local MP4 artwork is saved separately from the embedded picture', async (t) => {
+  const video = join(root, 'video-cover.mp4');
+  ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=s=64x64:d=1', '-c:v', 'libx264', '-y', video]);
+  const backend = new LocalCore(executable, join(root, 'video-artwork-data'), () => {}, true);
+  t.after(() => backend.close());
+  const result = (await backend.invoke('library.addFolder', { folder: music })) as {
+    songs: Song[];
+  };
+  const song = result.songs.find((item) => item.path.endsWith('封面.flac'))!;
+  const request = { id: song.id, title: song.title, artist: song.artist, album: song.album };
+  assert.ok(song.embedded_cover_path);
+  const edited = (await backend.invoke('library.updateSongDetails', {
+    request: { ...request, artwork_source_path: video },
+  })) as Song;
+  assert.equal(edited.cover_path, song.embedded_cover_path);
+  assert.ok(edited.artwork_path && edited.artwork_path.endsWith('.mp4'));
+  assert.equal(hash(edited.artwork_path), hash(video));
+  await backend.invoke('library.refreshLibrary', {});
+  const refreshed = (await backend.invoke('library.getLibrarySongs', {})) as Song[];
+  assert.equal(refreshed.find((item) => item.id === song.id)?.artwork_path, edited.artwork_path);
+  const [removed] = (await backend.invoke('library.updateAlbumDetails', {
+    request: { ids: [song.id], updates: [], remove_artwork: true },
+  })) as Song[];
+  assert.equal(removed?.artwork_path, null);
+  assert.equal(removed?.cover_path, song.embedded_cover_path);
+});
 await test('local library: real scanning, identity, edits, duplicates and restart persistence', async (t) => {
   t.after(async () => {
     await core.close();

@@ -35,6 +35,8 @@ export interface OnlineLogin {
   web: boolean;
 }
 export type OnlineCoverResult = { path: string } | { error: string; retryable: boolean };
+/** 方形封面用 square，窄屏沉浸式竖版封面用 portrait。 */
+export type VideoCoverShape = 'square' | 'portrait';
 export interface OnlineApi {
   catalog<M extends keyof CatalogResults>(
     method: M,
@@ -53,6 +55,12 @@ export interface OnlineApi {
   ): Promise<boolean>;
   /** Caches platform artwork and returns a path relative to the data directory. */
   cover(url: string, cacheOnly: boolean): Promise<OnlineCoverResult>;
+  videoCover(
+    provider: MusicProvider,
+    songId: string,
+    albumId: string,
+    shape: VideoCoverShape,
+  ): Promise<string | null>;
   searchLyrics(keyword: string, provider: string): Promise<LyricsSearchResult>;
   fetchLyrics(candidate: OnlineLyricsCandidate): Promise<OnlineLyricsPayload>;
   accounts(): Promise<OnlineAccount[]>;

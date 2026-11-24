@@ -6,6 +6,8 @@ interface OnlineMusicSettings {
   enabled: boolean;
   autoSwitchSource: boolean;
   preferDolbyAtmos: boolean;
+  videoCovers: boolean;
+  setVideoCovers: (enabled: boolean) => void;
   setPreferDolbyAtmos: (enabled: boolean) => void;
   setAutoSwitchSource: (enabled: boolean) => void;
   provider: MusicProvider;
@@ -24,6 +26,8 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
       enabled: true,
       autoSwitchSource: false,
       preferDolbyAtmos: false,
+      videoCovers: false,
+      setVideoCovers: (videoCovers) => set({ videoCovers }),
       setPreferDolbyAtmos: (preferDolbyAtmos) => set({ preferDolbyAtmos }),
       setAutoSwitchSource: (autoSwitchSource) => set({ autoSwitchSource }),
       provider: 'netease',
@@ -47,6 +51,7 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
         enabled,
         autoSwitchSource,
         preferDolbyAtmos,
+        videoCovers,
         provider,
         quality,
         trackQualities,
@@ -54,6 +59,7 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
         enabled,
         autoSwitchSource,
         preferDolbyAtmos,
+        videoCovers,
         provider,
         quality,
         trackQualities,

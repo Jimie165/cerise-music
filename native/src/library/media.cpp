@@ -12,6 +12,7 @@ extern "C" {
 #include <fstream>
 #include <print>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -214,10 +215,37 @@ Json Media::streamDetails(const std::string& url) const {
             {"bitrate", media.bitrate},        {"bit_depth", media.bitDepth},
             {"dolby_joc", media.dolbyJoc}};
 }
-fs::path Media::coverCopy(const fs::path& source) const {
+bool Media::videoArtwork(const fs::path& file) { return lower(utf8(file.extension())) == ".mp4"; }
+fs::path Media::coverCopy(const fs::path& source, bool allowVideo) const {
     localFile(source);
     if (fs::file_size(source) > 64 * 1024 * 1024)
         throw Error("INVALID_INPUT", "Artwork file exceeds 64 MiB");
+    if (allowVideo && videoArtwork(source)) {
+        const auto target = data_ / "artwork" / (key(source) + ".mp4");
+        if (fs::exists(target))
+            return target;
+        const auto format = openMedia(utf8(source));
+        if (std::string_view(format->iformat->name).find("mp4") == std::string_view::npos ||
+            std::ranges::none_of(std::span(format->streams, format->nb_streams),
+                                 [](const auto* stream) {
+                                     return stream->codecpar->codec_type == AVMEDIA_TYPE_VIDEO &&
+                                            !(stream->disposition & AV_DISPOSITION_ATTACHED_PIC);
+                                 }))
+            throw Error("INVALID_INPUT", "Artwork requires an MP4 video stream");
+        fs::create_directories(target.parent_path());
+        const auto temporary =
+            target.parent_path() /
+            (utf8(target.stem()) + "-tmp-" + std::to_string(GetCurrentProcessId()) + ".mp4.part");
+        try {
+            fs::copy_file(source, temporary, fs::copy_options::overwrite_existing);
+            fs::rename(temporary, target);
+        } catch (...) {
+            std::error_code error;
+            fs::remove(temporary, error);
+            throw;
+        }
+        return target;
+    }
     std::ifstream input(source, std::ios::binary);
     if (!input)
         throw Error("IO", "Cannot read artwork file");

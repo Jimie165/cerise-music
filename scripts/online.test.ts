@@ -52,6 +52,99 @@ const platforms = (await import(
   pathToFileURL(resolve('src/main/online/platforms.ts')).href
 )) as typeof Platforms;
 const reply = (data: unknown): Promise<Response> => Promise.resolve(Response.json(data));
+await test('online video covers resolve platform media separately from image covers', async (t) => {
+  const { cacheVideoCover } = await import('@main/online/video-artwork.js');
+  const data = await mkdtemp(join(tmpdir(), 'cerise-video-cover-'));
+  t.after(() => rm(data, { recursive: true, force: true }));
+  const bytes = Buffer.from('000000186674797069736f6d', 'hex');
+  const vid = '013nB0VB44pnzC';
+  const squareVid = '010cWQsP4b7gNl';
+  const credentials = () =>
+    Promise.resolve({ cookie: '', user_id: '', nickname: '', device_id: 'test' });
+  const calls: string[] = [];
+  const mp4 = (name: string) => ({
+    mp4: [{ filetype: 30, freeflow_url: [`https://video.tencentmusic.com/${name}.mp4`] }],
+  });
+  t.mock.method(globalThis, 'fetch', (address: string, options: RequestInit) => {
+    const endpoint = new URL(address);
+    if (endpoint.hostname === 'u.y.qq.com') {
+      assert.equal(typeof options.body, 'string');
+      const body = JSON.parse(options.body as string) as Json;
+      if (http.field(body, 'req_0', 'method') === 'GetAlbumDetail') {
+        const album = http.str(http.field(body, 'req_0', 'param', 'albumMId'));
+        calls.push(`qq album ${album}`);
+        return reply({
+          code: 0,
+          req_0: {
+            code: 0,
+            data: {
+              basicInfo:
+                album === 'Album01'
+                  ? { dynamicCoverVid: vid, headVideoVid: squareVid }
+                  : { dynamicCoverVid: vid, headVideoVid: '' },
+            },
+          },
+        });
+      }
+      assert.equal(http.field(body, 'req', 'method'), 'GetMvUrls');
+      const vids = http.field(body, 'req', 'param', 'vids');
+      calls.push(`qq video ${JSON.stringify(vids)}`);
+      return reply({
+        code: 0,
+        req: { code: 0, data: { [vid]: mp4('portrait'), [squareVid]: mp4('square') } },
+      });
+    }
+    if (endpoint.pathname === '/api/register/anonimous') {
+      calls.push('netease guest');
+      return Promise.resolve(
+        Response.json({ code: 200 }, { headers: { 'Set-Cookie': 'MUSIC_A=guest; Path=/' } }),
+      );
+    }
+    if (endpoint.pathname === '/api/songplay/dynamic-cover') {
+      calls.push('netease song');
+      assert.equal(new Headers(options.headers).get('Cookie'), 'os=pc; MUSIC_A=guest');
+      const id = endpoint.searchParams.get('songId');
+      return reply({
+        code: 200,
+        data: id === '42' ? { videoPlayUrl: 'http://dcover.music.126.net/ne.mp4' } : null,
+      });
+    }
+    assert.equal(endpoint.protocol, 'https:');
+    assert.equal(options.redirect, 'error');
+    calls.push(endpoint.pathname);
+    return Promise.resolve(new Response(bytes));
+  });
+  for (const [provider, id, shape, expected, cached = expected] of [
+    ['qq', 'Album01', 'square', 'qq-Album01-square.mp4'],
+    ['qq', 'Album01', 'portrait', 'qq-Album01.mp4'],
+    // 缺少方形版时退回竖版，并链接到方形路径供之后直接命中缓存。
+    ['qq', 'Album02', 'square', 'qq-Album02.mp4', 'qq-Album02-square.mp4'],
+    ['netease', '42', 'portrait', 'netease-42.mp4'],
+  ] as const) {
+    const path = await cacheVideoCover(data, provider, id, shape, credentials);
+    assert.equal(path, `cache/online-video-covers/${expected}`);
+    assert.deepEqual(await readFile(join(data, path)), bytes);
+    const again = await cacheVideoCover(data, provider, id, shape, credentials);
+    assert.equal(again, `cache/online-video-covers/${cached}`);
+    assert.deepEqual(await readFile(join(data, again)), bytes);
+  }
+  assert.equal(await cacheVideoCover(data, 'netease', '43', 'square', credentials), null);
+  assert.deepEqual(calls, [
+    'qq album Album01',
+    `qq video ["${vid}","${squareVid}"]`,
+    '/square.mp4',
+    'qq album Album01',
+    `qq video ["${vid}","${squareVid}"]`,
+    '/portrait.mp4',
+    'qq album Album02',
+    `qq video ["${vid}"]`,
+    '/portrait.mp4',
+    'netease guest',
+    'netease song',
+    '/ne.mp4',
+    'netease song',
+  ]);
+});
 await test('personal recommendations normalize daily songs, FM and collections across all providers', async (t) => {
   const { catalog } = await import('@main/online/catalog.js');
   const c = { cookie: 'token=private', user_id: '123', nickname: '', device_id: 'device' };

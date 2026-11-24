@@ -375,7 +375,8 @@ Json Library::upsert(Json item, std::optional<std::int64_t> folder) {
                 if (old.contains(key))
                     item[key] = old[key];
         item["id"] = old["id"];
-        if (item.contains("artwork_path") && item["artwork_path"].is_string())
+        if (item.contains("artwork_path") && item["artwork_path"].is_string() &&
+            !Media::videoArtwork(path(item["artwork_path"])))
             item["cover_path"] = item["artwork_path"];
         save(item);
         if (old["status"] != "excluded")
@@ -1178,7 +1179,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         const auto request = a.at("request");
         const auto artwork =
             request.value("artwork_source_path", Json{}).is_string()
-                ? Json(utf8(media_.coverCopy(path(request["artwork_source_path"]))))
+                ? Json(utf8(media_.coverCopy(path(request["artwork_source_path"]), true)))
                 : Json{};
         return transaction([&] {
             auto item = song(request.at("id"));
@@ -1194,7 +1195,9 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
             }
             if (!artwork.is_null()) {
                 item["artwork_path"] = artwork;
-                item["cover_path"] = item["artwork_path"];
+                item["cover_path"] = Media::videoArtwork(path(artwork))
+                                         ? item.value("embedded_cover_path", Json{})
+                                         : artwork;
             }
             save(item);
             return item;
@@ -1205,7 +1208,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
             const auto request = a.at("request");
             auto artwork = Json{};
             if (request.value("artwork_source_path", Json{}).is_string())
-                artwork = utf8(media_.coverCopy(path(request["artwork_source_path"])));
+                artwork = utf8(media_.coverCopy(path(request["artwork_source_path"]), true));
             for (const auto& update : request.at("updates")) {
                 auto item = song(update.at("id"));
                 for (const auto& [key, value] : update.items())
@@ -1226,7 +1229,9 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
                 }
                 if (!artwork.is_null()) {
                     item["artwork_path"] = artwork;
-                    item["cover_path"] = artwork;
+                    item["cover_path"] = Media::videoArtwork(path(artwork))
+                                             ? item.value("embedded_cover_path", Json{})
+                                             : artwork;
                 }
                 save(item);
                 result.push_back(item);

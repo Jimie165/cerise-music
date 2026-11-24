@@ -127,6 +127,10 @@ export function resolveLocalPath(relativePath: string): Promise<string | null> {
   return relativePath ? window.cerise.local.resourceUrl(relativePath) : Promise.resolve(null);
 }
 
+export function isVideoArtwork(path: string | null | undefined): boolean {
+  return /\.mp4$/i.test(path ?? '');
+}
+
 export function resolveMediaPath(path: string | null | undefined): Promise<string | null> {
   if (!path) return Promise.resolve(null);
   const onlineCover = onlineCoverKey(path);
@@ -145,10 +149,9 @@ export function resolveMediaPath(path: string | null | undefined): Promise<strin
 }
 
 export function resolveCover(song: SongMetadata): Promise<string | null> {
-  if (song.cover_path) {
-    return resolveMediaPath(song.cover_path);
-  }
-  return Promise.resolve(null);
+  return resolveMediaPath(
+    isVideoArtwork(song.cover_path) ? song.embedded_cover_path : song.cover_path,
+  );
 }
 
 export type CoverThumbnailSize = 128 | 512;

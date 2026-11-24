@@ -1,7 +1,12 @@
 import { useState, useEffect, useRef, useContext } from 'react';
 import { IoMusicalNote, IoPerson, IoVideocamOutline } from 'react-icons/io5';
 import clsx from 'clsx';
-import { getCoverThumbnailPath, resolveCover, resolveMediaPath } from '@/utils/mediaPath';
+import {
+  getCoverThumbnailPath,
+  isVideoArtwork,
+  resolveCover,
+  resolveMediaPath,
+} from '@/utils/mediaPath';
 import type { CoverThumbnailSize } from '@/utils/mediaPath';
 import type { SongMetadata } from '@/types';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -66,7 +71,8 @@ export default function CoverImage({
   const blobUrlRef = useRef<string | null>(null);
   const artworkCache = useContext(ArtworkColorCacheContext);
   const artworkBackgroundEnabled = useThemeStore((state) => state.artworkBackgroundEnabled);
-  const originalPath = src || (fallbackToSongCover ? song?.cover_path : null);
+  const coverPath = src || (fallbackToSongCover ? song?.cover_path : null);
+  const originalPath = isVideoArtwork(coverPath) ? song?.embedded_cover_path : coverPath;
   const { ref: coverRef, revision: retryRevision } = useOnlineCoverRetry(
     originalPath,
     imageSrc !== null,

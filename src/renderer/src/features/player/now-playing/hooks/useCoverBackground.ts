@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { resolveMediaPath } from '@/utils/mediaPath';
+import { isVideoArtwork, resolveMediaPath } from '@/utils/mediaPath';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import type { SongMetadata } from '@/types';
 
@@ -12,7 +12,9 @@ const emptyArtwork: CoverArtwork = { src: null, crossfade: false };
 
 export function useCoverBackground(metadata: SongMetadata | null) {
   const [artwork, setArtwork] = useState<CoverArtwork>(emptyArtwork);
-  const coverPath = metadata?.cover_path ?? null;
+  const coverPath = isVideoArtwork(metadata?.cover_path)
+    ? metadata?.embedded_cover_path
+    : metadata?.cover_path;
 
   useEffect(() => {
     let cancelled = false;

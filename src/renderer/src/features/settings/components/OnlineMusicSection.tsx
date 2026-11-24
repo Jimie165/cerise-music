@@ -26,6 +26,8 @@ export default function OnlineMusicSection() {
   const autoSwitchSource = useOnlineMusicSettings((state) => state.autoSwitchSource);
   const setAutoSwitchSource = useOnlineMusicSettings((state) => state.setAutoSwitchSource);
   const preferDolbyAtmos = useOnlineMusicSettings((state) => state.preferDolbyAtmos);
+  const videoCovers = useOnlineMusicSettings((state) => state.videoCovers);
+  const setVideoCovers = useOnlineMusicSettings((state) => state.setVideoCovers);
   const setPreferDolbyAtmos = useOnlineMusicSettings((state) => state.setPreferDolbyAtmos);
   const setEnabled = useOnlineMusicSettings((state) => state.setEnabled);
   const quality = useOnlineMusicSettings((state) => state.quality);
@@ -121,6 +123,16 @@ export default function OnlineMusicSection() {
               label="杜比全景声"
               checked={preferDolbyAtmos}
               onChange={(value) => void changeDolbyAtmos(value)}
+            />
+          </SettingsRow>
+          <SettingsRow
+            label="在线歌曲视频封面"
+            description="播放页显示 QQ 音乐和网易云音乐提供的视频封面"
+          >
+            <SettingsSwitch
+              label="在线歌曲视频封面"
+              checked={videoCovers}
+              onChange={setVideoCovers}
             />
           </SettingsRow>
           <SettingsRow label="播放列表显示歌曲来源" description="艺人改为显示在歌曲标题下方">

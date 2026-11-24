@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject }
 import clsx from 'clsx';
 import { motion } from 'framer-motion';
 import type { CoverArtwork } from '@/features/player/now-playing/hooks/useCoverBackground';
+import { useVideoCover } from '@/features/player/now-playing/hooks/useVideoCover';
 import type { SongMetadata, LyricsDocument } from '@/types';
 import type { ViewState } from '@/store/useNavigationStore';
 import NowPlayingControlsSection, {
@@ -28,6 +29,7 @@ const NARROW_PROGRESS_EDGE = `calc(${NARROW_GUTTER} + (100% - 2 * ${NARROW_GUTTE
 interface BaseLayoutProps {
   metadata: SongMetadata | null;
   artwork: CoverArtwork;
+  playVideo: boolean;
   coverScale: number;
   isPlaying: boolean;
   isShuffling: boolean;
@@ -63,6 +65,7 @@ interface BaseLayoutProps {
 export function NowPlayingNarrowLayout({
   metadata,
   artwork,
+  playVideo,
   coverScale,
   isPlaying,
   isShuffling,
@@ -109,27 +112,40 @@ export function NowPlayingNarrowLayout({
 }) {
   const isPanelOpen = isQueueOpen || isLyricsOpen;
   const coverAreaRef = useRef<HTMLDivElement>(null);
-  const [coverArea, setCoverArea] = useState<{ top: number; width: number; height: number }>();
+  const [coverArea, setCoverArea] = useState<{
+    top: number;
+    width: number;
+    height: number;
+    layoutWidth: number;
+    layoutTop: number;
+    layoutHeight: number;
+  }>();
+  const rootRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const element = coverAreaRef.current;
-    if (!element) return;
+    const root = rootRef.current;
+    const layout = root?.parentElement;
+    if (!element || !root || !layout) return;
     const measure = () =>
       setCoverArea({
         top: element.offsetTop,
         width: element.clientWidth,
         height: element.clientHeight,
+        layoutWidth: root.clientWidth,
+        layoutTop: layout.offsetTop,
+        layoutHeight: root.clientHeight + layout.offsetTop,
       });
     // 首帧同步测量，避免切换到窄布局时封面晚一帧出现。
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
+    observer.observe(layout);
     return () => observer.disconnect();
   }, []);
 
   // 歌词与队列底部的遮罩从控件顶部开始；控件随窗口高度缩放，因此按实际高度同步。
   // offsetTop 不受控件隐藏时的位移影响。
-  const rootRef = useRef<HTMLDivElement>(null);
   const panelViewportRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -148,6 +164,14 @@ export function NowPlayingNarrowLayout({
     return () => observer.disconnect();
   }, [narrowControlsRef]);
 
+  // 窗口竖长时封面可展开为沉浸式，用竖版视频；展开面板后紧凑封面只显示静态图，不必换源。
+  const immersiveCover = coverArea !== undefined && coverArea.layoutHeight > coverArea.layoutWidth;
+  // 首次测量前不请求，避免先按方形下载一次。
+  const videoSrc = useVideoCover(
+    metadata,
+    playVideo && coverArea !== undefined,
+    immersiveCover ? 'portrait' : 'square',
+  );
   let coverFrame: NowPlayingCoverFrame | undefined;
   if (coverArea) {
     const size = Math.min(coverArea.width * (1 - 2 * NARROW_PROGRESS_INSET), coverArea.height);
@@ -163,6 +187,14 @@ export function NowPlayingNarrowLayout({
           y: coverArea.top + (coverArea.height - size) / 2,
           size,
           compact: false,
+          immersive: immersiveCover
+            ? {
+                x: (coverArea.width - coverArea.layoutWidth) / 2,
+                y: -coverArea.layoutTop,
+                width: coverArea.layoutWidth,
+                height: coverArea.layoutTop + coverArea.top + coverArea.height + 20,
+              }
+            : undefined,
         };
   }
 
@@ -229,6 +261,8 @@ export function NowPlayingNarrowLayout({
               artwork={artwork}
               coverScale={coverScale}
               isPlaying={isPlaying}
+              videoSrc={videoSrc}
+              playVideo={playVideo}
               frame={coverFrame}
             />
           )}
@@ -328,6 +362,7 @@ export function NowPlayingNarrowLayout({
 export function NowPlayingStandardLayout({
   metadata,
   artwork,
+  playVideo,
   coverScale,
   isPlaying,
   isShuffling,
@@ -366,6 +401,7 @@ export function NowPlayingStandardLayout({
   coverShellRef: RefObject<HTMLDivElement | null>;
   controlsRef: RefObject<HTMLDivElement | null>;
 }) {
+  const videoSrc = useVideoCover(metadata, playVideo, 'square');
   // 布局包装层不建立独立堆叠上下文，让控制区直接与播放器背景混合。
   return (
     <div className="now-playing-standard-layout absolute inset-0 flex w-full min-h-0 px-[clamp(1rem,3vw,2rem)] py-16">
@@ -386,6 +422,8 @@ export function NowPlayingStandardLayout({
                 artwork={artwork}
                 coverScale={coverScale}
                 isPlaying={isPlaying}
+                videoSrc={videoSrc}
+                playVideo={playVideo}
                 coverRef={coverRef}
               />
             </div>

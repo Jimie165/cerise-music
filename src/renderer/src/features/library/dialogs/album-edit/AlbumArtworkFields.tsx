@@ -24,7 +24,7 @@ export default function AlbumArtworkFields({
   const hasMixedCovers =
     !artworkSourcePath &&
     !removeArtwork &&
-    new Set(album.songs.map((song) => song.cover_path ?? '')).size > 1;
+    new Set(album.songs.map((song) => song.artwork_path ?? song.cover_path ?? '')).size > 1;
 
   return (
     <ArtworkEditor

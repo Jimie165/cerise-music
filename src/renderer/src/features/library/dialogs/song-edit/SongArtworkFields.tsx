@@ -21,7 +21,9 @@ export default function SongArtworkFields({
   onError,
 }: SongArtworkFieldsProps) {
   const displayedCoverPath =
-    artworkSourcePath ?? (removeArtwork ? song.embedded_cover_path : song.cover_path) ?? null;
+    artworkSourcePath ??
+    (removeArtwork ? song.embedded_cover_path : (song.artwork_path ?? song.cover_path)) ??
+    null;
   const hasCustomArtwork = Boolean(artworkSourcePath || (!removeArtwork && song.artwork_path));
 
   return (

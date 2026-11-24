@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { IoAdd, IoTrashOutline } from 'react-icons/io5';
 import { openFileDialog } from '@/services/dialogService';
@@ -6,6 +6,7 @@ import CoverImage from '@/components/common/CoverImage';
 import CursorContextMenu from '@/components/common/CursorContextMenu';
 import { getSelectedPath } from '@/utils/dialogSelection';
 import type { SongMetadata } from '@/types';
+import { isVideoArtwork, resolveMediaPath } from '@/utils/mediaPath';
 
 interface ArtworkEditorProps {
   song?: SongMetadata;
@@ -38,6 +39,24 @@ export default function ArtworkEditor({
   onError,
 }: ArtworkEditorProps) {
   const [menuPosition, setMenuPosition] = useState<MenuPosition | null>(null);
+  const [preview, setPreview] = useState<{ path: string; url: string } | null>(null);
+  const isVideo = isVideoArtwork(coverPath);
+  const previewUrl = isVideo && preview?.path === coverPath ? preview?.url : null;
+
+  useEffect(() => {
+    if (!coverPath || !isVideo) return;
+    let cancelled = false;
+    void resolveMediaPath(coverPath)
+      .then((url) => {
+        if (!cancelled && url) setPreview({ path: coverPath, url });
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) console.error(error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [coverPath, isVideo]);
 
   const handleSelect = async () => {
     try {
@@ -45,8 +64,8 @@ export default function ArtworkEditor({
         multiple: false,
         filters: [
           {
-            name: '图片',
-            extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp'],
+            name: '封面图片或 MP4 视频',
+            extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'mp4'],
           },
         ],
       });
@@ -118,14 +137,31 @@ export default function ArtworkEditor({
             }
           }}
         >
-          <CoverImage
-            song={song}
-            src={coverPath}
-            className="h-full w-full"
-            iconClassName="text-6xl"
-            thumbnail={false}
-            fallbackToSongCover={false}
-          />
+          {previewUrl ? (
+            <video
+              key={previewUrl}
+              src={previewUrl}
+              autoPlay
+              muted
+              loop
+              playsInline
+              aria-label="视频封面预览"
+              className="h-full w-full object-cover"
+              onError={() => {
+                setPreview(null);
+                onError('无法预览此视频封面');
+              }}
+            />
+          ) : (
+            <CoverImage
+              song={song}
+              src={isVideo ? song?.embedded_cover_path : coverPath}
+              className="h-full w-full"
+              iconClassName="text-6xl"
+              thumbnail={false}
+              fallbackToSongCover={false}
+            />
+          )}
           {hasMixedCovers && (
             <span className="absolute right-3 top-3 rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-white backdrop-blur-md">
               多个封面

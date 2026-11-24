@@ -147,7 +147,7 @@ export function getAlbumEditCoverPath(
   if (removeArtwork) {
     return album.songs.find((song) => song.embedded_cover_path)?.embedded_cover_path ?? null;
   }
-  return album.cover_path ?? album.cover ?? null;
+  return album.songs[0]?.artwork_path ?? album.cover_path ?? album.cover ?? null;
 }
 
 function validateOptionalNumber(

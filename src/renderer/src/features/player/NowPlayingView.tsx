@@ -155,6 +155,7 @@ export default function NowPlayingView({
   const layoutProps = {
     metadata: visibleMetadata,
     artwork,
+    playVideo: isOpen,
     coverScale,
     isPlaying,
     isShuffling,
@@ -228,7 +229,7 @@ export default function NowPlayingView({
       <div
         className={
           isNarrowLayout
-            ? 'relative flex-1 min-h-0 w-full overflow-hidden'
+            ? 'relative flex-1 min-h-0 w-full'
             : 'absolute inset-0 w-full overflow-hidden'
         }
       >

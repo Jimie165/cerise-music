@@ -1,0 +1,56 @@
+import { useEffect, useState } from 'react';
+import type { VideoCoverShape } from '@shared/online-api';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import type { SongMetadata } from '@/types';
+import { isVideoArtwork, resolveLocalPath, resolveMediaPath } from '@/utils/mediaPath';
+
+export function useVideoCover(
+  metadata: SongMetadata | null,
+  active: boolean,
+  shape: VideoCoverShape,
+): string | null {
+  const onlineEnabled = useOnlineMusicSettings((state) => state.enabled && state.videoCovers);
+  const track = metadata?.online;
+  const localArtwork = metadata?.artwork_path ?? metadata?.cover_path;
+  const localVideo = !track && isVideoArtwork(localArtwork) ? localArtwork : null;
+  const provider =
+    onlineEnabled && (track?.provider === 'netease' || track?.provider === 'qq')
+      ? track.provider
+      : null;
+  const songId = provider === 'netease' ? track?.id : undefined;
+  const albumId = provider === 'qq' ? track?.album_id : undefined;
+  const key =
+    localVideo || (songId && `netease:${songId}`) || (albumId && `qq:${albumId}:${shape}`);
+  const [result, setResult] = useState<{ key: string; src: string | null } | null>(null);
+
+  useEffect(() => {
+    if (!active || !key) return;
+    let cancelled = false;
+    const load = async () => {
+      if (localVideo) return resolveMediaPath(localVideo);
+      if (!provider) return null;
+      const path = await window.cerise.online.videoCover(
+        provider,
+        songId ?? '',
+        albumId ?? '',
+        shape,
+      );
+      return path ? resolveLocalPath(path) : null;
+    };
+    void load()
+      .then((src) => {
+        if (!cancelled) setResult({ key, src });
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setResult({ key, src: null });
+          console.error('Failed to load video cover', error);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [active, key, localVideo, provider, songId, albumId, shape]);
+
+  return key && result?.key === key ? result.src : null;
+}

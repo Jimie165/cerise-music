@@ -2,6 +2,7 @@ import type { OnlineAccounts } from '@main/online/accounts.js';
 import { SeekQueue } from '@main/online/seek.js';
 import { AudioStream, PrefetchSlot, StreamServer } from '@main/online/stream.js';
 import { cacheCover } from '@main/online/artwork.js';
+import { cacheVideoCover } from '@main/online/video-artwork.js';
 import type { OnlineTrack, OnlineQuality, OnlineAudioDetails } from '@shared/music-catalog.js';
 import {
   dolbyCandidateFile,
@@ -52,6 +53,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   const selected = new Set<string>();
   const resources = new Map<string, string>();
   const resourceKeys = new Map<string, string>();
+  const videoCovers = new Map<string, Promise<string | null>>();
   const native = app.isPackaged
     ? join(process.resourcesPath, 'native')
     : join(app.getAppPath(), 'build/native/release');
@@ -345,6 +347,25 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     if (typeof url !== 'string' || url.length > 2048) throw new Error('无效封面地址');
     return cacheCover(data, url, cacheOnly === true);
   });
+  ipcMain.handle(
+    'online:video-cover',
+    (event, provider: unknown, songId: unknown, albumId: unknown, shape: unknown) => {
+      sender(event);
+      if (provider !== 'qq' && provider !== 'netease') return null;
+      if (shape !== 'square' && shape !== 'portrait') throw new Error('无效视频封面形状');
+      const id = provider === 'qq' ? albumId : songId;
+      const pattern = provider === 'qq' ? /^[A-Za-z0-9]{1,32}$/ : /^\d{1,20}$/;
+      if (typeof id !== 'string' || !pattern.test(id)) return null;
+      const key = `${provider}:${id}:${shape}`;
+      const pending = videoCovers.get(key);
+      if (pending) return pending;
+      const work = cacheVideoCover(data, provider, id, shape, () =>
+        accounts.catalogCredentials(provider),
+      ).finally(() => videoCovers.delete(key));
+      videoCovers.set(key, work);
+      return work;
+    },
+  );
   ipcMain.handle('local:invoke', async (event, method: string, args: Record<string, unknown>) => {
     sender(event);
     if (!allowed.has(method) || typeof args !== 'object' || args === null || Array.isArray(args))
@@ -352,6 +373,16 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     if (method === 'file.readText') {
       if (typeof args['path'] !== 'string' || !selected.has(await realpath(args['path'])))
         throw new Error('Choose this file using the file dialog first');
+    }
+    if (method === 'library.updateSongDetails' || method === 'library.updateAlbumDetails') {
+      const source = (args['request'] as { artwork_source_path?: unknown } | undefined)
+        ?.artwork_source_path;
+      if (
+        typeof source === 'string' &&
+        extname(source).toLowerCase() === '.mp4' &&
+        !selected.has(await realpath(source))
+      )
+        throw new Error('请先在文件选择器中选择视频封面');
     }
     if (method === 'audio.beginLoad') {
       mixer.invalidate();
@@ -737,8 +768,14 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     const resolved = await realpath(isAbsolute(file) ? file : join(data, file));
     const inside = relative(dataRoot, resolved);
     const isManaged = inside !== '..' && !inside.startsWith(`..${sep}`) && !isAbsolute(inside);
-    if (!images.has(extname(resolved).toLowerCase()) || (!isManaged && !selected.has(resolved)))
-      throw new Error(`Image access denied: ${basename(file)}`);
+    const extension = extname(resolved).toLowerCase();
+    const managedVideo =
+      inside.startsWith(`artwork${sep}`) ||
+      inside.startsWith(`cache${sep}online-video-covers${sep}`);
+    const allowedResource = images.has(extension)
+      ? isManaged || selected.has(resolved)
+      : extension === '.mp4' && (managedVideo || selected.has(resolved));
+    if (!allowedResource) throw new Error(`Artwork access denied: ${basename(file)}`);
     let key = resourceKeys.get(resolved);
     if (!key) {
       key = randomUUID();
@@ -752,7 +789,10 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     const file = url.hostname === 'local' ? resources.get(url.pathname.slice(1)) : undefined;
     if (!file) return new Response('Not found', { status: 404 });
     // 背景与主题取色需要读取封面像素，渲染进程跨源访问时必须带 CORS 头。
-    const response = await net.fetch(pathToFileURL(file).href);
+    const range = request.headers.get('Range');
+    const response = await net.fetch(pathToFileURL(file).href, {
+      ...(range ? { headers: { Range: range } } : {}),
+    });
     const headers = new Headers(response.headers);
     headers.set('Access-Control-Allow-Origin', '*');
     return new Response(response.body, { status: response.status, headers });

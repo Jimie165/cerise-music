@@ -11,6 +11,8 @@ const api = {
     prefetch: (track, quality, autoSwitchSource, preferDolbyAtmos) =>
       ipcRenderer.invoke('online:prefetch', track, quality, autoSwitchSource, preferDolbyAtmos),
     cover: (url, cacheOnly) => ipcRenderer.invoke('online:cover', url, cacheOnly),
+    videoCover: (provider, songId, albumId, shape) =>
+      ipcRenderer.invoke('online:video-cover', provider, songId, albumId, shape),
     searchLyrics: (keyword, provider) =>
       ipcRenderer.invoke('online:search-lyrics', keyword, provider),
     fetchLyrics: (candidate) => ipcRenderer.invoke('online:fetch-lyrics', candidate),
