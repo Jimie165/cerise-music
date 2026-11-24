@@ -44,6 +44,8 @@ export function isHeaderLine(text: string): boolean {
 }
 
 const LRC_META_RE = /^\[([a-zA-Z]+):(.*?)\].*/;
+export const LRC_ROMANIZATION_TAG = '[x-roman]';
+const LRC_ROMANIZATION_RE = /^\[(\d{2,}):(\d{2})(?:[.:](\d{2,3}))?\]\[x-roman\](.*)$/;
 
 /* ============================================================
  * 文字体系判断 —— 区分原文与中文翻译
@@ -245,7 +247,14 @@ export function buildLyricsLinesFromEntries(
 }
 
 export function convertLrcToLyricsDocument(rawText: string): LyricsDocument {
-  const rawLines = rawText.split(/\r?\n/);
+  const romanizations = new Map<number, string>();
+  const rawLines = rawText.split(/\r?\n/).filter((line) => {
+    const match = LRC_ROMANIZATION_RE.exec(line);
+    if (!match) return true;
+    const text = match[4].trim();
+    if (text) romanizations.set(timestampMs(match[1], match[2], match[3]), text);
+    return false;
+  });
   if (!rawLines.some((line) => line.match(LRC_TIMESTAMP_RE))) {
     return createPlainLyricsDocument(
       rawText.split(/\r\n?|\n/).map((text) => ({ text, time_ms: null })),
@@ -351,6 +360,11 @@ export function convertLrcToLyricsDocument(rawText: string): LyricsDocument {
     metaEntries.map((e) => ({ text: e.text, translation: e.translation })),
     merged,
   );
+  for (const line of lines) {
+    if (line.start_time_ms === null || line.role !== 'main') continue;
+    const romanization = romanizations.get(line.start_time_ms);
+    if (romanization) line.romanization = romanization;
+  }
 
   let timingMode: LyricsTimingMode = 'none';
   if (hasTimestamps) {

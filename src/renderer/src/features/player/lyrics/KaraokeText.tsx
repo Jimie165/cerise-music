@@ -5,9 +5,12 @@ import { useThemeStore } from '@/store/useThemeStore';
 import type { IndexedCharItem } from '@/features/player/lyrics/karaokeLayout';
 import { cjkLayoutCharPattern } from '@/features/player/lyrics/karaokeLayout';
 import { useKaraokeAnimation } from '@/features/player/lyrics/useKaraokeAnimation';
+import KaraokeWordRomanization from '@/features/player/lyrics/KaraokeWordRomanization';
 
 interface KaraokeTextProps {
   words: LyricsWord[];
+  hasWordRomanization: boolean;
+  showWordRomanization: boolean;
   lineEndMs: number | null;
   nextLineStartMs?: number | null;
   enableTightHandoffTailCompression?: boolean;
@@ -25,6 +28,8 @@ interface KaraokeTextProps {
 
 function KaraokeTextBase({
   words,
+  hasWordRomanization,
+  showWordRomanization,
   lineEndMs,
   nextLineStartMs = null,
   enableTightHandoffTailCompression = false,
@@ -50,6 +55,7 @@ function KaraokeTextBase({
     contentRef,
     wordRefs,
     dimWordRefs,
+    romanizationRefs,
     charRefCallbacks,
     dimCharRefCallbacks,
     layoutGroups,
@@ -69,11 +75,14 @@ function KaraokeTextBase({
     playbackSyncKey,
     glowDisabled,
     wordFloat,
+    hasWordRomanization,
+    showWordRomanization,
   });
 
   const renderGroup = (group: IndexedCharItem[], dim: boolean) => {
     if (!group || group.length === 0) return null;
     const isCjkLayoutGroup = cjkLayoutCharPattern.test(group[0].item.char);
+    const wordIndex = group[0].item.wordIndex;
 
     return (
       <span
@@ -89,7 +98,8 @@ function KaraokeTextBase({
         style={{
           display: 'inline-block',
           whiteSpace: 'nowrap',
-          verticalAlign: 'bottom',
+          verticalAlign: hasWordRomanization ? 'top' : 'bottom',
+          textAlign: hasWordRomanization ? 'start' : undefined,
           // Isolate Latin word groups, but leave CJK runs
           // in the normal inline formatting context so
           // glyph shaping and line metrics stay stable.
@@ -131,6 +141,19 @@ function KaraokeTextBase({
             </span>
           );
         })}
+        {hasWordRomanization && (
+          <KaraokeWordRomanization
+            text={words[wordIndex].romanization}
+            visible={showWordRomanization}
+            elementRef={
+              dim || wordFloat || !showWordRomanization
+                ? undefined
+                : (element) => {
+                    romanizationRefs.current[wordIndex] = element;
+                  }
+            }
+          />
+        )}
       </span>
     );
   };
@@ -167,11 +190,16 @@ function KaraokeTextBase({
             } as React.CSSProperties
           }
         >
-          {wordFloat
+          {wordFloat || hasWordRomanization
             ? wordLayoutGroups.map((groups) => (
                 <span
                   key={groups[0][0].flatIndex}
-                  style={{ display: 'inline-block', whiteSpace: 'nowrap', verticalAlign: 'bottom' }}
+                  data-lyrics-word-group={hasWordRomanization ? '' : undefined}
+                  style={{
+                    display: 'inline-block',
+                    whiteSpace: 'nowrap',
+                    verticalAlign: hasWordRomanization ? 'top' : 'bottom',
+                  }}
                 >
                   {groups.map((group) => renderGroup(group, dim))}
                 </span>
@@ -186,6 +214,8 @@ function KaraokeTextBase({
 const KaraokeText = memo(KaraokeTextBase, (prev, next) => {
   return (
     prev.words === next.words &&
+    prev.hasWordRomanization === next.hasWordRomanization &&
+    prev.showWordRomanization === next.showWordRomanization &&
     prev.lineEndMs === next.lineEndMs &&
     prev.nextLineStartMs === next.nextLineStartMs &&
     prev.enableTightHandoffTailCompression === next.enableTightHandoffTailCompression &&

@@ -1131,6 +1131,40 @@ body {
   will-change: transform;
 }
 
+.karaoke-word-romanization {
+  display: block;
+  font-size: 0.44em;
+  font-weight: 500;
+  line-height: 1.25;
+  color: rgb(255 255 255 / 0.35);
+}
+
+.karaoke-word-romanization-text {
+  display: block;
+  min-height: calc(1lh + 0.12em);
+  padding-block-end: 0.12em;
+}
+
+.karaoke-word-romanization-text:not(:empty) {
+  padding-inline-end: 0.35em;
+}
+
+.karaoke-bright-layer .karaoke-word-romanization {
+  --karaoke-roman-fill: calc(var(--kb) + (1 - var(--kb)) * var(--kfa));
+  color: rgb(
+    255 255 255 /
+      calc(
+        var(--karaoke-roman-fill) *
+          (var(--kw-tail) + (1 - var(--kw-tail)) * var(--karaoke-roman-progress, 0))
+      )
+  );
+}
+
+/* In word-float mode the parent mask already controls the fill and the dim tail. */
+.karaoke-text-word-float .karaoke-bright-layer .karaoke-word-romanization {
+  color: rgb(255 255 255 / var(--karaoke-roman-fill));
+}
+
 .karaoke-text-word-float .karaoke-char:not(.karaoke-char-long-tone):not(.karaoke-char-word-lift) {
   transform: none;
   will-change: auto;

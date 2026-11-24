@@ -370,6 +370,9 @@ export default function OnlineLyricsSearch({
                         {line.translation && (
                           <span className="block text-neutral-500">{line.translation}</span>
                         )}
+                        {line.romanization && (
+                          <span className="block text-neutral-500">{line.romanization}</span>
+                        )}
                       </span>
                     </div>
                   ))}

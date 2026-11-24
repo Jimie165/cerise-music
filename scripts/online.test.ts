@@ -28,6 +28,7 @@ import type * as Lyrics from '@main/online/lyrics.js';
 import type * as Http from '@main/online/http.js';
 import type * as Platforms from '@main/online/platforms.js';
 import type * as Fallback from '@main/online/fallback.js';
+import type { OnlineLyricsPayload } from '@shared/online-api.js';
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier.startsWith('@shared/'))
@@ -2014,6 +2015,100 @@ await test('KRC uses the XOR key and zlib decoder', async (t) => {
   const value = await lyrics.fetchLyrics({ ...candidate, provider: 'kugou' });
   assert.equal(value.format, 'krc');
   assert.equal(value.content, text);
+});
+await test('imported lyrics preserve pronunciation, translation and lyric timing', async (t) => {
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      return specifier.startsWith('@/')
+        ? {
+            url: pathToFileURL(resolve('src/renderer/src', `${specifier.slice(2)}.ts`)).href,
+            shortCircuit: true,
+          }
+        : next(specifier, context);
+    },
+  });
+  t.after(() => hooks.deregister());
+  const { onlineLyricsText } = (await import(
+    pathToFileURL(
+      resolve('src/renderer/src/features/library/dialogs/song-edit/onlineLyricsText.ts'),
+    ).href
+  )) as { onlineLyricsText: (payload: OnlineLyricsPayload) => string };
+  const { parseLyrics } = (await import(
+    pathToFileURL(resolve('src/renderer/src/utils/lyrics/parseLyrics.ts')).href
+  )) as {
+    parseLyrics: (options: { rawText: string }) => {
+      lines: Array<{
+        text: string;
+        translation: string | null;
+        romanization?: string | null;
+        role: string;
+        words: unknown[];
+      }>;
+    };
+  };
+  const language = Buffer.from(
+    JSON.stringify({
+      content: [
+        { type: 0, lyricContent: [['ko', 'é'], ['hi']] },
+        { type: 1, lyricContent: [['声音'], [], ['火焰']] },
+      ],
+    }),
+  ).toString('base64');
+
+  for (const payload of [
+    {
+      format: 'yrc',
+      content: '[1005,900](1005,400,0)声',
+      translation: '[00:01.00]声音',
+      romanization: '[00:01.01]koé\n[00:02.00]unmatched',
+    },
+    {
+      format: 'qrc',
+      content: '[1005,900]声(1005,400)',
+      translation: '[00:01.00]声音',
+      romanization: '[1005,900]ko(1005,200)é(1205,200)',
+    },
+    {
+      format: 'krc',
+      content: `[language:${language}]\n[1005,900]<0,400,0>声\n[2000,100]\n[3000,900]<0,400,0>火`,
+      translation: null,
+      romanization: null,
+    },
+  ] as const) {
+    const document = parseLyrics({ rawText: onlineLyricsText(payload) });
+    const [first, instrumental, last] = document.lines;
+    assert.ok(first);
+    assert.equal(first.text, '声');
+    assert.equal(first.translation, '声音');
+    assert.equal(first.romanization, 'koé');
+    assert.deepEqual(first.words, [{ start_time_ms: 1005, end_time_ms: 1405, text: '声' }]);
+    if (payload.format === 'krc') {
+      assert.equal(document.lines.length, 3);
+      assert.ok(instrumental && last);
+      assert.equal(instrumental.role, 'timing-marker');
+      assert.equal(last.romanization, 'hi');
+      assert.equal(last.translation, '火焰');
+    } else {
+      assert.equal(document.lines.length, 1);
+    }
+  }
+
+  const lines = parseLyrics({
+    rawText: onlineLyricsText({
+      format: 'lrc',
+      content: '[00:01.00][00:03.00]声\r\n[00:04.00]火',
+      translation: '[00:01.00][00:03.00]声音',
+      romanization: '[00:01.00][00:03.00]koé\r\n[00:04.00]//',
+    }),
+  }).lines;
+  assert.deepEqual(
+    lines.map((line) => line.romanization),
+    ['koé', 'koé', undefined],
+  );
+  assert.deepEqual(
+    lines.map((line) => line.translation),
+    ['声音', '声音', null],
+  );
 });
 await test('cookie merging keeps values containing equals and ignores cookie attributes', () => {
   const raw = http.mergeCookies(

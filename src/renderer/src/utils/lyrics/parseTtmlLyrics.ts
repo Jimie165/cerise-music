@@ -53,6 +53,8 @@ interface TtmlSidecarText {
   translations?: Record<string, TtmlSidecarText>;
   main: string;
   background: string | null;
+  mainWords?: TtmlWord[];
+  backgroundWords?: TtmlWord[];
 }
 
 interface TtmlParsedHead {
@@ -289,6 +291,42 @@ function parseSidecarContent(element: Element): TtmlSidecarText {
   return { main: normalizeText(main, true), background };
 }
 
+function toLyricsWords(words: TtmlWord[], pronunciation?: TtmlWord[]): LyricsWord[] {
+  const result = words.map<LyricsWord>((word) => ({
+    start_time_ms: word.start,
+    end_time_ms: word.end,
+    text: word.text,
+  }));
+  if (!pronunciation?.length) return result;
+
+  for (const syllable of pronunciation) {
+    let bestIndex = -1;
+    let bestScore = 0;
+    for (const [index, word] of words.entries()) {
+      if (!word.text.trim()) continue;
+      // Punctuation and the following syllable can share a start time.
+      if (Math.abs(word.start - syllable.start) <= 2 && Math.abs(word.end - syllable.end) <= 2) {
+        bestIndex = index;
+        break;
+      }
+      const overlap = Math.min(word.end, syllable.end) - Math.max(word.start, syllable.start);
+      if (overlap <= 0) continue;
+      const span = Math.max(word.end, syllable.end) - Math.min(word.start, syllable.start);
+      const score = overlap / span;
+      if (score >= 0.1 && score > bestScore) {
+        bestScore = score;
+        bestIndex = index;
+      }
+    }
+    const bestWord = result[bestIndex];
+    if (bestWord) bestWord.romanization = (bestWord.romanization ?? '') + syllable.text;
+  }
+  for (const word of result) {
+    if (word.romanization) word.romanization = word.romanization.trim();
+  }
+  return result;
+}
+
 function parseHead(head: Element): TtmlParsedHead {
   const metadata: LyricsMetadata = {};
   const sidecarTranslations = new Map<string, TtmlSidecarText>();
@@ -331,7 +369,18 @@ function parseHead(head: Element): TtmlParsedHead {
     } else if (localName === 'translation') {
       collectSidecar(el, sidecarTranslations, true);
     } else if (localName === 'transliteration') {
-      collectSidecar(el, sidecarTransliterations);
+      for (const textEl of descendantElements(el)) {
+        if (getLocalName(textEl) !== 'text') continue;
+        const forKey = getITunesAttr(textEl, 'for');
+        if (!forKey || sidecarTransliterations.has(forKey)) continue;
+        const { text, words, background } = parseContent(textEl);
+        sidecarTransliterations.set(forKey, {
+          main: text,
+          background: background?.text ?? null,
+          mainWords: words,
+          backgroundWords: background?.words ?? [],
+        });
+      }
     }
   }
 
@@ -388,11 +437,8 @@ function parseBody(
     const content = parseContent(p);
     const { begin: pBegin, end: pEnd } = getTiming(p);
 
-    const words: LyricsWord[] = content.words.map((w) => ({
-      start_time_ms: w.start,
-      end_time_ms: w.end,
-      text: w.text,
-    }));
+    const sidecarTransliteration = sidecarTransliterations.get(id);
+    const words = toLyricsWords(content.words, sidecarTransliteration?.mainWords);
     if (words.length > 0) hasWords = true;
 
     // Apple 行模型（Lyrics.init 的 MSVLyricsLine.startTime/endTime）：行起止以 <p>
@@ -403,7 +449,6 @@ function parseBody(
     const mainEnd = pEnd ?? (words.length > 0 ? words[words.length - 1].end_time_ms : null);
 
     const sidecarTranslation = sidecarTranslations.get(id);
-    const sidecarTransliteration = sidecarTransliterations.get(id);
 
     lines.push({
       id,
@@ -430,11 +475,7 @@ function parseBody(
 
     const background = content.background;
     if (background) {
-      const bgWords: LyricsWord[] = background.words.map((w) => ({
-        start_time_ms: w.start,
-        end_time_ms: w.end,
-        text: w.text,
-      }));
+      const bgWords = toLyricsWords(background.words, sidecarTransliteration?.backgroundWords);
       if (bgWords.length > 0) hasWords = true;
       lines.push({
         id: `${id}-bg`,

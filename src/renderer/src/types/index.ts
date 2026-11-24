@@ -45,6 +45,7 @@ export interface LyricsWord {
   start_time_ms: number;
   end_time_ms?: number;
   text: string;
+  romanization?: string;
 }
 
 export interface LyricsLine {

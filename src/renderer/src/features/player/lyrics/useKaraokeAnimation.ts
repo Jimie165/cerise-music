@@ -44,6 +44,8 @@ interface KaraokeAnimationOptions {
   playbackSyncKey?: number;
   glowDisabled: boolean;
   wordFloat: boolean;
+  hasWordRomanization: boolean;
+  showWordRomanization: boolean;
 }
 
 type KaraokeRuntimeState = {
@@ -101,9 +103,12 @@ export function useKaraokeAnimation({
   playbackSyncKey,
   glowDisabled,
   wordFloat,
+  hasWordRomanization,
+  showWordRomanization,
 }: KaraokeAnimationOptions) {
   const wordRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const dimWordRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const romanizationRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const frameRegistry = useLyricsFrameTaskRegistry();
   const charRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const dimCharRefs = useRef<Array<HTMLSpanElement | null>>([]);
@@ -170,8 +175,11 @@ export function useKaraokeAnimation({
   );
 
   const wordLayoutGroups = useMemo(
-    () => (wordFloat ? groupKaraokeWordLayout(wordGroups, groupKaraokeLayout(flatChars)) : []),
-    [flatChars, wordFloat, wordGroups],
+    () =>
+      wordFloat || hasWordRomanization
+        ? groupKaraokeWordLayout(wordGroups, groupKaraokeLayout(flatChars))
+        : [],
+    [flatChars, wordFloat, hasWordRomanization, wordGroups],
   );
 
   const wordMotionWindows = useMemo(
@@ -302,6 +310,8 @@ export function useKaraokeAnimation({
         element?.style.setProperty('animation', 'none');
       });
     }
+    // Newly mounted pronunciation spans need the current fill even for words already sung.
+    if (showWordRomanization) runtime.needsVisualSync = true;
     const runtimeState = runtime;
     // The fill plan reads glyph boxes. Read here, in the commit that mounted the line (typically a
     // line change), they would force a synchronous style recalc of everything the commit touched;
@@ -399,6 +409,15 @@ export function useKaraokeAnimation({
       const applyWord = (wordIndex: number) => {
         evaluatedWordCount++;
         const group = wordGroups[wordIndex];
+        const pronunciation = romanizationRefs.current[wordIndex];
+        if (pronunciation && group?.length) {
+          const first = group[0].item;
+          const last = group[group.length - 1].item;
+          const progress = clamp01(
+            (timeMs - first.time_ms) / Math.max(1, last.nextStart - first.time_ms),
+          );
+          pronunciation.style.setProperty('--karaoke-roman-progress', String(progress));
+        }
         if (wordFloat && group?.length) {
           const word = wordRuntimes[wordIndex].item;
           const progress = clamp01(
@@ -565,6 +584,7 @@ export function useKaraokeAnimation({
     wordFloat,
     wordRuntimes,
     wordCharacterLift,
+    showWordRomanization,
   ]);
 
   // Focus and play/pause changes should only change ownership of the stable
@@ -602,6 +622,7 @@ export function useKaraokeAnimation({
     preciseMsRef,
     wordGroups,
     wordMotionWindows,
+    showWordRomanization,
   ]);
 
   useLayoutEffect(() => {
@@ -694,6 +715,7 @@ export function useKaraokeAnimation({
     contentRef,
     wordRefs,
     dimWordRefs,
+    romanizationRefs,
     charRefCallbacks,
     dimCharRefCallbacks,
     layoutGroups,

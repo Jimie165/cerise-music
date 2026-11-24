@@ -4,6 +4,7 @@ import type { LyricsLine } from '@/types';
 import KaraokeText from '@/features/player/lyrics/KaraokeText';
 import StaticKaraokeText from '@/features/player/lyrics/StaticKaraokeText';
 import LyricsAnnotation from '@/features/player/lyrics/LyricsAnnotation';
+import KaraokeWordReflow from '@/features/player/lyrics/KaraokeWordReflow';
 import { useThemeStore } from '@/store/useThemeStore';
 
 const performanceLyricsFadeDurationMs = 450;
@@ -109,6 +110,8 @@ function LyricsLineItem({
       (!animatedMotion && !isBackground && line.words.length > 0 ? restingTextAlpha : 1);
   const canSeek = line.start_time_ms !== null;
   const karaokeWords = line.words ?? [];
+  const hasWordRomanization = karaokeWords.some((word) => word.romanization?.trim());
+  const showWordRomanization = romanizationVisible && hasWordRomanization;
   const shouldRenderKaraoke =
     karaokeWords.length > 0 && (animatedMotion || isKaraokeActive || retainKaraoke);
   // Rows away from the active line are drawn by the GPU canvas from static text, which keeps
@@ -207,6 +210,7 @@ function LyricsLineItem({
       };
   const targetScale = isActive ? 1 : 0.98;
   const rowTransformOrigin = isDuetRow ? 'right center' : 'left center';
+  const MainLyricsText = hasWordRomanization ? KaraokeWordReflow : 'span';
   const content = (
     <div
       data-animated-lyrics-scale={animatedMotion ? '' : undefined}
@@ -229,7 +233,8 @@ function LyricsLineItem({
             }
       }
     >
-      <span
+      <MainLyricsText
+        {...(hasWordRomanization ? { romanizationVisible: showWordRomanization } : {})}
         className={clsx(
           'block font-bold leading-[1.38] relative',
           mainTextClass,
@@ -281,7 +286,11 @@ function LyricsLineItem({
                   : `opacity ${performanceLyricsFadeDurationMs}ms`,
               }}
             >
-              <StaticKaraokeText words={karaokeWords} />
+              <StaticKaraokeText
+                words={karaokeWords}
+                hasWordRomanization={hasWordRomanization}
+                showWordRomanization={showWordRomanization}
+              />
             </span>
             {shouldRenderKaraoke && (
               <span
@@ -297,6 +306,8 @@ function LyricsLineItem({
               >
                 <KaraokeText
                   words={karaokeWords}
+                  hasWordRomanization={hasWordRomanization}
+                  showWordRomanization={showWordRomanization}
                   lineEndMs={lineEndMs}
                   nextLineStartMs={nextLineStartMs}
                   enableTightHandoffTailCompression={enableTightHandoffTailCompression}
@@ -321,11 +332,17 @@ function LyricsLineItem({
               color: `rgba(255,255,255,${lyricLineBlendEnabled ? (isBackground ? 0.08 : 0.2) : 0.3})`,
             }}
           >
-            <StaticKaraokeText words={karaokeWords} />
+            <StaticKaraokeText
+              words={karaokeWords}
+              hasWordRomanization={hasWordRomanization}
+              showWordRomanization={showWordRomanization}
+            />
           </span>
         ) : shouldRenderKaraoke ? (
           <KaraokeText
             words={karaokeWords}
+            hasWordRomanization={hasWordRomanization}
+            showWordRomanization={showWordRomanization}
             lineEndMs={lineEndMs}
             nextLineStartMs={nextLineStartMs}
             enableTightHandoffTailCompression={enableTightHandoffTailCompression}
@@ -342,7 +359,7 @@ function LyricsLineItem({
         ) : (
           line.text
         )}
-      </span>
+      </MainLyricsText>
       {(
         [
           [
@@ -351,7 +368,7 @@ function LyricsLineItem({
               ? line.translation
               : (line.translations?.[translationLanguage] ?? line.translation),
           ],
-          ['romanization', line.romanization],
+          ['romanization', hasWordRomanization ? null : line.romanization],
         ] as const
       ).map(
         ([kind, text]) =>

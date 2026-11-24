@@ -5,9 +5,11 @@ import { motion, useReducedMotion } from 'framer-motion';
 export default function LyricsAnnotation({
   visible,
   children,
+  onBeforeHide,
 }: {
   visible: boolean;
   children: ReactElement;
+  onBeforeHide?: (() => void) | undefined;
 }) {
   const reducedMotion = useReducedMotion();
   const [state, setState] = useState({ target: visible, animating: false });
@@ -26,7 +28,10 @@ export default function LyricsAnnotation({
         height: { duration: 0.2, delay: visible ? 0 : 0.18, ease: 'easeOut' },
         opacity: { duration: 0.2, delay: visible ? 0.1 : 0, ease: 'easeOut' },
       }}
-      onAnimationComplete={() => setState({ target: visible, animating: false })}
+      onAnimationComplete={() => {
+        if (!visible) onBeforeHide?.();
+        setState({ target: visible, animating: false });
+      }}
     >
       {children}
     </motion.span>
