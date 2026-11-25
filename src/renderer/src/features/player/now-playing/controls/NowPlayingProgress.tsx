@@ -27,7 +27,13 @@ export default function NowPlayingProgress({
   const isNarrow = variant === 'narrow';
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div
+      className={
+        isNarrow
+          ? 'flex flex-col gap-1.5'
+          : 'flex flex-col gap-[calc(var(--np-control-base)*0.013)]'
+      }
+    >
       <MusicSlider
         value={currentTime}
         min={0}
@@ -54,9 +60,11 @@ export default function NowPlayingProgress({
         activeHeightClass={
           isNarrow ? 'group-active:h-[10px]' : 'group-active:h-[clamp(8px,2vmin,16px)]'
         }
+        // 整条进度条以 plus-lighter 叠加背景；已播放部分合成后约 44% 白，保留背景色调。
+        fillColor="bg-white/30"
         className="mix-blend-plus-lighter"
       />
-      <div className="grid min-h-5 grid-cols-[1fr_auto_1fr] items-center font-medium select-none text-[length:max(1.2vh,0.8em)]">
+      <div className="grid min-h-5 grid-cols-[1fr_auto_1fr] items-center font-medium select-none text-[max(1.2vh,0.8em)]">
         <span
           className={`col-start-1 row-start-1 text-white mix-blend-plus-lighter ${isNarrow ? 'opacity-50' : 'opacity-40'}`}
         >

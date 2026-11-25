@@ -45,23 +45,23 @@ export default function NowPlayingControlsSection({
   return (
     <div
       ref={controlsRef}
-      className="flex flex-col gap-2 shrink-0 transition-[width] duration-0 ease-linear [--np-play-button-size:calc(var(--np-control-base)*0.14)] [--np-mode-icon-size:calc(var(--np-control-base)*0.045)]"
+      className="flex flex-col gap-[calc(var(--np-control-base)*0.017)] shrink-0 transition-[width] duration-0 ease-linear [--np-play-button-size:calc(var(--np-control-base)*0.14)] [--np-mode-icon-size:calc(var(--np-control-base)*0.045)]"
       style={{ width: '100%' }}
     >
-      {/* 歌名、艺人与操作按钮随控制区宽度缩放，仅在极小窗口保底。 */}
-      <div className="flex items-center justify-between px-0.5 mt-2">
+      {/* 歌名、艺人、操作按钮及纵向间距随控制区宽度缩放，仅在极小窗口保底。 */}
+      <div className="flex items-center justify-between px-0.5 mt-[calc(var(--np-control-base)*0.017)]">
         <div className="flex flex-col min-w-0 flex-1 pr-[clamp(0.125rem,0.3vmin,0.25rem)]">
           <OverflowMarquee
             resetToken={`title-${marqueeResetToken}-${metadata?.path || metadata?.title || 'empty'}`}
             behavior="auto-then-hover"
-            className="text-[max(1rem,calc(var(--np-control-base)*0.05))] font-bold text-white leading-tight"
+            className="text-[max(0.8125rem,calc(var(--np-control-base)*0.05))] font-bold text-white leading-tight"
           >
             <h1 className="whitespace-nowrap">{metadata?.title || '未播放音乐'}</h1>
           </OverflowMarquee>
           <OverflowMarquee
             resetToken={`meta-${marqueeResetToken}-${metadata?.path || metadata?.artist || 'empty'}`}
             behavior="auto-then-hover"
-            className="mt-1 text-[max(0.875rem,calc(var(--np-control-base)*0.045))] font-medium leading-tight text-white opacity-45 mix-blend-plus-lighter"
+            className="mt-[calc(var(--np-control-base)*0.009)] text-[max(0.75rem,calc(var(--np-control-base)*0.045))] font-medium leading-tight text-white opacity-45 mix-blend-plus-lighter"
             contentClassName="flex w-max items-center gap-1 whitespace-nowrap"
           >
             <span
@@ -138,7 +138,7 @@ export default function NowPlayingControlsSection({
         </div>
       </div>
 
-      <div className="mt-2">
+      <div className="mt-[calc(var(--np-control-base)*0.017)]">
         <NowPlayingProgress
           metadata={metadata}
           onChange={handleSeekChange}

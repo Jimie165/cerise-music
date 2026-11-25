@@ -50,22 +50,26 @@ export function PlaybackProgressBar({
           -{formatTime(remainingTime)}
         </span>
         <div className="player-progress-bar absolute inset-x-0 top-1/2 transition-transform duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in) group-hover:-translate-y-1.5">
+          {/* 轨道固定 8px 高，静止时用 clip-path 只露出中间 2px。clip-path 可按小数像素平滑过渡
+              且不触发布局；改 height 只能整像素跳变并逐帧重排，悬停变粗会抽帧。 */}
           <div
             className={clsx(
-              'pointer-events-none absolute inset-x-0 top-0 -translate-y-1/2 overflow-hidden rounded-full bg-(--player-track) transition-[height] duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in)',
-              'h-0.5 group-hover:h-2',
+              'pointer-events-none absolute inset-x-0 top-0 h-2 -translate-y-1/2 overflow-hidden rounded-full bg-(--player-track) transition-[clip-path] duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in)',
+              isDragging
+                ? '[clip-path:inset(0_round_4px)]'
+                : '[clip-path:inset(3px_0_round_1px)] group-hover:[clip-path:inset(0_round_4px)]',
             )}
           >
             {loading && <PlaybackLoadingIndicator className="text-(--player-fill)" />}
+            {/* 填充由轨道裁切，两端圆角由轨道提供 */}
+            <div
+              className={clsx(
+                'absolute inset-y-0 left-0 bg-(--player-fill)',
+                loading && 'playback-progress-loading-fill',
+              )}
+              style={{ width: `${progressPercent}%` }}
+            />
           </div>
-          <div
-            className={clsx(
-              'pointer-events-none absolute left-0 top-0 h-0.5 -translate-y-1/2 rounded-full bg-(--player-fill) transition-[height] duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in)',
-              'group-hover:h-2',
-              loading && 'playback-progress-loading-fill',
-            )}
-            style={{ width: `${progressPercent}%` }}
-          />
         </div>
         {metadata && (
           <input

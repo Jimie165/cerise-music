@@ -83,10 +83,10 @@ export default function MusicSlider({
           trackColor,
         )}
       >
-        {/* 填充进度 */}
+        {/* 填充进度：左端由轨道裁出圆角，右端保持平直 */}
         <div
           className={clsx(
-            'absolute left-0 top-0 bottom-0 rounded-full transition-colors duration-700 ease-out',
+            'absolute left-0 top-0 bottom-0 transition-colors duration-700 ease-out',
             glow ? 'bg-white' : fillColor,
             loading && 'playback-progress-loading-fill',
           )}

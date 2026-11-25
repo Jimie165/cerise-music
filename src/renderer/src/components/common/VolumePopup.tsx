@@ -58,13 +58,15 @@ export default function VolumePopup({ show, onChange }: VolumePopupProps) {
       >
         {/* 自定义进度条 UI */}
         <div className="flex-1 relative h-4 group flex items-center">
-          {/* 轨道背景 */}
-          <div className="absolute left-0 right-0 h-1 bg-on-surface/15 rounded-full overflow-hidden pointer-events-none transition-[height] group-hover:h-1.5"></div>
-          {/* 进度填充 */}
-          <div
-            className="absolute left-0 top-1/2 -translate-y-1/2 h-1 bg-(--player-fill) rounded-full pointer-events-none transition-[height] group-hover:h-1.5"
-            style={{ width: `${displayVolume}%` }}
-          />
+          {/* 轨道背景：裁切填充，两端圆角由轨道提供。轨道固定 6px，静止时 clip-path 只露出中间 4px；
+              改 height 只能整像素跳变（4→6px 仅两三帧）且逐帧重排，悬停变粗会抽帧。 */}
+          <div className="absolute left-0 right-0 h-1.5 bg-on-surface/15 rounded-full overflow-hidden pointer-events-none transition-[clip-path] duration-200 ease-out [clip-path:inset(1px_0_round_2px)] group-hover:[clip-path:inset(0_round_3px)]">
+            {/* 进度填充 */}
+            <div
+              className="absolute inset-y-0 left-0 bg-(--player-fill)"
+              style={{ width: `${displayVolume}%` }}
+            />
+          </div>
           {/* 透明的可交互滑块 */}
           <input
             type="range"
