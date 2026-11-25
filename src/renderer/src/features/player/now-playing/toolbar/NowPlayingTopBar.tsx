@@ -88,7 +88,7 @@ export default function NowPlayingTopBar({
   return (
     <div
       style={toggleSizeStyle}
-      className="relative z-50 flex h-16 w-full shrink-0 items-center justify-between px-4"
+      className="relative z-50 flex h-(--np-top-bar-height) w-full shrink-0 items-start justify-between px-4 pt-(--np-top-capsule-top)"
     >
       {!isFullscreen && (
         <div data-tauri-drag-region aria-hidden="true" className="absolute inset-0" />
@@ -138,7 +138,8 @@ export default function NowPlayingTopBar({
                 if (compactVolume) scheduleCollapse();
               }}
               trackClassName="bg-white/25"
-              fillClassName="bg-white"
+              // 叠在 25% 白轨道上合成约 81% 白，透出胶囊背景色。
+              fillClassName="bg-white/75"
             />
           </div>
         </div>

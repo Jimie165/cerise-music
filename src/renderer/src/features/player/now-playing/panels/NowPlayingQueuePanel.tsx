@@ -54,7 +54,7 @@ export default function NowPlayingQueuePanel({
       style={variant === 'side' ? sidePanelBottomMaskStyle : undefined}
       className={clsx(
         variant === 'side'
-          ? 'absolute top-16 bottom-[5%] right-0 w-[56%] flex flex-col z-10 overflow-hidden justify-center pl-[clamp(1rem,3vw,2.25rem)] pr-[clamp(1rem,3vw,2rem)]'
+          ? 'absolute top-(--np-top-bar-height) bottom-[5%] right-0 w-[56%] flex flex-col z-10 overflow-hidden justify-center pl-[clamp(1rem,3vw,2.25rem)] pr-[clamp(1rem,3vw,2rem)]'
           : 'absolute inset-0 w-full h-full flex flex-col z-10 overflow-hidden',
         isQueueOpen ? 'pointer-events-auto' : 'pointer-events-none',
       )}

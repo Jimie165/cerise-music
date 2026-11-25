@@ -1,10 +1,72 @@
-/* 顶栏与右下角面板切换胶囊共用的尺寸。 */
+/* 顶栏与右下角面板切换胶囊共用的尺寸，与左侧控制区同基准缩放。 */
 [data-now-playing-root] {
-  --np-panel-toggle-size: max(2rem, 2.45vw);
+  --np-control-base: min(43vh, 38vw);
+  /* 取整到偶数像素：玻璃的 backdrop-filter 与裁切按整像素绘制，小数尺寸或居中后的半像素偏移
+     会让胶囊底部最后一行像素被削平。 */
+  --np-panel-toggle-size: round(max(1.75rem, calc(var(--np-control-base) * 0.095)), 2px);
+  /* 顶栏高度随胶囊增高，避免大窗口下胶囊超出顶栏被裁切；下方布局按同一高度避让。 */
+  --np-top-bar-height: max(4rem, calc(var(--np-panel-toggle-size) + 1rem));
+  /* 顶栏胶囊距窗口顶部：取顶栏内居中位置与胶囊高度的 1/4 的中间值，
+     且不低于居中位置；取整到整像素，避免玻璃底边被削平。 */
+  --np-top-capsule-centered-top: calc((var(--np-top-bar-height) - var(--np-panel-toggle-size)) / 2);
+  --np-top-capsule-top: round(
+    min(
+      var(--np-top-capsule-centered-top),
+      calc((var(--np-top-capsule-centered-top) + var(--np-panel-toggle-size) * 0.25) / 2)
+    ),
+    1px
+  );
+  /* 顶栏胶囊（音量条）下沿：侧栏歌词从这里开始，滚到接近音量条时才渐隐。 */
+  --np-top-capsule-bottom: calc(var(--np-top-capsule-top) + var(--np-panel-toggle-size));
+  /* 进度条松手回弹：欠阻尼弹簧（约 12% 过冲、215ms 到峰、450ms 内回稳）。 */
+  --np-progress-spring: linear(
+    0,
+    0.031,
+    0.112,
+    0.226,
+    0.357,
+    0.493,
+    0.626,
+    0.747,
+    0.853,
+    0.941,
+    1.011,
+    1.062,
+    1.097,
+    1.118,
+    1.126,
+    1.125,
+    1.116,
+    1.103,
+    1.087,
+    1.07,
+    1.053,
+    1.037,
+    1.023,
+    1.011,
+    1.001,
+    0.994,
+    0.989,
+    0.986,
+    0.984,
+    0.984,
+    1
+  );
 }
 
 .now-playing-standard-layout {
-  --np-control-base: min(43vh, 38vw);
+  /* 进度条：常态与按住时的粗细、按住时向两侧外扩的距离。 */
+  --np-progress-height: max(4px, calc(var(--np-control-base) * 0.018));
+  --np-progress-active-height: max(8px, calc(var(--np-control-base) * 0.043));
+  --np-progress-grow: calc(var(--np-control-base) * 0.025);
+  /* 按住时进度条下半部分增厚量，时间行等元素随之下移。 */
+  --np-progress-drop: calc((var(--np-progress-active-height) - var(--np-progress-height)) / 2);
+  /* 轨道固定为按住时的高度，常态用 clip-path 只露出中间部分，过渡平滑且不触发布局。 */
+  --np-progress-clip-rest: inset(
+    calc((var(--np-progress-active-height) - var(--np-progress-height)) / 2) 0 round
+      calc(var(--np-progress-height) / 2)
+  );
+  --np-progress-clip-active: inset(0 round calc(var(--np-progress-active-height) / 2));
   --np-metadata-action-size: max(1.125rem, calc(var(--np-control-base) * 0.07));
   --np-lyric-font-size: max(1.75rem, 4.8vh);
   --np-background-lyric-font-size: max(calc(var(--np-lyric-font-size) * 0.7), 10px);
@@ -22,4 +84,80 @@
   .now-playing-standard-layout {
     font-size: 0.8rem;
   }
+}
+
+/* 悬停或按住进度条：200ms ease-out 加粗外扩，填充与时间迅速变白；松手按弹簧回弹。 */
+/* 缩放放在轨道上而非带 plus-lighter 的滑块根节点，根节点保持直接与背景混合。
+   常驻合成层：缩放动画起止时不再在合成与非合成绘制间切换，避免小数宽度下两端跳动一像素。 */
+.now-playing-standard-layout .np-progress .music-slider-track {
+  will-change: scale;
+  transition:
+    clip-path 450ms var(--np-progress-spring),
+    scale 450ms var(--np-progress-spring),
+    height 200ms ease-out;
+}
+
+.now-playing-standard-layout
+  .np-progress
+  .playback-progress-interactive:is(:hover, :active)
+  .music-slider-track {
+  scale: 1.05 1;
+  transition:
+    clip-path 200ms ease-out,
+    scale 200ms ease-out,
+    height 200ms ease-out;
+}
+
+/* 时间：plus-lighter 底字保持常态透明度（叠加量低，不会溢出截断抗锯齿），
+   悬停时淡入正常混合的白字覆盖其上，得到边缘平滑的纯白。 */
+.np-progress-time {
+  transition: translate 450ms var(--np-progress-spring);
+}
+
+.np-progress-time-overlay {
+  transition:
+    opacity 150ms ease-out,
+    translate 450ms var(--np-progress-spring);
+}
+
+.np-progress:has(.playback-progress-interactive:is(:hover, :active)) .np-progress-time {
+  transition: translate 200ms ease-out;
+}
+
+.np-progress:has(.playback-progress-interactive:is(:hover, :active)) .np-progress-time-overlay {
+  opacity: 1;
+  transition:
+    opacity 60ms ease-out,
+    translate 200ms ease-out;
+}
+
+/* 标准布局：各元素随进度条加粗下移（逐个位移，各自保留与背景的 plus-lighter 混合）；
+   两侧时间再随两端横向外扩。 */
+.now-playing-standard-layout .np-progress-shift {
+  transition:
+    opacity 500ms ease-out,
+    filter 500ms ease-out,
+    translate 450ms var(--np-progress-spring);
+}
+
+.now-playing-standard-layout
+  .np-progress:has(.playback-progress-interactive:is(:hover, :active))
+  .np-progress-shift {
+  translate: 0 var(--np-progress-drop);
+  transition:
+    opacity 500ms ease-out,
+    filter 500ms ease-out,
+    translate 200ms ease-out;
+}
+
+.now-playing-standard-layout
+  .np-progress:has(.playback-progress-interactive:is(:hover, :active))
+  .np-progress-time-start {
+  translate: calc(-1 * var(--np-progress-grow)) var(--np-progress-drop);
+}
+
+.now-playing-standard-layout
+  .np-progress:has(.playback-progress-interactive:is(:hover, :active))
+  .np-progress-time-end {
+  translate: var(--np-progress-grow) var(--np-progress-drop);
 }

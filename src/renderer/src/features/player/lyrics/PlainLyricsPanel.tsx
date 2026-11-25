@@ -53,7 +53,8 @@ export default function PlainLyricsPanel({
     variant === 'narrow' && narrowControlsVisible
       ? 'linear-gradient(to bottom, rgba(0, 0, 0, var(--plain-lyrics-top-alpha, 1)), black 32px, black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
       : variant === 'side'
-        ? undefined
+        ? // 侧栏只需顶部渐隐（底部由面板遮罩负责）；视口上沿高出封面 48px，渐隐覆盖这段留白。
+          'linear-gradient(to bottom, rgba(0, 0, 0, var(--plain-lyrics-top-alpha, 1)), black 48px)'
         : 'linear-gradient(to bottom, rgba(0, 0, 0, var(--plain-lyrics-top-alpha, 1)), black 32px, black calc(100% - clamp(4rem, 10vh, 7rem)), rgba(0, 0, 0, 0.5) calc(100% - clamp(2rem, 5vh, 3.5rem)), transparent calc(100% - 1rem))';
 
   return (

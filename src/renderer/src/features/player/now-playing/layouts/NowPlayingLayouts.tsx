@@ -404,7 +404,7 @@ export function NowPlayingStandardLayout({
   const videoSrc = useVideoCover(metadata, playVideo, 'square');
   // 布局包装层不建立独立堆叠上下文，让控制区直接与播放器背景混合。
   return (
-    <div className="now-playing-standard-layout absolute inset-0 flex w-full min-h-0 px-[clamp(1rem,3vw,2rem)] py-16">
+    <div className="now-playing-standard-layout absolute inset-0 flex w-full min-h-0 px-[clamp(1rem,3vw,2rem)] py-(--np-top-bar-height)">
       <div
         className={clsx(
           'relative flex flex-col items-center justify-center mr-auto',

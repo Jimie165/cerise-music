@@ -76,7 +76,7 @@ export default function MusicSlider({
       {/* 轨道 & 填充容器 */}
       <div
         className={clsx(
-          'relative w-full rounded-full overflow-hidden transition-[height,background-color] duration-200 ease-out',
+          'music-slider-track relative w-full rounded-full overflow-hidden transition-[height,clip-path,background-color] duration-200 ease-out',
           trackHeightClass,
           !disabled && hoverHeightClass,
           !disabled && activeHeightClass,
@@ -91,7 +91,10 @@ export default function MusicSlider({
             loading && 'playback-progress-loading-fill',
           )}
           style={{ width: `${percent}%` }}
-        />
+        >
+          {/* 悬停或按住时填充变为纯白；独立图层，不影响过渡泛光的颜色动画。 */}
+          <div className="absolute inset-0 bg-white opacity-0 transition-opacity duration-150 ease-out group-hover:opacity-100 group-hover:duration-60 group-active:opacity-100 group-active:duration-60" />
+        </div>
         {loading && <PlaybackLoadingIndicator className="text-white/80" />}
       </div>
 

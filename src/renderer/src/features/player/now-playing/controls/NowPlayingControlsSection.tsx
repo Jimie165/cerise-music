@@ -49,7 +49,7 @@ export default function NowPlayingControlsSection({
       style={{ width: '100%' }}
     >
       {/* 歌名、艺人、操作按钮及纵向间距随控制区宽度缩放，仅在极小窗口保底。 */}
-      <div className="flex items-center justify-between px-0.5 mt-[calc(var(--np-control-base)*0.017)]">
+      <div className="flex items-center justify-between mt-[calc(var(--np-control-base)*0.017)]">
         <div className="flex flex-col min-w-0 flex-1 pr-[clamp(0.125rem,0.3vmin,0.25rem)]">
           <OverflowMarquee
             resetToken={`title-${marqueeResetToken}-${metadata?.path || metadata?.title || 'empty'}`}
@@ -110,7 +110,7 @@ export default function NowPlayingControlsSection({
             )}
           </OverflowMarquee>
         </div>
-        <div className="flex items-center gap-[calc(var(--np-control-base)*0.035)] shrink-0 mix-blend-plus-lighter">
+        <div className="flex items-center gap-[calc(var(--np-control-base)*0.025)] shrink-0 mix-blend-plus-lighter">
           <button
             onClick={() => {
               if (metadata && (typeof metadata.id === 'number' || Boolean(metadata.online))) {
