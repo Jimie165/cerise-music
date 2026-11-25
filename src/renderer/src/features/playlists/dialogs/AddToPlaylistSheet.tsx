@@ -1,7 +1,8 @@
 import { DialogBackdrop, DialogPanel } from '@/components/common/DialogSurface';
-import { Fragment, useState, useEffect, useCallback } from 'react';
+import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
 import { Dialog, Transition, TransitionChild, DialogTitle } from '@headlessui/react';
-import { IoAdd, IoAddCircleOutline } from 'react-icons/io5';
+import { useShallow } from 'zustand/react/shallow';
+import { IoAdd, IoAddCircleOutline, IoMusicalNote } from 'react-icons/io5';
 import { AddToPlaylistIcon } from '@/components/common/PlaylistActionIcons';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 
@@ -9,10 +10,11 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { libraryService } from '@/services/libraryService';
+import { useLoad } from '@/hooks/useLoad';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import type { Playlist, SongMetadata } from '@/types';
 import PlaylistCoverCollage from '@/components/common/PlaylistCoverCollage';
 import CoverImage from '@/components/common/CoverImage';
-import { sortSongs } from '@/utils/songSort';
 import EditPlaylistDialog from '@/features/playlists/dialogs/EditPlaylistDialog';
 import { SettingsSegmented } from '@/features/settings/components/SettingsControls';
 import {
@@ -20,16 +22,90 @@ import {
   splitDuplicateSongs,
 } from '@/features/playlists/dialogs/playlistDuplicateUtils';
 
+const noSongs: SongMetadata[] = [];
+
+function PlaylistSheetCover({ playlist, version }: { playlist: Playlist; version: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [coverPaths, setCoverPaths] = useState<string[]>([]);
+  const { id, cover_path: customCover, song_count: songCount } = playlist;
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || visible || (!customCover && !songCount)) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      setVisible(true);
+      observer.disconnect();
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [visible, customCover, songCount]);
+
+  useLoad(
+    visible && !customCover && songCount ? `${id}:${version}` : null,
+    () =>
+      libraryService.getPlaylistCoverPaths(
+        id,
+        useLibraryStore.getState().getPlaylistSettings(String(id)),
+      ),
+    setCoverPaths,
+    { defer: true },
+  );
+
+  return (
+    <div
+      ref={ref}
+      className="w-12 h-12 rounded-lg bg-on-surface/8 flex items-center justify-center overflow-hidden shrink-0"
+    >
+      {visible && customCover ? (
+        <CoverImage src={customCover} thumbnail={128} className="w-full h-full object-cover" />
+      ) : visible && songCount && coverPaths.length > 0 ? (
+        <PlaylistCoverCollage songs={noSongs} coverPaths={coverPaths} className="w-full h-full" />
+      ) : (
+        <div className="w-full h-full flex items-center justify-center bg-neutral-200 dark:bg-neutral-800">
+          <IoMusicalNote className="text-4xl text-neutral-400" />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AddToPlaylistSheet() {
-  const { isOpen, close, songsToAdd, fromPlaylist, reversed, setReversed } =
-    useAddToPlaylistStore();
-  const { clearSelection } = useSelectionStore();
-  const { lastAddedToPlaylists, recordPlaylistAddition } = useLibraryStore();
+  const { isOpen, close, songsToAdd, fromPlaylist, reversed, setReversed } = useAddToPlaylistStore(
+    useShallow((state) => ({
+      isOpen: state.isOpen,
+      close: state.close,
+      songsToAdd: state.songsToAdd,
+      fromPlaylist: state.fromPlaylist,
+      reversed: state.reversed,
+      setReversed: state.setReversed,
+    })),
+  );
+  const lastAddedToPlaylists = useLibraryStore((state) => state.lastAddedToPlaylists);
   const libraryVersion = useLibraryStore((s) => s.libraryVersion);
   const playlistVersion = useLibraryStore((s) => s.playlistVersion);
-  const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [playlistSongs, setPlaylistSongs] = useState<Record<number, SongMetadata[]>>({});
-  const [loading, setLoading] = useState(false);
+  const onlineEnabled = useOnlineMusicSettings((state) => state.enabled);
+  const [playlistResult, setPlaylistResult] = useState<{ key: string; items: Playlist[] | null }>();
+  const [adding, setAdding] = useState(false);
+  const addingRef = useRef(false);
+  const dataKey = `${libraryVersion}:${playlistVersion}:${onlineEnabled}`;
+  const loading = playlistResult?.key !== dataKey;
+  const playlists = useMemo(
+    () =>
+      (playlistResult?.items ?? []).toSorted((a, b) => {
+        const timeA = lastAddedToPlaylists[a.id] || (a.updated_at ? Date.parse(a.updated_at) : 0);
+        const timeB = lastAddedToPlaylists[b.id] || (b.updated_at ? Date.parse(b.updated_at) : 0);
+        return timeB - timeA;
+      }),
+    [playlistResult?.items, lastAddedToPlaylists],
+  );
+  useLoad(
+    isOpen ? dataKey : null,
+    () => libraryService.getPlaylists(),
+    (items) => setPlaylistResult({ key: dataKey, items }),
+    { defer: true, onError: () => setPlaylistResult({ key: dataKey, items: null }) },
+  );
 
   // Duplicate handling state
   const [duplicateDialogState, setDuplicateDialogState] = useState<{
@@ -48,90 +124,6 @@ export default function AddToPlaylistSheet() {
 
   const [isCreateDialogOpen, setCreateDialogOpen] = useState(false);
 
-  const [libraryMap, setLibraryMap] = useState<Map<number, SongMetadata>>(new Map());
-
-  const loadPlaylists = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [list, libSongs] = await Promise.all([
-        libraryService.getPlaylists(),
-        libraryService.getLibrarySongs(),
-      ]);
-
-      const registered = await Promise.all(
-        songsToAdd.filter((s) => s.online).map((s) => libraryService.ensureSong(s)),
-      );
-      libSongs.push(...registered);
-      const map = new Map<number, SongMetadata>();
-      libSongs.forEach((s) => {
-        if (s.id !== undefined) map.set(s.id, s);
-      });
-      setLibraryMap(map);
-
-      // Sort playlists:
-      // 1. By locally tracked lastAddedToPlaylists (most recent first)
-      // 2. Fallback to updated_at from backend
-      const sorted = [...list].sort((a, b) => {
-        const timeA =
-          lastAddedToPlaylists[a.id] || (a.updated_at ? new Date(a.updated_at).getTime() : 0);
-        const timeB =
-          lastAddedToPlaylists[b.id] || (b.updated_at ? new Date(b.updated_at).getTime() : 0);
-        return timeB - timeA;
-      });
-
-      setPlaylists(sorted);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setLoading(false);
-    }
-  }, [lastAddedToPlaylists, songsToAdd]);
-
-  useEffect(() => {
-    if (isOpen) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- 面板打开或歌单版本变化时重置缓存并异步拉取歌单
-      setPlaylistSongs({});
-      void loadPlaylists().catch(console.error);
-    }
-  }, [isOpen, libraryVersion, playlistVersion, loadPlaylists]);
-
-  useEffect(() => {
-    if (isOpen && playlists.length > 0 && libraryMap.size > 0) {
-      const fetchAll = async () => {
-        const newMap: Record<number, SongMetadata[]> = {};
-        await Promise.all(
-          playlists.map(async (pl) => {
-            try {
-              const songs = await libraryService.getPlaylistSongs(pl.id);
-              // Hydrate with cover info from library
-              const hydrated = songs.map((s) => {
-                if (s.id !== undefined && libraryMap.has(s.id)) {
-                  const match = libraryMap.get(s.id)!;
-                  return {
-                    ...s,
-                    cover: null,
-                    cover_path: match.cover_path || s.cover_path,
-                  };
-                }
-                return s;
-              });
-
-              // Apply Sort using playlist settings to match Detail View
-              const settings = useLibraryStore.getState().getPlaylistSettings(pl.id.toString());
-              const sorted = sortSongs(hydrated, settings.sortKey, settings.sortOrder);
-
-              newMap[pl.id] = sorted;
-            } catch (error) {
-              console.warn(`Failed to load songs for playlist ${pl.id}`, error);
-            }
-          }),
-        );
-        setPlaylistSongs(newMap);
-      };
-      void fetchAll().catch(console.error);
-    }
-  }, [isOpen, playlists, libraryMap]);
-
   const handleCreateNew = () => {
     setCreateDialogOpen(true);
   };
@@ -139,14 +131,19 @@ export default function AddToPlaylistSheet() {
   const handleCreateConfirm = async (name: string, description?: string, coverPath?: string) => {
     try {
       const newPl = await libraryService.createPlaylist(name);
-      if (description) {
-        await libraryService.updatePlaylistInfo(newPl.id, name, description);
+      try {
+        if (description) {
+          await libraryService.updatePlaylistInfo(newPl.id, name, description);
+        }
+        if (coverPath) {
+          await libraryService.updatePlaylistCover(newPl.id, coverPath);
+        }
+        await handleAddToPlaylist(newPl.id);
+      } finally {
+        // A creation still changes the list if adding songs fails and the sheet stays open.
+        if (useAddToPlaylistStore.getState().isOpen)
+          useLibraryStore.getState().triggerPlaylistUpdate();
       }
-      if (coverPath) {
-        await libraryService.updatePlaylistCover(newPl.id, coverPath);
-      }
-      // Auto add to new playlist
-      await handleAddToPlaylist(newPl.id);
     } catch (error) {
       console.error('Failed to create playlist', error);
       throw error;
@@ -154,30 +151,17 @@ export default function AddToPlaylistSheet() {
   };
 
   const handleAddToPlaylist = async (playlistId: number) => {
-    if (songsToAdd.length === 0) return;
+    if (addingRef.current || songsToAdd.length === 0) return;
+    addingRef.current = true;
+    setAdding(true);
 
     try {
-      const librarySongs = await libraryService.getLibrarySongs();
       const orderedSongs = reversed ? songsToAdd.toReversed() : songsToAdd;
-      const inputSongs = await Promise.all(
-        orderedSongs.map((song) => libraryService.ensureSong(song)),
-      );
-      const resolvedSongs = resolveSongsWithLibraryIds(inputSongs, librarySongs);
-
-      // Check for duplicates
-      // We need to know what's already in the playlist.
-      // We might have it in `playlistSongs` state (if loaded for cover), but to be safe/fresh, let's fetch or check cache.
-      // Since we load `playlistSongs` for UI covers, we might rely on it, but it might be incomplete if we don't load ALL songs for collage?
-      // `getPlaylistSongs` in `useEffect` fetches all songs currently? Yes, `libraryService.getPlaylistSongs(pl.id)` returns `Vec<SongMetadata>`.
-      // So we can use `playlistSongs[playlistId]`.
-
-      let existingSongs = playlistSongs[playlistId];
-      if (!existingSongs) {
-        // If not in cache (fresh load?), fetch it.
-        existingSongs = await libraryService.getPlaylistSongs(playlistId);
-        // Update cache while we are at it
-        setPlaylistSongs((prev) => ({ ...prev, [playlistId]: existingSongs }));
-      }
+      const inputSongs = await Promise.all(orderedSongs.map(libraryService.ensureSong));
+      const resolvedSongs = inputSongs.some((song) => !song.id && song.path)
+        ? resolveSongsWithLibraryIds(inputSongs, await libraryService.getLibrarySongs())
+        : inputSongs;
+      const existingSongs = await libraryService.getPlaylistSongs(playlistId);
 
       const { duplicates, newSongs } = splitDuplicateSongs(resolvedSongs, existingSongs);
 
@@ -197,7 +181,7 @@ export default function AddToPlaylistSheet() {
           .filter((id): id is number => id !== undefined);
         if (allIds.length > 0) {
           await libraryService.batchAddToPlaylist(playlistId, allIds);
-          void finishAdd(playlistId).catch(console.error);
+          finishAdd(playlistId);
         } else {
           alert('无法添加：未找到歌曲的库ID，请先导入到音乐库');
         }
@@ -205,12 +189,17 @@ export default function AddToPlaylistSheet() {
     } catch (error) {
       console.error('Failed to check/add songs', error);
       alert('操作失败');
+    } finally {
+      addingRef.current = false;
+      setAdding(false);
     }
   };
 
   const confirmAddDuplicates = async (includeDuplicates: boolean) => {
     const { playlistId, songs, newSongs } = duplicateDialogState;
-    if (playlistId === null) return;
+    if (addingRef.current || playlistId === null) return;
+    addingRef.current = true;
+    setAdding(true);
 
     try {
       // Both lists keep the chosen order of the songs being added.
@@ -222,55 +211,24 @@ export default function AddToPlaylistSheet() {
         await libraryService.batchAddToPlaylist(playlistId, idsToAdd);
       }
 
-      void finishAdd(playlistId).catch(console.error);
+      finishAdd(playlistId);
     } catch (error) {
       console.error('Failed to add songs after confirm', error);
       alert('添加失败');
     } finally {
+      addingRef.current = false;
+      setAdding(false);
       closeDuplicateDialog();
     }
   };
 
-  const finishAdd = async (playlistId?: number) => {
-    if (playlistId) {
-      recordPlaylistAddition(playlistId);
-    }
-    clearSelection();
-    useLibraryStore.getState().triggerLibraryUpdate();
-    useLibraryStore.getState().triggerPlaylistUpdate();
-
-    // Reload all playlist songs to update covers
-    try {
-      const updatedSongsMap: Record<number, SongMetadata[]> = {};
-      await Promise.all(
-        playlists.map(async (pl) => {
-          const songs = await libraryService.getPlaylistSongs(pl.id);
-          const hydrated = songs.map((s) => {
-            if (s.id !== undefined && libraryMap.has(s.id)) {
-              const match = libraryMap.get(s.id)!;
-              return {
-                ...s,
-                cover: null,
-                cover_path: match.cover_path || s.cover_path,
-              };
-            }
-            return s;
-          });
-
-          // Apply Sort using playlist settings to match Detail View
-          const settings = useLibraryStore.getState().getPlaylistSettings(pl.id.toString());
-          const sorted = sortSongs(hydrated, settings.sortKey, settings.sortOrder);
-
-          updatedSongsMap[pl.id] = sorted;
-        }),
-      );
-      setPlaylistSongs(updatedSongsMap);
-    } catch (e) {
-      console.error('Failed to reload playlist songs', e);
-    }
-
+  const finishAdd = (playlistId: number) => {
+    const library = useLibraryStore.getState();
+    library.recordPlaylistAddition(playlistId);
+    useSelectionStore.getState().clearSelection();
+    library.triggerLibraryUpdate();
+    library.triggerPlaylistUpdate();
     close();
-    // TODO: Toast Success
   };
 
   const closeDuplicateDialog = () => {
@@ -280,7 +238,13 @@ export default function AddToPlaylistSheet() {
   return (
     <Fragment>
       <Transition show={isOpen} as={Fragment}>
-        <Dialog as="div" className="relative z-200" onClose={close}>
+        <Dialog
+          as="div"
+          className="relative z-200"
+          onClose={() => {
+            if (!addingRef.current) close();
+          }}
+        >
           <DialogBackdrop
             transition
             className="fixed inset-0 bg-black/25 backdrop-blur-sm transition-opacity data-closed:opacity-0 data-enter:duration-300 data-leave:duration-200 data-enter:ease-out data-leave:ease-in"
@@ -322,6 +286,7 @@ export default function AddToPlaylistSheet() {
                   <div className="mt-2 flex flex-col gap-2 max-h-[min(60vh,24rem)] overflow-y-auto">
                     <button
                       onClick={handleCreateNew}
+                      disabled={adding}
                       className="flex items-center gap-3 w-full p-3 rounded-xl hover:bg-on-surface/5 transition-colors text-left group"
                     >
                       <div className="w-12 h-12 rounded-lg bg-on-surface/8 flex items-center justify-center text-on-surface-variant group-hover:text-primary transition-colors">
@@ -332,44 +297,29 @@ export default function AddToPlaylistSheet() {
 
                     {loading ? (
                       <div className="text-center py-4 text-on-surface-variant">加载中...</div>
+                    ) : playlistResult?.items === null ? (
+                      <div role="alert" className="text-center py-4 text-on-surface-variant">
+                        无法加载播放列表
+                      </div>
                     ) : (
-                      playlists.map((pl) => {
-                        const songs = playlistSongs[pl.id] || [];
-                        // Use song count and first song's cover_path as key to force re-render when content changes
-                        const coverKey = `${pl.id}-${songs.length}-${songs[0]?.cover_path || songs[0]?.id || 'empty'}`;
-                        return (
-                          <button
-                            key={pl.id}
-                            onClick={() => {
-                              void handleAddToPlaylist(pl.id).catch(console.error);
-                            }}
-                            className="flex items-center gap-3 w-full p-2 rounded-xl hover:bg-on-surface/5 transition-colors text-left"
-                          >
-                            <div className="w-12 h-12 rounded-lg bg-on-surface/8 flex items-center justify-center overflow-hidden shrink-0">
-                              {pl.cover_path ? (
-                                <CoverImage
-                                  src={pl.cover_path}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                <PlaylistCoverCollage
-                                  key={coverKey}
-                                  songs={songs}
-                                  className="w-full h-full"
-                                />
-                              )}
-                            </div>
-                            <div className="flex flex-col">
-                              <span className="font-medium text-on-surface truncate">
-                                {pl.name}
-                              </span>
-                              <span className="text-xs text-on-surface-variant">
-                                {pl.song_count || 0} 首歌曲
-                              </span>
-                            </div>
-                          </button>
-                        );
-                      })
+                      playlists.map((pl) => (
+                        <button
+                          key={pl.id}
+                          disabled={adding}
+                          onClick={() => {
+                            void handleAddToPlaylist(pl.id).catch(console.error);
+                          }}
+                          className="flex items-center gap-3 w-full p-2 rounded-xl hover:bg-on-surface/5 transition-colors text-left"
+                        >
+                          <PlaylistSheetCover playlist={pl} version={dataKey} />
+                          <div className="flex flex-col">
+                            <span className="font-medium text-on-surface truncate">{pl.name}</span>
+                            <span className="text-xs text-on-surface-variant">
+                              {pl.song_count || 0} 首歌曲
+                            </span>
+                          </div>
+                        </button>
+                      ))
                     )}
                   </div>
                 </DialogPanel>

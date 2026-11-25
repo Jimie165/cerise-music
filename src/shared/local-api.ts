@@ -68,6 +68,7 @@ export const LOCAL_METHODS = [
   'library.updatePlaylistCover',
   'library.getPlaylistSongs',
   'library.getPlaylistCoverPaths',
+  'library.getPlaylistCoverEntries',
   'library.markPlaylistAsPlayed',
   'library.savePlayQueue',
   'library.getPlayQueue',

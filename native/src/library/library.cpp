@@ -762,10 +762,12 @@ Json Library::history(std::string_view method, const Json& a) {
     }
     throw Error("UNSUPPORTED", "Unknown history operation");
 }
-Json Library::playlists() {
+Json Library::playlists(bool includeOnline) {
     return query(
         "SELECT p.*, (SELECT count(*) FROM playlist_items i JOIN songs s ON s.id=i.song_id WHERE "
-        "i.playlist_id=p.id AND s.status='active') AS song_count FROM playlists p ORDER BY p.id");
+        "i.playlist_id=p.id AND s.status='active' AND (? OR s.path NOT LIKE 'online://%')) "
+        "AS song_count FROM playlists p ORDER BY p.id",
+        {includeOnline});
 }
 Json Library::playlistSongs(std::int64_t id) {
     validPlaylist(id);
@@ -1250,7 +1252,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
             return result;
         });
     if (method == "library.getPlaylists")
-        return playlists();
+        return playlists(a.value("includeOnline", true));
     if (method == "library.createPlaylist") {
         const auto name = a.at("name").get<std::string>();
         if (name.empty())
@@ -1292,12 +1294,31 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
     }
     if (method == "library.getPlaylistSongs")
         return playlistSongs(id());
-    if (method == "library.getPlaylistCoverPaths") {
+    if (method == "library.getPlaylistCoverPaths" || method == "library.getPlaylistCoverEntries") {
+        validPlaylist(id());
+        const auto withSortFields = method == "library.getPlaylistCoverEntries";
+        const auto reversed = a.value("reversed", false);
+        const auto rows = query(
+            std::string("SELECT json_extract(s.data,'$.cover_path') AS cover_path") +
+                (withSortFields ? ", coalesce(json_extract(s.data,'$.title'),'') AS title"
+                                  ", coalesce(json_extract(s.data,'$.artist'),'') AS artist"
+                                  ", coalesce(json_extract(s.data,'$.album'),'') AS album"
+                                  ", coalesce(json_extract(s.data,'$.duration'),0) AS duration"
+                                : "") +
+                " FROM playlist_items i JOIN songs s ON s.id=i.song_id "
+                "WHERE i.playlist_id=? AND s.status='active' AND (? OR s.path NOT LIKE "
+                "'online://%') "
+                "AND json_type(s.data,'$.cover_path')='text' AND "
+                "json_extract(s.data,'$.cover_path')<>'' "
+                "ORDER BY CASE WHEN ? THEN -i.position ELSE i.position END, "
+                "CASE WHEN ? THEN -i.id ELSE i.id END",
+            {id(), a.value("includeOnline", true), reversed, reversed});
+        if (withSortFields)
+            return rows;
         auto result = Json::array();
         std::set<std::string> seen;
-        for (const auto& item : playlistSongs(id()))
-            if (item.value("cover_path", Json{}).is_string() &&
-                seen.insert(item["cover_path"]).second) {
+        for (const auto& item : rows)
+            if (seen.insert(item["cover_path"]).second) {
                 result.push_back(item["cover_path"]);
                 if (result.size() == 4)
                     break;

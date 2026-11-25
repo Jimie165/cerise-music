@@ -21,7 +21,7 @@ class Library {
     Json song(std::int64_t id);
     void save(const Json& song);
     Json transaction(const std::function<Json()>& operation);
-    Json playlists();
+    Json playlists(bool includeOnline = true);
     Json playlistSongs(std::int64_t id);
     Json settings(std::string_view key, const Json& fallback);
     void setting(std::string_view key, const Json& value);

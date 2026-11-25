@@ -116,16 +116,10 @@ export const libraryService = {
   getFavorites: (sortOrder: 'asc' | 'desc' = 'asc'): Promise<SongMetadata[]> =>
     invokeLocal<SongMetadata[]>('library.getFavorites', { sortOrder }).then(visibleSongs),
   getFavoritesDates: (): Promise<FavoritesDates> => invokeLocal('library.getFavoritesDates'),
-  getPlaylists: async (): Promise<Playlist[]> => {
-    const playlists = await invokeLocal<Playlist[]>('library.getPlaylists', {});
-    if (useOnlineMusicSettings.getState().enabled) return playlists;
-    return Promise.all(
-      playlists.map(async (playlist) => ({
-        ...playlist,
-        song_count: (await libraryService.getPlaylistSongs(playlist.id)).length,
-      })),
-    );
-  },
+  getPlaylists: (): Promise<Playlist[]> =>
+    invokeLocal('library.getPlaylists', {
+      includeOnline: useOnlineMusicSettings.getState().enabled,
+    }),
   createPlaylist: (name: string): Promise<Playlist> =>
     invokeLocal('library.createPlaylist', { name }),
   deletePlaylist: (id: number): Promise<void> => invokeLocal('library.deletePlaylist', { id }),
@@ -153,8 +147,18 @@ export const libraryService = {
     id: number,
     settings: { sortKey: SortKey; sortOrder: SortOrder },
   ): Promise<string[]> => {
-    const songs = await libraryService.getPlaylistSongs(id);
-    const covers = sortSongs(songs, settings.sortKey, settings.sortOrder)
+    const includeOnline = useOnlineMusicSettings.getState().enabled;
+    if (settings.sortKey === 'manual') {
+      return invokeLocal('library.getPlaylistCoverPaths', {
+        id,
+        includeOnline,
+        reversed: settings.sortOrder === 'desc',
+      });
+    }
+    const entries = await invokeLocal<
+      Pick<SongMetadata, 'title' | 'artist' | 'album' | 'duration' | 'cover_path'>[]
+    >('library.getPlaylistCoverEntries', { id, includeOnline });
+    const covers = sortSongs(entries, settings.sortKey, settings.sortOrder)
       .map((song) => song.cover_path)
       .filter((path): path is string => Boolean(path));
     return [...new Set(covers)].slice(0, 4);

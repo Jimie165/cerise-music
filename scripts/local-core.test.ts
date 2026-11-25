@@ -953,6 +953,28 @@ await test('online favorites and playlist membership survive scans and registrat
   assert.equal(refreshedItems.length, 1);
   assert.equal(refreshedItems[0]?.id, saved.id);
   assert.equal(refreshedItems[0]?.title, 'Updated Song');
+  assert.deepEqual(await invoke('library.getPlaylistCoverPaths', { id: playlist.id }), [
+    fresh.cover_path,
+  ]);
+  assert.deepEqual(await invoke('library.getPlaylistCoverEntries', { id: playlist.id }), [
+    {
+      title: fresh.title,
+      artist: fresh.artist,
+      album: fresh.album,
+      duration: fresh.duration,
+      cover_path: fresh.cover_path,
+    },
+  ]);
+  assert.deepEqual(
+    await invoke('library.getPlaylistCoverPaths', { id: playlist.id, includeOnline: false }),
+    [],
+  );
+  assert.equal((await invoke<{ song_count: number }[]>('library.getPlaylists'))[0]?.song_count, 1);
+  assert.equal(
+    (await invoke<{ song_count: number }[]>('library.getPlaylists', { includeOnline: false }))[0]
+      ?.song_count,
+    0,
+  );
   await invoke('library.scanLibrary');
   await invoke('library.removeFolder', { folder: music });
   await core.close();
