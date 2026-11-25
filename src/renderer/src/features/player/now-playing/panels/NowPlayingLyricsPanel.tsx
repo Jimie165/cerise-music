@@ -9,11 +9,7 @@ import PlainLyricsPanel from '@/features/player/lyrics/PlainLyricsPanel';
 import type { LyricsDocument } from '@/types';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import type { LyricsPanelProps } from '@/features/player/lyrics/types';
-import {
-  getPanelMotion,
-  PANEL_INITIAL,
-  type PanelFlipIn,
-} from '@/features/player/now-playing/panels/panelMotion';
+import { usePanelMotion, type PanelFlipIn } from '@/features/player/now-playing/panels/panelMotion';
 
 // 从队列切换过来时：歌词从下方滚动上来并淡入。
 const LYRICS_FLIP_IN: PanelFlipIn = {
@@ -59,7 +55,7 @@ export default function NowPlayingLyricsPanel({
   const { playerEffectMode, lyricLineBlendEnabled } = useTheme();
   const hasTimestamps = (lyricsDocument?.timing_mode ?? 'none') !== 'none';
   const blendLyrics = lyricLineBlendEnabled && hasTimestamps;
-  const { isVisible, animate } = getPanelMotion(
+  const { isVisible, motionProps } = usePanelMotion(
     'lyrics',
     variant,
     isLyricsOpen,
@@ -93,8 +89,7 @@ export default function NowPlayingLyricsPanel({
             !blendLyrics && 'transform-gpu',
             !isVisible && 'pointer-events-none',
           )}
-          initial={PANEL_INITIAL[variant]}
-          animate={animate}
+          {...motionProps}
         >
           {lyricsMounted &&
             lyricsStatus === 'ready' &&
