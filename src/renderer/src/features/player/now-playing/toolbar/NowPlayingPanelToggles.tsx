@@ -414,7 +414,7 @@ export default function NowPlayingPanelToggles({
               as={MenuSurface}
               modal={false}
               transition
-              className="menu-dropdown absolute! inset-x-0 bottom-full w-auto! origin-bottom-right whitespace-nowrap data-closed:scale-95 mb-[calc(var(--np-toggle)*0.13)] p-[calc(var(--np-toggle)*0.155)]! text-[calc(var(--np-toggle)*0.35)]! [&_button]:h-[calc(var(--np-toggle)*0.82)] [&_button]:py-0! [&_button]:px-[calc(var(--np-toggle)*0.3)]! [&_button>div]:gap-[calc(var(--np-toggle)*0.245)]! [&_svg:not([data-menu-chevron])]:size-[calc(var(--np-toggle)*0.53)]!"
+              className="menu-dropdown absolute! inset-x-0 bottom-full w-auto! origin-[calc(var(--np-toggle)*0.5)_calc(100%+var(--np-toggle)*0.63)] whitespace-nowrap mb-[calc(var(--np-toggle)*0.13)] p-[calc(var(--np-toggle)*0.155)]! text-[calc(var(--np-toggle)*0.35)]! [&_button]:h-[calc(var(--np-toggle)*0.82)] [&_button]:py-0! [&_button]:px-[calc(var(--np-toggle)*0.3)]! [&_button>div]:gap-[calc(var(--np-toggle)*0.245)]! [&_svg:not([data-menu-chevron])]:size-[calc(var(--np-toggle)*0.53)]!"
             >
               <AnimatedMenuBody key={menuSession}>
                 <AnimatePresence mode="wait" initial={false} custom={menuDirection}>

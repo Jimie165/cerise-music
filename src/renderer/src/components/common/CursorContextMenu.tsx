@@ -23,8 +23,11 @@ export default function CursorContextMenu({
 }: CursorContextMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ top: y, left: x });
+  // Closing shrinks the menu back first; the parent unmounts the menu once it ends.
+  const [closing, setClosing] = useState(false);
+  const close = () => setClosing(true);
 
-  useMenuDismiss(true, ref, onClose);
+  useMenuDismiss(true, ref, close);
 
   // Smart Positioning Logic
   useLayoutEffect(() => {
@@ -41,9 +44,12 @@ export default function CursorContextMenu({
         newLeft = x - menuRect.width; // Flip to left
       }
 
-      // Check vertical overflow (bottom)
-      if (placement === 'top' || (placement === 'auto' && y + menuRect.height > windowHeight)) {
-        newTop = y - menuRect.height; // Flip to top
+      if (placement === 'top') {
+        newTop = y - menuRect.height;
+      } else if (placement === 'auto' && y + menuRect.height > windowHeight - 8) {
+        // Below overflows: flip above when it fits there, otherwise rest on the bottom edge.
+        newTop =
+          y - menuRect.height >= 8 ? y - menuRect.height : windowHeight - menuRect.height - 8;
       }
 
       // Constrain left to 0 (don't go off-screen left)
@@ -67,11 +73,11 @@ export default function CursorContextMenu({
         style={{ touchAction: 'none' }}
         onPointerDown={(e) => {
           e.preventDefault();
-          onClose();
+          close();
         }}
         onContextMenu={(e) => {
           e.preventDefault();
-          onClose();
+          close();
         }}
         onWheel={(e) => {
           e.preventDefault();
@@ -81,12 +87,20 @@ export default function CursorContextMenu({
         ref={ref}
         variant={variant}
         data-menu-portal="true"
-        style={{ top: position.top, left: position.left }}
+        data-menu-closing={closing || undefined}
+        style={{
+          top: position.top,
+          left: position.left,
+          transformOrigin: `${x - position.left}px ${y - position.top}px`,
+        }}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}
         onContextMenu={(event) => event.preventDefault()}
+        onAnimationEnd={(event) => {
+          if (event.animationName === 'menu-scale-out') onClose();
+        }}
       >
-        <MenuEntries groups={menuGroups} onClose={onClose} variant={variant} />
+        <MenuEntries groups={menuGroups} onClose={close} variant={variant} />
       </MenuSurface>
     </>,
     document.body,

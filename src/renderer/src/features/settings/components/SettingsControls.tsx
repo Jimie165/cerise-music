@@ -208,7 +208,7 @@ export function SettingsSwitch({
       }}
       // Pointer input is handled above; this only serves keyboard activation.
       onClick={(event) => event.detail === 0 && onChange(!checked)}
-      className="relative h-5 w-[46px] shrink-0 touch-none rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+      className="relative h-5 w-11.5 shrink-0 touch-none rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
     >
       <motion.span
         className="absolute inset-0"
@@ -217,7 +217,7 @@ export function SettingsSwitch({
         <SwitchTrack fraction={fraction} />
       </motion.span>
       <motion.span
-        className="liquid-switch-thumb absolute top-0.5 left-0 isolate h-4 w-[26px] rounded-full shadow-[0_0_4px_rgb(0_0_0/0.05)]"
+        className="liquid-switch-thumb absolute top-0.5 left-0 isolate h-4 w-6.5 rounded-full shadow-[0_0_4px_rgb(0_0_0/0.05)]"
         style={{ x, scaleX: thumbScaleX, scaleY: thumbScaleY }}
       >
         {glassMounted && (
@@ -225,7 +225,7 @@ export function SettingsSwitch({
             <LiquidGlassSurface refraction={7} maxBezel={4} chroma={0.15} />
             <motion.span
               aria-hidden="true"
-              className="absolute -top-0.5 h-5 w-[46px]"
+              className="absolute -top-0.5 h-5 w-11.5"
               style={{
                 left: lensTrackLeft,
                 transformOrigin: lensTrackOrigin,
@@ -445,7 +445,7 @@ export function SettingsSlider({
           style={{ clipPath: lensTrackClip }}
         >
           <motion.span
-            className="absolute inset-x-0 top-[22px] h-1"
+            className="absolute inset-x-0 top-5.5 h-1"
             style={{ transformOrigin: lensTrackOrigin, scaleX: lensTrackScaleX, scaleY: press }}
           >
             <SliderTrack
@@ -457,7 +457,7 @@ export function SettingsSlider({
         </motion.span>
       )}
       <motion.span
-        className="liquid-switch-thumb absolute -top-1 left-0 isolate h-6 w-[39px] rounded-full shadow-[0_0.75px_6px_rgb(0_0_0/0.18),0_0_0_0.75px_rgb(0_0_0/0.06)]"
+        className="liquid-switch-thumb absolute -top-1 left-0 isolate h-6 w-9.75 rounded-full shadow-[0_0.75px_6px_rgb(0_0_0/0.18),0_0_0_0.75px_rgb(0_0_0/0.06)]"
         style={{ x: layoutX, scaleX: layoutScaleX, scaleY: layoutScaleY }}
       >
         {/* Kyant's lens (10dp rim, 14dp bend on a 24dp thumb) at this thumb's pressed 24px. */}
@@ -551,7 +551,7 @@ export function SettingsPopup<T extends string>({
         anchor="bottom end"
         transition
         className={clsx(
-          'glass-panel isolate min-w-(--button-width) rounded-xl p-1 [--anchor-gap:6px] focus:outline-none data-closed:-translate-y-1',
+          'glass-panel isolate min-w-(--button-width) origin-top-right rounded-xl p-1 [--anchor-gap:6px] focus:outline-none',
           menuClassName,
         )}
       >

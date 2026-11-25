@@ -7,7 +7,7 @@ import { useThemeStore } from '@/store/useThemeStore';
 import { menuGlassTone, type GlassAppearance } from '@/utils/liquidGlass';
 
 export const dropdownPanelClassName =
-  'glass-panel isolate z-9999 origin-top-right rounded-xl p-1 text-on-surface [--anchor-gap:8px] data-closed:-translate-y-1 data-closed:scale-95 focus:outline-none';
+  'glass-panel isolate z-9999 origin-top-right rounded-xl p-1 text-on-surface [--anchor-gap:8px] focus:outline-none';
 export const dropdownItemClassName =
   'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm text-on-surface transition-colors hover:bg-menu-hover data-focus:bg-menu-hover aria-pressed:bg-menu-highlight';
 export const dropdownTriggerClassName =

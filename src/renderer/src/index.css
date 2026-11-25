@@ -1255,15 +1255,25 @@ body {
   initial-value: 1;
 }
 
+/*
+ * Menus grow out of their transform-origin (the trigger or the cursor) and shrink back into it on
+ * close. Only scale and --glass-fade animate, so nothing re-lays out or repaints per frame.
+ */
 .glass-panel {
   transition:
-    --glass-fade 150ms ease-out,
-    scale 150ms ease-out,
-    translate 150ms ease-out;
+    --glass-fade 120ms ease-out,
+    scale 320ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .glass-panel[data-closed] {
   --glass-fade: 0;
+  scale: 0.4;
+}
+
+.glass-panel[data-leave] {
+  transition:
+    --glass-fade 160ms ease-in,
+    scale 160ms cubic-bezier(0.4, 0, 1, 1);
 }
 
 .glass-panel > :not(.liquid-glass-surface) {
@@ -1292,19 +1302,42 @@ body {
   transition: none;
 }
 
-@keyframes menu-surface-enter {
+/* Menus mounted only while open play the same motion as the Headless UI transitions above. */
+@keyframes menu-scale-in {
+  from {
+    scale: 0.4;
+  }
+}
+
+@keyframes menu-fade-in {
   from {
     --glass-fade: 0;
-    transform: scale(0.95);
   }
+}
+
+@keyframes menu-scale-out {
   to {
-    --glass-fade: 1;
-    transform: scale(1);
+    scale: 0.4;
+  }
+}
+
+@keyframes menu-fade-out {
+  to {
+    --glass-fade: 0;
   }
 }
 
 .menu-surface:not(.menu-dropdown) {
-  animation: menu-surface-enter 150ms ease-out;
+  animation:
+    menu-scale-in 320ms cubic-bezier(0.32, 0.72, 0, 1),
+    menu-fade-in 120ms ease-out;
+}
+
+.menu-surface[data-menu-closing] {
+  pointer-events: none;
+  animation:
+    menu-scale-out 160ms cubic-bezier(0.4, 0, 1, 1) forwards,
+    menu-fade-out 160ms ease-in forwards;
 }
 
 @keyframes playback-loading-segment {
@@ -1565,11 +1598,13 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .glass-panel {
+  .glass-panel,
+  .glass-panel[data-leave] {
     transition: none;
   }
+  /* Still ends, so menus that unmount after their closing animation do close. */
   .menu-surface {
-    animation: none;
+    animation-duration: 1ms !important;
   }
   .playback-progress-loading-segment {
     animation: none;

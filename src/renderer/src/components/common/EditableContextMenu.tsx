@@ -161,7 +161,9 @@ export default function EditableContextMenu() {
   const menuRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ top: 0, left: 0 });
 
-  const closeMenu = useCallback(() => setMenu(null), []);
+  // Closing shrinks the menu back first; the menu unmounts once it ends.
+  const [closing, setClosing] = useState(false);
+  const closeMenu = useCallback(() => setClosing(true), []);
 
   useEffect(() => {
     const initializeHistory = (event: FocusEvent) => {
@@ -182,6 +184,7 @@ export default function EditableContextMenu() {
       event.preventDefault();
       element.focus();
       setCommandAvailability(getEditCommandAvailability(element));
+      setClosing(false);
       setMenu({ x: event.clientX, y: event.clientY, element });
     };
 
@@ -250,12 +253,22 @@ export default function EditableContextMenu() {
 
   return createPortal(
     <div
+      key={`${menu.x},${menu.y}`}
       ref={menuRef}
       tabIndex={-1}
-      className="glass-panel fixed isolate z-9999 w-40 rounded-xl p-1 text-sm text-on-surface"
-      style={position}
+      className="glass-panel menu-surface fixed isolate z-9999 w-40 rounded-xl p-1 text-sm text-on-surface"
+      style={{
+        ...position,
+        transformOrigin: `${menu.x - position.left}px ${menu.y - position.top}px`,
+      }}
       role="menu"
+      data-menu-closing={closing || undefined}
       onContextMenu={(event) => event.preventDefault()}
+      onAnimationEnd={(event) => {
+        if (event.animationName !== 'menu-scale-out') return;
+        setMenu(null);
+        setClosing(false);
+      }}
     >
       <MenuGlass />
       {items.map(({ label, icon: Icon, command, disabled }, index) => (

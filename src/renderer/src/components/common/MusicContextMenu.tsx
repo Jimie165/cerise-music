@@ -231,7 +231,7 @@ function MenuContent({
           ref={attachMenu}
           data-menu-portal="true"
           transition
-          className="menu-dropdown data-closed:scale-95"
+          className="menu-dropdown"
           style={positionedStyle}
           onPointerDown={(e) => e.stopPropagation()}
         >
@@ -358,8 +358,16 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
 
     let origin = 'top right';
     if (top + menuRect.height > window.innerHeight - padding) {
-      top = buttonRect.top - menuRect.height - gap;
-      origin = 'bottom right';
+      // Below overflows: flip above when it fits there, otherwise rest on the bottom edge,
+      // still growing out of the button.
+      const above = buttonRect.top - menuRect.height - gap;
+      if (above >= padding) {
+        top = above;
+        origin = 'bottom right';
+      } else {
+        top = window.innerHeight - padding - menuRect.height;
+        origin = `right ${buttonRect.top + buttonRect.height / 2 - top}px`;
+      }
     }
     if (top < padding) top = padding;
 
