@@ -1,11 +1,27 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import ShelfArrow from '@/components/common/ShelfArrow';
+import { shelfContextMenus } from '@/hooks/menu/shelfContextMenus';
 import '@/components/common/HorizontalShelf.css';
 import '@/components/common/ShelfItems.css';
 
 // The arrows never go closer than this to the sidebar or to the window/queue edge.
 const ARROW_EDGE = 6;
+
+// Measure all dirty shelves before writing CSS variables for any of them.
+const pendingReads = new Set<() => () => void>();
+let frame = 0;
+function scheduleShelfRead(read: () => () => void) {
+  pendingReads.add(read);
+  if (frame) return;
+  frame = requestAnimationFrame(() => {
+    frame = 0;
+    const reads = [...pendingReads];
+    pendingReads.clear();
+    const writes = reads.map((measure) => measure());
+    for (const write of writes) write();
+  });
+}
 
 interface HorizontalShelfProps {
   label: string;
@@ -21,65 +37,92 @@ export default function HorizontalShelf({
   alignToCover = false,
 }: HorizontalShelfProps) {
   const viewport = useRef<HTMLDivElement>(null);
+  const scheduleEdges = useRef<(() => void) | null>(null);
   const [edges, setEdges] = useState({ previous: false, next: false });
-  const update = useCallback(() => {
-    const element = viewport.current;
-    if (!element) return;
-    const shelf = element.parentElement;
-    if (shelf) {
-      const style = getComputedStyle(shelf);
-      const sidebarInset = parseFloat(style.getPropertyValue('--navigation-inset')) || 0;
-      const queueInset = parseFloat(style.getPropertyValue('--queue-inset')) || 0;
-      const scrollViewport = element.closest<HTMLElement>('[data-scroll-viewport]');
-      if (scrollViewport) {
-        // Page gutters vary with window width; extend to the actual viewport edge.
-        const contentRight =
-          shelf.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight);
-        shelf.style.setProperty(
-          '--shelf-bleed-end',
-          `${scrollViewport.getBoundingClientRect().right - contentRight}px`,
-        );
-      }
-      // Updating the bleed changes the shelf's bounds. Place arrows from the resulting
-      // layout, even when its final width is unchanged and no further resize is delivered.
-      const shelfRect = shelf.getBoundingClientRect();
-      shelf.style.setProperty(
-        '--shelf-arrow-start',
-        `${sidebarInset + ARROW_EDGE - shelfRect.left}px`,
-      );
-      shelf.style.setProperty(
-        '--shelf-arrow-end',
-        `${shelfRect.right - (window.innerWidth - queueInset - ARROW_EDGE)}px`,
-      );
-    }
-    const previous = element.scrollLeft > 2;
-    const next = element.scrollLeft + element.clientWidth < element.scrollWidth - 2;
-    if (alignToCover) {
-      const cover = element.querySelector<HTMLElement>('[data-shelf-cover]');
-      if (cover)
-        element.parentElement?.style.setProperty(
-          '--shelf-arrow-top',
-          `${cover.getBoundingClientRect().top - element.getBoundingClientRect().top + cover.offsetHeight / 2}px`,
-        );
-    }
-    setEdges((current) =>
-      current.previous === previous && current.next === next ? current : { previous, next },
-    );
-  }, [alignToCover]);
-
   useLayoutEffect(() => {
     const element = viewport.current;
-    if (!element) return;
-    update();
-    const observer = new ResizeObserver(update);
+    const shelf = element?.parentElement;
+    if (!element || !shelf) return;
+    const scrollViewport = shelf.closest<HTMLElement>('[data-scroll-viewport]');
+    const layoutParent = shelf.parentElement;
+    let geometryDirty = true;
+    const measure = () => {
+      const { scrollLeft, clientWidth, scrollWidth } = element;
+      const previous = scrollLeft > 2;
+      const next = scrollLeft + clientWidth < scrollWidth - 2;
+      const properties: [string, number][] = [];
+      if (geometryDirty && clientWidth > 0) {
+        const style = getComputedStyle(shelf);
+        const sidebarInset = parseFloat(style.getPropertyValue('--navigation-inset')) || 0;
+        const queueInset = parseFloat(style.getPropertyValue('--queue-inset')) || 0;
+        const { left, right } = shelf.getBoundingClientRect();
+        const viewportRight = scrollViewport?.getBoundingClientRect().right ?? right;
+        if (scrollViewport) {
+          // The negative end margin and right padding are equal. Adjust both by the gap
+          // to the viewport edge, so the final right edge is known before the write.
+          const paddingRight = parseFloat(getComputedStyle(element).paddingRight);
+          properties.push(['--shelf-bleed-end', viewportRight - right + paddingRight]);
+        }
+        properties.push(
+          ['--shelf-arrow-start', sidebarInset + ARROW_EDGE - left],
+          ['--shelf-arrow-end', viewportRight - (window.innerWidth - queueInset - ARROW_EDGE)],
+        );
+        const cover = alignToCover && element.querySelector<HTMLElement>('[data-shelf-cover]');
+        if (cover) {
+          properties.push([
+            '--shelf-arrow-top',
+            cover.getBoundingClientRect().top -
+              element.getBoundingClientRect().top +
+              cover.offsetHeight / 2,
+          ]);
+        }
+      }
+      geometryDirty = false;
+      return () => {
+        for (const [name, value] of properties) {
+          const pixels = `${value}px`;
+          if (shelf.style.getPropertyValue(name) !== pixels) shelf.style.setProperty(name, pixels);
+        }
+        setEdges((current) =>
+          current.previous === previous && current.next === next ? current : { previous, next },
+        );
+      };
+    };
+    const scheduleGeometry = () => {
+      geometryDirty = true;
+      scheduleShelfRead(measure);
+    };
+    scheduleEdges.current = () => scheduleShelfRead(measure);
+    let parentWidth: number | undefined;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries.find(({ target }) => target === layoutParent)?.contentRect.width;
+      const widthChanged = width !== undefined && width !== parentWidth;
+      if (width !== undefined) parentWidth = width;
+      if (widthChanged || entries.some(({ target }) => target !== layoutParent)) scheduleGeometry();
+    });
     observer.observe(element);
-    // The page narrows when the queue opens while the shelf itself keeps its width.
-    if (element.parentElement?.parentElement) observer.observe(element.parentElement.parentElement);
-    const content = element.closest('[data-scroll-viewport]')?.firstElementChild;
-    if (content) observer.observe(content);
-    for (const child of element.children) observer.observe(child);
-    return () => observer.disconnect();
-  }, [children, update]);
+    // The queue can narrow the content column without changing the full-bleed shelf viewport.
+    if (layoutParent) observer.observe(layoutParent);
+    let first: Element | null = null;
+    const updateItems = () => {
+      const item = element.firstElementChild;
+      if (first !== item) {
+        if (first) observer.unobserve(first);
+        first = item;
+        if (first) observer.observe(first);
+      }
+      scheduleGeometry();
+    };
+    updateItems();
+    const items = new MutationObserver(updateItems);
+    items.observe(element, { childList: true });
+    return () => {
+      observer.disconnect();
+      items.disconnect();
+      pendingReads.delete(measure);
+      scheduleEdges.current = null;
+    };
+  }, [alignToCover]);
 
   const move = (direction: number) => {
     const element = viewport.current;
@@ -107,7 +150,13 @@ export default function HorizontalShelf({
         ref={viewport}
         role="presentation"
         className="horizontal-shelf-viewport"
-        onScroll={update}
+        onScroll={() => scheduleEdges.current?.()}
+        onContextMenu={(event) => {
+          if (event.defaultPrevented || !(event.target instanceof Element)) return;
+          const target = event.target.closest<HTMLElement>('[data-music-context-target]');
+          if (target && event.currentTarget.contains(target))
+            shelfContextMenus.get(target)?.(event);
+        }}
         onKeyDown={(event) => {
           if (
             event.target !== event.currentTarget ||

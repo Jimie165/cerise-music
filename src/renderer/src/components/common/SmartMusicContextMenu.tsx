@@ -1,7 +1,7 @@
 import MusicContextMenu from '@/components/common/MusicContextMenu';
 import type { ReactNode } from 'react';
 import { useSongOperations } from '@/hooks/menu/useSongOperations';
-import type { MusicMenuContext } from '@/hooks/menu/useSongOperations';
+import type { MenuItemData, MusicMenuContext } from '@/hooks/menu/useSongOperations';
 import type { MusicItem } from '@/utils/musicItemUtils';
 
 interface SmartMusicContextMenuProps {
@@ -33,61 +33,34 @@ interface SmartMusicContextMenuProps {
  * 智能菜单组件 (Three Dots)
  * 自动集成所有业务逻辑 (播放、队列、收藏、删除等)。
  */
-export default function SmartMusicContextMenu(props: SmartMusicContextMenuProps) {
-  const {
-    items,
-    context,
-    playlistId,
-    children,
-    className,
-    buttonClassName,
-    variant,
-    tooltipText,
-    onOpen,
-    suppressCloseEvent,
-    onPlay,
-    onDelete,
-    onDeleted,
-    onEdit,
-    onShuffle,
-    onSelect,
-    onShowProperties,
-    hideSelect,
-    selectText,
-    isSelected,
-    onNavigate,
-  } = props;
-
-  const normalizedItems = Array.isArray(items) ? items : [items];
-
+function useSmartMenuGroups({ items, ...options }: SmartMusicContextMenuProps) {
   const { menuItems } = useSongOperations({
-    items: normalizedItems,
-    context,
-    playlistId,
-    onPlay,
-    onDelete,
-    onDeleted,
-    onEdit,
-    onShuffle,
-    onSelect,
-    onShowProperties,
-    hideSelect,
-    selectText,
-    isSelected,
-    onNavigate,
+    ...options,
+    items: Array.isArray(items) ? items : [items],
   });
+  return menuItems;
+}
 
+export default function SmartMusicContextMenu(props: SmartMusicContextMenuProps) {
+  const groups = useSmartMenuGroups(props);
+  return <MusicContextMenu {...props} groups={groups} />;
+}
+
+function SmartMenuGroups({
+  menu,
+  render,
+}: {
+  menu: SmartMusicContextMenuProps;
+  render: (groups: MenuItemData[][]) => ReactNode;
+}) {
+  return render(useSmartMenuGroups(menu));
+}
+
+export function LazySmartMusicContextMenu(props: SmartMusicContextMenuProps) {
   return (
     <MusicContextMenu
-      groups={menuItems}
-      className={className}
-      buttonClassName={buttonClassName}
-      variant={variant}
-      tooltipText={tooltipText}
-      onOpen={onOpen}
-      suppressCloseEvent={suppressCloseEvent}
-    >
-      {children}
-    </MusicContextMenu>
+      {...props}
+      renderGroups={(render) => <SmartMenuGroups menu={props} render={render} />}
+    />
   );
 }

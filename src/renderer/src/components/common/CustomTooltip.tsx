@@ -28,6 +28,8 @@ export default function CustomTooltip({
 }: CustomTooltipProps) {
   const [isVisible, setIsVisible] = useState(false);
   const [isRendered, setIsRendered] = useState(false);
+  const [hoverPending, setHoverPending] = useState(false);
+  const canDismiss = hoverPending || isRendered || show === true;
   const [coords, setCoords] = useState({ top: 0, left: 0, arrowOffset: 0 });
   const triggerRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
@@ -105,6 +107,7 @@ export default function CustomTooltip({
       clearTimeout(hoverTimeoutRef.current);
       hoverTimeoutRef.current = null;
     }
+    setHoverPending(false);
     if (leaveTimeoutRef.current) {
       clearTimeout(leaveTimeoutRef.current);
     }
@@ -122,7 +125,11 @@ export default function CustomTooltip({
       clearTimeout(leaveTimeoutRef.current);
       leaveTimeoutRef.current = null;
     }
+    if (hoverTimeoutRef.current !== null) clearTimeout(hoverTimeoutRef.current);
+    setHoverPending(true);
     hoverTimeoutRef.current = window.setTimeout(() => {
+      hoverTimeoutRef.current = null;
+      setHoverPending(false);
       if (onlyWhenOverflow && !isContentOverflowing()) return;
       updatePosition();
       setIsRendered(true);
@@ -133,8 +140,8 @@ export default function CustomTooltip({
     }, 800);
   };
 
-  const handleMouseLeave = () => {
-    hideTooltip();
+  const dismissTooltip = () => {
+    if (hoverTimeoutRef.current !== null || canDismiss) hideTooltip();
   };
 
   // 清理定时器防泄漏
@@ -150,9 +157,10 @@ export default function CustomTooltip({
 
   // 全局 pointerdown：触摸和鼠标点击都立即关闭 tooltip。
   useEffect(() => {
+    if (!canDismiss) return;
     window.addEventListener('pointerdown', hideTooltip);
     return () => window.removeEventListener('pointerdown', hideTooltip);
-  }, [hideTooltip]);
+  }, [canDismiss, hideTooltip]);
 
   useEffect(() => {
     if (!disabled) return;
@@ -208,8 +216,8 @@ export default function CustomTooltip({
       role="presentation"
       className={twMerge('group/tooltip relative flex items-center justify-center', className)}
       onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-      onClick={hideTooltip}
+      onMouseLeave={dismissTooltip}
+      onClick={dismissTooltip}
     >
       {children}
 

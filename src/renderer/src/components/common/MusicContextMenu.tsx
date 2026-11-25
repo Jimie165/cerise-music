@@ -20,6 +20,7 @@ import CustomTooltip from '@/components/common/CustomTooltip';
 import type { MenuItemData } from '@/hooks/menu/useSongOperations';
 import { useMenuDismiss, useMenuScrollLock } from '@/hooks/menu/useMenuDismiss';
 import CursorContextMenu from '@/components/common/CursorContextMenu';
+import { shelfContextMenus } from '@/hooks/menu/shelfContextMenus';
 import '@/components/common/MusicContextMenu.css';
 
 export type MusicMenuType =
@@ -55,6 +56,7 @@ export interface MusicMenuOptions {
 
 export interface MusicContextMenuProps extends Partial<MusicMenuOptions> {
   groups?: MenuItemData[][];
+  renderGroups?: (render: (groups: MenuItemData[][]) => React.ReactNode) => React.ReactNode;
   className?: string; // Wrapper class configuration
   buttonClassName?: string; // Button class configuration
   variant?: 'glass' | 'clean' | 'cover'; // Visual variant
@@ -163,22 +165,32 @@ function getMusicMenuGroups(options: MusicMenuOptions): MenuItemData[][] {
 function MenuContent({
   open,
   close,
-  resolvedGroups,
+  children,
   menuRef,
   menuPosition,
   updateMenuPosition,
 }: {
   open: boolean;
   close: () => void;
-  resolvedGroups: MenuItemData[][];
+  children: React.ReactNode;
   menuRef: React.RefObject<HTMLDivElement | null>;
   menuPosition: { top: number; left: number; origin: string } | null;
   updateMenuPosition: () => void;
 }) {
+  const [hasPanel, setHasPanel] = useState(false);
   const attachMenu = useCallback(
     (node: HTMLDivElement | null) => {
       menuRef.current = node;
-      if (node) updateMenuPosition();
+      if (!node) return;
+      setHasPanel(true);
+      updateMenuPosition();
+      const observer = new ResizeObserver(updateMenuPosition);
+      observer.observe(node);
+      return () => {
+        observer.disconnect();
+        menuRef.current = null;
+        setHasPanel(false);
+      };
     },
     [menuRef, updateMenuPosition],
   );
@@ -199,16 +211,19 @@ function MenuContent({
       window.removeEventListener('resize', handleViewportChange);
       window.removeEventListener('scroll', handleViewportChange, true);
     };
-  }, [open, resolvedGroups.length, updateMenuPosition]);
+  }, [open, updateMenuPosition]);
+
+  // Keep Headless UI's leave transition, then release the panel and its menu groups.
+  if (!open && !hasPanel) return null;
 
   const positionedStyle = menuPosition
     ? { top: menuPosition.top, left: menuPosition.left, transformOrigin: menuPosition.origin }
     : { top: 0, left: 0, opacity: 0, pointerEvents: 'none' as const };
 
   return (
-    <Portal>
-      <>
-        {open && (
+    <>
+      {open && (
+        <Portal>
           <div
             className="fixed inset-0 z-9998"
             style={{ touchAction: 'none' }}
@@ -224,21 +239,22 @@ function MenuContent({
               e.preventDefault();
             }}
           />
-        )}
-        <MenuItems
-          as={MenuSurface}
-          modal={false}
-          ref={attachMenu}
-          data-menu-portal="true"
-          transition
-          className="menu-dropdown"
-          style={positionedStyle}
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <MenuEntries groups={resolvedGroups} onClose={close} headless />
-        </MenuItems>
-      </>
-    </Portal>
+        </Portal>
+      )}
+      <MenuItems
+        as={MenuSurface}
+        modal={false}
+        portal
+        ref={attachMenu}
+        data-menu-portal="true"
+        transition
+        className="menu-dropdown"
+        style={positionedStyle}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        {children}
+      </MenuItems>
+    </>
   );
 }
 
@@ -278,6 +294,7 @@ function MenuLifecycleEffects({
 export default function MusicContextMenu(props: MusicContextMenuProps) {
   const {
     groups,
+    renderGroups,
     className,
     buttonClassName,
     variant = 'glass',
@@ -292,7 +309,9 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [cursorPosition, setCursorPosition] = useState<{ x: number; y: number } | null>(null);
   const closeCursor = useCallback(() => setCursorPosition(null), []);
-  const hasItems = resolvedGroups.some((group) => group.length > 0);
+  const hasItems = !!renderGroups || resolvedGroups.some((group) => group.length > 0);
+  const withGroups = (render: (groups: MenuItemData[][]) => React.ReactNode) =>
+    renderGroups ? renderGroups(render) : render(resolvedGroups);
   const openCursor = useCallback(
     (event: {
       preventDefault: () => void;
@@ -312,6 +331,12 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
     if (!hasItems) return;
     const target = rootRef.current?.closest<HTMLElement>('[data-music-context-target]');
     if (!target) return;
+    if (target.closest('.horizontal-shelf-viewport')) {
+      shelfContextMenus.set(target, openCursor);
+      return () => {
+        if (shelfContextMenus.get(target) === openCursor) shelfContextMenus.delete(target);
+      };
+    }
     const handleContextMenu = (event: MouseEvent) => {
       if (
         !(event.target instanceof Element) ||
@@ -413,6 +438,10 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
               }}
               onDoubleClick={(e) => e.stopPropagation()}
               onContextMenu={(event) => {
+                const target = event.currentTarget.closest<HTMLElement>(
+                  '[data-music-context-target]',
+                );
+                if (target && shelfContextMenus.has(target)) return;
                 event.preventDefault();
                 event.stopPropagation();
               }}
@@ -444,23 +473,27 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
               <MenuContent
                 open={open}
                 close={close}
-                resolvedGroups={resolvedGroups}
                 menuRef={menuRef}
                 menuPosition={menuPosition}
                 updateMenuPosition={updateMenuPosition}
-              />
+              >
+                {withGroups((items) => (
+                  <MenuEntries groups={items} onClose={close} headless />
+                ))}
+              </MenuContent>
             </>
           );
         }}
       </Menu>
-      {cursorPosition && (
-        <CursorContextMenu
-          x={cursorPosition.x}
-          y={cursorPosition.y}
-          menuGroups={resolvedGroups}
-          onClose={closeCursor}
-        />
-      )}
+      {cursorPosition &&
+        withGroups((items) => (
+          <CursorContextMenu
+            x={cursorPosition.x}
+            y={cursorPosition.y}
+            menuGroups={items}
+            onClose={closeCursor}
+          />
+        ))}
     </div>
   );
 }

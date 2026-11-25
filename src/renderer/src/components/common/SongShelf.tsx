@@ -1,6 +1,6 @@
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
-import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
+import { LazySmartMusicContextMenu } from '@/components/common/SmartMusicContextMenu';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import type { SongMetadata } from '@/types';
 
@@ -60,7 +60,7 @@ export default function SongShelf({
                     )}
                   </span>
                 </div>
-                <SmartMusicContextMenu
+                <LazySmartMusicContextMenu
                   items={song}
                   context={subtitle === 'album' ? 'artist_detail' : 'other'}
                   hideSelect
