@@ -1,5 +1,6 @@
 import { sortAlbumSongs } from '@/utils/songSort';
-import { memo, useMemo, useEffect, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
+import { useLoad } from '@/hooks/useLoad';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -103,11 +104,11 @@ function GlobalDetailStack() {
 
   // Navigation Helpers
   const handleOpenArtistByName = async (name: string) => {
+    const origin = useNavigationStore.getState().activeOverlay;
     try {
-      // Always fetch full library to ensure we have all songs by this artist
-      // independent of the current playlist/queue
-      const allSongs = await libraryService.getLibrarySongs();
-      const artistSongs = allSongs.filter((s) => s.artist === name);
+      const matches = await libraryService.search(name);
+      if (useNavigationStore.getState().activeOverlay !== origin) return;
+      const artistSongs = matches.filter((s) => s.artist === name);
 
       if (artistSongs.length > 0) {
         const albums = new Set(artistSongs.map((s) => s.album));
@@ -133,6 +134,9 @@ function GlobalDetailStack() {
     <AnimatePresence
       custom={transitionContext}
       onExitComplete={() => {
+        const top = overlayStack.at(-1);
+        if (top && transitionDirection === 'pop')
+          useNavigationStore.getState().completeHomeOverlayEnter(top);
         setTransitionState((current) =>
           current.stack === overlayStack && current.direction === 'pop'
             ? { ...current, direction: 'idle' }
@@ -149,6 +153,7 @@ function GlobalDetailStack() {
         );
         const isTopOverlay = index === overlayStack.length - 1;
         const isFrozenOverlay = !isTopOverlay && transitionDirection !== 'push';
+        const canLoadLocalDetails = isTopOverlay && transitionDirection === 'idle';
         let key = `${activeView.type}-${index}-${activeView.scrollKey}`;
         if (activeView.type === 'album_detail') key += `-${(activeView.data as AlbumData).name}`;
         if (activeView.type === 'artist_detail') key += `-${(activeView.data as ArtistData).name}`;
@@ -160,7 +165,7 @@ function GlobalDetailStack() {
             custom={transitionContext}
             variants={{
               initial: detailMotion.initial,
-              animate: detailMotion.animate,
+              animate: { ...detailMotion.animate, transitionEnd: { clipPath: 'none' } },
               exit: (context: OverlayTransitionContext) =>
                 getDetailStackExitMotion(index, currentPage, activeView.transitionSource, context),
             }}
@@ -169,7 +174,10 @@ function GlobalDetailStack() {
             exit="exit"
             transition={detailMotion.transition}
             onAnimationComplete={(definition) => {
-              if (definition !== 'exit' && isTopOverlay && transitionDirection === 'push') {
+              if (definition !== 'animate' || !isTopOverlay) return;
+              if (transitionDirection !== 'pop')
+                useNavigationStore.getState().completeHomeOverlayEnter(activeView);
+              if (transitionDirection === 'push') {
                 setTransitionState((current) =>
                   current.stack === overlayStack && current.direction === 'push'
                     ? { ...current, direction: 'idle' }
@@ -255,6 +263,7 @@ function GlobalDetailStack() {
                     case 'album_detail':
                       return (
                         <AlbumOverlay
+                          ready={canLoadLocalDetails}
                           data={activeView.data as AlbumData}
                           transitionSource={activeView.transitionSource}
                           onPlaySong={(song, index, scopeSongs, options, context) => {
@@ -271,6 +280,7 @@ function GlobalDetailStack() {
                     case 'artist_detail':
                       return (
                         <ArtistOverlay
+                          ready={canLoadLocalDetails}
                           initialTab={activeView.tab}
                           data={activeView.data as ArtistData}
                           transitionSource={activeView.transitionSource}
@@ -304,6 +314,7 @@ export default memo(GlobalDetailStack);
 // --- Internal Sub-Components to Isolate Hooks ---
 
 interface OverlayProps {
+  ready: boolean;
   initialTab?: string;
   transitionSource?: CoverTransitionSource;
   data: AlbumData | ArtistData;
@@ -327,6 +338,7 @@ interface OverlayProps {
 }
 
 function AlbumOverlay({
+  ready,
   data: initialData,
   transitionSource,
   onPlaySong,
@@ -355,41 +367,36 @@ function AlbumOverlay({
   );
   useContentArtworkTheme(albumData.cover || albumData.songs[0]?.cover_path, isActive);
 
-  useEffect(() => {
-    // Always resolve the complete album from the library. An album opened
-    // from an artist page may initially contain only that artist's tracks.
-    const fetchAlbumSongs = async () => {
-      if (albumInitialData.name) {
-        try {
-          const allSongs = await libraryService.getLibrarySongs();
-          const resolvedIds = resolvedSongIdsRef.current;
-          const albumSongs = resolvedIds
-            ? allSongs.filter((song) => typeof song.id === 'number' && resolvedIds.has(song.id))
-            : allSongs.filter((song) =>
-                songMatchesAlbum(song, albumInitialData.name, albumInitialData.artist),
-              );
-          if (albumSongs.length > 0) {
-            resolvedSongIdsRef.current = new Set(
-              albumSongs.flatMap((song) => (typeof song.id === 'number' ? [song.id] : [])),
-            );
-            const firstSong = albumSongs[0];
-            const coverPath = albumSongs.find((song) => song.cover_path)?.cover_path ?? null;
-            setAlbumData({
-              ...albumInitialData,
-              name: firstSong.album?.trim() || 'Unknown Album',
-              songs: albumSongs,
-              cover: coverPath,
-              cover_path: coverPath,
-              artist: getAlbumDisplayArtist(albumSongs),
-            });
-          }
-        } catch (e) {
-          console.error('Failed to fetch album songs', e);
-        }
-      }
-    };
-    void fetchAlbumSongs().catch(console.error);
-  }, [albumInitialData, libraryVersion]);
+  // An artist page may only provide a subset of an album. Show it during entry,
+  // then resolve the complete album once the transition has settled.
+  useLoad(
+    ready && isActive && albumInitialData.name ? libraryVersion : null,
+    async () => {
+      const allSongs = await libraryService.getLibrarySongs();
+      const resolvedIds = resolvedSongIdsRef.current;
+      return resolvedIds
+        ? allSongs.filter((song) => typeof song.id === 'number' && resolvedIds.has(song.id))
+        : allSongs.filter((song) =>
+            songMatchesAlbum(song, albumInitialData.name, albumInitialData.artist),
+          );
+    },
+    (albumSongs) => {
+      const [firstSong] = albumSongs;
+      if (!firstSong) return;
+      resolvedSongIdsRef.current = new Set(
+        albumSongs.flatMap((song) => (typeof song.id === 'number' ? [song.id] : [])),
+      );
+      const coverPath = albumSongs.find((song) => song.cover_path)?.cover_path ?? null;
+      setAlbumData({
+        ...albumInitialData,
+        name: firstSong.album?.trim() || 'Unknown Album',
+        songs: albumSongs,
+        cover: coverPath,
+        cover_path: coverPath,
+        artist: getAlbumDisplayArtist(albumSongs),
+      });
+    },
+  );
 
   const playAlbum = (shuffle: boolean) => {
     onPlayCollection(
@@ -431,6 +438,7 @@ function AlbumOverlay({
 }
 
 function ArtistOverlay({
+  ready,
   data: initialData,
   transitionSource,
   initialTab,
@@ -453,30 +461,31 @@ function ArtistOverlay({
   }, [initialData]);
   const [artistData, setArtistData] = useState<ArtistData>(artistInitialData);
 
-  useEffect(() => {
-    const fetchArtistSongs = async () => {
-      try {
-        const allSongs = await libraryService.getLibrarySongs();
-        const artistSongs = allSongs.filter(
-          (song) =>
-            song.artist === artistInitialData.name ||
-            (artistInitialData.includeAlbumArtistSongs &&
-              song.album_artist?.trim() === artistInitialData.name),
-        );
-        const albums = new Set(artistSongs.map((s) => s.album));
-        setArtistData({
-          ...artistInitialData,
-          songs: artistSongs,
-          count: artistSongs.length,
-          albumCount: albums.size,
-          cover: artistSongs[0]?.cover_path || null,
-        });
-      } catch (e) {
-        console.error('Failed to fetch artist songs', e);
-      }
-    };
-    void fetchArtistSongs().catch(console.error);
-  }, [artistInitialData, libraryVersion]);
+  const isActive = useNavigationStore(
+    (state) =>
+      state.activeOverlay?.type === 'artist_detail' && state.activeOverlay.data === initialData,
+  );
+  useLoad(
+    ready && isActive ? libraryVersion : null,
+    async () => {
+      const allSongs = await libraryService.getLibrarySongs();
+      return allSongs.filter(
+        (song) =>
+          song.artist === artistInitialData.name ||
+          (artistInitialData.includeAlbumArtistSongs &&
+            song.album_artist?.trim() === artistInitialData.name),
+      );
+    },
+    (artistSongs) => {
+      setArtistData({
+        ...artistInitialData,
+        songs: artistSongs,
+        count: artistSongs.length,
+        albumCount: new Set(artistSongs.map((song) => song.album)).size,
+        cover: artistSongs[0]?.cover_path || null,
+      });
+    },
+  );
 
   // Correct usage of useMemo: It is now at the top level of this component
   const artistAlbums = useMemo(() => {

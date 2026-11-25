@@ -7,11 +7,13 @@ import { pageMotion } from '@/utils/viewTransition';
 
 export default function RetainedMediaPage({
   active,
+  suspended = false,
   children,
   scrollKey,
   onExitComplete,
 }: {
   active: boolean;
+  suspended?: boolean;
   children: ReactNode;
   scrollKey: number | undefined;
   onExitComplete?: () => void;
@@ -44,12 +46,12 @@ export default function RetainedMediaPage({
           onExitComplete?.();
         }
       }}
-      inert={!active}
-      aria-hidden={!active}
+      inert={!active || suspended}
+      aria-hidden={!active || suspended}
       style={{ zIndex: active ? 2 : 0 }}
       className="absolute inset-0 min-w-0 overflow-hidden bg-background"
     >
-      <Activity mode={!active && exited ? 'hidden' : 'visible'}>
+      <Activity mode={suspended || (!active && exited) ? 'hidden' : 'visible'}>
         <ScrollArea
           className="h-full"
           topOffset={32}

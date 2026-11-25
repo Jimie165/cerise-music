@@ -2,16 +2,12 @@ import { createContext, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
+import { useNavigationStore } from '@/store/useNavigationStore';
 
 const BackgroundTarget = createContext<HTMLDivElement | null>(null);
 
-export function ContentSurface({
-  children,
-  hidePageBackground,
-}: {
-  children: ReactNode;
-  hidePageBackground: boolean;
-}) {
+export function ContentSurface({ children }: { children: ReactNode }) {
+  const hidePageBackground = useNavigationStore((state) => state.hasOverlay);
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
 
   return (

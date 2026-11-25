@@ -68,10 +68,32 @@ const pageContent = {
 };
 const RetainedPlaylistsRoot = memo(PlaylistsRoot);
 
+function RetainedHomePage({
+  active,
+  scrollKey,
+  onExitComplete,
+}: {
+  active: boolean;
+  scrollKey: number | undefined;
+  onExitComplete: () => void;
+}) {
+  const homeOverlayEntered = useNavigationStore((state) => state.homeOverlayEntered);
+  return (
+    <RetainedMediaPage
+      active={active}
+      suspended={active && homeOverlayEntered}
+      scrollKey={scrollKey}
+      onExitComplete={onExitComplete}
+    >
+      {pageContent.home}
+    </RetainedMediaPage>
+  );
+}
+
 function App() {
   useOnlineSession();
   useHistoryCollection();
-  const { init: initTheme } = useThemeStore();
+  const initTheme = useThemeStore((state) => state.init);
   const backgroundPlaybackSync = useThemeStore((state) => state.backgroundPlaybackSync);
   useEffect(() => {
     void window.cerise.windowControls
@@ -136,15 +158,8 @@ function App() {
     return useLibraryStore.subscribe(restore);
   }, [restorePlayback]);
 
-  const {
-    currentPage,
-    scrollKey,
-    mainHistory,
-    hasOverlay,
-    activePlaylistDetail,
-    navigate: storeNavigate,
-    goBack: storeGoBack,
-  } = useNavigationStore();
+  const currentPage = useNavigationStore((state) => state.currentPage);
+  const scrollKey = useNavigationStore((state) => state.scrollKey);
   const [displayedPage, setDisplayedPage] = useState(currentPage);
   const completePageExit = (page: PageId): void => {
     if (displayedPage === page) setDisplayedPage(currentPage);
@@ -206,13 +221,13 @@ function App() {
 
   const handleNavigate = (page: string, tab?: string, query?: string): void => {
     const target = page as PageId;
-    storeNavigate(target, tab, query, true);
+    useNavigationStore.getState().navigate(target, tab, query, true);
     useSelectionStore.getState().clearSelection();
     if (isFullScreen) void closeFullScreenPlayer();
   };
 
   const handleBack = (): void => {
-    storeGoBack(() => {
+    useNavigationStore.getState().goBack(() => {
       if (useSelectionStore.getState().isSelectionMode) {
         useSelectionStore.getState().clearSelection();
         return false;
@@ -225,11 +240,6 @@ function App() {
     });
   };
 
-  const canGoBack =
-    mainHistory.length > 0 ||
-    hasOverlay ||
-    (activePlaylistDetail !== null && !activePlaylistDetail.root);
-
   const mainContent = (
     <div
       data-main-content-query
@@ -241,20 +251,18 @@ function App() {
       }
       className="main-content-query flex flex-1 flex-col min-w-0 overflow-hidden relative z-0"
     >
-      {canGoBack && <ContentBackButton left={sidebarOffset - 6} onBack={handleBack} />}
+      <ContentBackButton left={sidebarOffset - 6} onBack={handleBack} />
       <div
         data-tauri-drag-region
         className="pointer-events-none absolute top-0 left-0 right-36 h-8 z-40 bg-transparent"
       />
 
       <div className="flex-1 min-h-0 relative z-0 overflow-hidden">
-        <RetainedMediaPage
+        <RetainedHomePage
           active={currentPage === 'home' && displayedPage === 'home'}
           onExitComplete={() => completePageExit('home')}
           scrollKey={currentPage === 'home' ? scrollKey : undefined}
-        >
-          {pageContent.home}
-        </RetainedMediaPage>
+        />
         <RetainedMediaPage
           active={currentPage === 'library' && displayedPage === 'library'}
           onExitComplete={() => completePageExit('library')}
@@ -295,7 +303,7 @@ function App() {
         </AnimatePresence>
       </div>
 
-      <PlaylistDetailOverlay isVisible={!isBaseLayerFrozen && !hasOverlay} />
+      <PlaylistDetailOverlay isVisible={!isBaseLayerFrozen} />
       <GlobalDetailStack />
     </div>
   );
@@ -311,7 +319,7 @@ function App() {
         <ContentTheme>
           <SelectionMenuBar leftOffset={sidebarOffset} />
           <div className="app-shell-background absolute inset-0 flex">
-            <ContentSurface hidePageBackground={hasOverlay}>
+            <ContentSurface>
               {isSidebarOverlay && !sidebarCollapsed && (
                 <div
                   role="presentation"

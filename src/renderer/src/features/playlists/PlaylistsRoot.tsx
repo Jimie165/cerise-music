@@ -42,6 +42,7 @@ export default function PlaylistsRoot({ isPageVisible }: { isPageVisible: boolea
 /** Keep the source cards and their scroll position intact throughout the return transition. */
 export function PlaylistDetailOverlay({ isVisible }: { isVisible: boolean }) {
   const currentPage = useNavigationStore((state) => state.currentPage);
+  const hasOverlay = useNavigationStore((state) => state.hasOverlay);
   const detail = useNavigationStore((state) => state.activePlaylistDetail);
   const coverTransition = useNavigationStore((state) => state.coverTransition);
   const moreTransitionsEnabled = useThemeStore((state) => state.moreTransitionsEnabled);
@@ -110,14 +111,14 @@ export function PlaylistDetailOverlay({ isVisible }: { isVisible: boolean }) {
             className="h-full"
             topOffset={48}
             navigationScrollKey={detail.scrollKey}
-            navigationActive={isVisible}
+            navigationActive={isVisible && !hasOverlay}
           >
             <div className="min-h-full">
               <PlaylistDetail
                 id={detail.id}
                 name={detail.name}
                 transitionSource={detail.transitionSource}
-                isVisible={isVisible}
+                isVisible={isVisible && !hasOverlay}
               />
             </div>
           </ScrollArea>

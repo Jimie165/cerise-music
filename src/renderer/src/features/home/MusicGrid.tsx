@@ -30,15 +30,8 @@ function HomeRecentShelf({ playback, empty }: { playback: RecentPlayback; empty:
   return <RecentShelf items={recentHistory} playback={playback} empty={empty} />;
 }
 
-function HomeRecentGrid({
-  playback,
-  empty,
-  active,
-}: {
-  playback: RecentPlayback;
-  empty: ReactNode;
-  active: boolean;
-}) {
+function HomeRecentGrid({ playback, empty }: { playback: RecentPlayback; empty: ReactNode }) {
+  const active = useNavigationStore((state) => state.currentPage === 'home' && !state.hasOverlay);
   const recentHistory = useVisibleRecentHistory();
   return (
     <section>
@@ -58,9 +51,6 @@ function HomeRecentGrid({
 }
 
 export default function MusicGrid() {
-  const homeActive = useNavigationStore(
-    (state) => state.currentPage === 'home' && state.overlayStack.length === 0,
-  );
   const playback = useRecentPlayback();
   const { handleOpenFolder, handleOpenFile } = playback;
   const openFile = () => {
@@ -83,7 +73,7 @@ export default function MusicGrid() {
     >
       <HomeRecommendations
         recentShelf={<HomeRecentShelf playback={playback} empty={empty} />}
-        recentGrid={<HomeRecentGrid playback={playback} empty={empty} active={homeActive} />}
+        recentGrid={<HomeRecentGrid playback={playback} empty={empty} />}
       />
     </PageContainer>
   );

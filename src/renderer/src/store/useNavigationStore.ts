@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { flushSync } from 'react-dom';
 import type { PageId } from '@/types/index';
 import type { CoverTransitionFrame, CoverTransitionSource } from '@/utils/viewTransition';
 import { captureReturnCover } from '@/utils/viewTransition';
@@ -72,6 +73,8 @@ interface NavigationState {
   clearCoverTransition: () => void;
 
   overlayStack: ViewState[];
+  homeOverlayEntered: boolean;
+  completeHomeOverlayEnter: (overlay: ViewState) => void;
 
   lastLibraryTab: string;
   lastSettingsTab: string;
@@ -260,6 +263,16 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
     }),
   clearCoverTransition: () => set({ coverTransition: null }),
   overlayStack: [],
+  homeOverlayEntered: false,
+  completeHomeOverlayEnter: (overlay) =>
+    set((state) =>
+      state.currentPage === 'home' &&
+      state.activeOverlay &&
+      state.activeOverlay.scrollKey === overlay.scrollKey &&
+      !state.homeOverlayEntered
+        ? { homeOverlayEntered: true }
+        : state,
+    ),
   activeOverlay: null,
   hasOverlay: false,
   _lastPushedOverlayKey: null,
@@ -287,6 +300,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
           activePlaylistDetail: null,
           playlistDetailEntered: false,
           overlayStack: [],
+          homeOverlayEntered: false,
           activeOverlay: null,
           hasOverlay: false,
           coverTransition: null,
@@ -314,6 +328,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         coverTransition: null,
         activePlaylistDetail: null,
         overlayStack: [],
+        homeOverlayEntered: false,
         activeOverlay: null,
         hasOverlay: false,
       };
@@ -344,6 +359,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         mainHistory: newHistory,
         coverTransition: null,
         overlayStack: [],
+        homeOverlayEntered: false,
         activeOverlay: null,
         hasOverlay: false,
       };
@@ -382,6 +398,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
           playlistDetailEntered: false,
           coverTransition: null,
           overlayStack: [],
+          homeOverlayEntered: false,
           activeOverlay: null,
           hasOverlay: false,
         };
@@ -400,6 +417,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         playlistDetailEntered: false,
         coverTransition: null,
         overlayStack: [],
+        homeOverlayEntered: false,
         activeOverlay: null,
         hasOverlay: false,
       };
@@ -461,10 +479,21 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
       };
     }),
 
-  pop: () =>
+  pop: () => {
+    const { overlayStack, homeOverlayEntered, activeOverlay } = get();
+    if (overlayStack.length === 0) return;
+    const useCoverMotion = useThemeStore.getState().moreTransitionsEnabled;
+    if (
+      homeOverlayEntered &&
+      overlayStack.length === 1 &&
+      useCoverMotion &&
+      activeOverlay?.transitionSource
+    ) {
+      // The shared cover needs the restored viewport's live geometry, including after a resize.
+      flushSync(() => set({ homeOverlayEntered: false }));
+    }
     set((state) => {
-      if (state.overlayStack.length === 0) return state;
-      const coverTransition = useThemeStore.getState().moreTransitionsEnabled
+      const coverTransition = useCoverMotion
         ? captureReturnCover(state.activeOverlay?.transitionSource)
         : null;
       const newStack = state.overlayStack.slice(0, -1);
@@ -473,9 +502,11 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         scrollPositions: captureScrollPositions(state),
         activeOverlay: newStack.length > 0 ? newStack[newStack.length - 1] : null,
         hasOverlay: newStack.length > 0,
+        homeOverlayEntered: newStack.length > 0 && state.homeOverlayEntered,
         coverTransition,
       };
-    }),
+    });
+  },
 
   goBack: (onPreBack) => {
     if (onPreBack && onPreBack()) return;
@@ -509,6 +540,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
           activePlaylistDetail: prevState.playlistDetail ?? null,
           playlistDetailEntered: false,
           overlayStack: prevState.overlayStack ?? [],
+          homeOverlayEntered: false,
           activeOverlay:
             prevState.overlayStack && prevState.overlayStack.length > 0
               ? prevState.overlayStack[prevState.overlayStack.length - 1]
@@ -523,6 +555,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
     set((state) => ({
       scrollPositions: captureScrollPositions(state),
       overlayStack: views,
+      homeOverlayEntered: false,
       activeOverlay: views.at(-1) ?? null,
       hasOverlay: views.length > 0,
       coverTransition: null,
@@ -534,6 +567,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
     set({
       coverTransition: null,
       overlayStack: [],
+      homeOverlayEntered: false,
       activeOverlay: null,
       hasOverlay: false,
     }),
