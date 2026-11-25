@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useContext } from 'react';
 import { IoMusicalNote, IoPerson, IoVideocamOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 import { getCoverThumbnailPath, resolveCover, resolveMediaPath } from '@/utils/mediaPath';
-import type { CoverThumbnailSize } from '@/utils/mediaPath';
+import type { CoverThumbnailSize } from '@shared/online-artwork';
 import type { SongMetadata } from '@/types';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useThemeStore } from '@/store/useThemeStore';
@@ -70,6 +70,7 @@ export default function CoverImage({
   const { ref: coverRef, revision: retryRevision } = useOnlineCoverRetry(
     originalPath,
     imageSrc !== null,
+    thumbnail || undefined,
   );
 
   useEffect(() => {
@@ -85,7 +86,7 @@ export default function CoverImage({
       if (originalPath) {
         const thumbnailPath = thumbnail ? getCoverThumbnailPath(originalPath, thumbnail) : null;
         const [url, originalUrl] = await Promise.all([
-          resolveMediaPath(thumbnailPath ?? originalPath),
+          resolveMediaPath(thumbnailPath ?? originalPath, thumbnail || undefined),
           thumbnailPath ? resolveMediaPath(originalPath) : Promise.resolve(null),
         ]);
         if (isMounted) {
@@ -107,7 +108,7 @@ export default function CoverImage({
         return;
       }
 
-      const url = await resolveCover(song);
+      const url = await resolveCover(song, thumbnail || undefined);
       if (isMounted) {
         if (url && url.startsWith('blob:')) blobUrlRef.current = url;
         setImageIdentity(null);

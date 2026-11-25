@@ -227,6 +227,7 @@ export default function OnlinePlaylistDetail({
               path={playlist?.cover ?? ''}
               provider={provider}
               playlistId={target.id}
+              thumbnail={768}
               className="size-full"
             />
           </SharedCover>

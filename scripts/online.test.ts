@@ -3313,6 +3313,51 @@ await test('cover sources only accept platform CDNs and pick their referer', () 
   assert.throws(() => artworkModule.coverSource('https://y.qq.com.evil.example/x'));
   assert.throws(() => artworkModule.coverSource('file:///x.jpg'));
 });
+await test('online cover sizes preserve smaller sources and share the original fallback', async () => {
+  const { onlineArtworkCandidates } = await import('@shared/online-artwork.js');
+  const cover = 'https://p1.music.126.net/cover.jpg?token=test&param=1600y800';
+  assert.deepEqual(onlineArtworkCandidates(cover, 768), [
+    'https://p1.music.126.net/cover.jpg?token=test&param=768y384',
+    cover,
+  ]);
+  const small = 'https://p1.music.126.net/cover.jpg?param=200y300';
+  assert.deepEqual(onlineArtworkCandidates(small, 512), [small]);
+  assert.deepEqual(onlineArtworkCandidates(cover), [cover]);
+  assert.deepEqual(onlineArtworkCandidates(cover, 512, true), [
+    'https://p1.music.126.net/cover.jpg?token=test&param=512y256',
+    cover,
+    'https://p1.music.126.net/cover.jpg?token=test&param=768y384',
+    'https://p1.music.126.net/cover.jpg?token=test&param=128y64',
+  ]);
+  assert.deepEqual(onlineArtworkCandidates('//y.gtimg.cn/cover.jpg', 128), [
+    'https://y.gtimg.cn/cover.jpg',
+  ]);
+  assert.deepEqual(onlineArtworkCandidates('https://music.126.net.example.com/x', 512), []);
+});
+await test('concurrent cover lookups share a download while offline lookups use only the disk cache', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'cerise-shared-artwork-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const response = Promise.withResolvers<Response>();
+  const started = Promise.withResolvers<void>();
+  const fetch = t.mock.method(globalThis, 'fetch', () => {
+    started.resolve();
+    return response.promise;
+  });
+  const url = 'https://p1.music.126.net/cover.jpg';
+  const first = artworkModule.cacheCover(directory, url, false);
+  await started.promise;
+  const second = artworkModule.cacheCover(directory, '//p1.music.126.net/cover.jpg', false);
+  assert.deepEqual(await artworkModule.cacheCover(directory, url, true), {
+    error: '封面尚未缓存',
+    retryable: true,
+  });
+  response.resolve(new Response(Buffer.from([0xff, 0xd8, 0xff, 0x00])));
+  const cached = await first;
+  assert.ok('path' in cached);
+  assert.deepEqual(await second, cached);
+  assert.deepEqual(await artworkModule.cacheCover(directory, url, true), cached);
+  assert.equal(fetch.mock.callCount(), 1);
+});
 await test('QQ artwork uses pmid independently of the navigable album ID', () => {
   const song = catalogModule.track('qq', {
     mid: '000sJhK10Lgvkd',

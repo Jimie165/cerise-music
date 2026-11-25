@@ -143,7 +143,11 @@ export default function AlbumDetailHeader({
         {tall ? (
           <div aria-hidden="true" className="album-video-hero-backdrop">
             {cover && (
-              <img src={cover} alt="" className="absolute inset-0 h-full w-full object-cover" />
+              <CoverImage
+                src={cover}
+                thumbnail={false}
+                className="absolute inset-0 h-full w-full object-cover"
+              />
             )}
             {video}
           </div>
@@ -155,6 +159,7 @@ export default function AlbumDetailHeader({
             <CoverImage
               song={song}
               src={cover}
+              thumbnail={768}
               className="absolute inset-0 w-full h-full object-cover"
               iconClassName="text-7xl opacity-40"
             />

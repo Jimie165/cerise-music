@@ -206,6 +206,7 @@ export function NowPlayingCover({
         ) : (
           <CoverImage
             song={metadata}
+            thumbnail={false}
             className="w-full h-full object-cover"
             iconClassName={compact ? 'text-white/20 text-4xl' : 'text-white/20 text-9xl'}
           />

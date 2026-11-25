@@ -1,4 +1,6 @@
 import type { SongMetadata } from '@/types';
+import { onlineArtworkCandidates } from '@shared/online-artwork';
+import type { CoverThumbnailSize } from '@shared/online-artwork';
 
 interface OnlineCoverRequest {
   pending?: Promise<string | null>;
@@ -8,41 +10,21 @@ interface OnlineCoverRequest {
 }
 const onlineCovers = new Map<string, OnlineCoverRequest>();
 const online = () => typeof navigator === 'undefined' || navigator.onLine !== false;
-const onlineCoverDomains = [
-  'music.126.net',
-  'gtimg.cn',
-  'qpic.cn',
-  'qpic.qq.com',
-  'y.qq.com',
-  'kugou.com',
-  'kgimg.com',
-  'kugou.cn',
-];
-
-function onlineCoverKey(path: string | null | undefined): string | null {
-  if (!path) return null;
-  try {
-    const url = new URL(path.startsWith('//') ? `https:${path}` : path);
-    return ['http:', 'https:'].includes(url.protocol) &&
-      onlineCoverDomains.some(
-        (domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`),
-      )
-      ? url.href
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-export function isOnlineCoverPath(path: string | null | undefined): boolean {
-  return onlineCoverKey(path) !== null;
-}
-
-export function canRetryOnlineCover(path: string | null | undefined): boolean {
-  const key = onlineCoverKey(path);
-  if (!key || !online()) return false;
-  const request = onlineCovers.get(key);
+function canRetryCoverUrl(url: string): boolean {
+  const request = onlineCovers.get(url);
   return !request || (!request.pending && !request.permanent && request.retryAt <= Date.now());
+}
+
+export function canRetryOnlineCover(
+  path: string | null | undefined,
+  size?: CoverThumbnailSize,
+): boolean {
+  if (!online()) return false;
+  const candidates = onlineArtworkCandidates(path, size);
+  return (
+    !candidates.some((url) => onlineCovers.get(url)?.pending !== undefined) &&
+    candidates.some(canRetryCoverUrl)
+  );
 }
 
 export function refreshFailedOnlineCovers(): void {
@@ -77,7 +59,7 @@ function resolveOnlineCover(url: string): Promise<string | null> {
   const previous = onlineCovers.get(url);
   if (previous?.pending) return previous.pending;
   const cacheOnly = !online();
-  if (!cacheOnly && !canRetryOnlineCover(url)) return Promise.resolve(null);
+  if (!cacheOnly && !canRetryCoverUrl(url)) return Promise.resolve(null);
   const state = previous ?? { failures: 0, retryAt: 0, permanent: false };
   if (!cacheOnly && state.retryAt) {
     state.failures = 0;
@@ -127,11 +109,20 @@ export function resolveLocalPath(relativePath: string): Promise<string | null> {
   return relativePath ? window.cerise.local.resourceUrl(relativePath) : Promise.resolve(null);
 }
 
-export function resolveMediaPath(path: string | null | undefined): Promise<string | null> {
-  if (!path) return Promise.resolve(null);
-  const onlineCover = onlineCoverKey(path);
-  if (onlineCover) return resolveOnlineCover(onlineCover);
-  if (path.startsWith('//')) return Promise.resolve(`https:${path}`);
+export async function resolveMediaPath(
+  path: string | null | undefined,
+  size?: CoverThumbnailSize,
+): Promise<string | null> {
+  if (!path) return null;
+  const candidates = onlineArtworkCandidates(path, size, !online());
+  if (candidates.length) {
+    for (const url of candidates) {
+      const resolved = await resolveOnlineCover(url);
+      if (resolved) return resolved;
+    }
+    return null;
+  }
+  if (path.startsWith('//')) return `https:${path}`;
   if (
     path.startsWith('data:') ||
     path.startsWith('blob:') ||
@@ -139,19 +130,20 @@ export function resolveMediaPath(path: string | null | undefined): Promise<strin
     path.startsWith('https:') ||
     path.startsWith('cerise-resource:')
   ) {
-    return Promise.resolve(path);
+    return path;
   }
   return window.cerise.local.resourceUrl(path);
 }
 
-export function resolveCover(song: SongMetadata): Promise<string | null> {
+export function resolveCover(
+  song: SongMetadata,
+  size?: CoverThumbnailSize,
+): Promise<string | null> {
   if (song.cover_path) {
-    return resolveMediaPath(song.cover_path);
+    return resolveMediaPath(song.cover_path, size);
   }
   return Promise.resolve(null);
 }
-
-export type CoverThumbnailSize = 128 | 512;
 
 export function getCoverThumbnailPath(
   path: string | null | undefined,
@@ -161,5 +153,5 @@ export function getCoverThumbnailPath(
   const normalized = path.replace(/\\/g, '/');
   const match = normalized.match(/^(cache\/covers\/)([^/]+)\.(jpg|jpeg|png|gif|webp)$/i);
   if (!match || match[2]?.includes('.thumb')) return null;
-  return `${match[1]}${match[2]}.thumb-${size}.jpg`;
+  return `${match[1]}${match[2]}.thumb-${size === 128 ? 128 : 512}.jpg`;
 }

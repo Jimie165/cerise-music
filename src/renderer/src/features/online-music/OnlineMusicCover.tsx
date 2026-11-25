@@ -5,17 +5,20 @@ import { resolveMediaPath } from '@/utils/mediaPath';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 import type { MusicProvider } from '@/features/online-music/types';
 import useOnlineCoverRetry from '@/hooks/useOnlineCoverRetry';
+import type { CoverThumbnailSize } from '@shared/online-artwork';
 
 export default function OnlineMusicCover({
   path,
   provider,
   playlistId,
   className,
+  thumbnail = 512,
 }: {
   path: string;
   provider: MusicProvider;
   playlistId: string;
   className?: string;
+  thumbnail?: CoverThumbnailSize;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -30,6 +33,7 @@ export default function OnlineMusicCover({
   const { ref: retryRef, revision } = useOnlineCoverRetry(
     fallbackSource?.source === path ? fallbackSource.path : path,
     image?.source === path && Boolean(image.url),
+    thumbnail,
   );
   const containerRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -59,7 +63,7 @@ export default function OnlineMusicCover({
     if (!visible) return;
     let active = true;
     const load = async () => {
-      let url = failedSource === path ? null : await resolveMediaPath(path);
+      let url = failedSource === path ? null : await resolveMediaPath(path, thumbnail);
       let fallback = false;
       if (!url) {
         const page = await onlineMusicService.tracks(provider, playlistId, 1);
@@ -67,7 +71,7 @@ export default function OnlineMusicCover({
         const cover = page.items.find((track) => track.cover)?.cover;
         if (cover) {
           setFallbackSource({ source: path, path: cover });
-          url = await resolveMediaPath(cover);
+          url = await resolveMediaPath(cover, thumbnail);
         }
         fallback = true;
       }
@@ -79,7 +83,7 @@ export default function OnlineMusicCover({
     return () => {
       active = false;
     };
-  }, [visible, path, provider, playlistId, failedSource, revision]);
+  }, [visible, path, provider, playlistId, failedSource, revision, thumbnail]);
 
   const current = image?.source === path ? image : null;
   return (

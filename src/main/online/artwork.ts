@@ -2,35 +2,38 @@ import { createHash } from 'node:crypto';
 import { access, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { OnlineCoverResult } from '@shared/online-api.js';
+import { isNeteaseArtwork, onlineArtworkUrl } from '@shared/online-artwork.js';
 
 const MAX_SIZE = 5 * 1024 * 1024;
 const EXTENSIONS = ['jpg', 'png', 'webp', 'gif'] as const;
-const DOMAINS = [
-  'music.126.net',
-  'gtimg.cn',
-  'qpic.cn',
-  'qpic.qq.com',
-  'y.qq.com',
-  'kugou.com',
-  'kgimg.com',
-  'kugou.cn',
-];
+const pendingCovers = new Map<string, Promise<OnlineCoverResult>>();
 
 export function coverSource(value: string): { url: URL; referer: string } {
-  const url = new URL(value.startsWith('//') ? `https:${value}` : value);
+  const url = onlineArtworkUrl(value);
+  if (!url) throw new Error('不支持的封面来源');
   const host = url.hostname;
-  if (
-    !['http:', 'https:'].includes(url.protocol) ||
-    !DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`))
-  )
-    throw new Error('不支持的封面来源');
-  const referer =
-    host === 'music.126.net' || host.endsWith('.music.126.net')
-      ? 'https://music.163.com/'
-      : host.includes('kugou') || host.endsWith('kgimg.com')
-        ? 'https://www.kugou.com/'
-        : 'https://y.qq.com/';
+  const referer = isNeteaseArtwork(url)
+    ? 'https://music.163.com/'
+    : host.includes('kugou') || host.endsWith('kgimg.com')
+      ? 'https://www.kugou.com/'
+      : 'https://y.qq.com/';
   return { url, referer };
+}
+
+const coverCacheBase = (url: string) =>
+  `cache/online-covers/${createHash('sha256').update(url).digest('hex')}`;
+
+async function findCachedCover(data: string, base: string): Promise<string | undefined> {
+  for (const extension of EXTENSIONS) {
+    const path = `${base}.${extension}`;
+    try {
+      await access(join(data, path));
+      return path;
+    } catch {
+      // Not cached in this format.
+    }
+  }
+  return undefined;
 }
 
 function imageExtension(bytes: Buffer): (typeof EXTENSIONS)[number] | null {
@@ -99,21 +102,34 @@ export async function cacheCover(
   } catch {
     return { error: '不支持的封面来源', retryable: false };
   }
-  const hash = createHash('sha256').update(value).digest('hex');
-  for (const extension of EXTENSIONS) {
-    const path = `cache/online-covers/${hash}.${extension}`;
-    try {
-      await access(join(data, path));
-      return { path };
-    } catch {
-      // Not cached in this format.
-    }
+  const original = source.url.href;
+  const base = coverCacheBase(original);
+  const find = async () =>
+    (await findCachedCover(data, base)) ??
+    (value !== original ? await findCachedCover(data, coverCacheBase(value)) : undefined);
+
+  if (cacheOnly) {
+    const path = await find();
+    return path ? { path } : { error: '封面尚未缓存', retryable: true };
   }
-  if (cacheOnly) return { error: '封面尚未缓存', retryable: true };
+  const key = join(data, base);
+  const pending = pendingCovers.get(key);
+  if (pending) return pending;
+  const request = find()
+    .then((path) => (path ? { path } : downloadAndCacheCover(data, base, source)))
+    .finally(() => pendingCovers.delete(key));
+  pendingCovers.set(key, request);
+  return request;
+}
+
+async function downloadAndCacheCover(
+  data: string,
+  base: string,
+  source: ReturnType<typeof coverSource>,
+): Promise<OnlineCoverResult> {
   let result = await downloadCover(source);
   // Preserve originals within the byte limit; only oversized Netease images need CDN resizing.
-  const netease =
-    source.url.hostname === 'music.126.net' || source.url.hostname.endsWith('.music.126.net');
+  const netease = isNeteaseArtwork(source.url);
   let size = Math.min(
     2048,
     Number(source.url.searchParams.get('param')?.match(/^(\d+)y\d+$/)?.[1]) || 2048,
@@ -130,7 +146,7 @@ export async function cacheCover(
   const bytes = result;
   const extension = imageExtension(bytes);
   if (!extension) return { error: '不支持的封面格式', retryable: false };
-  const path = `cache/online-covers/${hash}.${extension}`;
+  const path = `${base}.${extension}`;
   const target = join(data, path);
   const temporary = `${target}.${process.hrtime.bigint()}.tmp`;
   await mkdir(join(data, 'cache/online-covers'), { recursive: true });

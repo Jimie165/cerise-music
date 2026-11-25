@@ -49,7 +49,7 @@ export default function PlaylistCoverCollage({
       const urls = await Promise.all(
         selectedPaths.map(async (path) => {
           const thumbnailPath = getCoverThumbnailPath(path, 512);
-          return resolveMediaPath(thumbnailPath ?? path);
+          return resolveMediaPath(thumbnailPath ?? path, 512);
         }),
       );
       if (isMounted) setCoverUrls(urls);

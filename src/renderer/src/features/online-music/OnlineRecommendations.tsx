@@ -195,7 +195,7 @@ function HighlightCard({
         }}
       >
         {typeof item.cover === 'string' && (
-          <CoverImage src={item.cover} className="size-full object-cover" />
+          <CoverImage src={item.cover} thumbnail={768} className="size-full object-cover" />
         )}
         <button
           aria-label={`打开${item.title}`}

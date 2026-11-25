@@ -4,6 +4,7 @@ import { AudioStream, PrefetchSlot, StreamServer } from '@main/online/stream.js'
 import { cacheCover } from '@main/online/artwork.js';
 import { cacheVideoCover } from '@main/online/video-artwork.js';
 import type { OnlineTrack, OnlineQuality, OnlineAudioDetails } from '@shared/music-catalog.js';
+import { onlineArtworkCandidates } from '@shared/online-artwork.js';
 import {
   dolbyCandidateFile,
   dolbyCandidateKey,
@@ -279,8 +280,12 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     }
   };
   const coverFile = async (url: string, cacheOnly = false): Promise<string | null> => {
-    const result = await cacheCover(data, url, cacheOnly).catch(() => null);
-    return result && 'path' in result ? join(data, result.path) : null;
+    const candidates = cacheOnly ? onlineArtworkCandidates(url, undefined, true).slice(1) : [];
+    for (const candidate of [url, ...candidates]) {
+      const result = await cacheCover(data, candidate, cacheOnly).catch(() => null);
+      if (result && 'path' in result) return join(data, result.path);
+    }
+    return null;
   };
   const allowed = new Set<string>(LOCAL_METHODS);
   const sender = (event: Electron.IpcMainInvokeEvent) => {

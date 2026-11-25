@@ -57,7 +57,7 @@ export function useContentArtworkTheme(
     };
     const load = async () => {
       const thumbnail = getCoverThumbnailPath(path, 128);
-      const url = await resolveMediaPath(thumbnail ?? path);
+      const url = await resolveMediaPath(thumbnail ?? path, 128);
       if (cancelled) return;
       if (!url) {
         fail();
