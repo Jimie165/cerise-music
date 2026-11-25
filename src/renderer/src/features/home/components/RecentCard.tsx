@@ -20,7 +20,8 @@ type RecentPlayback = ReturnType<typeof useRecentPlayback>;
 
 function PlaylistGridCover({ item }: { item: RecentItem }) {
   const [coverPaths, setCoverPaths] = useState<string[]>([]);
-  const { libraryVersion, playlistVersion } = useLibraryStore();
+  const libraryVersion = useLibraryStore((state) => state.libraryVersion);
+  const playlistVersion = useLibraryStore((state) => state.playlistVersion);
 
   const playlistId = Number.parseInt(item.id.replace('playlist:', ''), 10);
   useLoad(
@@ -49,10 +50,11 @@ export default function RecentCard({
   /** The home shelf shows only part of the history, so selecting there is left to the full page. */
   selectable: boolean;
 }) {
-  const { selectedIds, toggleSelection, toggleSelectionMode, ...selection } = useSelectionStore();
-  const isSelectionMode = selectable && selection.isSelectionMode;
+  const toggleSelection = useSelectionStore((state) => state.toggleSelection);
+  const toggleSelectionMode = useSelectionStore((state) => state.toggleSelectionMode);
+  const isSelectionMode = useSelectionStore((state) => selectable && state.isSelectionMode);
   const { handleItemClick, handleContextMenu } = playback;
-  const isSelected = selectable && selectedIds.has(item.id);
+  const isSelected = useSelectionStore((state) => selectable && state.selectedIds.has(item.id));
   const description = `${item.description}${item.album ? ` · ${item.album}` : ''}`;
   const coverSong = useMemo<SongMetadata>(
     () => ({
@@ -203,9 +205,10 @@ export function RecentContextMenu({
   playback: RecentPlayback;
   selectable: boolean;
 }) {
-  const { isSelectionMode, selectedIds, toggleSelection, toggleSelectionMode } =
-    useSelectionStore();
   const { contextMenu, setContextMenu } = playback;
+  const isSelected = useSelectionStore((state) =>
+    contextMenu ? state.selectedIds.has(contextMenu.item.id) : false,
+  );
   if (!contextMenu) return null;
   return (
     <SmartCursorContextMenu
@@ -214,9 +217,11 @@ export function RecentContextMenu({
       item={contextMenu.item}
       context="recent"
       onClose={() => setContextMenu(null)}
-      isSelected={selectedIds.has(contextMenu.item.id)}
+      isSelected={isSelected}
       hideSelect={!selectable}
       onSelect={() => {
+        const { isSelectionMode, toggleSelection, toggleSelectionMode } =
+          useSelectionStore.getState();
         const { id, type } = contextMenu.item;
         if (isSelectionMode) {
           toggleSelection(id, type, contextMenu.item);

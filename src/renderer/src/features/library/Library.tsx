@@ -49,9 +49,9 @@ export default function Library() {
     persistSongListSorting(sorting);
   };
 
-  const { libraryVersion } = useLibraryStore();
+  const libraryVersion = useLibraryStore((state) => state.libraryVersion);
   const { playSong, playList, shufflePlay } = usePlaybackActions();
-  const { push } = useNavigationStore();
+  const push = useNavigationStore((state) => state.push);
 
   const [librarySongs, setLibrarySongs] = useState<SongMetadata[]>([]);
   useLoad(libraryVersion, () => libraryService.getLibrarySongs(), setLibrarySongs, { defer: true });

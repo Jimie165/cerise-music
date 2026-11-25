@@ -18,7 +18,7 @@ interface SongInfoProps {
 }
 
 export default function SongInfo({ metadata, onToggleFullScreen, isMini = false }: SongInfoProps) {
-  const { push } = useNavigationStore();
+  const push = useNavigationStore((state) => state.push);
   const canNavigate = !!metadata && (typeof metadata.id === 'number' || Boolean(metadata.online));
 
   return (

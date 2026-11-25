@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import { useState, useEffect, memo, useMemo, useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -182,7 +183,18 @@ export default function SortableSongList({
     setSelectAllRequested,
     selectAll,
     setSelectableIds,
-  } = useSelectionStore();
+  } = useSelectionStore(
+    useShallow((state) => ({
+      isSelectionMode: state.isSelectionMode,
+      selectedIds: state.selectedIds,
+      toggleSelectionMode: state.toggleSelectionMode,
+      toggleSelection: state.toggleSelection,
+      selectAllRequested: state.selectAllRequested,
+      setSelectAllRequested: state.setSelectAllRequested,
+      selectAll: state.selectAll,
+      setSelectableIds: state.setSelectableIds,
+    })),
+  );
 
   // Handle Select All Request
   useEffect(() => {

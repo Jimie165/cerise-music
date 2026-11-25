@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { IoMusicalNote } from 'react-icons/io5';
 import { useSelectionStore } from '@/store/useSelectionStore';
@@ -73,7 +74,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
     null,
   );
 
-  const { openPlaylistDetail } = useNavigationStore();
+  const openPlaylistDetail = useNavigationStore((state) => state.openPlaylistDetail);
   const addMultipleToNext = useLibraryStore((state) => state.addMultipleToNext);
   const libraryVersion = useLibraryStore((state) => (isVisible ? state.libraryVersion : 0));
   const currentFavoritesCount = useLibraryStore((state) =>
@@ -98,7 +99,18 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
     selectAll,
     toggleSelectionMode,
     setSelectableIds,
-  } = useSelectionStore();
+  } = useSelectionStore(
+    useShallow((state) => ({
+      isSelectionMode: state.isSelectionMode,
+      selectedIds: state.selectedIds,
+      toggleSelection: state.toggleSelection,
+      selectAllRequested: state.selectAllRequested,
+      setSelectAllRequested: state.setSelectAllRequested,
+      selectAll: state.selectAll,
+      toggleSelectionMode: state.toggleSelectionMode,
+      setSelectableIds: state.setSelectableIds,
+    })),
+  );
 
   const dataVersion = `${libraryVersion}:${playlistVersion}:${favoritesVersion}:${favoritesLastPlayed}`;
   // Each part loads on its own, so one failing leaves the others shown and is retried alone.

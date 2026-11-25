@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import { useEffect } from 'react';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import type { RecentItem } from '@/types';
@@ -13,7 +14,15 @@ export function useRecentSelection(items: RecentItem[], active: boolean) {
     setSelectAllRequested,
     selectAll,
     setSelectableIds,
-  } = useSelectionStore();
+  } = useSelectionStore(
+    useShallow((state) => ({
+      isSelectionMode: state.isSelectionMode,
+      selectAllRequested: state.selectAllRequested,
+      setSelectAllRequested: state.setSelectAllRequested,
+      selectAll: state.selectAll,
+      setSelectableIds: state.setSelectableIds,
+    })),
+  );
   useEffect(() => {
     if (!active || !selectAllRequested || !isSelectionMode) return;
     selectAll(

@@ -97,10 +97,12 @@ export function useSongOperations(options: UseSongOperationsOptions) {
   const { playSong, playList, shufflePlay } = usePlaybackActions();
   const setShuffleState = usePlayerStore((s) => s.setShuffleState);
   const isShuffling = usePlayerStore((s) => s.isShuffling);
-  const { open: openAddToPlaylist } = useAddToPlaylistStore();
-  const { openDeleteConfirm, openProperties, openEditSong } = useDialogStore();
-  const { push } = useNavigationStore();
-  const { clearSelection } = useSelectionStore();
+  const openAddToPlaylist = useAddToPlaylistStore((state) => state.open);
+  const openDeleteConfirm = useDialogStore((state) => state.openDeleteConfirm);
+  const openProperties = useDialogStore((state) => state.openProperties);
+  const openEditSong = useDialogStore((state) => state.openEditSong);
+  const push = useNavigationStore((state) => state.push);
+  const clearSelection = useSelectionStore((state) => state.clearSelection);
   const playlistSource = useCallback((): QueueContext | undefined => {
     if (context !== 'playlist' || playlistId === undefined) return undefined;
     const detail = useNavigationStore.getState().activePlaylistDetail;

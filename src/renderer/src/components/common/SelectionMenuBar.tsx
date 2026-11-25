@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
 import MoreIcon from '@/components/common/MoreIcon';
 import { useRef, useLayoutEffect, useState, useMemo } from 'react';
@@ -20,8 +21,21 @@ export default function SelectionMenuBar({ leftOffset }: { leftOffset: number })
     selectedItemsMap,
     setSelectAllRequested,
     selectionType,
-  } = useSelectionStore();
-  const { activeOverlay, activePlaylistDetail, currentPage } = useNavigationStore();
+  } = useSelectionStore(
+    useShallow((state) => ({
+      isSelectionMode: state.isSelectionMode,
+      selectedIds: state.selectedIds,
+      selectableIds: state.selectableIds,
+      clearSelection: state.clearSelection,
+      selectedItemsMap: state.selectedItemsMap,
+      setSelectAllRequested: state.setSelectAllRequested,
+      selectionType: state.selectionType,
+    })),
+  );
+  const context = useNavigationStore(({ activeOverlay, activePlaylistDetail, currentPage }) =>
+    getSelectionMenuContext({ activeOverlay, activePlaylistDetail, currentPage, selectionType }),
+  );
+  const playlistId = useNavigationStore((state) => state.activePlaylistDetail?.id);
 
   const [visibleCount, setVisibleCount] = useState(4);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -39,14 +53,6 @@ export default function SelectionMenuBar({ leftOffset }: { leftOffset: number })
     }
     return true;
   }, [isSelectionMode, selectableIds, selectedIds]);
-
-  const context = useMemo(
-    () =>
-      getSelectionMenuContext({ activeOverlay, activePlaylistDetail, currentPage, selectionType }),
-    [activeOverlay, activePlaylistDetail, currentPage, selectionType],
-  );
-
-  const playlistId = activePlaylistDetail?.id;
 
   const selectedItems = useMemo<MusicItem[]>(() => {
     if (!selectedItemsMap) return [];

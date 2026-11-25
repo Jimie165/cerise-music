@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import SharedCover from '@/components/common/SharedCover';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
@@ -69,7 +70,19 @@ export default function AlbumGridView({
     selectAll,
     selectionType,
     setSelectableIds,
-  } = useSelectionStore();
+  } = useSelectionStore(
+    useShallow((state) => ({
+      isSelectionMode: state.isSelectionMode,
+      selectedIds: state.selectedIds,
+      toggleSelectionMode: state.toggleSelectionMode,
+      toggleSelection: state.toggleSelection,
+      selectAllRequested: state.selectAllRequested,
+      setSelectAllRequested: state.setSelectAllRequested,
+      selectAll: state.selectAll,
+      selectionType: state.selectionType,
+      setSelectableIds: state.setSelectableIds,
+    })),
+  );
 
   useEffect(() => {
     if (selectAllRequested && isSelectionMode && (selectionType === 'album' || !selectionType)) {

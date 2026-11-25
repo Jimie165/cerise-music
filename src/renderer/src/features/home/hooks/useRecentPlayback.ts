@@ -14,7 +14,6 @@ import type { QueueContext } from '@/utils/historyContext';
 
 export function useRecentPlayback() {
   const { playSong, playList } = usePlaybackActions();
-  const { isSelectionMode, toggleSelection } = useSelectionStore();
 
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; item: RecentItem } | null>(
     null,
@@ -137,6 +136,7 @@ export function useRecentPlayback() {
   };
 
   const handleItemClick = async (item: RecentItem, e?: React.MouseEvent) => {
+    const { isSelectionMode, toggleSelection } = useSelectionStore.getState();
     const id = item.id;
 
     if (isSelectionMode) {

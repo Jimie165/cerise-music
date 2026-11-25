@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { IoCaretUp, IoCaretDown, IoTimeOutline } from 'react-icons/io5';
 import clsx from 'clsx';
@@ -131,9 +132,30 @@ export default function SongListView({
     setSelectAllRequested,
     selectAll,
     setSelectableIds,
-  } = useSelectionStore();
+  } = useSelectionStore(
+    useShallow((state) => ({
+      isSelectionMode: state.isSelectionMode,
+      selectedIds: state.selectedIds,
+      toggleSelectionMode: state.toggleSelectionMode,
+      toggleSelection: state.toggleSelection,
+      clearSelection: state.clearSelection,
+      selectionType: state.selectionType,
+      selectAllRequested: state.selectAllRequested,
+      setSelectAllRequested: state.setSelectAllRequested,
+      selectAll: state.selectAll,
+      setSelectableIds: state.setSelectableIds,
+    })),
+  );
   const { toggleFavorite, isFavorite, favoriteSet, favoritesLoaded, optimisticallyDeletedSongIds } =
-    useLibraryStore();
+    useLibraryStore(
+      useShallow((state) => ({
+        toggleFavorite: state.toggleFavorite,
+        isFavorite: state.isFavorite,
+        favoriteSet: state.favoriteSet,
+        favoritesLoaded: state.favoritesLoaded,
+        optimisticallyDeletedSongIds: state.optimisticallyDeletedSongIds,
+      })),
+    );
 
   // Context Menu State
   type ContextMenuState = {

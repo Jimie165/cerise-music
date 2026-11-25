@@ -132,7 +132,7 @@ export const SongListItem = memo(
     context?: MusicMenuContext;
     isFav?: boolean;
   }) => {
-    const { push } = useNavigationStore();
+    const push = useNavigationStore((state) => state.push);
     // Songs without artist / album info have no page to open, so their names are plain text.
     const artistLinked = !isSelectionMode && canOpenSongArtist(song);
     const albumLinked = !isSelectionMode && canOpenSongAlbum(song);

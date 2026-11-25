@@ -72,7 +72,10 @@ export default function SmartCursorContextMenu(props: SmartCursorContextMenuProp
   } = props;
 
   // Store
-  const { selectedIds, toggleSelectionMode, clearSelection } = useSelectionStore();
+  const selectedIds = useSelectionStore((state) => state.selectedIds);
+  const selectedItemsMap = useSelectionStore((state) => state.selectedItemsMap);
+  const toggleSelectionMode = useSelectionStore((state) => state.toggleSelectionMode);
+  const clearSelection = useSelectionStore((state) => state.clearSelection);
 
   // Check if clicking on an already selected item
   const itemId = item ? getMusicItemId(item) : '';
@@ -86,7 +89,6 @@ export default function SmartCursorContextMenu(props: SmartCursorContextMenuProp
     // If external logic says it's NOT selected, treat as single even if ID matches ?
     // Usually prop isSelected matches store, but let's trust prop if given.
     if (isSelected && selectedIds.size > 1) {
-      const { selectedItemsMap } = useSelectionStore.getState();
       if (selectedItemsMap) {
         return Array.from(selectedIds)
           .map((id) => selectedItemsMap.get(id))
@@ -95,7 +97,7 @@ export default function SmartCursorContextMenu(props: SmartCursorContextMenuProp
       return [item];
     }
     return [item];
-  }, [isSelected, selectedIds, item]);
+  }, [isSelected, selectedIds, selectedItemsMap, item]);
 
   const resolvedType = item ? getMusicItemType(item) : 'song';
   const selectionType = selectionTypes.includes(resolvedType as SelectionType)

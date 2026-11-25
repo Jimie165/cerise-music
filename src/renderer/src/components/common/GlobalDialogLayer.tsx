@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import InfoDialog from '@/components/common/InfoDialog';
 import EditSongDialog from '@/features/library/dialogs/song-edit/EditSongDialog';
@@ -19,7 +20,18 @@ export default function GlobalDialogLayer() {
     closeEditSong,
     editAlbum,
     closeEditAlbum,
-  } = useDialogStore();
+  } = useDialogStore(
+    useShallow((state) => ({
+      deleteConfirm: state.deleteConfirm,
+      closeDeleteConfirm: state.closeDeleteConfirm,
+      properties: state.properties,
+      closeProperties: state.closeProperties,
+      editSong: state.editSong,
+      closeEditSong: state.closeEditSong,
+      editAlbum: state.editAlbum,
+      closeEditAlbum: state.closeEditAlbum,
+    })),
+  );
 
   return (
     <>

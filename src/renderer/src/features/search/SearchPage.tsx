@@ -52,7 +52,7 @@ export default function SearchPage() {
   const [error, setError] = useState<string | null>(null);
 
   const { playSong, playList } = usePlaybackActions();
-  const { push } = useNavigationStore();
+  const push = useNavigationStore((state) => state.push);
 
   useEffect(() => {
     if (!online) return;

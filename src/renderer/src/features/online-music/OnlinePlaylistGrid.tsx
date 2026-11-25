@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { IoCheckmark } from 'react-icons/io5';
 import clsx from 'clsx';
@@ -38,13 +39,14 @@ function OnlinePlaylistCard({
     onlinePlaylistTrackCount(provider, playlist.id),
   );
   const count = loadedCount ?? playlist.count;
-  const { isSelectionMode, selectedIds, toggleSelection, toggleSelectionMode } =
-    useSelectionStore();
+  const isSelectionMode = useSelectionStore((state) => state.isSelectionMode);
+  const toggleSelection = useSelectionStore((state) => state.toggleSelection);
+  const toggleSelectionMode = useSelectionStore((state) => state.toggleSelectionMode);
   const item = useMemo(
     () => onlinePlaylistItem(provider, { ...playlist, count }),
     [provider, playlist, count],
   );
-  const selected = selectedIds.has(item.id);
+  const selected = useSelectionStore((state) => state.selectedIds.has(item.id));
   const select = () => {
     if (isSelectionMode) toggleSelection(item.id, 'playlist', item);
     else toggleSelectionMode({ id: item.id, type: 'playlist', data: item });
@@ -147,7 +149,15 @@ export default function OnlinePlaylistGrid({
     setSelectAllRequested,
     selectAll,
     setSelectableIds,
-  } = useSelectionStore();
+  } = useSelectionStore(
+    useShallow((state) => ({
+      isSelectionMode: state.isSelectionMode,
+      selectAllRequested: state.selectAllRequested,
+      setSelectAllRequested: state.setSelectAllRequested,
+      selectAll: state.selectAll,
+      setSelectableIds: state.setSelectableIds,
+    })),
+  );
   useEffect(() => {
     if (isSelectionMode) setSelectableIds(items.map((item) => item.id));
   }, [isSelectionMode, items, setSelectableIds]);

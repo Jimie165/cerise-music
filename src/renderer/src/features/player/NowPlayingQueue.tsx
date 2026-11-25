@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import MoreIcon from '@/components/common/MoreIcon';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import type { SongMetadata } from '@/types';
@@ -142,7 +143,16 @@ export default function NowPlayingQueue({
     queueContext,
     clearUserQueue,
     removeQueueItem,
-  } = useLibraryStore();
+  } = useLibraryStore(
+    useShallow((state) => ({
+      playlist: state.playlist,
+      currentSongIndex: state.currentSongIndex,
+      reorderPlaylist: state.reorderPlaylist,
+      queueContext: state.queueContext,
+      clearUserQueue: state.clearUserQueue,
+      removeQueueItem: state.removeQueueItem,
+    })),
+  );
   const { playQueueItem } = usePlaybackActions();
   const currentSong = playlist[currentSongIndex];
 

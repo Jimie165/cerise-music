@@ -135,15 +135,22 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
     }
   },
 
-  clearSelection: () => {
-    set({
-      selectedIds: new Set(),
-      selectedItemsMap: new Map(),
-      selectionType: null,
-      isSelectionMode: false,
-      selectableIds: new Set(),
-    });
-  },
+  clearSelection: () =>
+    set((state) =>
+      state.isSelectionMode ||
+      state.selectionType !== null ||
+      state.selectedIds.size ||
+      state.selectedItemsMap.size ||
+      state.selectableIds.size
+        ? {
+            selectedIds: new Set(),
+            selectedItemsMap: new Map(),
+            selectionType: null,
+            isSelectionMode: false,
+            selectableIds: new Set(),
+          }
+        : state,
+    ),
 
   selectAll: (items, type) => {
     const ids = new Set(items.map((i) => i.id));
