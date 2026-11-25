@@ -48,20 +48,20 @@ export default function NowPlayingControlsSection({
       className="flex flex-col gap-2 shrink-0 transition-[width] duration-0 ease-linear [--np-play-button-size:calc(var(--np-control-base)*0.14)] [--np-mode-icon-size:calc(var(--np-control-base)*0.045)]"
       style={{ width: '100%' }}
     >
-      {/* 按窗口高度缩放字号，以继承字号保底，不设大窗口上限。 */}
+      {/* 歌名、艺人与操作按钮随控制区宽度缩放，仅在极小窗口保底。 */}
       <div className="flex items-center justify-between px-0.5 mt-2">
         <div className="flex flex-col min-w-0 flex-1 pr-[clamp(0.125rem,0.3vmin,0.25rem)]">
           <OverflowMarquee
             resetToken={`title-${marqueeResetToken}-${metadata?.path || metadata?.title || 'empty'}`}
             behavior="auto-then-hover"
-            className="text-[length:max(1.1875rem,2vh)] font-bold text-white leading-tight"
+            className="text-[max(1rem,calc(var(--np-control-base)*0.05))] font-bold text-white leading-tight"
           >
             <h1 className="whitespace-nowrap">{metadata?.title || '未播放音乐'}</h1>
           </OverflowMarquee>
           <OverflowMarquee
             resetToken={`meta-${marqueeResetToken}-${metadata?.path || metadata?.artist || 'empty'}`}
             behavior="auto-then-hover"
-            className="mt-1 text-[length:max(1rem,1.8vh)] font-medium leading-tight text-white opacity-45 mix-blend-plus-lighter"
+            className="mt-1 text-[max(0.875rem,calc(var(--np-control-base)*0.045))] font-medium leading-tight text-white opacity-45 mix-blend-plus-lighter"
             contentClassName="flex w-max items-center gap-1 whitespace-nowrap"
           >
             <span
@@ -110,7 +110,7 @@ export default function NowPlayingControlsSection({
             )}
           </OverflowMarquee>
         </div>
-        <div className="flex items-center gap-2 shrink-0 mix-blend-plus-lighter">
+        <div className="flex items-center gap-[calc(var(--np-control-base)*0.035)] shrink-0 mix-blend-plus-lighter">
           <button
             onClick={() => {
               if (metadata && (typeof metadata.id === 'number' || Boolean(metadata.online))) {
@@ -121,7 +121,7 @@ export default function NowPlayingControlsSection({
             aria-pressed={favorite}
             disabled={!metadata || (typeof metadata.id !== 'number' && !metadata.online)}
             className={clsx(
-              'size-[var(--np-metadata-action-size)] shrink-0 rounded-full flex items-center justify-center text-white',
+              'size-(--np-metadata-action-size) shrink-0 rounded-full flex items-center justify-center text-white',
               metadata && (typeof metadata.id === 'number' || Boolean(metadata.online))
                 ? 'group/favorite cursor-pointer'
                 : 'opacity-30 cursor-default',
@@ -133,7 +133,7 @@ export default function NowPlayingControlsSection({
           <PlayerMenuWrapper
             metadata={metadata}
             onClose={onClose}
-            sizeClassName="size-[var(--np-metadata-action-size)]"
+            sizeClassName="size-(--np-metadata-action-size)"
           />
         </div>
       </div>
@@ -167,7 +167,7 @@ export default function NowPlayingControlsSection({
 
         <button
           onClick={togglePlay}
-          className="shrink-0 size-[var(--np-play-button-size)] rounded-full bg-transparent text-white flex items-center justify-center hover:scale-105 active:scale-95 transition-transform overflow-hidden"
+          className="shrink-0 size-(--np-play-button-size) rounded-full bg-transparent text-white flex items-center justify-center hover:scale-105 active:scale-95 transition-transform overflow-hidden"
         >
           <NowPlayingTransportIcon
             icon={isPlaying ? 'pause' : 'play'}
