@@ -348,6 +348,7 @@ function AnimatedLyricsPanel({
     onSeek,
     activeIndices,
     displayItems,
+    timeline,
   });
   useInsertionEffect(() => {
     seekContextRef.current = {
@@ -357,6 +358,7 @@ function AnimatedLyricsPanel({
       onSeek,
       activeIndices,
       displayItems,
+      timeline,
     };
   }, [
     keepCurrentInterludeForExit,
@@ -365,15 +367,16 @@ function AnimatedLyricsPanel({
     onSeek,
     activeIndices,
     displayItems,
+    timeline,
   ]);
   const handleLineSeek = useCallback((time: number) => {
     const context = seekContextRef.current;
     const targetMs = time * 1000;
+    // 目标时刻仍在演唱的行（如与点击行重叠的上一句）不能进入退出态，否则要等退出结束才重新亮起。
+    const targetActiveIndices = context.timeline.getSnapshot(targetMs).karaokeActiveIndices;
     const indices = [...context.activeIndices].filter((index) => {
       const item = context.displayItems[index];
-      return (
-        item?.type === 'line' && item.line.words.length > 0 && item.line.start_time_ms !== targetMs
-      );
+      return item?.type === 'line' && item.line.words.length > 0 && !targetActiveIndices.has(index);
     });
     // Commit the exit state before the async seek can publish its new clock to the old row.
     const exit = indices.length

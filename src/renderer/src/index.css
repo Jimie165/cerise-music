@@ -974,19 +974,15 @@ body {
   transition: opacity 350ms ease-out;
 }
 
+/* 行带 paint containment，悬停框纵向只能铺满行内边距，超出会被裁切。 */
 .lyrics-interaction-layer {
-  margin: -16px;
-  padding: 16px;
+  margin: calc(-1 * var(--lyrics-row-padding-top)) -16px calc(-1 * var(--lyrics-row-padding-bottom));
+  padding: var(--lyrics-row-padding-top) 16px var(--lyrics-row-padding-bottom);
   border-radius: 16px;
   transform: scale(1);
   transition:
     background-color 250ms ease,
     transform 450ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.lyrics-interaction-background {
-  margin-block: 0;
-  padding-block: 0;
 }
 
 .lyrics-hover-target:hover > .lyrics-interaction-layer {

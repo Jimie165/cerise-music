@@ -187,8 +187,9 @@ function LyricsLineItem({
     canSeek && (!isBackground || isActive) && 'lyrics-hover-target',
     // 背景和声行距压缩：顶部靠近主歌词
     isBackground
-      ? 'pt-[clamp(0.2rem,0.5vw,0.4rem)] pb-[clamp(0.4rem,0.8vw,0.75rem)]'
-      : 'py-[clamp(1rem,1.3vw,1.25rem)]',
+      ? '[--lyrics-row-padding-top:calc(var(--np-lyric-font-size,clamp(1.76rem,4.73vmin,3.26rem))*0.22)] [--lyrics-row-padding-bottom:calc(var(--np-lyric-font-size,clamp(1.76rem,4.73vmin,3.26rem))*0.33)]'
+      : '[--lyrics-row-padding-top:calc(var(--np-lyric-font-size,clamp(1.76rem,4.73vmin,3.26rem))*0.28)] [--lyrics-row-padding-bottom:var(--lyrics-row-padding-top)]',
+    'pt-(--lyrics-row-padding-top) pb-(--lyrics-row-padding-bottom)',
     canSeek ? 'cursor-pointer' : 'cursor-default',
     'text-white',
     isDuetRow
@@ -395,8 +396,8 @@ function LyricsLineItem({
                     ? clsx(
                         'leading-normal',
                         isBackground
-                          ? 'text-[length:var(--np-background-annotation-font-size,clamp(0.62rem,1.66vmin,1.15rem))]'
-                          : 'text-[length:var(--np-annotation-font-size,clamp(0.88rem,2.365vmin,1.63rem))]',
+                          ? 'text-(length:--np-background-annotation-font-size,clamp(0.62rem,1.66vmin,1.15rem))'
+                          : 'text-(length:--np-annotation-font-size,clamp(0.88rem,2.365vmin,1.63rem))',
                       )
                     : clsx('leading-[1.34] mt-1', translationTextClass),
                   // 译文不单独高亮；和声仍需随主文字出现和退出，避免残留。
@@ -431,7 +432,7 @@ function LyricsLineItem({
   const interactiveContent = (
     <div
       ref={interactionRef}
-      className={clsx('lyrics-interaction-layer', isBackground && 'lyrics-interaction-background')}
+      className="lyrics-interaction-layer"
       style={{ transformOrigin: rowTransformOrigin }}
     >
       {renderedContent}
