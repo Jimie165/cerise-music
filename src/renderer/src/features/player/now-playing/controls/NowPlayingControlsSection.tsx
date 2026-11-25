@@ -148,11 +148,14 @@ export default function NowPlayingControlsSection({
         />
       </div>
 
-      <div className="flex items-center justify-between mt-[2%] w-full">
+      {/* 横向各按钮中心位于控制区宽度的 3.7% / 29.4% / 50% / 70.6% / 96.3%；
+          纵向行中心距进度条中心 0.196 倍控制区宽度。上边距由此反推：
+          0.196W − 半行高 0.07W − 控制区间距 0.017W − 时间行 0.04W − 时间行间距 0.013W − 滑块根节点半高。 */}
+      <div className="relative w-full h-(--np-play-button-size) mt-[calc(var(--np-control-base)*0.056-var(--np-progress-active-height)/2)]">
         <button
           onClick={toggleShuffle}
           className={clsx(
-            'size-[calc(var(--np-control-base)*0.14)] shrink-0 flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            'absolute top-1/2 left-[3.7%] -translate-x-1/2 -translate-y-1/2 size-[calc(var(--np-control-base)*0.14)] flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
           )}
         >
           <NowPlayingToggleIcon selected={isShuffling} icon="shuffle" />
@@ -160,14 +163,14 @@ export default function NowPlayingControlsSection({
 
         <button
           onClick={playPrev}
-          className="size-[calc(var(--np-control-base)*0.115)] shrink-0 flex items-center justify-center text-white hover:scale-105 transition-transform"
+          className="absolute top-1/2 left-[29.4%] -translate-x-1/2 -translate-y-1/2 size-[calc(var(--np-control-base)*0.115)] flex items-center justify-center text-white hover:scale-105 transition-transform"
         >
           <NowPlayingTransportIcon icon="previous" className="w-[75%] h-[75%]" />
         </button>
 
         <button
           onClick={togglePlay}
-          className="shrink-0 size-(--np-play-button-size) rounded-full bg-transparent text-white flex items-center justify-center hover:scale-105 active:scale-95 transition-transform overflow-hidden"
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-(--np-play-button-size) rounded-full bg-transparent text-white flex items-center justify-center hover:scale-105 active:scale-95 transition-transform overflow-hidden"
         >
           <NowPlayingTransportIcon
             icon={isPlaying ? 'pause' : 'play'}
@@ -177,7 +180,7 @@ export default function NowPlayingControlsSection({
 
         <button
           onClick={playNext}
-          className="size-[calc(var(--np-control-base)*0.115)] shrink-0 flex items-center justify-center text-white hover:scale-105 transition-transform"
+          className="absolute top-1/2 left-[70.6%] -translate-x-1/2 -translate-y-1/2 size-[calc(var(--np-control-base)*0.115)] flex items-center justify-center text-white hover:scale-105 transition-transform"
         >
           <NowPlayingTransportIcon icon="next" className="w-[75%] h-[75%]" />
         </button>
@@ -185,7 +188,7 @@ export default function NowPlayingControlsSection({
         <button
           onClick={toggleRepeat}
           className={clsx(
-            'size-[calc(var(--np-control-base)*0.14)] shrink-0 flex items-center justify-center rounded-lg transition-opacity relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            'absolute top-1/2 left-[96.3%] -translate-x-1/2 -translate-y-1/2 size-[calc(var(--np-control-base)*0.14)] flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
           )}
         >
           <NowPlayingToggleIcon

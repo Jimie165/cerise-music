@@ -74,7 +74,14 @@ export default function NowPlayingProgress({
       />
       {/* 各元素自身混合并各自位移（见 NowPlayingLayouts.css）。行上不能有位移或混合：
           行一旦成为层叠上下文，子元素的 plus-lighter 就只与空白的行混合，而非播放器背景。 */}
-      <div className="grid min-h-5 grid-cols-[1fr_auto_1fr] items-center font-medium select-none text-[max(1.2vh,0.8em)]">
+      <div
+        className={`grid grid-cols-[1fr_auto_1fr] items-center font-medium select-none ${
+          // 标准布局：行高与字号随控制区等比缩放。
+          isNarrow
+            ? 'min-h-5 text-[max(1.2vh,0.8em)]'
+            : 'h-[calc(var(--np-control-base)*0.04)] text-[max(10px,calc(var(--np-control-base)*0.032))]'
+        }`}
+      >
         <span
           className={`np-progress-time np-progress-time-start col-start-1 row-start-1 text-white mix-blend-plus-lighter ${isNarrow ? 'opacity-50' : 'opacity-40'}`}
         >

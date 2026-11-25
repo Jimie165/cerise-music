@@ -47,14 +47,15 @@ export default function PlainLyricsPanel({
     line.text.replace(/\r\n?/g, '\n').split('\n'),
   );
 
-  const viewportTop = Math.max(0, topInset - 48);
+  const scrollbarTop = Math.max(0, topInset - 48);
+  // 侧栏视口从面板上沿开始、首行以内边距对齐封面，上下渐隐都交给面板遮罩，与带时间轴的歌词一致。
+  const viewportTop = variant === 'side' ? 0 : scrollbarTop;
   const contentTop = topInset - viewportTop;
   const maskImage =
     variant === 'narrow' && narrowControlsVisible
       ? 'linear-gradient(to bottom, rgba(0, 0, 0, var(--plain-lyrics-top-alpha, 1)), black 32px, black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
       : variant === 'side'
-        ? // 侧栏只需顶部渐隐（底部由面板遮罩负责）；视口上沿高出封面 48px，渐隐覆盖这段留白。
-          'linear-gradient(to bottom, rgba(0, 0, 0, var(--plain-lyrics-top-alpha, 1)), black 48px)'
+        ? undefined
         : 'linear-gradient(to bottom, rgba(0, 0, 0, var(--plain-lyrics-top-alpha, 1)), black 32px, black calc(100% - clamp(4rem, 10vh, 7rem)), rgba(0, 0, 0, 0.5) calc(100% - clamp(2rem, 5vh, 3.5rem)), transparent calc(100% - 1rem))';
 
   return (
@@ -104,7 +105,7 @@ export default function PlainLyricsPanel({
                 bottom: narrowControlsVisible ? 'var(--np-controls-fade)' : '1.5rem',
                 transition: 'bottom 300ms ease-out, opacity 250ms ease',
               }
-            : { top: viewportTop, maskImage, WebkitMaskImage: maskImage }
+            : { top: scrollbarTop }
         }
       />
     </div>

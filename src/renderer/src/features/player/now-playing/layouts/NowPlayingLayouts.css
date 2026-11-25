@@ -87,6 +87,12 @@
 }
 
 /* 悬停或按住进度条：200ms ease-out 加粗外扩，填充与时间迅速变白；松手按弹簧回弹。 */
+/* 标准布局的滑块根节点高度随控制区等比缩放（取按住时的粗细），替换组件默认的固定 16px，
+   否则进度条上下的间距含固定像素，窗口缩放时不能等比变化。 */
+.now-playing-standard-layout .np-progress .playback-progress-interactive {
+  height: var(--np-progress-active-height);
+}
+
 /* 缩放放在轨道上而非带 plus-lighter 的滑块根节点，根节点保持直接与背景混合。
    常驻合成层：缩放动画起止时不再在合成与非合成绘制间切换，避免小数宽度下两端跳动一像素。 */
 .now-playing-standard-layout .np-progress .music-slider-track {
