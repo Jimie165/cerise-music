@@ -43,8 +43,8 @@
   app-region: no-drag;
 }
 
-/* Native drag regions can intercept clicks even beneath a modal's portal. */
-body:has([role='dialog'][aria-modal='true']) [data-tauri-drag-region] {
+/* Headless UI makes the app root inert while a modal owns the window. */
+#root[inert] [data-tauri-drag-region] {
   app-region: no-drag;
 }
 
@@ -783,14 +783,7 @@ body {
     @apply bg-glass-surface backdrop-blur-md border border-glass-border active:scale-95 transition-all duration-200;
   }
 
-  .base-layer-paused,
-  .base-layer-paused * {
-    pointer-events: none !important;
-  }
-
-  .base-layer-paused *,
-  .base-layer-paused *::before,
-  .base-layer-paused *::after {
+  .base-layer-paused :is(.marquee-loop, .playback-progress-loading-segment, .smart-mix-shine) {
     animation-play-state: paused !important;
   }
 

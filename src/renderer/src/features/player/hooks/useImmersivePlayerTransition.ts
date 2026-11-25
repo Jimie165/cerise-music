@@ -5,40 +5,45 @@ const waitForPaint = () =>
     requestAnimationFrame(() => resolve());
   });
 
+type Phase = 'closed' | 'opening' | 'open' | 'preparing-close' | 'closing';
+
 /** 管理沉浸播放器与底层页面的冻结、预热和开关时序。 */
 export function useImmersivePlayerTransition() {
-  const [isOpen, setIsOpen] = useState(false);
-  const [isBaseLayerFrozen, setIsBaseLayerFrozen] = useState(false);
-  // True from opening until the closing slide has finished, while the player still covers pages.
-  const [isCovering, setIsCovering] = useState(false);
-  const isOpenRef = useRef(false);
+  const [phase, setPhase] = useState<Phase>('closed');
+  const phaseRef = useRef<Phase>('closed');
   const transitionSequenceRef = useRef(0);
-
-  const open = useCallback(() => {
-    transitionSequenceRef.current += 1;
-    isOpenRef.current = true;
-    setIsBaseLayerFrozen(false);
-    setIsCovering(true);
-    setIsOpen(true);
+  const changePhase = useCallback((next: Phase) => {
+    phaseRef.current = next;
+    setPhase(next);
   }, []);
 
+  const open = useCallback(() => {
+    const current = phaseRef.current;
+    if (current === 'open' || current === 'opening') return;
+    transitionSequenceRef.current += 1;
+    changePhase(current === 'preparing-close' ? 'open' : 'opening');
+  }, [changePhase]);
+
   const close = useCallback(async () => {
-    if (!isOpenRef.current) return;
+    if (phaseRef.current === 'opening') {
+      changePhase('closing');
+      return;
+    }
+    if (phaseRef.current !== 'open') return;
 
     const sequence = ++transitionSequenceRef.current;
-    setIsBaseLayerFrozen(false);
+    changePhase('preparing-close');
 
-    // 播放页仍完全遮挡窗口时，先给所有底层高消耗视图两帧完成布局和绘制。
+    // Lay out the resumed page while the player still fully covers it.
     await waitForPaint();
     await waitForPaint();
     if (transitionSequenceRef.current !== sequence) return;
 
-    isOpenRef.current = false;
-    setIsOpen(false);
-  }, []);
+    changePhase('closing');
+  }, [changePhase]);
 
   const toggle = useCallback(() => {
-    if (isOpenRef.current) {
+    if (phaseRef.current === 'open' || phaseRef.current === 'opening') {
       void close();
       return;
     }
@@ -46,14 +51,12 @@ export function useImmersivePlayerTransition() {
   }, [close, open]);
 
   const handleOpened = useCallback(() => {
-    if (!isOpenRef.current) return;
-    setIsBaseLayerFrozen(true);
-  }, []);
+    if (phaseRef.current === 'opening') changePhase('open');
+  }, [changePhase]);
 
   const handleClosed = useCallback(() => {
-    if (isOpenRef.current) return;
-    setIsCovering(false);
-  }, []);
+    if (phaseRef.current === 'closing') changePhase('closed');
+  }, [changePhase]);
 
   useEffect(() => {
     const handleOpen = () => open();
@@ -68,9 +71,9 @@ export function useImmersivePlayerTransition() {
   }, [close, open]);
 
   return {
-    isOpen,
-    isBaseLayerFrozen,
-    isCovering,
+    isOpen: phase === 'opening' || phase === 'open' || phase === 'preparing-close',
+    isBaseLayerFrozen: phase === 'open',
+    isCovering: phase !== 'closed',
     open,
     close,
     toggle,

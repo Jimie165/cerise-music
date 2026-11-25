@@ -2,7 +2,7 @@ import { useHistoryCollection } from '@/hooks/useHistoryCollection';
 import ContentBackButton from '@/components/layout/ContentBackButton';
 import { pageMotion } from '@/utils/viewTransition';
 import { pageGlassTone } from '@/utils/liquidGlass';
-import { Activity, useState, useEffect, useRef } from 'react';
+import { Activity, memo, useState, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 import { usePageAppearance } from '@/hooks/usePageAppearance';
@@ -57,6 +57,16 @@ import { useOnlineSession } from '@/features/online-music/useOnlineSession';
 
 const FULL_PLAYER_MIN_WIDTH = 820;
 const CONTENT_QUEUE_WIDTH = 300;
+
+// A player transition changes the shell, so reuse the route elements across those renders.
+const pageContent = {
+  home: <MusicGrid />,
+  library: <Library />,
+  settings: <Settings />,
+  'online-music': <OnlineMusicPage />,
+  search: <SearchPage />,
+};
+const RetainedPlaylistsRoot = memo(PlaylistsRoot);
 
 function App() {
   useOnlineSession();
@@ -243,21 +253,23 @@ function App() {
           onExitComplete={() => completePageExit('home')}
           scrollKey={currentPage === 'home' ? scrollKey : undefined}
         >
-          <MusicGrid />
+          {pageContent.home}
         </RetainedMediaPage>
         <RetainedMediaPage
           active={currentPage === 'library' && displayedPage === 'library'}
           onExitComplete={() => completePageExit('library')}
           scrollKey={currentPage === 'library' ? scrollKey : undefined}
         >
-          <Library />
+          {pageContent.library}
         </RetainedMediaPage>
         <RetainedMediaPage
           active={currentPage === 'playlists' && displayedPage === 'playlists'}
           onExitComplete={() => completePageExit('playlists')}
           scrollKey={currentPage === 'playlists' ? scrollKey : undefined}
         >
-          <PlaylistsRoot isPageVisible={currentPage === 'playlists' && !isBaseLayerFrozen} />
+          <RetainedPlaylistsRoot
+            isPageVisible={currentPage === 'playlists' && !isBaseLayerFrozen}
+          />
         </RetainedMediaPage>
         <AnimatePresence mode="wait" onExitComplete={() => completePageExit(displayedPage)}>
           {currentPage === displayedPage &&
@@ -274,13 +286,7 @@ function App() {
                   <div className="relative">
                     <DetailScrollHeader className="-mb-8" />
                     <div className="pt-6 min-h-full transition-colors duration-300">
-                      {currentPage === 'settings' ? (
-                        <Settings />
-                      ) : currentPage === 'online-music' ? (
-                        <OnlineMusicPage />
-                      ) : (
-                        <SearchPage />
-                      )}
+                      {pageContent[currentPage]}
                     </div>
                   </div>
                 </ScrollArea>
@@ -301,7 +307,6 @@ function App() {
       <div
         className={`flex min-h-0 flex-1 flex-col ${isFullScreen ? 'base-layer-paused' : ''} ${isBaseLayerFrozen ? 'base-layer-frozen' : ''}`}
         inert={isFullScreen}
-        aria-hidden={isFullScreen}
       >
         <ContentTheme>
           <SelectionMenuBar leftOffset={sidebarOffset} />
