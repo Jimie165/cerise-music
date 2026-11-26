@@ -10,6 +10,9 @@ import {
 } from '@/features/player/now-playing/layouts/videoCoverCrop';
 
 const COVER_SPRING = { type: 'spring', stiffness: 200, damping: 24, mass: 1 } as const;
+// 播放放大带约 11% 过冲，暂停缩小为临界阻尼无回弹。
+const COVER_GROW_SPRING = { type: 'spring', stiffness: 144, damping: 13.6, mass: 1 } as const;
+const COVER_SHRINK_SPRING = { type: 'spring', stiffness: 185, damping: 27.2, mass: 1 } as const;
 // 接近临界阻尼，缩放过程不回弹。
 const FRAME_SPRING = { type: 'spring', stiffness: 260, damping: 32, mass: 1 } as const;
 // 智能混音：背景先换色，约 0.45s 后新封面再用约 2s 缓入缓出叠化盖住旧封面。
@@ -155,7 +158,7 @@ export function NowPlayingCover({
         ref={pictureRef}
         className={clsx(
           'relative w-full h-full overflow-hidden bg-white/5',
-          !frame && 'rounded-[12px] md:rounded-[18px]',
+          !frame && 'rounded-xl md:rounded-[18px]',
         )}
         initial={frame ? false : undefined}
         animate={{
@@ -173,6 +176,7 @@ export function NowPlayingCover({
         }}
         transition={{
           ...COVER_SPRING,
+          scale: isPlaying ? COVER_GROW_SPRING : COVER_SHRINK_SPRING,
           borderRadius: FRAME_SPRING,
           boxShadow: FRAME_SPRING,
         }}

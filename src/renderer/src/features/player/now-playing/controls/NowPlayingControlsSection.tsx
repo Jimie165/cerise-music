@@ -2,7 +2,10 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import NowPlayingStarIcon from '@/features/player/now-playing/controls/NowPlayingStarIcon';
 import clsx from 'clsx';
-import NowPlayingTransportIcon from '@/features/player/now-playing/controls/NowPlayingTransportIcon';
+import {
+  NowPlayingPlayPauseButton,
+  NowPlayingSkipButton,
+} from '@/features/player/now-playing/controls/NowPlayingTransportButtons';
 import NowPlayingToggleIcon from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import { PlayerMenuWrapper } from '@/features/player/now-playing/controls/PlayerMenuButton';
 import OverflowMarquee from '@/components/common/OverflowMarquee';
@@ -161,29 +164,27 @@ export default function NowPlayingControlsSection({
           <NowPlayingToggleIcon selected={isShuffling} icon="shuffle" />
         </button>
 
-        <button
+        <NowPlayingSkipButton
+          direction="previous"
           onClick={playPrev}
-          className="absolute top-1/2 left-[29.4%] -translate-x-1/2 -translate-y-1/2 size-[calc(var(--np-control-base)*0.115)] flex items-center justify-center text-white hover:scale-105 transition-transform"
-        >
-          <NowPlayingTransportIcon icon="previous" className="w-[75%] h-[75%]" />
-        </button>
+          className="absolute top-1/2 left-[29.4%] -translate-x-1/2 -translate-y-1/2 size-[calc(var(--np-control-base)*0.115)]"
+          iconClassName="w-[75%] h-[75%]"
+        />
 
-        <button
+        <NowPlayingPlayPauseButton
+          isPlaying={isPlaying}
           onClick={togglePlay}
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-(--np-play-button-size) rounded-full bg-transparent text-white flex items-center justify-center hover:scale-105 active:scale-95 transition-transform overflow-hidden"
-        >
-          <NowPlayingTransportIcon
-            icon={isPlaying ? 'pause' : 'play'}
-            className={clsx('w-[75%] h-[75%]', !isPlaying && 'ml-[4%]')}
-          />
-        </button>
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-(--np-play-button-size) rounded-full"
+          iconClassName="w-[75%] h-[75%]"
+          playIconClassName="ml-[4%]"
+        />
 
-        <button
+        <NowPlayingSkipButton
+          direction="next"
           onClick={playNext}
-          className="absolute top-1/2 left-[70.6%] -translate-x-1/2 -translate-y-1/2 size-[calc(var(--np-control-base)*0.115)] flex items-center justify-center text-white hover:scale-105 transition-transform"
-        >
-          <NowPlayingTransportIcon icon="next" className="w-[75%] h-[75%]" />
-        </button>
+          className="absolute top-1/2 left-[70.6%] -translate-x-1/2 -translate-y-1/2 size-[calc(var(--np-control-base)*0.115)]"
+          iconClassName="w-[75%] h-[75%]"
+        />
 
         <button
           onClick={toggleRepeat}
