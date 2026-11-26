@@ -293,7 +293,8 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     }
   };
   const coverFile = async (url: string, cacheOnly = false): Promise<string | null> => {
-    for (const candidate of onlineArtworkCandidates(url, 128, cacheOnly)) {
+    // The same original as the now-playing cover, so both share one cached file.
+    for (const candidate of onlineArtworkCandidates(url, undefined, cacheOnly)) {
       // Keep the supplied spelling for older disk entries keyed by a protocol-relative URL.
       const value = url.startsWith('//') && candidate === `https:${url}` ? url : candidate;
       const result = await cacheCover(data, value, cacheOnly).catch(() => null);

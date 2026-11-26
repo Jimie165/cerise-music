@@ -3322,12 +3322,17 @@ await test('online cover sizes preserve smaller sources and share the original f
   ]);
   const small = 'https://p1.music.126.net/cover.jpg?param=200y300';
   assert.deepEqual(onlineArtworkCandidates(small, 512), [small]);
-  assert.deepEqual(onlineArtworkCandidates(cover), [cover]);
+  // The largest version drops Netease's size parameter to fetch the uploaded image.
+  assert.deepEqual(onlineArtworkCandidates(cover), [
+    'https://p1.music.126.net/cover.jpg?token=test',
+    cover,
+  ]);
   assert.deepEqual(onlineArtworkCandidates(cover, 512, true), [
     'https://p1.music.126.net/cover.jpg?token=test&param=512y256',
     cover,
     'https://p1.music.126.net/cover.jpg?token=test&param=768y384',
     'https://p1.music.126.net/cover.jpg?token=test&param=128y64',
+    'https://p1.music.126.net/cover.jpg?token=test',
   ]);
   assert.deepEqual(onlineArtworkCandidates('//y.gtimg.cn/cover.jpg', 128), [
     'https://y.gtimg.cn/cover.jpg',
@@ -3338,7 +3343,21 @@ await test('online cover sizes preserve smaller sources and share the original f
   const cardAlbum = album.replace('800x800', '500x500');
   assert.deepEqual(onlineArtworkCandidates(album, 128), [smallAlbum, album]);
   assert.deepEqual(onlineArtworkCandidates(album, 512), [cardAlbum, album]);
-  assert.deepEqual(onlineArtworkCandidates(album, undefined, true), [album, cardAlbum, smallAlbum]);
+  const largestAlbum = album.replace('800x800', '1500x1500');
+  assert.deepEqual(onlineArtworkCandidates(album), [largestAlbum, album]);
+  assert.deepEqual(onlineArtworkCandidates(album, undefined, true), [
+    largestAlbum,
+    album,
+    cardAlbum,
+    smallAlbum,
+  ]);
+  // Offline, a card can reuse the largest version cached by the now-playing page.
+  assert.deepEqual(onlineArtworkCandidates(album, 128, true), [
+    smallAlbum,
+    album,
+    cardAlbum,
+    largestAlbum,
+  ]);
   assert.deepEqual(onlineArtworkCandidates(smallAlbum, 512), [smallAlbum]);
   const singer = 'https://y.gtimg.cn/music/photo_new/T001R800x800M0000025NhlN2yWrP4.jpg';
   assert.deepEqual(onlineArtworkCandidates(singer, 128), [
@@ -3349,11 +3368,20 @@ await test('online cover sizes preserve smaller sources and share the original f
   assert.deepEqual(onlineArtworkCandidates(kugou, 128), [kugou.replace('/600/', '/150/'), kugou]);
   assert.deepEqual(onlineArtworkCandidates(kugou, 512), [kugou.replace('/600/', '/500/'), kugou]);
   assert.deepEqual(onlineArtworkCandidates(kugou, 768), [kugou]);
+  // Kugou's song path without a size is the stored file; thumbnails from it are always resized.
+  const kugouOriginal = kugou.replace('/600/', '/');
+  assert.deepEqual(onlineArtworkCandidates(kugou), [kugouOriginal, kugou]);
+  assert.deepEqual(onlineArtworkCandidates(kugouOriginal, 128), [
+    kugou.replace('/600/', '/150/'),
+    kugouOriginal,
+  ]);
   const avatar = 'http://singerimg.kugou.com/uploadpic/softhead/800/20260324/1.jpg';
   assert.deepEqual(onlineArtworkCandidates(avatar, 128), [
     avatar.replace('/800/', '/150/'),
     avatar,
   ]);
+  // Without a size Kugou shrinks singer photos, so they keep the catalog size.
+  assert.deepEqual(onlineArtworkCandidates(avatar), [avatar]);
   assert.deepEqual(onlineArtworkCandidates('https://music.126.net.example.com/x', 512), []);
 });
 await test('concurrent cover lookups share a download while offline lookups use only the disk cache', async (t) => {
@@ -3466,10 +3494,82 @@ await test('oversized Netease artwork shrinks to the byte limit and caches by or
   const firstSize = Number(new URL(requests[1]!).searchParams.get('param')!.split('y')[0]);
   const secondSize = Number(new URL(requests[2]!).searchParams.get('param')!.split('y')[0]);
   assert.ok(secondSize < firstSize);
-  assert.equal(new URL(requests[1]!).searchParams.get('param'), '1024y2048');
+  assert.equal(new URL(requests[1]!).searchParams.get('param'), '1350y2700');
   assert.equal(new URL(requests[2]!).searchParams.get('token'), 'preserved');
   assert.deepEqual(await artworkModule.cacheCover(directory, url, true), result);
   assert.equal(requests.length, 3);
+});
+await test('oversized originals step down from their real dimensions to the clearest served size', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'cerise-artwork-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const png = Buffer.alloc(24);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  png.writeUInt32BE(3000, 16);
+  png.writeUInt32BE(2000, 20);
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x05, 0xdc, 0x05, 0xdc]);
+  const small = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const endpoint = new URL(input instanceof Request ? input.url : String(input));
+    requests.push(endpoint.href);
+    if (requests.length === 1)
+      return Promise.resolve(new Response(png, { headers: { 'Content-Length': '20000000' } }));
+    if (requests.length === 3)
+      return Promise.resolve(new Response(jpeg, { headers: { 'Content-Length': '6000000' } }));
+    return Promise.resolve(new Response(small));
+  });
+  const netease = await artworkModule.cacheCover(
+    directory,
+    'https://p3.music.126.net/upload.png',
+    false,
+  );
+  assert.ok('path' in netease);
+  // A 3000x2000 upload keeps its aspect ratio instead of being cropped square.
+  assert.equal(new URL(requests[1]!).searchParams.get('param'), '1459y973');
+  const qq = await artworkModule.cacheCover(
+    directory,
+    'https://y.gtimg.cn/music/photo_new/T002R1500x1500M000003CGKJi1WSNDC.jpg',
+    false,
+  );
+  assert.ok('path' in qq);
+  // QQ serves fixed sizes, so a 1332 px target becomes its 1200 px version.
+  assert.equal(
+    requests[3],
+    'https://y.gtimg.cn/music/photo_new/T002R1200x1200M000003CGKJi1WSNDC.jpg',
+  );
+});
+await test('oversized artwork without readable dimensions never asks for a larger size', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'cerise-artwork-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const small = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+  const webp = Buffer.from('RIFF0000WEBPVP8 ', 'latin1');
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const endpoint = new URL(input instanceof Request ? input.url : String(input));
+    requests.push(endpoint.href);
+    if (requests.length === 1)
+      // The body never ends: reading past the WebP header would hang the test.
+      return Promise.resolve(
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(webp);
+            },
+          }),
+          { headers: { 'Content-Length': '20000000' } },
+        ),
+      );
+    if (requests.length === 3)
+      return Promise.resolve(new Response(null, { headers: { 'Content-Length': '6000000' } }));
+    return Promise.resolve(new Response(small));
+  });
+  assert.ok(
+    'path' in (await artworkModule.cacheCover(directory, 'https://p3.music.126.net/a.webp', false)),
+  );
+  assert.equal(new URL(requests[1]!).searchParams.get('param'), '996y996');
+  const qq = 'https://y.gtimg.cn/music/photo_new/T002R800x800M000003CGKJi1WSNDC.jpg';
+  assert.ok('path' in (await artworkModule.cacheCover(directory, qq, false)));
+  assert.equal(requests[3], qq.replace('800x800', '500x500'));
 });
 await test('artwork within the limit keeps its original bytes and failed resizing stays retryable', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'cerise-artwork-'));
@@ -3479,9 +3579,16 @@ await test('artwork within the limit keeps its original bytes and failed resizin
   t.mock.method(globalThis, 'fetch', () => {
     calls++;
     if (calls === 1) return Promise.resolve(new Response(image));
-    // Both discarded bodies lose their connection while being cancelled.
+    // Both discarded bodies lose their connection while being cancelled. The oversized one is read
+    // only as far as its JPEG frame header.
     const dropped = () =>
       new ReadableStream({
+        start(controller) {
+          if (calls === 2)
+            controller.enqueue(
+              new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x0b, 0xb8, 0x0b, 0xb8]),
+            );
+        },
         cancel() {
           throw new TypeError('terminated');
         },

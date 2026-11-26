@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { access, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { OnlineCoverResult } from '@shared/online-api.js';
-import { isNeteaseArtwork, neteaseThumbnail, onlineArtworkUrl } from '@shared/online-artwork.js';
+import { isNeteaseArtwork, onlineArtworkAtMost, onlineArtworkUrl } from '@shared/online-artwork.js';
 
 const MAX_SIZE = 5 * 1024 * 1024;
 const EXTENSIONS = ['jpg', 'png', 'webp', 'gif'] as const;
@@ -46,9 +46,54 @@ function imageExtension(bytes: Buffer): (typeof EXTENSIONS)[number] | null {
   return null;
 }
 
+interface Dimensions {
+  width: number;
+  height: number;
+}
+interface Oversized {
+  bytes: number;
+  dimensions: Dimensions | null;
+}
+
+/** Formats whose header gives the pixel size; for others an oversized download stops early. */
+const measurable = new Set(['jpg', 'png', 'gif']);
+
+/** Reads the pixel size from a JPEG, PNG or GIF header. */
+function imageDimensions(bytes: Buffer): Dimensions | null {
+  const extension = imageExtension(bytes);
+  const valid = (width: number, height: number) => (width && height ? { width, height } : null);
+  if (extension === 'png' && bytes.length >= 24)
+    return valid(bytes.readUInt32BE(16), bytes.readUInt32BE(20));
+  if (extension === 'gif' && bytes.length >= 10)
+    return valid(bytes.readUInt16LE(6), bytes.readUInt16LE(8));
+  if (extension !== 'jpg') return null;
+  for (let offset = 2; offset + 9 <= bytes.length && bytes[offset] === 0xff;) {
+    const marker = bytes[offset + 1]!;
+    if (marker === 0xff) {
+      offset++; // Fill byte before a marker.
+      continue;
+    }
+    // Scan data or the end of the image comes after any frame header.
+    if (marker === 0xda || marker === 0xd9) return null;
+    // Start-of-frame markers, excluding DHT, JPG and DAC which share the range.
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker))
+      return valid(bytes.readUInt16BE(offset + 7), bytes.readUInt16BE(offset + 5));
+    // Standalone markers have no length field.
+    offset +=
+      marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)
+        ? 2
+        : 2 + bytes.readUInt16BE(offset + 2);
+  }
+  return null;
+}
+
+const HEADER_LIMIT = 512 * 1024;
+const isOversized = (result: Buffer | Oversized | OnlineCoverResult): result is Oversized =>
+  !Buffer.isBuffer(result) && 'bytes' in result;
+
 async function downloadCover(
   source: ReturnType<typeof coverSource>,
-): Promise<Buffer | number | OnlineCoverResult> {
+): Promise<Buffer | Oversized | OnlineCoverResult> {
   let response: Response;
   try {
     response = await fetch(source.url, {
@@ -66,25 +111,33 @@ async function downloadCover(
       retryable: response.status >= 500 || response.status === 408 || response.status === 429,
     };
   }
-  const length = Number(response.headers.get('Content-Length'));
-  if (length > MAX_SIZE) {
-    await response.body?.cancel().catch(() => {});
-    return length;
-  }
+  const length = Number(response.headers.get('Content-Length')) || 0;
+  const reader = response.body?.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
+  // An oversized image is read only far enough to learn its dimensions.
+  const oversized = async (ended = false): Promise<Oversized | null> => {
+    if (Math.max(length, size) <= MAX_SIZE) return null;
+    const head = Buffer.concat(chunks, size);
+    const dimensions = imageDimensions(head);
+    const readable = size < 12 || measurable.has(imageExtension(head) ?? '');
+    if (!dimensions && !ended && readable && size < HEADER_LIMIT) return null;
+    await reader?.cancel().catch(() => {});
+    return { bytes: Math.max(length, size), dimensions };
+  };
   try {
-    if (response.body) {
-      for await (const chunk of response.body) {
-        size += chunk.byteLength;
-        if (size > MAX_SIZE) return size;
-        chunks.push(chunk);
-      }
+    while (reader) {
+      const result = await oversized();
+      if (result) return result;
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      chunks.push(value);
     }
   } catch {
     return { error: '封面读取中断', retryable: true };
   }
-  return Buffer.concat(chunks, size);
+  return (await oversized(true)) ?? Buffer.concat(chunks, size);
 }
 
 /**
@@ -128,22 +181,27 @@ async function downloadAndCacheCover(
   source: ReturnType<typeof coverSource>,
 ): Promise<OnlineCoverResult> {
   let result = await downloadCover(source);
-  // Preserve originals within the byte limit; only oversized Netease images need CDN resizing.
-  const netease = isNeteaseArtwork(source.url);
+  // Images within the byte limit keep their original bytes. A larger one is replaced by the
+  // largest version the CDN serves within the limit.
   const original = source.url;
-  const dimensions = original.searchParams.get('param')?.match(/^([1-9]\d*)y([1-9]\d*)$/);
-  let size = dimensions
-    ? Math.min(2048, Math.max(Number(dimensions[1]), Number(dimensions[2])))
-    : 2048;
-  while (typeof result === 'number' && netease) {
-    const resized = neteaseThumbnail(original, size);
-    if (resized !== original.href)
-      result = await downloadCover({ ...source, url: new URL(resized) });
-    if (size <= 1) break;
-    if (typeof result === 'number')
-      size = Math.max(1, Math.floor(size * Math.min(0.9, Math.sqrt(MAX_SIZE / result) * 0.95)));
+  const requested = original.searchParams.get('param')?.match(/^([1-9]\d*)y([1-9]\d*)$/);
+  const dimensions =
+    (isOversized(result) && result.dimensions) ||
+    (requested ? { width: Number(requested[1]), height: Number(requested[2]) } : undefined);
+  let longest = dimensions ? Math.max(dimensions.width, dimensions.height) : 2048;
+  let previous = original.href;
+  while (isOversized(result) && longest > 1) {
+    const served = result.dimensions;
+    const base = served ? Math.min(longest, Math.max(served.width, served.height)) : longest;
+    longest = Math.floor(base * Math.min(0.9, Math.sqrt(MAX_SIZE / result.bytes) * 0.95));
+    const smaller = longest >= 1 && onlineArtworkAtMost(original, longest, dimensions);
+    if (!smaller) break;
+    // QQ serves fixed sizes, so a slightly smaller request can name the same image.
+    if (smaller === previous) continue;
+    previous = smaller;
+    result = await downloadCover({ ...source, url: new URL(smaller) });
   }
-  if (typeof result === 'number') return { error: '封面过大', retryable: false };
+  if (isOversized(result)) return { error: '封面过大', retryable: false };
   if (!Buffer.isBuffer(result)) return result;
   const bytes = result;
   const extension = imageExtension(bytes);
