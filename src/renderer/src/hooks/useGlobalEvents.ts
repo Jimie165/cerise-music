@@ -16,7 +16,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 export function useGlobalEvents() {
   // Select the actions alone: the whole store would re-render App on every library change.
   const refreshFavorites = useLibraryStore((state) => state.refreshFavorites);
-  const refreshRecentHistory = useLibraryStore((state) => state.refreshRecentHistory);
+  const refreshLibrarySnapshots = useLibraryStore((state) => state.refreshLibrarySnapshots);
   const triggerLibraryUpdate = useLibraryStore((state) => state.triggerLibraryUpdate);
   const { togglePlayback } = usePlaybackActions();
 
@@ -35,7 +35,7 @@ export function useGlobalEvents() {
                 id: 'library-scan-errors',
               });
             void refreshFavorites().catch(console.error);
-            void refreshRecentHistory().catch(console.error);
+            void refreshLibrarySnapshots().catch(console.error);
             triggerLibraryUpdate();
           },
         );
@@ -53,7 +53,7 @@ export function useGlobalEvents() {
       disposed = true;
       if (unlistenLibrary) unlistenLibrary();
     };
-  }, [refreshFavorites, refreshRecentHistory, triggerLibraryUpdate]);
+  }, [refreshFavorites, refreshLibrarySnapshots, triggerLibraryUpdate]);
 
   useEffect(() => {
     const handleGlobalSpace = (event: KeyboardEvent) => {

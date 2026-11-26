@@ -74,6 +74,19 @@ export interface ScopedIgnoredDirNames {
   music: string[];
 }
 
+type SnapshotSong = Pick<
+  SongMetadata,
+  | 'path'
+  | 'title'
+  | 'artist'
+  | 'album'
+  | 'cover_path'
+  | 'embedded_cover_path'
+  | 'artwork_path'
+  | 'video_artwork_path'
+  | 'portrait_video_artwork_path'
+>;
+
 const visibleSongs = (songs: SongMetadata[]) =>
   useOnlineMusicSettings.getState().enabled ? songs : songs.filter((s) => !s.online);
 export const libraryService = {
@@ -98,6 +111,8 @@ export const libraryService = {
     invokeLocal('library.setScopedIgnoredDirNames', { names }),
   getLibrarySongs: (): Promise<SongMetadata[]> =>
     invokeLocal<SongMetadata[]>('library.getLibrarySongs', {}).then(visibleSongs),
+  getSnapshotSongs: (paths: string[]): Promise<SnapshotSong[]> =>
+    invokeLocal('library.getSnapshotSongs', { paths }),
   getArchivedSongs: (): Promise<SongMetadata[]> => invokeLocal('library.getArchivedSongs', {}),
   search: (query: string): Promise<SongMetadata[]> => invokeLocal('library.search', { query }),
   deleteSong: (id: number): Promise<void> => invokeLocal('library.deleteSong', { id }),

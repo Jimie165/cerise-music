@@ -44,7 +44,7 @@ export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDia
 
   const triggerLibraryUpdate = useLibraryStore((state) => state.triggerLibraryUpdate);
   const triggerPlaylistUpdate = useLibraryStore((state) => state.triggerPlaylistUpdate);
-  const refreshRecentHistory = useLibraryStore((state) => state.refreshRecentHistory);
+  const refreshLibrarySnapshots = useLibraryStore((state) => state.refreshLibrarySnapshots);
   const updateSongInQueues = useLibraryStore((state) => state.updateSongInQueues);
   const playerMetadata = usePlayerStore((state) => state.metadata);
   const setPlayerMetadata = usePlayerStore((state) => state.setMetadata);
@@ -152,7 +152,7 @@ export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDia
       updatedSongs.forEach(updateSongInQueues);
       triggerLibraryUpdate();
       triggerPlaylistUpdate();
-      await refreshRecentHistory();
+      await refreshLibrarySnapshots();
 
       const updatedCurrent = updatedSongs.find(
         (song) =>

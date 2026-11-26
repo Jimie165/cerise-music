@@ -11,6 +11,8 @@ interface Song {
   album: string;
   duration: number;
   path: string;
+  cover_path?: string | null;
+  unique_id?: number;
   is_queue_item?: boolean;
   queue_context?: { type: string; name: string } | null;
 }
@@ -45,8 +47,10 @@ interface RecentItem {
 }
 interface Library {
   playlist: Song[];
+  originalPlaylist: Song[];
   recentHistory: RecentItem[];
   currentSongIndex: number;
+  refreshLibrarySnapshots: () => Promise<void>;
   queueContext: { type: string; name: string; id?: string; radio?: { sessionId: string } } | null;
 }
 interface Actions {
@@ -76,6 +80,9 @@ const calls: string[] = [];
 let session = 0;
 let loaded: Snapshot | null = null;
 let failures = new Map<string, string>();
+let librarySongs: Song[] = [];
+let requestedSnapshotPaths: unknown;
+let storageWrites = 0;
 let gate: { path: string; opened: Promise<void> } | null = null;
 const current = (): Snapshot => {
   assert.ok(loaded, 'no audio is loaded');
@@ -84,6 +91,9 @@ const current = (): Snapshot => {
 function invoke(method: string, args: Args): Promise<unknown> {
   calls.push(method);
   switch (method) {
+    case 'library.getSnapshotSongs':
+      requestedSnapshotPaths = args.paths;
+      return Promise.resolve(librarySongs);
     case 'audio.beginLoad':
       return Promise.resolve(++session);
     case 'file.metadata':
@@ -122,7 +132,10 @@ function invoke(method: string, args: Args): Promise<unknown> {
 const storage = new Map<string, string>();
 const localStorage = {
   getItem: (key: string) => storage.get(key) ?? null,
-  setItem: (key: string, value: string) => void storage.set(key, value),
+  setItem: (key: string, value: string) => {
+    storageWrites++;
+    storage.set(key, value);
+  },
   removeItem: (key: string) => void storage.delete(key),
 };
 Object.assign(globalThis, {
@@ -452,4 +465,58 @@ await test('radio waits for an in-flight refill at the end and continues into it
   await ended;
   assert.equal(player().metadata?.path, b.path);
   assert.equal(player().isPlaying, true);
+});
+
+await test('library refresh replaces stale queue artwork while a local song is loading', async () => {
+  const oldCover = 'cache/covers/old.jpg';
+  const newCover = 'cache/artwork/new.jpg';
+  const first = { ...a, cover_path: oldCover, unique_id: 1 };
+  const second = { ...b, cover_path: oldCover, unique_id: 2 };
+  const queue = [first, second];
+  librarySongs = [
+    { ...a, path: 'c:\\music\\a.flac', cover_path: newCover, unique_id: 99 },
+    { ...b, cover_path: null },
+  ];
+  usePlayerStore.setState({ metadata: null });
+  useLibraryStore.setState({
+    recentHistory: [
+      { id: 'queue:test', type: 'playlist', title: 'Queue', cover_path: oldCover, songs: queue },
+    ],
+  });
+  const release = holdLoad(first);
+  const loading = actions.playSong({ song: first, index: 0, playlist: queue });
+  try {
+    await loadStarted();
+    await useLibraryStore.getState().refreshLibrarySnapshots();
+    assert.deepEqual(requestedSnapshotPaths, ['C:\\music\\a.flac', 'C:\\music\\b.flac']);
+    const afterRefresh = useLibraryStore.getState();
+    const writes = storageWrites;
+    await afterRefresh.refreshLibrarySnapshots();
+    assert.equal(storageWrites, writes);
+    assert.equal(useLibraryStore.getState(), afterRefresh);
+  } finally {
+    release();
+    await loading;
+    gate = null;
+    librarySongs = [];
+  }
+
+  const { playlist, originalPlaylist, currentSongIndex, recentHistory } =
+    useLibraryStore.getState();
+  assert.equal(currentSongIndex, 0);
+  for (const songs of [playlist, originalPlaylist]) {
+    assert.deepEqual(
+      songs.map(({ path, cover_path, unique_id }) => [path, cover_path, unique_id]),
+      [
+        [first.path, newCover, 1],
+        [second.path, null, 2],
+      ],
+    );
+  }
+  assert.equal(player().metadata?.cover_path, newCover);
+  assert.equal(recentHistory.find((item) => item.id === 'queue:test')?.cover_path, newCover);
+  assert.equal(
+    recentHistory.find((item) => item.id === 'queue:test')?.songs?.[0]?.cover_path,
+    newCover,
+  );
 });

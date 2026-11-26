@@ -82,7 +82,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
 
   const triggerLibraryUpdate = useLibraryStore((state) => state.triggerLibraryUpdate);
   const triggerPlaylistUpdate = useLibraryStore((state) => state.triggerPlaylistUpdate);
-  const refreshRecentHistory = useLibraryStore((state) => state.refreshRecentHistory);
+  const refreshLibrarySnapshots = useLibraryStore((state) => state.refreshLibrarySnapshots);
   const updateSongInQueues = useLibraryStore((state) => state.updateSongInQueues);
   const playerMetadata = usePlayerStore((state) => state.metadata);
   const setPlayerMetadata = usePlayerStore((state) => state.setMetadata);
@@ -239,7 +239,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
       updateSongInQueues(updated);
       triggerLibraryUpdate();
       triggerPlaylistUpdate();
-      await refreshRecentHistory();
+      await refreshLibrarySnapshots();
 
       if (isSameSong(playerMetadata, updated)) {
         setPlayerMetadata({ ...playerMetadata, ...updated });

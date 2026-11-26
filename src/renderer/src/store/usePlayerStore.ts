@@ -164,7 +164,8 @@ export const usePlayerStore = create<PlayerState>()(
           }
 
           return {
-            ...(metadata ? { metadata } : {}),
+            // Metadata can be refreshed while this song is still loading.
+            ...(metadata && state.metadata?.path !== metadata.path ? { metadata } : {}),
             isPlaying: snapshot.status === 'playing' && !snapshot.output_unavailable,
             isAudioLoaded: snapshot.status !== 'idle' && !snapshot.output_unavailable,
             currentTime: state.audioSeekInFlight

@@ -227,6 +227,25 @@ await test('local library: real scanning, identity, edits, duplicates and restar
   });
   await invoke('library.refreshLibrary');
   const edited = (await songs()).find((item) => item.id === song.id)!;
+  const snapshots = await invoke<Partial<Song>[]>('library.getSnapshotSongs', {
+    paths: [
+      song.path.replace(/^[a-z]/i, (drive) => drive.toLowerCase()),
+      join(root, 'missing.flac'),
+    ],
+  });
+  assert.deepEqual(snapshots, [
+    {
+      path: edited.path,
+      title: edited.title,
+      artist: edited.artist,
+      album: edited.album,
+      cover_path: edited.cover_path,
+      embedded_cover_path: edited.embedded_cover_path,
+      artwork_path: edited.artwork_path,
+      video_artwork_path: edited.video_artwork_path ?? null,
+      portrait_video_artwork_path: edited.portrait_video_artwork_path ?? null,
+    },
+  ]);
   assert.equal(edited.title, '覆盖后的标题');
   assert.equal(edited.is_favorite, true);
   assert.equal(edited.is_favorite, true);

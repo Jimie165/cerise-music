@@ -8,7 +8,7 @@ import RefreshButton from '@/components/common/RefreshButton';
 export default function LibraryRefreshSection() {
   const triggerLibraryUpdate = useLibraryStore((s) => s.triggerLibraryUpdate);
   const refreshFavorites = useLibraryStore((s) => s.refreshFavorites);
-  const refreshRecentHistory = useLibraryStore((s) => s.refreshRecentHistory);
+  const refreshLibrarySnapshots = useLibraryStore((s) => s.refreshLibrarySnapshots);
   const [isRefreshingMusic, setIsRefreshingMusic] = useState(false);
   const handleRefreshMusicLibrary = async () => {
     if (isRefreshingMusic) return;
@@ -17,7 +17,7 @@ export default function LibraryRefreshSection() {
       await libraryService.refreshLibrary();
       triggerLibraryUpdate();
       await refreshFavorites();
-      await refreshRecentHistory();
+      await refreshLibrarySnapshots();
       toast.success('资料库已刷新', { id: 'refresh-music-library' });
     } catch (error) {
       console.error('Failed to refresh music library', error);

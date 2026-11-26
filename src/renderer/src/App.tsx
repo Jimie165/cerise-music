@@ -108,7 +108,6 @@ function App() {
   useEffect(() => {
     void useLibraryStore.getState().refreshFavorites().catch(console.error);
     void useLibraryStore.getState().refreshDisliked().catch(console.error);
-    void useLibraryStore.getState().refreshRecentHistory().catch(console.error);
   }, []);
 
   useEffect(() => {
@@ -143,7 +142,10 @@ function App() {
   // Subscribing outside React: a store selector here would re-render the whole app on every
   // track change, while this only needs the first restorable song.
   const isRestored = useRef(false);
+  const [isRestoringPlayback, setIsRestoringPlayback] = useState(true);
   useEffect(() => {
+    let disposed = false;
+    let unsubscribe: (() => void) | undefined;
     const restore = ({
       playlist,
       currentSongIndex,
@@ -153,9 +155,20 @@ function App() {
       isRestored.current = true;
       void restorePlayback(song);
     };
-    restore(useLibraryStore.getState());
-    if (isRestored.current) return;
-    return useLibraryStore.subscribe(restore);
+    // Resolve saved artwork paths before publishing the restored song to the player.
+    void useLibraryStore
+      .getState()
+      .refreshLibrarySnapshots()
+      .then(() => {
+        if (disposed) return;
+        restore(useLibraryStore.getState());
+        setIsRestoringPlayback(false);
+        if (!isRestored.current) unsubscribe = useLibraryStore.subscribe(restore);
+      });
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
   }, [restorePlayback]);
 
   const currentPage = useNavigationStore((state) => state.currentPage);
@@ -381,6 +394,7 @@ function App() {
               </AnimatePresence>
               <div className="relative z-70">
                 <PlayerControl
+                  isRestoringPlayback={isRestoringPlayback}
                   isSuspended={isFullScreen}
                   isCovered={isFullScreenCovering}
                   onToggleFullScreen={toggleFullScreenPlayer}

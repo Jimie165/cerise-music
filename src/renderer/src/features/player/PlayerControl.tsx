@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import clsx from 'clsx';
 import { usePlayerStore } from '@/store/usePlayerStore';
+import { useLibraryStore } from '@/store/useLibraryStore';
 import { GlassBackdropContext, useBackdropLuminance } from '@/hooks/useBackdropLuminance';
 
 // 引入子组件
@@ -13,6 +14,7 @@ import InfoDialog from '@/components/common/InfoDialog';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 
 interface PlayerControlProps {
+  isRestoringPlayback: boolean;
   isSuspended: boolean;
   /** Now Playing still covers the page, so its pixels must not tint the bar. */
   isCovered: boolean;
@@ -26,6 +28,7 @@ interface PlayerControlProps {
 }
 
 export default function PlayerControl({
+  isRestoringPlayback,
   isSuspended,
   isCovered,
   onToggleFullScreen,
@@ -37,6 +40,9 @@ export default function PlayerControl({
   onToggleQueue,
 }: PlayerControlProps) {
   const metadata = usePlayerStore((s) => s.metadata);
+  const savedSong = useLibraryStore((state) =>
+    isRestoringPlayback && !metadata ? state.playlist[state.currentSongIndex] : undefined,
+  );
   const [isInfoOpen, setIsInfoOpen] = useState(false);
   const isMini = mode === 'mini';
   const shellRef = useRef<HTMLDivElement>(null);
@@ -68,6 +74,7 @@ export default function PlayerControl({
             >
               <SongInfo
                 metadata={metadata}
+                restoringSong={savedSong?.path ? savedSong : undefined}
                 onToggleFullScreen={onToggleFullScreen}
                 isMini={isMini}
               />

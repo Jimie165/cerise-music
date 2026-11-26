@@ -12,12 +12,19 @@ import { useNavigationStore } from '@/store/useNavigationStore';
 
 interface SongInfoProps {
   metadata: SongMetadata | null;
+  restoringSong?: SongMetadata;
   onToggleFullScreen: () => void;
   /** The progress bar is hidden, so nothing sits below the text. */
   isMini?: boolean;
 }
 
-export default function SongInfo({ metadata, onToggleFullScreen, isMini = false }: SongInfoProps) {
+export default function SongInfo({
+  metadata: activeSong,
+  restoringSong,
+  onToggleFullScreen,
+  isMini = false,
+}: SongInfoProps) {
+  const metadata = activeSong ?? restoringSong;
   const push = useNavigationStore((state) => state.push);
   const canNavigate = !!metadata && (typeof metadata.id === 'number' || Boolean(metadata.online));
 
@@ -27,12 +34,13 @@ export default function SongInfo({ metadata, onToggleFullScreen, isMini = false 
         <button
           type="button"
           aria-label="展开正在播放"
+          disabled={!!restoringSong}
           onClick={onToggleFullScreen}
           className="group/cover relative mr-2 flex size-8.5 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-container shadow-sm ring-1 ring-(--player-cover-ring) transition-transform duration-150 hover:scale-105 focus-visible:scale-105"
         >
           <CoverImage
             thumbnail={128}
-            song={metadata}
+            song={activeSong}
             className="w-full h-full object-cover"
             iconClassName="text-2xl text-on-surface-variant"
           />

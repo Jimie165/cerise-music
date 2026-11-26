@@ -20,6 +20,7 @@ import {
 import { libraryService } from '@/services/libraryService';
 import { historyService } from '@/services/historyService';
 import type { QueueContext } from '@/utils/historyContext';
+import { usePlayerStore } from '@/store/usePlayerStore';
 
 const recordQueue = (type: 'queue_add' | 'queue_remove', songs: SongMetadata[]) => {
   const paths = songs.flatMap((song) => (song.path ? [song.path] : []));
@@ -48,7 +49,7 @@ interface LibraryState {
   markSongsAsOptimisticallyDeleted: (ids: number[]) => void;
   clearOptimisticallyDeletedSongs: (ids?: number[]) => void;
   refreshFavorites: () => Promise<void>;
-  refreshRecentHistory: () => Promise<void>;
+  refreshLibrarySnapshots: () => Promise<void>;
   isFavorite: (song: SongMetadata | { id?: number | string; path?: string }) => boolean;
 
   addToRecent: (item: RecentItem) => void;
@@ -101,6 +102,21 @@ interface LibraryState {
 }
 
 const MAX_RECENT_ITEMS = 50;
+const artworkFields = [
+  'cover_path',
+  'embedded_cover_path',
+  'artwork_path',
+  'video_artwork_path',
+  'portrait_video_artwork_path',
+] as const;
+const normalizePath = (path: string) => path.replace(/[\\/]/g, '/').toLowerCase();
+
+function reuseUnchangedList<T>(current: T[], updated: T[]): T[] {
+  return current.length === updated.length &&
+    current.every((item, index) => item === updated[index])
+    ? current
+    : updated;
+}
 
 const sanitizeRecentItem = (item: RecentItem): RecentItem => ({
   ...item,
@@ -206,44 +222,98 @@ export const useLibraryStore = create<LibraryState>()(
         }
       },
 
-      refreshRecentHistory: async () => {
+      refreshLibrarySnapshots: async () => {
         try {
-          const { recentHistory } = get();
-          if (recentHistory.length === 0) return;
+          const { recentHistory, playlist, originalPlaylist } = get();
+          const paths = new Map<string, string>();
+          const addPath = (path?: string) => {
+            if (path && !path.startsWith('online://'))
+              paths.set(normalizePath(path), path.replaceAll('/', '\\'));
+          };
+          addPath(usePlayerStore.getState().metadata?.path);
+          for (const queue of [playlist, originalPlaylist])
+            for (const song of queue) addPath(song.path);
+          for (const item of recentHistory) {
+            if (item.type === 'file') addPath(item.path);
+            for (const song of item.songs ?? []) addPath(song.path);
+          }
+          if (!paths.size && !recentHistory.length) return;
 
           const hasLocalPlaylists = recentHistory.some(
             (item) =>
               item.type === 'playlist' && !item.songs && !item.id.startsWith('online-playlist://'),
           );
 
-          const [allSongs, playlists] = await Promise.all([
-            libraryService.getLibrarySongs().catch(() => [] as SongMetadata[]),
+          const [storedSongs, playlists] = await Promise.all([
+            paths.size ? libraryService.getSnapshotSongs([...paths.values()]) : Promise.resolve([]),
             hasLocalPlaylists ? libraryService.getPlaylists().catch(() => []) : Promise.resolve([]),
           ]);
 
-          const songMap = new Map<string, SongMetadata>();
-          allSongs.forEach((s: SongMetadata) => {
-            if (s.path) songMap.set(s.path.replace(/[\\/]/g, '/').toLowerCase(), s);
-          });
+          const songMap = new Map(
+            storedSongs.flatMap((song) =>
+              song.path ? [[normalizePath(song.path), song] as const] : [],
+            ),
+          );
+
+          // Saved queues can outlive the embedded artwork cache paths they were created with.
+          const syncArtwork = (song: SongMetadata): SongMetadata => {
+            const stored = song.path && songMap.get(normalizePath(song.path));
+            if (
+              !stored ||
+              artworkFields.every((field) => (song[field] ?? null) === (stored[field] ?? null))
+            )
+              return song;
+            const updated = { ...song };
+            for (const field of artworkFields) updated[field] = stored[field];
+            return updated;
+          };
+          const syncArtworkList = (songs: SongMetadata[]) =>
+            reuseUnchangedList(songs, songs.map(syncArtwork));
 
           const playlistIds = new Set(playlists.map((playlist) => playlist.id));
 
           const newRecent = recentHistory
             .map((item) => {
               if (item.type === 'file') {
-                const normPath = item.path.replace(/[\\/]/g, '/').toLowerCase();
-                const found = songMap.get(normPath);
+                const found = songMap.get(normalizePath(item.path));
                 if (found) {
+                  const title = found.title || item.title;
+                  const artist = found.artist || item.artist;
+                  const album = found.album || item.album;
+                  const description = found.artist || item.description;
+                  const cover_path = found.cover_path ?? null;
+                  if (
+                    item.isLibraryItem &&
+                    item.title === title &&
+                    item.artist === artist &&
+                    item.album === album &&
+                    item.description === description &&
+                    (item.cover_path ?? null) === cover_path
+                  )
+                    return item;
                   return {
                     ...item,
-                    title: found.title || item.title,
-                    artist: found.artist || item.artist,
-                    album: found.album || item.album,
-                    cover_path: found.cover_path || item.cover_path,
-                    description: found.artist || item.description,
+                    title,
+                    artist,
+                    album,
+                    cover_path,
+                    description,
                     isLibraryItem: true,
                   };
                 }
+              }
+              if (item.songs) {
+                const songs = syncArtworkList(item.songs);
+                if (songs === item.songs) return item;
+                const coverIndex = item.cover_path
+                  ? item.songs.findIndex((song) => song.cover_path === item.cover_path)
+                  : -1;
+                return {
+                  ...item,
+                  songs,
+                  cover_path:
+                    coverIndex < 0 ? item.cover_path : (songs[coverIndex].cover_path ?? null),
+                };
               }
               return item;
             })
@@ -265,24 +335,43 @@ export const useLibraryStore = create<LibraryState>()(
               }
 
               if (item.type === 'file' && item.isLibraryItem) {
-                const normPath = item.path.replace(/[\\/]/g, '/').toLowerCase();
-                return songMap.has(normPath);
+                return songMap.has(normalizePath(item.path));
               }
 
               return true;
             });
 
           const refreshed = new Map(newRecent.map((item) => [item.id, item]));
-          set((state) => ({
-            recentHistory: state.recentHistory.flatMap((item) => {
+          const current = get();
+          const nextPlaylist = syncArtworkList(current.playlist);
+          const nextOriginalPlaylist = syncArtworkList(current.originalPlaylist);
+          const nextRecent = reuseUnchangedList(
+            current.recentHistory,
+            current.recentHistory.flatMap((item) => {
               // Keep entries added or replayed while the library data was loading.
               if (!recentHistory.includes(item)) return [item];
               const updated = refreshed.get(item.id);
               return updated ? [updated] : [];
             }),
-          }));
+          );
+          if (
+            nextPlaylist !== current.playlist ||
+            nextOriginalPlaylist !== current.originalPlaylist ||
+            nextRecent !== current.recentHistory
+          ) {
+            set({
+              playlist: nextPlaylist,
+              originalPlaylist: nextOriginalPlaylist,
+              recentHistory: nextRecent,
+            });
+          }
+          const player = usePlayerStore.getState();
+          if (player.metadata) {
+            const metadata = syncArtwork(player.metadata);
+            if (metadata !== player.metadata) player.setMetadata(metadata);
+          }
         } catch (e) {
-          console.error('Failed to refresh recent history', e);
+          console.error('Failed to refresh library snapshots', e);
         }
       },
 

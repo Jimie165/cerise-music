@@ -42,6 +42,7 @@ export const LOCAL_METHODS = [
   'library.getScopedIgnoredDirNames',
   'library.setScopedIgnoredDirNames',
   'library.getLibrarySongs',
+  'library.getSnapshotSongs',
   'library.getArchivedSongs',
   'library.search',
   'library.deleteSong',

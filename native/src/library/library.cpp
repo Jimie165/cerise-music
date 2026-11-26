@@ -1060,6 +1060,22 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         return songs(
             "SELECT id,path,data,status FROM songs WHERE status='active' AND path NOT LIKE "
             "'online://%' ORDER BY id");
+    if (method == "library.getSnapshotSongs") {
+        const auto& paths = a.at("paths");
+        if (!paths.is_array())
+            throw Error("INVALID_INPUT", "Expected an array of song paths");
+        return query(
+            "SELECT path,json_extract(data,'$.title') AS title,"
+            "json_extract(data,'$.artist') AS artist,json_extract(data,'$.album') AS album,"
+            "json_extract(data,'$.cover_path') AS cover_path,"
+            "json_extract(data,'$.embedded_cover_path') AS embedded_cover_path,"
+            "json_extract(data,'$.artwork_path') AS artwork_path,"
+            "json_extract(data,'$.video_artwork_path') AS video_artwork_path,"
+            "json_extract(data,'$.portrait_video_artwork_path') AS portrait_video_artwork_path "
+            "FROM songs WHERE status='active' AND path NOT LIKE 'online://%' AND "
+            "path IN (SELECT value FROM json_each(?) WHERE type='text')",
+            {paths.dump()});
+    }
     if (method == "library.getArchivedSongs")
         return songs("SELECT id,path,data,status FROM songs WHERE status IN "
                      "('excluded','missing','archived') AND path NOT LIKE 'online://%'");
