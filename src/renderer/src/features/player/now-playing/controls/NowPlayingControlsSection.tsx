@@ -158,7 +158,7 @@ export default function NowPlayingControlsSection({
         <button
           onClick={toggleShuffle}
           className={clsx(
-            'absolute top-1/2 left-[3.7%] -translate-x-1/2 -translate-y-1/2 size-[calc(var(--np-control-base)*0.14)] flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            'absolute top-1/2 left-[3.7%] ml-[calc(-0.07*var(--np-control-base))] mt-[calc(-0.07*var(--np-control-base))] size-[calc(var(--np-control-base)*0.14)] flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
           )}
         >
           <NowPlayingToggleIcon selected={isShuffling} icon="shuffle" />
@@ -167,29 +167,29 @@ export default function NowPlayingControlsSection({
         <NowPlayingSkipButton
           direction="previous"
           onClick={playPrev}
-          className="absolute top-1/2 left-[29.4%] -translate-x-1/2 -translate-y-1/2 size-[calc(var(--np-control-base)*0.115)]"
+          className="absolute top-1/2 left-[29.4%] ml-[calc(-0.0575*var(--np-control-base))] mt-[calc(-0.0575*var(--np-control-base))] size-[calc(var(--np-control-base)*0.115)]"
           iconClassName="w-[75%] h-[75%]"
         />
 
         <NowPlayingPlayPauseButton
           isPlaying={isPlaying}
           onClick={togglePlay}
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-(--np-play-button-size) rounded-full"
+          className="absolute top-1/2 left-1/2 -ml-[calc(var(--np-play-button-size)/2)] -mt-[calc(var(--np-play-button-size)/2)] size-(--np-play-button-size) rounded-full"
           iconClassName="w-[75%] h-[75%]"
-          playIconClassName="ml-[4%]"
+          playOffset={2.67}
         />
 
         <NowPlayingSkipButton
           direction="next"
           onClick={playNext}
-          className="absolute top-1/2 left-[70.6%] -translate-x-1/2 -translate-y-1/2 size-[calc(var(--np-control-base)*0.115)]"
+          className="absolute top-1/2 left-[70.6%] ml-[calc(-0.0575*var(--np-control-base))] mt-[calc(-0.0575*var(--np-control-base))] size-[calc(var(--np-control-base)*0.115)]"
           iconClassName="w-[75%] h-[75%]"
         />
 
         <button
           onClick={toggleRepeat}
           className={clsx(
-            'absolute top-1/2 left-[96.3%] -translate-x-1/2 -translate-y-1/2 size-[calc(var(--np-control-base)*0.14)] flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            'absolute top-1/2 left-[96.3%] ml-[calc(-0.07*var(--np-control-base))] mt-[calc(-0.07*var(--np-control-base))] size-[calc(var(--np-control-base)*0.14)] flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
           )}
         >
           <NowPlayingToggleIcon

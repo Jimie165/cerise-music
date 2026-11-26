@@ -1,6 +1,5 @@
 import clsx from 'clsx';
 import { AnimatePresence, motion, useAnimate, useReducedMotion } from 'framer-motion';
-import NowPlayingTransportIcon from '@/features/player/now-playing/controls/NowPlayingTransportIcon';
 import { transportIcons } from '@/features/player/now-playing/controls/transportIconPaths';
 
 // 播放/暂停：旧图标先缩小淡出，新图标随后放大并带轻微回弹。
@@ -14,11 +13,12 @@ const GLYPH_ENTER = {
 const SKIP_SHIFT = { duration: 0.22, ease: [0.2, 0.55, 0.45, 1] as const };
 const SKIP_FRONT_OUT = { duration: 0.1, ease: 'easeOut' as const };
 const SKIP_INCOMING_IN = { duration: 0.19, ease: 'linear' as const };
-const SKIP_PULSE = { duration: 0.45, times: [0, 0.33, 0.8, 1], ease: 'easeInOut' as const };
+const SKIP_PULSE = { duration: 0.45, times: [0, 0.33, 0.8, 1] };
 // 三角形宽度（viewBox 单位），前移一格的距离。
 const SKIP_STEP = 40;
 
 const svgCenterOrigin = { transformBox: 'fill-box', transformOrigin: 'center' } as const;
+const svgViewBoxCenterOrigin = { transformBox: 'view-box', transformOrigin: 'center' } as const;
 
 /** 播控按钮悬停/按压圆形高亮；className 用于按图标视觉重心微调圆心。 */
 function PressHighlight({ className }: { className?: string }) {
@@ -41,17 +41,18 @@ export function NowPlayingPlayPauseButton({
   onClick,
   className,
   iconClassName,
-  playIconClassName,
+  playOffset,
 }: {
   isPlaying: boolean;
   onClick: () => void;
   className: string;
   iconClassName: string;
-  /** 播放三角形的视觉居中偏移。 */
-  playIconClassName: string;
+  /** 播放三角形的视觉居中偏移（占图标宽度的百分比）。 */
+  playOffset: number;
 }) {
   const reduceMotion = useReducedMotion();
   const icon = isPlaying ? 'pause' : 'play';
+  const artwork = transportIcons[icon];
   return (
     <button
       onClick={onClick}
@@ -59,28 +60,46 @@ export function NowPlayingPlayPauseButton({
       className={clsx(transportButtonClass, className)}
     >
       <PressHighlight />
-      {/* 按住时图标略缩小。常驻合成层：按钮居中后位于小数像素，缩放过渡结束时若退出合成层，
-          图标会按另一种取整方式重绘而横向跳动约一像素。 */}
-      <span className="relative block size-full will-change-transform transition-transform duration-150 ease-out group-active/transport:scale-[0.86]">
-        <AnimatePresence initial={false}>
-          <motion.span
-            key={icon}
-            className="absolute inset-0 flex items-center justify-center"
-            initial={reduceMotion ? false : { scale: 0.3, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1, transition: GLYPH_ENTER }}
-            exit={{
-              scale: 0.3,
-              opacity: 0,
-              transition: reduceMotion ? { duration: 0 } : GLYPH_EXIT,
-            }}
-          >
-            <NowPlayingTransportIcon
-              icon={icon}
-              className={clsx(iconClassName, icon === 'play' && playIconClassName)}
-            />
-          </motion.span>
-        </AnimatePresence>
-      </span>
+      {/* 按压缩放与播放/暂停切换均在 SVG 内部 <g> 上完成，不触发 HTML 合成层升降级：
+          既避免常驻合成层在窗口缩放后被重采样发糊，也避免退出合成层时按整像素重新取整导致图标跳动。 */}
+      <svg
+        viewBox="0 0 100 100"
+        fill="currentColor"
+        className={clsx('relative overflow-visible', iconClassName)}
+        aria-hidden="true"
+      >
+        <g
+          className="transition-transform duration-150 ease-out group-active/transport:scale-[0.86]"
+          style={svgViewBoxCenterOrigin}
+        >
+          <AnimatePresence initial={false}>
+            <motion.g
+              key={icon}
+              style={{ ...svgViewBoxCenterOrigin, willChange: 'auto' }}
+              initial={reduceMotion ? false : { scale: 0.3, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1, transition: GLYPH_ENTER }}
+              exit={{
+                scale: 0.3,
+                opacity: 0,
+                transition: reduceMotion ? { duration: 0 } : GLYPH_EXIT,
+              }}
+            >
+              <svg
+                x={icon === 'play' ? playOffset : 0}
+                y={0}
+                width={100}
+                height={100}
+                viewBox={artwork.viewBox}
+                className="overflow-visible"
+              >
+                {artwork.paths.map((d) => (
+                  <path key={d} d={d} />
+                ))}
+              </svg>
+            </motion.g>
+          </AnimatePresence>
+        </g>
+      </svg>
     </button>
   );
 }
@@ -104,7 +123,16 @@ export function NowPlayingSkipButton({
 
   const playShift = async () => {
     // 缩放整个 svg（按其盒子中心）：组内含后方隐藏的新三角形，按组包围盒缩放会偏心。
-    void animate(scope.current, { scale: [1, 0.85, 1.05, 1] }, SKIP_PULSE);
+    // 用原生 Web Animations：framer-motion 会给 svg 永久加 will-change，常驻合成层在小数像素处发糊。
+    scope.current.animate(
+      [
+        { scale: '1' },
+        { scale: '0.85', offset: SKIP_PULSE.times[1] },
+        { scale: '1.05', offset: SKIP_PULSE.times[2] },
+        { scale: '1' },
+      ],
+      { duration: SKIP_PULSE.duration * 1000, easing: 'ease-in-out' },
+    );
     await Promise.all([
       animate('[data-skip-track]', { x: [0, step] }, SKIP_SHIFT),
       animate('[data-skip-front]', { scale: [1, 0], opacity: [1, 0] }, SKIP_FRONT_OUT),

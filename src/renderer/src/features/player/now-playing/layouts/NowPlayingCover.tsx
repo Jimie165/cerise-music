@@ -158,7 +158,7 @@ export function NowPlayingCover({
         ref={pictureRef}
         className={clsx(
           'relative w-full h-full overflow-hidden bg-white/5',
-          !frame && 'rounded-xl md:rounded-[18px]',
+          !frame && 'rounded-xl',
         )}
         initial={frame ? false : undefined}
         animate={{
