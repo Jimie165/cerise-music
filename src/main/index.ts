@@ -69,6 +69,19 @@ async function createWindow(): Promise<void> {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
 
+  if (!app.isPackaged) {
+    window.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return;
+      const isF12 = input.key === 'F12';
+      const isInspect =
+        input.key.toLowerCase() === 'i' &&
+        (process.platform === 'darwin' ? input.meta && input.alt : input.control && input.shift);
+      if (!isF12 && !isInspect) return;
+      event.preventDefault();
+      window.webContents.toggleDevTools();
+    });
+  }
+
   if (!app.isPackaged && process.env['ELECTRON_RENDERER_URL']) {
     await window.loadURL(process.env['ELECTRON_RENDERER_URL']);
   } else {

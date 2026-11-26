@@ -70,6 +70,7 @@ export default function NowPlayingLyricsPanel({
       data-lyrics-panel
       aria-busy={lyricsStatus === 'loading'}
       className={clsx(
+        'font-display',
         variant === 'side'
           ? 'absolute top-(--np-top-capsule-bottom) bottom-[5%] right-0 w-[56%] flex flex-col overflow-hidden justify-center pl-[clamp(1rem,3vw,2.25rem)] pr-[clamp(1rem,3vw,2rem)]'
           : // 抵消歌词行的左右内边距，使歌词栏与进度条等宽，悬停背景延伸到页边距中。
