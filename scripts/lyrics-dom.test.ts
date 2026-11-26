@@ -132,6 +132,132 @@ window.runScenario = async () => {
   await waitFor(() => !transition(staticPronunciation), 'pronunciation finishes its exit');
   check(!staticPronunciation.textContent && staticPronunciation.offsetHeight === 0, 'hidden pronunciation no longer adds height');
   await waitFor(() => lastStaticWord.offsetLeft < shownLeft && isReflowing(lastStaticWord), 'the following lyric word glides back after pronunciation closes');
+
+  // Pair kerning survives the per-character split, also across syllable boundaries.
+  const kerningLine = parseLyrics({ rawText: \`<tt xmlns="http://www.w3.org/ns/ttml" itunes:timing="Word" xmlns:itunes="http://music.apple.com/lyric-ttml-internal"><body><div>
+    <p begin="1" end="2"><span begin="1" end="1.3">T</span><span begin="1.3" end="2">oday 中AV لا 👍🏽</span></p>
+  </div></body></tt>\` }).lines[0];
+  const pairGap = (layer, left, right) => {
+    const chars = Array.from(layer.querySelectorAll('[data-c]'));
+    const index = chars.findIndex((char, i) => char.dataset.c === left && chars[i + 1]?.dataset.c === right);
+    return chars[index + 1].getBoundingClientRect().left - chars[index].getBoundingClientRect().left;
+  };
+  const kernedGap = (layer, left, right) => {
+    const probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;white-space:pre;font-kerning:normal;font-variant-ligatures:none';
+    probe.textContent = left + right;
+    layer.append(probe);
+    const range = document.createRange();
+    range.setStart(probe.firstChild, left.length);
+    range.setEnd(probe.firstChild, left.length + right.length);
+    const gap = range.getBoundingClientRect().left - probe.getBoundingClientRect().left;
+    probe.remove();
+    return gap;
+  };
+  const checkKerning = (layer, label) => {
+    for (const [left, right] of [['T', 'o'], ['A', 'V']]) {
+      const expected = kernedGap(layer, left, right);
+      check(expected < kernedGap(layer, left, '') - 0.5, 'the test font kerns ' + left + right);
+      const actual = pairGap(layer, left, right);
+      check(Math.abs(actual - expected) < 0.5, label + ' keeps the ' + left + right + ' kerning (' + actual + ' vs ' + expected + ')');
+    }
+  };
+  for (const mode of ['character', 'word']) {
+    flushSync(() => useThemeStore.getState().setLyricFloatMode(mode));
+    clock.current = 1500;
+    flushSync(() => root.render(<>
+      <LyricsLineItem {...props} line={kerningLine} isActive animatedMotion playbackSyncKey={3} />
+      <LyricsLineItem {...props} line={kerningLine} isActive={false} animatedMotion staticInactiveKaraoke />
+    </>));
+    await frame();
+    const [karaokeRow, staticRow] = document.querySelectorAll('[data-animated-lyrics-scale]');
+    const brightLayer = karaokeRow.querySelector('.karaoke-bright-layer');
+    checkKerning(brightLayer, mode + ' bright layer');
+    checkKerning(karaokeRow.querySelector('.karaoke-dim-layer'), mode + ' dim layer');
+    checkKerning(staticRow.querySelector('[data-c]').closest('span[style*="font-kerning"]'), mode + ' static row');
+    check(!brightLayer.querySelector('[data-c="中"]').style.getPropertyValue('--kk') && !brightLayer.querySelector('[data-c=" "]').style.getPropertyValue('--kk'), mode + ' leaves CJK and space pairs alone');
+    check(['ل', '👍'].every(char => !brightLayer.querySelector('[data-c="' + char + '"]').style.getPropertyValue('--kk')), mode + ' does not mistake joined glyphs for kerning');
+  }
+  flushSync(() => useThemeStore.getState().setLyricKerningEnabled(false));
+  await frame();
+  check(Array.from(document.querySelectorAll('[data-c]')).every(char => !char.style.getPropertyValue('--kk')), 'the kerning switch removes the correction');
+  flushSync(() => useThemeStore.getState().setLyricKerningEnabled(true));
+  await frame();
+  checkKerning(document.querySelector('.karaoke-bright-layer'), 're-enabled bright layer');
+
+  // Kerning that unwraps a line lands before the frame's layout, so row height observers see it at once.
+  const setKerning = enabled => flushSync(() => useThemeStore.getState().setLyricKerningEnabled(enabled));
+  const wrapLine = parseLyrics({ rawText: \`<tt xmlns="http://www.w3.org/ns/ttml" itunes:timing="Word" xmlns:itunes="http://music.apple.com/lyric-ttml-internal"><body><div>
+    <p begin="1" end="2"><span begin="1" end="1.5">AVAVAVAV</span> <span begin="1.5" end="2">AVAVAVAV</span></p>
+  </div></body></tt>\` }).lines[0];
+  const renderWrap = width => flushSync(() => root.render(<div style={{ width: width + 'px' }}>
+    <LyricsLineItem {...props} line={wrapLine} isActive animatedMotion playbackSyncKey={4} />
+    <LyricsLineItem {...props} line={wrapLine} isActive={false} animatedMotion staticInactiveKaraoke />
+  </div>));
+  const wrapLayer = () => document.querySelector('.karaoke-bright-layer');
+  const textWidth = () => {
+    const chars = wrapLayer().querySelectorAll('[data-c]');
+    return chars[chars.length - 1].getBoundingClientRect().right - chars[0].getBoundingClientRect().left;
+  };
+  renderWrap(4000);
+  await frame();
+  const kernedWidth = textWidth();
+  setKerning(false);
+  await frame();
+  const plainWidth = textWidth();
+  check(plainWidth - kernedWidth > 4, 'kerning narrows the wrap test line');
+  renderWrap(4000 - wrapLayer().getBoundingClientRect().width + (kernedWidth + plainWidth) / 2);
+  await frame();
+  const wrapRows = Array.from(document.querySelectorAll('.lyrics-motion-row'));
+  const wrappedHeights = wrapRows.map(row => row.offsetHeight);
+  const observedHeights = new Map();
+  const rowObserver = new ResizeObserver(entries => entries.forEach(entry => observedHeights.set(entry.target, entry.borderBoxSize[0].blockSize)));
+  wrapRows.forEach(row => rowObserver.observe(row));
+  const observerErrors = [];
+  const onError = event => { if (String(event.message).includes('ResizeObserver')) observerErrors.push(event.message); };
+  window.addEventListener('error', onError);
+  await frame();
+  setKerning(true);
+  await frame();
+  window.removeEventListener('error', onError);
+  rowObserver.disconnect();
+  check(observerErrors.length === 0, 'kerning is not written from a ResizeObserver callback: ' + observerErrors.join(', '));
+  wrapRows.forEach((row, index) => {
+    check(row.offsetHeight < wrappedHeights[index], 'kerning unwraps row ' + index);
+    check(Math.abs(observedHeights.get(row) - row.getBoundingClientRect().height) < 1, 'row ' + index + ' height observers see the unwrapped height in the same frame');
+  });
+
+  // Uncached pairs of every row and font size in a batch share one probe, so one layout.
+  let probes = 0;
+  const probeInsertions = new MutationObserver(records => records.forEach(record => (probes += record.addedNodes.length)));
+  probeInsertions.observe(document.body, { childList: true });
+  flushSync(() => root.render(<>
+    {[41, 43].flatMap(size => [kerningLine, wrapLine, kerningLine, wrapLine].map((line, index) => (
+      <div key={size + '-' + index} style={{ '--np-lyric-font-size': size + 'px' }}>
+        <LyricsLineItem {...props} line={line} isActive={false} animatedMotion staticInactiveKaraoke />
+      </div>
+    )))}
+  </>));
+  await frame();
+    probeInsertions.disconnect();
+  check(probes === 1, 'a cold batch of rows measures in one probe, not ' + probes);
+  checkKerning(document.querySelector('[style*="43px"] [data-c]').closest('span[style*="font-kerning"]'), 'batched 43px row');
+
+  // A sung syllable lights its whole glyph during the pause, though kerning pulls the next one under it.
+  const pauseLine = parseLyrics({ rawText: \`<tt xmlns="http://www.w3.org/ns/ttml" itunes:timing="Word" xmlns:itunes="http://music.apple.com/lyric-ttml-internal"><body><div>
+    <p begin="1" end="2"><span begin="1" end="1.2">T</span><span begin="1.6" end="2">oday</span></p>
+  </div></body></tt>\` }).lines[0];
+  flushSync(() => useThemeStore.getState().setLyricFloatMode('character'));
+  clock.current = 1400;
+  flushSync(() => root.render(<div style={{ '--np-lyric-font-size': '48px' }}>
+    <LyricsLineItem {...props} line={pauseLine} isActive animatedMotion playbackSyncKey={5} />
+  </div>));
+  await frame();
+  const sungT = document.querySelector('.karaoke-bright-layer [data-c="T"]');
+  check(sungT.style.getPropertyValue('--kk'), 'the paused syllable is kerned against the next one');
+  const solidEnd = Number(sungT.style.getPropertyValue('--kf')) - Number(sungT.style.getPropertyValue('--kfe'));
+  const glyphEnd = (1 - parseFloat(getComputedStyle(sungT).paddingRight) / sungT.offsetWidth) * 100;
+  check(solidEnd >= glyphEnd - 0.01, 'the sung syllable is fully lit up to its glyph edge (' + solidEnd + ' vs ' + glyphEnd + ')');
   root.unmount();
   return 'lyrics-dom-ok';
 };`,

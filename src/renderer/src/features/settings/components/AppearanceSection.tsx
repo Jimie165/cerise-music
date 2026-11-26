@@ -31,6 +31,9 @@ export default function AppearanceSection() {
   const lyricsScrollbarEnabled = useThemeStore((state) => state.lyricsScrollbarEnabled);
   const setLyricsScrollbarEnabled = useThemeStore((state) => state.setLyricsScrollbarEnabled);
 
+  const lyricKerningEnabled = useThemeStore((state) => state.lyricKerningEnabled);
+  const setLyricKerningEnabled = useThemeStore((state) => state.setLyricKerningEnabled);
+
   const gpuLyricsEnabled = useThemeStore((state) => state.gpuLyricsEnabled);
   const setGpuLyricsEnabled = useThemeStore((state) => state.setGpuLyricsEnabled);
 
@@ -144,6 +147,16 @@ export default function AppearanceSection() {
               { value: 'word', label: '逐词组上浮' },
               { value: 'character', label: '逐字符上浮' },
             ]}
+          />
+        </SettingsRow>
+        <SettingsRow
+          label="歌词字距优化"
+          description="优化逐字歌词中的字母间距，使文字排列更加自然"
+        >
+          <SettingsSwitch
+            label="歌词字距优化"
+            checked={lyricKerningEnabled}
+            onChange={setLyricKerningEnabled}
           />
         </SettingsRow>
         <SettingsRow label="显示歌词滚动条">

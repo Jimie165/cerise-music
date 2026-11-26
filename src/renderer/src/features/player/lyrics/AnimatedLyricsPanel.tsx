@@ -81,6 +81,7 @@ function AnimatedLyricsPanel({
   const isPlaying = usePlayerStore(selectPlaybackAdvancing);
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
   const lyricFloatMode = useThemeStore((state) => state.lyricFloatMode);
+  const lyricKerningEnabled = useThemeStore((state) => state.lyricKerningEnabled);
   const gpuLyricsEnabled = useThemeStore((state) => state.gpuLyricsEnabled);
   const translationLanguage = useThemeStore((state) => state.lyricsTranslationLanguage);
   const translationVisible = useThemeStore((state) => state.lyricsTranslationVisible);
@@ -507,6 +508,7 @@ function AnimatedLyricsPanel({
     appearanceKey: [
       lyricLineBlendEnabled,
       lyricFloatMode,
+      lyricKerningEnabled,
       translationLanguage,
       translationVisible,
       romanizationVisible,

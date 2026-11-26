@@ -73,12 +73,12 @@
 
 @theme {
   --font-sans:
-    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Segoe UI', 'Noto Sans SC',
+    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', 'Noto Sans SC',
     'Microsoft YaHei', system-ui, sans-serif;
   /* Large lyric text: Windows 11's Display cut is tighter at large sizes than plain Segoe UI. */
   --font-display:
-    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Segoe UI Variable Display',
-    'Segoe UI', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI',
+    'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
 
   --color-primary: var(--md-sys-color-primary);
   --color-on-primary: var(--md-sys-color-on-primary);
@@ -907,6 +907,8 @@ body {
   text-shadow: 0 0 var(--kgb, 5px) rgba(255, 255, 255, var(--kg, 0));
   padding: 0.1em;
   margin: -0.1em;
+  /* --kk: pair kerning lost to the per-character split, see lyricKerning.ts. */
+  margin-inline-end: calc(var(--kk, 0em) - 0.1em);
 }
 
 .karaoke-char-long-tone,

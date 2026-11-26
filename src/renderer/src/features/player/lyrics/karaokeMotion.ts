@@ -15,6 +15,7 @@ export type KaraokeCharRuntime = {
   fillEdgeWidth: number;
   fillLeftPx: number;
   fillWidthPx: number;
+  fillGlyphWidthPx: number;
   fillMaskWidthPx: number;
   fillPaddingPx: number;
   fillFeatherPx: number;
@@ -148,6 +149,7 @@ export function prepareKaraokeCharRuntime(
     fillEdgeWidth: 26 + longToneAmount * 18,
     fillLeftPx: 0,
     fillWidthPx: 0,
+    fillGlyphWidthPx: 0,
     fillMaskWidthPx: 0,
     fillPaddingPx: 0,
     fillFeatherPx: 0,

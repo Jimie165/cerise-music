@@ -45,6 +45,7 @@ function KaraokeTextBase({
   const lyricFloatMode = useThemeStore((state) => state.lyricFloatMode);
   const wordFloat = lyricFloatMode === 'word';
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
+  const kerningEnabled = useThemeStore((state) => state.lyricKerningEnabled);
   const visualFocused = isFocused && !isSeekExiting;
   // The active bright mask supplies its own dim tail; the resting copy fades out.
   const restingAlpha = lyricLineBlendEnabled ? (glowDisabled ? 0.08 : 0.2) : 0.3;
@@ -75,6 +76,7 @@ function KaraokeTextBase({
     playbackSyncKey,
     glowDisabled,
     wordFloat,
+    kerningEnabled,
     hasWordRomanization,
     showWordRomanization,
   });

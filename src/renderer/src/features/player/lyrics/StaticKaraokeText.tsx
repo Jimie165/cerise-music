@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import type { LyricsWord } from '@/types';
 import { useThemeStore } from '@/store/useThemeStore';
 import { parseLyricsWordsToChars } from '@/features/player/lyrics/lyricCharSplitting';
@@ -10,6 +10,7 @@ import {
   groupKaraokeWordLayout,
   type IndexedCharItem,
 } from '@/features/player/lyrics/karaokeLayout';
+import { queueLyricKerning } from '@/features/player/lyrics/lyricKerning';
 
 /** 与逐字层保持相同断行和字形盒，不创建遮罩、动画或逐帧订阅。 */
 function StaticKaraokeText({
@@ -22,6 +23,7 @@ function StaticKaraokeText({
   showWordRomanization: boolean;
 }) {
   const wordFloat = useThemeStore((state) => state.lyricFloatMode === 'word');
+  const kerningEnabled = useThemeStore((state) => state.lyricKerningEnabled);
   const groupByWord = wordFloat || hasWordRomanization;
   const groups = useMemo(() => {
     const chars = parseLyricsWordsToChars(words, null, { enabled: false });
@@ -30,6 +32,11 @@ function StaticKaraokeText({
       ? groupKaraokeWordLayout(groupKaraokeWords(chars), layout)
       : layout.map((group) => [group]);
   }, [words, groupByWord]);
+  const rootRef = useRef<HTMLSpanElement>(null);
+
+  useLayoutEffect(() => {
+    if (rootRef.current) queueLyricKerning([rootRef.current], kerningEnabled);
+  }, [groups, kerningEnabled]);
 
   const renderGroup = (group: IndexedCharItem[]) => (
     <span
@@ -47,11 +54,14 @@ function StaticKaraokeText({
       {group.map(({ item, flatIndex }) => (
         <span
           key={flatIndex}
+          data-c={item.char}
           style={{
             display: 'inline-block',
             whiteSpace: 'pre-wrap',
             padding: '0.1em',
-            margin: '-0.1em',
+            marginBlock: '-0.1em',
+            marginInlineStart: '-0.1em',
+            marginInlineEnd: 'calc(var(--kk, 0em) - 0.1em)',
           }}
         >
           {item.char}
@@ -67,7 +77,10 @@ function StaticKaraokeText({
   );
 
   return (
-    <span style={{ display: 'block', fontKerning: 'none', fontVariantLigatures: 'none' }}>
+    <span
+      ref={rootRef}
+      style={{ display: 'block', fontKerning: 'none', fontVariantLigatures: 'none' }}
+    >
       {groups.map((group) =>
         groupByWord ? (
           <span

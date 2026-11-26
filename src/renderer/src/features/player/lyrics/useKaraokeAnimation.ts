@@ -6,6 +6,7 @@ import type { FlatCharItem } from '@/features/player/lyrics/lyricCharSplitting';
 import { useLyricsFrameTaskRegistry } from '@/features/player/lyrics/lyricsFrameScheduler';
 import { getLyricsDebugSink } from '@/features/player/lyrics/lyricsDebug';
 import { createLineFill } from '@/features/player/lyrics/karaokeLineFill';
+import { queueLyricKerning } from '@/features/player/lyrics/lyricKerning';
 import {
   groupKaraokeWords,
   groupKaraokeLayout,
@@ -44,6 +45,7 @@ interface KaraokeAnimationOptions {
   playbackSyncKey?: number;
   glowDisabled: boolean;
   wordFloat: boolean;
+  kerningEnabled: boolean;
   hasWordRomanization: boolean;
   showWordRomanization: boolean;
 }
@@ -103,6 +105,7 @@ export function useKaraokeAnimation({
   playbackSyncKey,
   glowDisabled,
   wordFloat,
+  kerningEnabled,
   hasWordRomanization,
   showWordRomanization,
 }: KaraokeAnimationOptions) {
@@ -317,6 +320,13 @@ export function useKaraokeAnimation({
     // line change), they would force a synchronous style recalc of everything the commit touched;
     // a ResizeObserver's first notification arrives after the frame's own layout, where they are
     // free. Until then the line stays unfilled, and the notification precedes the frame's paint.
+    // Kerning lands before this frame's layout, so the fill plan below reads kerned advances.
+    if (contentRef.current) {
+      queueLyricKerning(
+        contentRef.current.children as HTMLCollectionOf<HTMLElement>,
+        kerningEnabled,
+      );
+    }
     let lineFill: ReturnType<typeof createLineFill> | null = null;
     const fillObserver = new ResizeObserver(() => {
       fillObserver.disconnect();
@@ -585,6 +595,7 @@ export function useKaraokeAnimation({
     wordRuntimes,
     wordCharacterLift,
     showWordRomanization,
+    kerningEnabled,
   ]);
 
   // Focus and play/pause changes should only change ownership of the stable

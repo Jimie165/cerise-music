@@ -6,7 +6,10 @@ type IndexedCharItem = { item: FlatCharItem; flatIndex: number };
 export type LineFillCharRuntime = {
   longToneAmount: number;
   fillLeftPx: number;
+  /** Advance to the next character, kerning included. */
   fillWidthPx: number;
+  /** The glyph box without kerning, which can extend past the advance. */
+  fillGlyphWidthPx: number;
   fillMaskWidthPx: number;
   fillPaddingPx: number;
   fillFeatherPx: number;
@@ -17,6 +20,7 @@ type WordFillPlan = {
   durationMs: number;
   startPx: number;
   endPx: number;
+  glyphEndPx: number;
   featherPx: number;
   bridgeFromPrevious: boolean;
   bridgeToNext: boolean;
@@ -66,9 +70,12 @@ export function createLineFill(
       const maskWidth = element.offsetWidth;
       if (maskWidth <= 0) return;
       const padding = fontSize * 0.1;
-      const advance = Math.max(1, maskWidth - padding * 2);
+      const glyphWidth = Math.max(1, maskWidth - padding * 2);
+      const kerning = (parseFloat(element.style.getPropertyValue('--kk')) || 0) * fontSize;
+      const advance = Math.max(1, glyphWidth + kerning);
       runtime.fillLeftPx = lineWidth + width;
       runtime.fillWidthPx = advance;
+      runtime.fillGlyphWidthPx = glyphWidth;
       runtime.fillMaskWidthPx = maskWidth;
       runtime.fillPaddingPx = padding;
       const featherPx = fontSize * (0.16 + runtime.longToneAmount * 0.1);
@@ -110,6 +117,7 @@ export function createLineFill(
       ),
       startPx: firstRuntime.fillLeftPx,
       endPx: lastRuntime.fillLeftPx + lastRuntime.fillWidthPx,
+      glyphEndPx: lastRuntime.fillLeftPx + lastRuntime.fillGlyphWidthPx,
       featherPx: firstRuntime.fillFeatherPx,
       bridgeFromPrevious: false,
       bridgeToNext: false,
@@ -184,14 +192,16 @@ export function createLineFill(
       plan.voiced.forEach(({ flatIndex }, index) => {
         const runtime = charRuntimes[flatIndex];
         if (!runtime) return;
+        // Within a run the head moves on to the next character's position; where the fill pauses it
+        // ends past the last glyph, which negative kerning can leave beyond its advance.
+        const pausesAfter = index === plan.voiced.length - 1 && !plan.bridgeToNext;
         timeline.push({
           startMs: plan.startMs + index * segmentDurationMs,
           endMs: plan.startMs + (index + 1) * segmentDurationMs,
           startPx: runtime.fillLeftPx,
-          endPx:
-            runtime.fillLeftPx +
-            runtime.fillWidthPx +
-            (index === plan.voiced.length - 1 && !plan.bridgeToNext ? plan.featherPx : 0),
+          endPx: pausesAfter
+            ? runtime.fillLeftPx + runtime.fillGlyphWidthPx + plan.featherPx
+            : runtime.fillLeftPx + runtime.fillWidthPx,
         });
       });
     });
@@ -260,7 +270,7 @@ export function createLineFill(
         currentPlan && plan.chainIndex === currentPlan.chainIndex
           ? currentHeadPx
           : wordIndex < currentWordIndex
-            ? plan.endPx + plan.featherPx
+            ? plan.glyphEndPx + plan.featherPx
             : plan.startPx - plan.featherPx - 1;
       return (
         ((headPx - runtime.fillLeftPx + runtime.fillPaddingPx) / runtime.fillMaskWidthPx) * 100
