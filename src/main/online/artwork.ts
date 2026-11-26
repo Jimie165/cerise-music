@@ -21,7 +21,7 @@ export function coverSource(value: string): { url: URL; referer: string } {
 }
 
 const coverCacheBase = (url: string) =>
-  `cache/online-covers/${createHash('sha256').update(url).digest('hex')}`;
+  `cache/online-covers/${createHash('sha256').update(`v2:${url}`).digest('hex')}`;
 
 async function findCachedCover(data: string, base: string): Promise<string | undefined> {
   for (const extension of EXTENSIONS) {

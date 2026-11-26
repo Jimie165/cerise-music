@@ -62,9 +62,11 @@ function sizedPhoto(url: URL) {
       original: `${qq[1]}1500x1500${qq[3]}`,
     };
   const kugou =
-    url.hostname.endsWith('.kugou.com') &&
+    (url.hostname.endsWith('.kugou.com') ||
+      url.hostname.endsWith('.kgimg.com') ||
+      url.hostname.endsWith('.kugou.cn')) &&
     url.pathname.match(
-      /^(\/(stdmusic|uploadpic\/softhead|soft\/collection)\/)(?:(\d{1,4})\/)?(\d{8}\/[\w-]+\.\w+)$/,
+      /^(\/(stdmusic|uploadpic\/softhead|soft\/collection)\/)(?:(\d{1,4})\/)?(\d{8}\/[\w/-]+\.\w+)$/,
     );
   if (kugou)
     return {

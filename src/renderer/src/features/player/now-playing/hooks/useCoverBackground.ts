@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { onlineArtworkUrl } from '@shared/online-artwork';
 import { resolveMediaPath } from '@/utils/mediaPath';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import type { SongMetadata } from '@/types';
@@ -12,7 +13,19 @@ const emptyArtwork: CoverArtwork = { src: null, crossfade: false };
 
 export function useCoverBackground(metadata: SongMetadata | null, isOpen: boolean) {
   const [artwork, setArtwork] = useState<CoverArtwork>(emptyArtwork);
+  const [retryRevision, setRetryRevision] = useState(0);
   const coverPath = metadata?.cover_path ?? null;
+
+  useEffect(() => {
+    if (!isOpen || !onlineArtworkUrl(coverPath)) return;
+    const retry = () => setRetryRevision((value) => value + 1);
+    window.addEventListener('online', retry);
+    window.addEventListener('app:retry-online-covers', retry);
+    return () => {
+      window.removeEventListener('online', retry);
+      window.removeEventListener('app:retry-online-covers', retry);
+    };
+  }, [coverPath, isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -37,7 +50,10 @@ export function useCoverBackground(metadata: SongMetadata | null, isOpen: boolea
       const image = new Image();
       image.src = resolved;
       await image.decode();
-      if (!cancelled) setArtwork({ src: resolved, crossfade });
+      if (!cancelled)
+        setArtwork((current) =>
+          current.src === resolved ? current : { src: resolved, crossfade },
+        );
     };
 
     void loadBg().catch((error: unknown) => {
@@ -48,7 +64,7 @@ export function useCoverBackground(metadata: SongMetadata | null, isOpen: boolea
     return () => {
       cancelled = true;
     };
-  }, [coverPath, isOpen]);
+  }, [coverPath, isOpen, retryRevision]);
 
   return artwork;
 }

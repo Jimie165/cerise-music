@@ -3375,6 +3375,9 @@ await test('online cover sizes preserve smaller sources and share the original f
     kugou.replace('/600/', '/150/'),
     kugouOriginal,
   ]);
+  const kgimg = 'https://imgessl.kgimg.com/stdmusic/400/20201102/20201102174355901229.jpg';
+  assert.deepEqual(onlineArtworkCandidates(kgimg), [kgimg.replace('/400/', '/'), kgimg]);
+  assert.deepEqual(onlineArtworkCandidates(kgimg, 128), [kgimg.replace('/400/', '/150/'), kgimg]);
   const avatar = 'http://singerimg.kugou.com/uploadpic/softhead/800/20260324/1.jpg';
   assert.deepEqual(onlineArtworkCandidates(avatar, 128), [
     avatar.replace('/800/', '/150/'),
@@ -3701,9 +3704,20 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   let rejectDolby = true;
   let playbackStatus = 'playing';
   let probes = 0;
+  const forwarded: Array<{ name: string; payload: unknown }> = [];
   const bindings = {
     app: { isPackaged: true, getPath: () => directory },
-    BrowserWindow: { getAllWindows: () => [], fromWebContents: () => ({}) },
+    BrowserWindow: {
+      getAllWindows: () => [
+        {
+          webContents: {
+            send: (_channel: string, message: { name: string; payload: unknown }) =>
+              forwarded.push(message),
+          },
+        },
+      ],
+      fromWebContents: () => ({}),
+    },
     dialog: {},
     net: {},
     safeStorage: {},
@@ -3820,11 +3834,15 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   const event = { senderFrame: frame, sender: { mainFrame: frame } };
   const prefetch = handlers.get('online:prefetch')!;
   const invoke = handlers.get('local:invoke')!;
-  const a = { ...fallbackTrack, id: 'gapless-a', cover: '' };
+  const a = { ...fallbackTrack, id: 'gapless-a', cover: 'https://p1.music.126.net/gapless-a.jpg' };
   const b = { ...fallbackTrack, id: 'gapless-b', cover: '' };
   await prefetch(event, a, 'high', false);
   const args = (track: OnlineTrack, token: string) => ({
-    song: { path: `online://${track.provider}/${track.id}`, online: track },
+    song: {
+      path: `online://${track.provider}/${track.id}`,
+      cover_path: track.cover || null,
+      online: track,
+    },
     session: 1,
     token,
     quality: 'high',
@@ -3868,7 +3886,24 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   await prefetch(event, a, 'high', false);
   assert.equal(await invoke(event, 'audio.queueNext', args(a, 'tail-a')), true);
   const outgoing = queuedPath();
-  emitCore('audio:advanced', { token: 'tail-a', session_id: 2, previous_session: 1 });
+  const queuedMetadata = calls.findLast((call) => call.method === 'audio.queueNext')!.args[
+    'metadata'
+  ] as Record<string, unknown>;
+  assert.equal(queuedMetadata['cover_path'], null, 'native receives null when cover is not cached');
+  emitCore('audio:advanced', {
+    token: 'tail-a',
+    session_id: 2,
+    previous_session: 1,
+    metadata: queuedMetadata,
+  });
+  const advancedEvent = forwarded.findLast((item) => item.name === 'audio:advanced')?.payload as {
+    metadata?: { cover_path?: string | null };
+  };
+  assert.equal(
+    advancedEvent?.metadata?.cover_path,
+    a.cover,
+    'renderer receives the original online cover URL rather than native SMTC cover_path',
+  );
   await prefetch(event, b, 'high', false);
   assert.equal(await invoke(event, 'audio.queueNext', { ...args(b, 'tail-b'), session: 2 }), true);
   const incoming = queuedPath();

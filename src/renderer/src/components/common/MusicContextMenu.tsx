@@ -225,6 +225,7 @@ function MenuContent({
       {open && (
         <Portal>
           <div
+            data-tauri-drag-region="false"
             className="fixed inset-0 z-9998"
             style={{ touchAction: 'none' }}
             onPointerDown={(e) => {

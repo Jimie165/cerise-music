@@ -951,7 +951,9 @@ await test('online favorites and playlist membership survive scans and registrat
     cover_path: 'https://y.gtimg.cn/new.jpg',
     online: { ...online, title: 'Updated Song', cover: 'https://y.gtimg.cn/new.jpg' },
   };
-  assert.equal((await invoke<Song>('library.registerOnline', { song: fresh })).title, song.title);
+  const registered = await invoke<Song>('library.registerOnline', { song: fresh });
+  assert.equal(registered.title, song.title);
+  assert.equal(registered.cover_path, fresh.cover_path);
   const updated = await invoke<Record<string, unknown>>('library.registerOnline', {
     song: fresh,
     refresh: true,

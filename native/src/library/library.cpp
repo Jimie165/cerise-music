@@ -1020,6 +1020,18 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
                     save(updated);
                     return updated;
                 }
+                if (old[0].value("artwork_path", Json{}).is_null()) {
+                    const auto incomingCover = item.value("cover_path", Json{});
+                    if (incomingCover.is_string() && !incomingCover.get<std::string>().empty() &&
+                        old[0].value("cover_path", Json{}) != incomingCover) {
+                        auto updated = old[0];
+                        updated["cover_path"] = incomingCover;
+                        if (updated.contains("online") && updated["online"].is_object())
+                            updated["online"]["cover"] = incomingCover;
+                        save(updated);
+                        return updated;
+                    }
+                }
                 return old[0];
             }
             item.erase("id");

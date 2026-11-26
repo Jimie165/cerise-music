@@ -43,8 +43,16 @@
   app-region: no-drag;
 }
 
-/* Headless UI makes the app root inert while a modal owns the window. */
-#root[inert] [data-tauri-drag-region] {
+/* Headless UI makes the app root inert while a modal owns the window, except when a
+   <Dialog> mounts fresh (e.g. inside <Transition>) and useInertOthers misses #root.
+   Explicitly opt modal dialogs, menus, and popovers out of dragging so native drag
+   hit-testing cannot intercept clicks through default app-region: none overlays. */
+#root[inert] [data-tauri-drag-region],
+[role='dialog'][aria-modal='true'],
+[role='dialog'][aria-modal='true'] *,
+.glass-panel,
+[role='menu'],
+[role='listbox'] {
   app-region: no-drag;
 }
 

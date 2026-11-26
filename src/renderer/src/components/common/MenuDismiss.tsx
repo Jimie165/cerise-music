@@ -18,6 +18,7 @@ export default function MenuDismiss({
   return open ? (
     <Portal>
       <div
+        data-tauri-drag-region="false"
         className="fixed inset-0 z-9998 touch-none"
         onPointerDown={(event) => {
           event.preventDefault();

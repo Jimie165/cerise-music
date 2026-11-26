@@ -71,8 +71,14 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       }
       // A crossfading track keeps reading its source until native retires its deck.
       if (name === 'audio:retired' || name === 'local:unavailable') releaseRetiring();
+      let forwarded = payload;
       if (name === 'audio:advanced') {
-        const event = payload as { token: string; session_id: number; previous_session: number };
+        const event = payload as {
+          token: string;
+          session_id: number;
+          previous_session: number;
+          metadata?: Record<string, unknown> | null;
+        };
         mixer.advance(event.session_id, event.token);
         releaseRetiring();
         retiringStream = currentStream;
@@ -83,6 +89,13 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
           loadingSession = event.session_id;
           seeks.setSession(event.session_id);
         }
+        // Native holds a local cache file path (or null) for SMTC; restore the renderer's cover URL.
+        if (advanced && event.metadata && 'online' in event.metadata) {
+          forwarded = {
+            ...event,
+            metadata: { ...event.metadata, cover_path: advanced.coverPath ?? null },
+          };
+        }
         void advanced?.artwork
           ?.then(async (metadata) => {
             if (!metadata || currentStream !== advanced) return;
@@ -91,7 +104,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
           .catch(console.error);
       }
       for (const window of BrowserWindow.getAllWindows())
-        window.webContents.send('local:event', { name, payload });
+        window.webContents.send('local:event', { name, payload: forwarded });
     });
   if (!app.isPackaged) await copyFile(built, executable);
   let core = createCore();
@@ -155,6 +168,8 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     url: string;
     source: OnlineTrack;
     token: string;
+    /** Original cover path from the renderer (native receives a local file path for SMTC). */
+    coverPath?: string | null;
     /** Metadata with a cover downloaded after queueing, applied once the track becomes current. */
     artwork?: Promise<GaplessSong | null>;
   } | null = null;
@@ -292,9 +307,13 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       throw error;
     }
   };
-  const coverFile = async (url: string, cacheOnly = false): Promise<string | null> => {
+  const coverFile = async (
+    url: string,
+    cacheOnly = false,
+    allowFallback = cacheOnly,
+  ): Promise<string | null> => {
     // The same original as the now-playing cover, so both share one cached file.
-    for (const candidate of onlineArtworkCandidates(url, undefined, cacheOnly)) {
+    for (const candidate of onlineArtworkCandidates(url, undefined, allowFallback)) {
       // Keep the supplied spelling for older disk entries keyed by a protocol-relative URL.
       const value = url.startsWith('//') && candidate === `https:${url}` ? url : candidate;
       const result = await cacheCover(data, value, cacheOnly).catch(() => null);
@@ -476,14 +495,19 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
                 source: streamSources.get(stream) ?? track,
               };
             }
+            queuedStream.coverPath = song.cover_path ?? (song.online.cover || null);
           }
           if (song?.online) await core.invoke('library.registerOnline', { song });
           const path = song?.online ? queuedStream!.url : (song?.path ?? '');
           if (!song?.online && path.includes('://')) throw new Error('Invalid local audio path');
-          const cover = song?.online ? await coverFile(song.online.cover, true) : null;
-          if (song?.online?.cover && !cover && queuedStream) {
+          const originalCover = song?.online
+            ? await coverFile(song.online.cover, true, false)
+            : null;
+          const cover =
+            originalCover ?? (song?.online ? await coverFile(song.online.cover, true, true) : null);
+          if (song?.online?.cover && !originalCover && queuedStream) {
             queuedStream.artwork ??= coverFile(song.online.cover).then((path) =>
-              path ? { ...song, cover_path: path } : null,
+              path && path !== cover ? { ...song, cover_path: path } : null,
             );
           }
           const result = await core.invoke('audio.queueNext', {
@@ -644,8 +668,13 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     if (session !== loadingSession || !session || signal?.aborted) throw new Error(superseded);
     const artwork = { path: null as string | null };
     const cover = track.cover
-      ? coverFile(track.cover, true)
-          .then((cached) => cached ?? coverFile(track.cover))
+      ? coverFile(track.cover, true, false)
+          .then(async (original) => {
+            if (original) return original;
+            // Publish any cached thumbnail immediately for SMTC while fetching the original.
+            artwork.path = await coverFile(track.cover, true, true);
+            return (await coverFile(track.cover)) ?? artwork.path;
+          })
           .then((path) => {
             artwork.path = path;
             return path;

@@ -135,5 +135,6 @@ export interface LocalEvent {
 export interface GaplessSong {
   path: string;
   duration?: number;
+  cover_path?: string | null;
   online?: OnlineTrack;
 }
