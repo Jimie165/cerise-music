@@ -61,12 +61,6 @@
   --np-progress-grow: calc(var(--np-control-base) * 0.025);
   /* 按住时进度条下半部分增厚量，时间行等元素随之下移。 */
   --np-progress-drop: calc((var(--np-progress-active-height) - var(--np-progress-height)) / 2);
-  /* 轨道固定为按住时的高度，常态用 clip-path 只露出中间部分，过渡平滑且不触发布局。 */
-  --np-progress-clip-rest: inset(
-    calc((var(--np-progress-active-height) - var(--np-progress-height)) / 2) 0 round
-      calc(var(--np-progress-height) / 2)
-  );
-  --np-progress-clip-active: inset(0 round calc(var(--np-progress-active-height) / 2));
   --np-metadata-action-size: max(1.125rem, calc(var(--np-control-base) * 0.07));
   --np-lyric-font-size: max(1.75rem, 4.8vh);
   --np-background-lyric-font-size: max(calc(var(--np-lyric-font-size) * 0.7), 10px);
@@ -93,12 +87,20 @@
   height: var(--np-progress-active-height);
 }
 
+/* 悬停或按住后命中区域上下外扩：常态命中区域比可见的细进度条高出一截，指针停在进度条上方贴着
+   边界轻微移动时会反复进出悬停态，进度条突然加粗又恢复。外扩后离开的边界比进入的边界更远，
+   贴边抖动不再切换。只扩纵向，横向扩展会改变原生 range 的取值映射。 */
+.np-progress .playback-progress-interactive:is(:hover, :active) input[type='range'] {
+  inset-block: -0.5rem;
+  height: auto;
+}
+
 /* 缩放放在轨道上而非带 plus-lighter 的滑块根节点，根节点保持直接与背景混合。
    常驻合成层：缩放动画起止时不再在合成与非合成绘制间切换，避免小数宽度下两端跳动一像素。 */
 .now-playing-standard-layout .np-progress .music-slider-track {
   will-change: scale;
   transition:
-    clip-path 450ms var(--np-progress-spring),
+    --np-progress-inset 450ms var(--np-progress-spring),
     scale 450ms var(--np-progress-spring),
     height 200ms ease-out;
 }
@@ -108,10 +110,28 @@
   .playback-progress-interactive:is(:hover, :active)
   .music-slider-track {
   scale: 1.05 1;
+  --np-progress-inset: 0px;
   transition:
-    clip-path 200ms ease-out,
+    --np-progress-inset 200ms ease-out,
     scale 200ms ease-out,
     height 200ms ease-out;
+}
+
+/* 轨道固定为按住时的高度，常态用 clip-path 只露出中间部分，过渡平滑且不触发布局。
+   过渡的是注册属性而非 clip-path 本身：clip-path 动画由合成器绘制，结束交还主线程时
+   偶尔晚一帧，加粗完成的瞬间会闪回常态粗细一帧。 */
+@property --np-progress-inset {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+.np-progress-track-clip {
+  --np-progress-inset: var(--np-progress-drop);
+  clip-path: inset(
+    var(--np-progress-inset) 0 round
+      calc(var(--np-progress-active-height) / 2 - var(--np-progress-inset))
+  );
 }
 
 /* 时间：plus-lighter 底字保持常态透明度（叠加量低，不会溢出截断抗锯齿），
