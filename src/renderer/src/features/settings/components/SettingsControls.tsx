@@ -551,7 +551,7 @@ export function SettingsPopup<T extends string>({
         anchor="bottom end"
         transition
         className={clsx(
-          'glass-panel isolate min-w-(--button-width) origin-top-right rounded-xl p-1 [--anchor-gap:6px] focus:outline-none',
+          'glass-panel select-panel isolate min-w-(--button-width) rounded-xl p-1 [--anchor-gap:6px] focus:outline-none data-closed:-translate-y-1',
           menuClassName,
         )}
       >

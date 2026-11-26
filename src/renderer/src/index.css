@@ -1261,6 +1261,17 @@ body {
     scale 160ms cubic-bezier(0.4, 0, 1, 1);
 }
 
+/* Select dropdowns keep a plain fade and slide instead of growing out of their button. */
+.glass-panel.select-panel {
+  transition:
+    --glass-fade 150ms ease-out,
+    translate 150ms ease-out;
+}
+
+.glass-panel.select-panel[data-closed] {
+  scale: none;
+}
+
 .glass-panel > :not(.liquid-glass-surface) {
   filter: opacity(var(--glass-fade));
 }
@@ -1584,7 +1595,8 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .glass-panel,
-  .glass-panel[data-leave] {
+  .glass-panel[data-leave],
+  .glass-panel.select-panel {
     transition: none;
   }
   /* Still ends, so menus that unmount after their closing animation do close. */
