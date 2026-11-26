@@ -3332,6 +3332,28 @@ await test('online cover sizes preserve smaller sources and share the original f
   assert.deepEqual(onlineArtworkCandidates('//y.gtimg.cn/cover.jpg', 128), [
     'https://y.gtimg.cn/cover.jpg',
   ]);
+  const album =
+    'https://y.gtimg.cn/music/photo_new/T002R800x800M000003CGKJi1WSNDC_1.jpg?token=test';
+  const smallAlbum = album.replace('800x800', '150x150');
+  const cardAlbum = album.replace('800x800', '500x500');
+  assert.deepEqual(onlineArtworkCandidates(album, 128), [smallAlbum, album]);
+  assert.deepEqual(onlineArtworkCandidates(album, 512), [cardAlbum, album]);
+  assert.deepEqual(onlineArtworkCandidates(album, undefined, true), [album, cardAlbum, smallAlbum]);
+  assert.deepEqual(onlineArtworkCandidates(smallAlbum, 512), [smallAlbum]);
+  const singer = 'https://y.gtimg.cn/music/photo_new/T001R800x800M0000025NhlN2yWrP4.jpg';
+  assert.deepEqual(onlineArtworkCandidates(singer, 128), [
+    singer.replace('800x800', '150x150'),
+    singer,
+  ]);
+  const kugou = 'http://imge.kugou.com/stdmusic/600/20201102/20201102174355901229.jpg';
+  assert.deepEqual(onlineArtworkCandidates(kugou, 128), [kugou.replace('/600/', '/150/'), kugou]);
+  assert.deepEqual(onlineArtworkCandidates(kugou, 512), [kugou.replace('/600/', '/500/'), kugou]);
+  assert.deepEqual(onlineArtworkCandidates(kugou, 768), [kugou]);
+  const avatar = 'http://singerimg.kugou.com/uploadpic/softhead/800/20260324/1.jpg';
+  assert.deepEqual(onlineArtworkCandidates(avatar, 128), [
+    avatar.replace('/800/', '/150/'),
+    avatar,
+  ]);
   assert.deepEqual(onlineArtworkCandidates('https://music.126.net.example.com/x', 512), []);
 });
 await test('concurrent cover lookups share a download while offline lookups use only the disk cache', async (t) => {
@@ -3436,7 +3458,7 @@ await test('oversized Netease artwork shrinks to the byte limit and caches by or
     if (requests.length === 2) return Promise.resolve(new Response(Buffer.alloc(limit + 1)));
     return Promise.resolve(new Response(image));
   });
-  const url = 'https://p3.music.126.net/cover.jpg?token=preserved';
+  const url = 'https://p3.music.126.net/cover.jpg?token=preserved&param=1500y3000';
   const result = await artworkModule.cacheCover(directory, url, false);
   assert.ok('path' in result);
   assert.deepEqual(await readFile(join(directory, result.path)), image);
@@ -3444,6 +3466,7 @@ await test('oversized Netease artwork shrinks to the byte limit and caches by or
   const firstSize = Number(new URL(requests[1]!).searchParams.get('param')!.split('y')[0]);
   const secondSize = Number(new URL(requests[2]!).searchParams.get('param')!.split('y')[0]);
   assert.ok(secondSize < firstSize);
+  assert.equal(new URL(requests[1]!).searchParams.get('param'), '1024y2048');
   assert.equal(new URL(requests[2]!).searchParams.get('token'), 'preserved');
   assert.deepEqual(await artworkModule.cacheCover(directory, url, true), result);
   assert.equal(requests.length, 3);

@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef, useContext } from 'react';
+import { useState, useEffect, useContext } from 'react';
 import { IoMusicalNote, IoPerson, IoVideocamOutline } from 'react-icons/io5';
 import clsx from 'clsx';
-import { getCoverThumbnailPath, resolveCover, resolveMediaPath } from '@/utils/mediaPath';
+import { resolveMediaPath } from '@/utils/mediaPath';
 import type { CoverThumbnailSize } from '@shared/online-artwork';
 import type { SongMetadata } from '@/types';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -54,7 +54,6 @@ export default function CoverImage({
   onImageLoad,
 }: CoverImageProps) {
   const [imageSrc, setImageSrc] = useState<string | null>(null);
-  const [fallbackSrc, setFallbackSrc] = useState<string | null>(null);
   const [imageIdentity, setImageIdentity] = useState<{ path: string; version: number } | null>(
     null,
   );
@@ -63,13 +62,12 @@ export default function CoverImage({
   /** The image source that finished decoding; until then the card underneath shows through. */
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const libraryVersion = useLibraryStore((s) => s.libraryVersion);
-  const blobUrlRef = useRef<string | null>(null);
   const artworkCache = useContext(ArtworkColorCacheContext);
   const artworkBackgroundEnabled = useThemeStore((state) => state.artworkBackgroundEnabled);
   const originalPath = src || (fallbackToSongCover ? song?.cover_path : null);
   const { ref: coverRef, revision: retryRevision } = useOnlineCoverRetry(
     originalPath,
-    imageSrc !== null,
+    imageSrc !== null && resolvedPath === originalPath,
     thumbnail || undefined,
   );
 
@@ -77,61 +75,29 @@ export default function CoverImage({
     let isMounted = true;
 
     const loadCover = async () => {
-      // Clean up previous blob
-      if (blobUrlRef.current) {
-        URL.revokeObjectURL(blobUrlRef.current);
-        blobUrlRef.current = null;
-      }
-
-      if (originalPath) {
-        const thumbnailPath = thumbnail ? getCoverThumbnailPath(originalPath, thumbnail) : null;
-        const [url, originalUrl] = await Promise.all([
-          resolveMediaPath(thumbnailPath ?? originalPath, thumbnail || undefined),
-          thumbnailPath ? resolveMediaPath(originalPath) : Promise.resolve(null),
-        ]);
-        if (isMounted) {
-          if (url && url.startsWith('blob:')) blobUrlRef.current = url;
-          setImageIdentity({ path: originalPath, version: libraryVersion });
-          setFallbackSrc(originalUrl);
-          setImageSrc(url);
-          setResolvedPath(originalPath);
-        }
-        return;
-      }
-
-      // 2. Try song metadata
-      if (!song) {
-        if (isMounted) {
-          setImageIdentity(null);
-          setImageSrc(null);
-        }
-        return;
-      }
-
-      const url = await resolveCover(song, thumbnail || undefined);
+      const url = await resolveMediaPath(originalPath, thumbnail || undefined);
       if (isMounted) {
-        if (url && url.startsWith('blob:')) blobUrlRef.current = url;
-        setImageIdentity(null);
+        setImageIdentity(originalPath ? { path: originalPath, version: libraryVersion } : null);
         setImageSrc(url);
+        setResolvedPath(originalPath ?? null);
       }
     };
 
     void loadCover().catch((error: unknown) => {
       console.error(error);
       // A failed lookup falls back to the placeholder icon instead of staying blank.
-      if (isMounted && originalPath) setResolvedPath(originalPath);
+      if (isMounted) {
+        setImageSrc(null);
+        setResolvedPath(originalPath ?? null);
+      }
     });
 
     return () => {
       isMounted = false;
-      if (blobUrlRef.current) {
-        URL.revokeObjectURL(blobUrlRef.current);
-        blobUrlRef.current = null;
-      }
     };
-  }, [song, originalPath, libraryVersion, thumbnail, retryRevision]);
+  }, [originalPath, libraryVersion, thumbnail, retryRevision]);
 
-  if (imageSrc) {
+  if (imageSrc && resolvedPath === originalPath) {
     return (
       <img
         ref={coverRef}
@@ -154,10 +120,13 @@ export default function CoverImage({
           }
         }}
         onError={() => {
-          if (fallbackSrc && imageSrc !== fallbackSrc) {
-            setImageSrc(fallbackSrc);
-            setFallbackSrc(null);
-          }
+          if (thumbnail && originalPath)
+            void resolveMediaPath(originalPath)
+              .then((url) => {
+                if (url && url !== imageSrc)
+                  setImageSrc((current) => (current === imageSrc ? url : current));
+              })
+              .catch(console.error);
         }}
       />
     );

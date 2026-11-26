@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { access, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { OnlineCoverResult } from '@shared/online-api.js';
-import { isNeteaseArtwork, onlineArtworkUrl } from '@shared/online-artwork.js';
+import { isNeteaseArtwork, neteaseThumbnail, onlineArtworkUrl } from '@shared/online-artwork.js';
 
 const MAX_SIZE = 5 * 1024 * 1024;
 const EXTENSIONS = ['jpg', 'png', 'webp', 'gif'] as const;
@@ -130,14 +130,16 @@ async function downloadAndCacheCover(
   let result = await downloadCover(source);
   // Preserve originals within the byte limit; only oversized Netease images need CDN resizing.
   const netease = isNeteaseArtwork(source.url);
-  let size = Math.min(
-    2048,
-    Number(source.url.searchParams.get('param')?.match(/^(\d+)y\d+$/)?.[1]) || 2048,
-  );
+  const original = source.url;
+  const dimensions = original.searchParams.get('param')?.match(/^([1-9]\d*)y([1-9]\d*)$/);
+  let size = dimensions
+    ? Math.min(2048, Math.max(Number(dimensions[1]), Number(dimensions[2])))
+    : 2048;
   while (typeof result === 'number' && netease) {
-    source.url.searchParams.set('param', `${size}y${size}`);
-    result = await downloadCover(source);
-    if (size === 1) break;
+    const resized = neteaseThumbnail(original, size);
+    if (resized !== original.href)
+      result = await downloadCover({ ...source, url: new URL(resized) });
+    if (size <= 1) break;
     if (typeof result === 'number')
       size = Math.max(1, Math.floor(size * Math.min(0.9, Math.sqrt(MAX_SIZE / result) * 0.95)));
   }

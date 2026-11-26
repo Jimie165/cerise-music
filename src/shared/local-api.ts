@@ -90,6 +90,7 @@ export const LOCAL_METHODS = [
 export type LocalMethod = (typeof LOCAL_METHODS)[number];
 /** Reachable only from the main process; the renderer cannot invoke these. */
 export type InternalLocalMethod =
+  | 'file.coverThumbnail'
   | 'stream.details'
   | 'history.recordPlaybackError'
   | 'audio.prepare'

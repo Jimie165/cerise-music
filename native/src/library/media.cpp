@@ -115,15 +115,28 @@ Probe probe(const std::string& input) {
         }
     return result;
 }
-std::string key(const fs::path& file) {
-    auto input = utf8(file) + std::to_string(fs::file_size(file)) +
-                 std::to_string(fs::last_write_time(file).time_since_epoch().count());
-    std::uint64_t hash = 14695981039346656037ULL;
-    for (const unsigned char c : input) {
-        hash ^= c;
-        hash *= 1099511628211ULL;
+std::string hash(const std::ranges::input_range auto& bytes) {
+    std::uint64_t value = 14695981039346656037ULL;
+    for (const unsigned char c : bytes) {
+        value ^= c;
+        value *= 1099511628211ULL;
     }
-    return std::format("{:016x}", hash);
+    return std::format("{:016x}", value);
+}
+std::string key(const fs::path& file) {
+    const auto input = utf8(file) + std::to_string(fs::file_size(file)) +
+                       std::to_string(fs::last_write_time(file).time_since_epoch().count());
+    return hash(input);
+}
+// Covers keep their original bytes, named by content so songs sharing a cover share one file.
+// Every smaller size is a thumbnail generated from this file on demand.
+fs::path storeArtwork(std::span<const std::uint8_t> image, const fs::path& directory) {
+    const auto base = directory / hash(image);
+    for (const auto* extension : {".jpg", ".png", ".gif", ".webp", ".bmp"})
+        if (auto file = fs::path(base).replace_extension(extension); fs::is_regular_file(file))
+            return file;
+    fs::create_directories(directory);
+    return writeArtwork(image, std::nullopt, fs::path(base).replace_extension(".jpg"));
 }
 } // namespace
 bool Media::audioFile(const fs::path& file) {
@@ -189,19 +202,12 @@ Json Media::metadata(const fs::path& file, bool cover) const {
             break;
         }
     if (cover && !media.picture.empty()) {
-        const auto target = data_ / "cache/covers" / (key(file) + ".jpg");
-        fs::create_directories(target.parent_path());
-        if (!fs::exists(target)) {
-            try {
-                writeArtwork(media.picture, 1024, target);
-            } catch (const std::exception& error) {
-                std::println(stderr, "Artwork extraction failed for {}: {}", utf8(file),
-                             error.what());
-            }
-        }
-        if (fs::exists(target) && fs::file_size(target) > 0) {
+        try {
+            const auto target = storeArtwork(media.picture, data_ / embeddedArtworkDirectory);
             result["cover_path"] = utf8(target);
             result["embedded_cover_path"] = utf8(target);
+        } catch (const std::exception& error) {
+            std::println(stderr, "Artwork extraction failed for {}: {}", utf8(file), error.what());
         }
     }
     return result;
@@ -253,10 +259,21 @@ fs::path Media::coverCopy(const fs::path& source) const {
     if (!input)
         throw Error("IO", "Cannot read artwork file");
     const std::vector<std::uint8_t> image((std::istreambuf_iterator<char>(input)), {});
-    const auto target = data_ / "artwork" / (key(source) + ".jpg");
+    return storeArtwork(image, data_ / "artwork");
+}
+fs::path Media::coverThumbnail(const fs::path& source, unsigned size) const {
+    if (size != 128 && size != 512 && size != 768)
+        throw Error("INVALID_INPUT", "Unknown cover thumbnail size");
+    const auto target =
+        data_ / "cache/cover-thumbnails" / std::format("{}.thumb-{}.jpg", key(source), size);
+    if (fs::is_regular_file(target))
+        return target;
+    std::ifstream input(source, std::ios::binary);
+    if (!input)
+        throw Error("IO", "Cannot read cached cover");
+    const std::vector<std::uint8_t> image((std::istreambuf_iterator<char>(input)), {});
     fs::create_directories(target.parent_path());
-    writeArtwork(image, 2048, target);
-    return target;
+    return writeArtwork(image, size, target);
 }
 std::string Media::text(const fs::path& file) {
     localFile(file);

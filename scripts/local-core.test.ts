@@ -121,7 +121,7 @@ await test('static, square video and portrait video artwork are stored separatel
   const tall = join(root, 'portrait-video-cover.mp4');
   const image = join(root, 'static-cover.png');
   ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=s=64x64:d=1', '-c:v', 'libx264', '-y', video]);
-  ffmpeg(['-f', 'lavfi', '-i', 'color=red:s=64x64', '-frames:v', '1', '-y', image]);
+  ffmpeg(['-f', 'lavfi', '-i', 'color=red:s=640x320', '-frames:v', '1', '-y', image]);
   ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=s=48x64:d=1', '-c:v', 'libx264', '-y', tall]);
   const backend = new LocalCore(executable, join(root, 'video-artwork-data'), () => {}, true);
   t.after(() => backend.close());
@@ -131,11 +131,25 @@ await test('static, square video and portrait video artwork are stored separatel
   const song = result.songs.find((item) => item.path.endsWith('封面.flac'))!;
   const request = { id: song.id, title: song.title, artist: song.artist, album: song.album };
   assert.ok(song.embedded_cover_path);
+  assert.equal(hash(song.embedded_cover_path), hash(join(root, 'cover.png')));
   const withImage = (await backend.invoke('library.updateSongDetails', {
     request: { ...request, artwork_source_path: image },
   })) as Song;
   assert.ok(withImage.artwork_path);
   assert.equal(withImage.cover_path, withImage.artwork_path);
+  assert.equal(hash(withImage.artwork_path), hash(image));
+  for (const size of [128, 512]) {
+    const thumbnail = (await backend.invoke('file.coverThumbnail', {
+      path: withImage.artwork_path,
+      size,
+    })) as string;
+    const dimensions = execFileSync(
+      join(tools, 'ffprobe.exe'),
+      ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', thumbnail],
+      { encoding: 'utf8', windowsHide: true },
+    );
+    assert.equal(dimensions.trim(), `${size},${size / 2}`);
+  }
   const withVideo = (await backend.invoke('library.updateSongDetails', {
     request: { ...request, video_artwork_source_path: video },
   })) as Song;

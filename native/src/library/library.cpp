@@ -828,6 +828,8 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
     const auto id = [&] { return a.at("id").get<std::int64_t>(); };
     if (method.starts_with("history."))
         return history(method, a);
+    if (method == "file.coverThumbnail")
+        return utf8(media_.coverThumbnail(path(a.at("path")), a.at("size").get<unsigned>()));
     if (method == "file.metadata" || method == "file.originalMetadata") {
         const auto file = fs::weakly_canonical(path(a.at("path")));
         if (method == "file.originalMetadata")

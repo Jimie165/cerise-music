@@ -19,7 +19,7 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron';
 import { watch } from 'node:fs';
 import type { FSWatcher } from 'node:fs';
 import { copyFile, mkdir, realpath } from 'node:fs/promises';
-import { basename, extname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { LOCAL_METHODS } from '@shared/local-api.js';
@@ -76,12 +76,19 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
         mixer.advance(event.session_id, event.token);
         releaseRetiring();
         retiringStream = currentStream;
-        currentStream = queuedStream;
+        const advanced = queuedStream;
+        currentStream = advanced;
         queuedStream = null;
         if (loadingSession === event.previous_session) {
           loadingSession = event.session_id;
           seeks.setSession(event.session_id);
         }
+        void advanced?.artwork
+          ?.then(async (metadata) => {
+            if (!metadata || currentStream !== advanced) return;
+            await core.invoke('audio.metadata', { session: event.session_id, metadata });
+          })
+          .catch(console.error);
       }
       for (const window of BrowserWindow.getAllWindows())
         window.webContents.send('local:event', { name, payload });
@@ -143,8 +150,14 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     `${identity(track)}:${String(args['quality'])}:${args['autoSwitchSource'] === true}:${args['preferDolbyAtmos'] === true}`;
   // The loopback address the native player currently reads; released once playback moves on.
   let currentStream: { identity: string; url: string; source: OnlineTrack } | null = null;
-  let queuedStream: { identity: string; url: string; source: OnlineTrack; token: string } | null =
-    null;
+  let queuedStream: {
+    identity: string;
+    url: string;
+    source: OnlineTrack;
+    token: string;
+    /** Metadata with a cover downloaded after queueing, applied once the track becomes current. */
+    artwork?: Promise<GaplessSong | null>;
+  } | null = null;
   // The previous track's address while its crossfade tail still decodes; native retires it.
   let retiringStream: { url: string } | null = null;
   let loadingSession = 0;
@@ -280,9 +293,10 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     }
   };
   const coverFile = async (url: string, cacheOnly = false): Promise<string | null> => {
-    const candidates = cacheOnly ? onlineArtworkCandidates(url, undefined, true).slice(1) : [];
-    for (const candidate of [url, ...candidates]) {
-      const result = await cacheCover(data, candidate, cacheOnly).catch(() => null);
+    for (const candidate of onlineArtworkCandidates(url, 128, cacheOnly)) {
+      // Keep the supplied spelling for older disk entries keyed by a protocol-relative URL.
+      const value = url.startsWith('//') && candidate === `https:${url}` ? url : candidate;
+      const result = await cacheCover(data, value, cacheOnly).catch(() => null);
       if (result && 'path' in result) return join(data, result.path);
     }
     return null;
@@ -465,14 +479,18 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
           if (song?.online) await core.invoke('library.registerOnline', { song });
           const path = song?.online ? queuedStream!.url : (song?.path ?? '');
           if (!song?.online && path.includes('://')) throw new Error('Invalid local audio path');
+          const cover = song?.online ? await coverFile(song.online.cover, true) : null;
+          if (song?.online?.cover && !cover && queuedStream) {
+            queuedStream.artwork ??= coverFile(song.online.cover).then((path) =>
+              path ? { ...song, cover_path: path } : null,
+            );
+          }
           const result = await core.invoke('audio.queueNext', {
             ...args,
             path,
             identity: song?.path,
             ...(song?.online && { loudness_key: loudnessKey(path) }),
-            metadata: song?.online
-              ? { ...song, cover_path: await coverFile(song.online.cover, true) }
-              : song,
+            metadata: song?.online ? { ...song, cover_path: cover } : song,
             duration: song?.duration ?? 0,
             quality: song?.online ? streams.stream(path)!.quality : '',
           });
@@ -623,14 +641,15 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     const session = args['session'];
     const key = identity(track);
     if (session !== loadingSession || !session || signal?.aborted) throw new Error(superseded);
-    const artwork = { path: track.cover ? await coverFile(track.cover, true) : null };
-    const cover =
-      artwork.path || !track.cover
-        ? Promise.resolve(artwork.path)
-        : coverFile(track.cover).then((path) => {
+    const artwork = { path: null as string | null };
+    const cover = track.cover
+      ? coverFile(track.cover, true)
+          .then((cached) => cached ?? coverFile(track.cover))
+          .then((path) => {
             artwork.path = path;
             return path;
-          });
+          })
+      : Promise.resolve(null);
     const cached =
       args['preserveState'] === true || source !== track
         ? null
@@ -764,7 +783,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     sender(event);
     return { data, cache: data };
   });
-  ipcMain.handle('local:resource', async (event, file: string) => {
+  ipcMain.handle('local:resource', async (event, file: string, thumbnail?: number) => {
     sender(event);
     if (typeof file !== 'string' || !file || file.includes('://'))
       throw new Error('Invalid local resource path');
@@ -779,11 +798,28 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       ? isManaged || selected.has(resolved)
       : extension === '.mp4' && (managedVideo || selected.has(resolved));
     if (!allowedResource) throw new Error(`Artwork access denied: ${basename(file)}`);
-    let key = resourceKeys.get(resolved);
+    let resource = resolved;
+    if (
+      (thumbnail === 128 || thumbnail === 512 || thumbnail === 768) &&
+      images.has(extension) &&
+      (dirname(inside) === join('cache', 'artwork') ||
+        dirname(inside) === 'artwork' ||
+        (dirname(inside) === join('cache', 'online-covers') && extension === '.jpg'))
+    ) {
+      try {
+        resource = (await core.invoke('file.coverThumbnail', {
+          path: resolved,
+          size: thumbnail,
+        })) as string;
+      } catch (error) {
+        console.error('Failed to generate cover thumbnail', error);
+      }
+    }
+    let key = resourceKeys.get(resource);
     if (!key) {
       key = randomUUID();
-      resourceKeys.set(resolved, key);
-      resources.set(key, resolved);
+      resourceKeys.set(resource, key);
+      resources.set(key, resource);
     }
     return `cerise-resource://local/${key}`;
   });

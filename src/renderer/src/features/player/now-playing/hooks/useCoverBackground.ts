@@ -10,11 +10,12 @@ export interface CoverArtwork {
 
 const emptyArtwork: CoverArtwork = { src: null, crossfade: false };
 
-export function useCoverBackground(metadata: SongMetadata | null) {
+export function useCoverBackground(metadata: SongMetadata | null, isOpen: boolean) {
   const [artwork, setArtwork] = useState<CoverArtwork>(emptyArtwork);
   const coverPath = metadata?.cover_path ?? null;
 
   useEffect(() => {
+    if (!isOpen) return;
     let cancelled = false;
     // The cover may finish decoding after the audio overlap has ended.
     const { autoMixEnabled, mixing } = usePlayerStore.getState();
@@ -47,7 +48,7 @@ export function useCoverBackground(metadata: SongMetadata | null) {
     return () => {
       cancelled = true;
     };
-  }, [coverPath]);
+  }, [coverPath, isOpen]);
 
   return artwork;
 }

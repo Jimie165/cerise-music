@@ -1,5 +1,3 @@
-import { useState } from 'react';
-import { toast } from 'react-hot-toast';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   SettingsGroup,
@@ -8,11 +6,8 @@ import {
   SettingsSegmented,
   SettingsSwitch,
 } from '@/features/settings/components/SettingsControls';
-import { libraryService } from '@/services/libraryService';
-import { useLibraryStore } from '@/store/useLibraryStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
-import RefreshButton from '@/components/common/RefreshButton';
 
 export default function GeneralSettingsSection() {
   const volumeBalanceEnabled = usePlayerStore((s) => s.volumeBalanceEnabled);
@@ -29,32 +24,6 @@ export default function GeneralSettingsSection() {
   const setSkipUnavailableAudio = usePlayerStore((s) => s.setSkipUnavailableAudio);
   const keepScrollPosition = useThemeStore((s) => s.keepScrollPosition);
   const setKeepScrollPosition = useThemeStore((s) => s.setKeepScrollPosition);
-  const triggerLibraryUpdate = useLibraryStore((s) => s.triggerLibraryUpdate);
-  const refreshFavorites = useLibraryStore((s) => s.refreshFavorites);
-  const refreshRecentHistory = useLibraryStore((s) => s.refreshRecentHistory);
-  const [isRefreshingMusic, setIsRefreshingMusic] = useState(false);
-  const handleRefreshMusicLibrary = async () => {
-    if (isRefreshingMusic) return;
-    setIsRefreshingMusic(true);
-    try {
-      await libraryService.refreshLibrary();
-      triggerLibraryUpdate();
-      await refreshFavorites();
-      await refreshRecentHistory();
-      toast.success('资料库已刷新', { id: 'refresh-music-library' });
-    } catch (error) {
-      console.error('Failed to refresh music library', error);
-      const message =
-        typeof error === 'string'
-          ? error
-          : error instanceof Error
-            ? error.message
-            : '刷新资料库失败';
-      toast.error(message || '刷新资料库失败', { id: 'refresh-music-library' });
-    } finally {
-      setTimeout(() => setIsRefreshingMusic(false), 800);
-    }
-  };
 
   return (
     <>
@@ -153,20 +122,6 @@ export default function GeneralSettingsSection() {
             checked={keepScrollPosition}
             onChange={setKeepScrollPosition}
           />
-        </SettingsRow>
-      </SettingsGroup>
-      <SettingsGroup title="资料库">
-        <SettingsRow label="刷新资料库" description="重新扫描文件夹并更新元数据">
-          <RefreshButton
-            label="刷新资料库"
-            refreshing={isRefreshingMusic}
-            onClick={() => {
-              void handleRefreshMusicLibrary().catch(console.error);
-            }}
-            className="settings-control rounded-md font-medium"
-          >
-            {isRefreshingMusic ? '刷新中…' : '刷新'}
-          </RefreshButton>
         </SettingsRow>
       </SettingsGroup>
     </>

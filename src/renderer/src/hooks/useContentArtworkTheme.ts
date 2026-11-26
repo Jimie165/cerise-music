@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useStat
 import type { Dispatch, SetStateAction } from 'react';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
-import { getCoverThumbnailPath, resolveMediaPath } from '@/utils/mediaPath';
+import { resolveMediaPath } from '@/utils/mediaPath';
 import { createArtworkTheme } from '@/utils/artworkTheme';
 import type { ArtworkTheme } from '@/utils/artworkTheme';
 import { sampleArtworkColor } from '@/utils/artworkColorCache';
@@ -56,8 +56,7 @@ export function useContentArtworkTheme(
       if (!cancelled) setSample({ path, version: libraryVersion, color: null });
     };
     const load = async () => {
-      const thumbnail = getCoverThumbnailPath(path, 128);
-      const url = await resolveMediaPath(thumbnail ?? path, 128);
+      const url = await resolveMediaPath(path, 128);
       if (cancelled) return;
       if (!url) {
         fail();
@@ -77,14 +76,10 @@ export function useContentArtworkTheme(
         }
       };
       image.onerror = () => {
-        if (!thumbnail) {
-          fail();
-          return;
-        }
         void resolveMediaPath(path)
           .then((original) => {
             if (cancelled || !image) return;
-            if (!original) {
+            if (!original || original === url) {
               fail();
               return;
             }

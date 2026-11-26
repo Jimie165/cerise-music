@@ -1,5 +1,6 @@
 import type { FileDialogOptions, LocalEvent, LocalMethod } from '@shared/local-api.js';
 import type { OnlineApi } from '@shared/online-api.js';
+import type { CoverThumbnailSize } from '@shared/online-artwork.js';
 
 export interface Rectangle {
   x: number;
@@ -14,7 +15,7 @@ export interface DesktopApi {
     invoke: (method: LocalMethod, args: Record<string, unknown>) => Promise<unknown>;
     openDialog: (options: FileDialogOptions) => Promise<string | string[] | null>;
     directories: () => Promise<{ data: string; cache: string }>;
-    resourceUrl: (path: string) => Promise<string>;
+    resourceUrl: (path: string, thumbnail?: CoverThumbnailSize) => Promise<string>;
     onEvent: (callback: (event: LocalEvent) => void) => () => void;
   };
   readonly windowControls: {

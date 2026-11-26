@@ -1,6 +1,7 @@
 import type { FileDialogOptions, LocalEvent, LocalMethod } from '@shared/local-api.js';
 import { contextBridge, ipcRenderer } from 'electron';
 import type { DesktopApi, Rectangle } from '@shared/desktop-api.js';
+import type { CoverThumbnailSize } from '@shared/online-artwork.js';
 
 const api = {
   online: {
@@ -27,7 +28,8 @@ const api = {
       ipcRenderer.invoke('local:invoke', method, args),
     openDialog: (options: FileDialogOptions) => ipcRenderer.invoke('local:dialog', options),
     directories: () => ipcRenderer.invoke('local:directories'),
-    resourceUrl: (path: string) => ipcRenderer.invoke('local:resource', path),
+    resourceUrl: (path: string, thumbnail?: CoverThumbnailSize) =>
+      ipcRenderer.invoke('local:resource', path, thumbnail),
     onEvent: (callback: (event: LocalEvent) => void) => {
       const listener = (_event: Electron.IpcRendererEvent, event: LocalEvent): void =>
         callback(event);

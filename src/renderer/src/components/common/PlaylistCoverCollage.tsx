@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { IoMusicalNote } from 'react-icons/io5';
 import clsx from 'clsx';
-import { getCoverThumbnailPath, resolveMediaPath } from '@/utils/mediaPath';
+import { resolveMediaPath } from '@/utils/mediaPath';
 import type { SongMetadata } from '@/types';
 import { useLibraryStore } from '@/store/useLibraryStore';
 
@@ -46,12 +46,7 @@ export default function PlaylistCoverCollage({
       }
 
       const selectedPaths = paths.length < 4 ? paths.slice(0, 1) : paths;
-      const urls = await Promise.all(
-        selectedPaths.map(async (path) => {
-          const thumbnailPath = getCoverThumbnailPath(path, 512);
-          return resolveMediaPath(thumbnailPath ?? path, 512);
-        }),
-      );
+      const urls = await Promise.all(selectedPaths.map((path) => resolveMediaPath(path, 512)));
       if (isMounted) setCoverUrls(urls);
     };
     void loadCovers().catch(console.error);

@@ -68,7 +68,8 @@ void encodeJpeg(IWICImagingFactory& factory, IWICBitmapSource& source, const fs:
     checked(encoder->Commit());
 }
 } // namespace
-void writeArtwork(std::span<const std::uint8_t> image, unsigned limit, const fs::path& target) {
+fs::path writeArtwork(std::span<const std::uint8_t> image, std::optional<unsigned> limit,
+                      fs::path target) {
     static std::atomic_uint64_t sequence{0};
     const auto temporary = target.parent_path() /
                            (utf8(target.stem()) + "-tmp-" + std::to_string(GetCurrentProcessId()) +
@@ -102,8 +103,19 @@ void writeArtwork(std::span<const std::uint8_t> image, unsigned limit, const fs:
         checked(decoder->GetFrame(0, &frame));
         UINT width = 0, height = 0;
         checked(frame->GetSize(&width, &height));
-        const bool fits = width <= limit && height <= limit;
-        if (fits && container == GUID_ContainerFormatJpeg) {
+        const bool fits = !limit || (width <= *limit && height <= *limit);
+        if (!limit) {
+            if (container == GUID_ContainerFormatPng)
+                target.replace_extension(".png");
+            else if (container == GUID_ContainerFormatGif)
+                target.replace_extension(".gif");
+            else if (container == GUID_ContainerFormatWebp)
+                target.replace_extension(".webp");
+            else if (container == GUID_ContainerFormatBmp)
+                target.replace_extension(".bmp");
+        }
+        if ((fits && container == GUID_ContainerFormatJpeg) ||
+            (!limit && target.extension() != ".jpg")) {
             std::ofstream output(temporary, std::ios::binary);
             output.write(static_cast<const char*>(static_cast<const void*>(image.data())),
                          static_cast<std::streamsize>(image.size()));
@@ -113,7 +125,7 @@ void writeArtwork(std::span<const std::uint8_t> image, unsigned limit, const fs:
             encodeJpeg(*factory.Get(), *frame.Get(), temporary);
         } else {
             const auto scale =
-                std::min(static_cast<double>(limit) / width, static_cast<double>(limit) / height);
+                std::min(static_cast<double>(*limit) / width, static_cast<double>(*limit) / height);
             const auto scaled = [&](UINT size) {
                 return std::max(1U, static_cast<UINT>(std::lround(size * scale)));
             };
@@ -126,5 +138,6 @@ void writeArtwork(std::span<const std::uint8_t> image, unsigned limit, const fs:
     }
     if (!MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING))
         throw Error("IO", "Cannot publish cached artwork");
+    return target;
 }
 } // namespace cerise

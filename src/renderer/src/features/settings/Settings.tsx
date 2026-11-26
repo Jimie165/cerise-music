@@ -21,6 +21,7 @@ import GeneralSettingsSection from '@/features/settings/components/GeneralSettin
 import OnlineLyricsSection from '@/features/settings/components/OnlineLyricsSection';
 import OnlineMusicSection from '@/features/settings/components/OnlineMusicSection';
 import IgnoredDirsSection from '@/features/settings/components/IgnoredDirsSection';
+import LibraryRefreshSection from '@/features/settings/components/LibraryRefreshSection';
 import MusicFoldersSection from '@/features/settings/components/MusicFoldersSection';
 import PersonalizationSection from '@/features/settings/components/PersonalizationSection';
 
@@ -53,7 +54,7 @@ export default function Settings() {
           <div
             role="tablist"
             aria-label="设置分类"
-            className="inline-flex max-w-full items-center gap-1.5 overflow-x-auto scrollbar-hidden rounded-full p-1 bg-black/[0.05] @min-[35rem]/settings-tabs:gap-1 dark:bg-white/[0.08]"
+            className="inline-flex max-w-full items-center gap-1.5 overflow-x-auto scrollbar-hidden rounded-full p-1 bg-black/5 @min-[35rem]/settings-tabs:gap-1 dark:bg-white/8"
           >
             {TABS.map((tab) => {
               const Icon = tab.icon;
@@ -77,7 +78,7 @@ export default function Settings() {
                   {selected && (
                     <motion.span
                       layoutId="settings-tab-indicator"
-                      className="absolute inset-0 rounded-full bg-background dark:bg-surface-container-highest shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3)] border border-black/[0.04] dark:border-white/[0.08]"
+                      className="absolute inset-0 rounded-full bg-background dark:bg-surface-container-highest shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3)] border border-black/4 dark:border-white/8"
                       transition={{ type: 'spring', duration: 0.3, bounce: 0.15 }}
                     />
                   )}
@@ -115,6 +116,7 @@ export default function Settings() {
               <>
                 <MusicFoldersSection />
                 <IgnoredDirsSection />
+                <LibraryRefreshSection />
               </>
             )}
             {activeTab === 'online' && (

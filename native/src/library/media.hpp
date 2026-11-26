@@ -1,6 +1,7 @@
 #pragma once
 #include "core/common.hpp"
 namespace cerise {
+inline constexpr std::string_view embeddedArtworkDirectory = "cache/artwork";
 class Media {
     fs::path data_;
 
@@ -8,6 +9,7 @@ class Media {
     explicit Media(fs::path data) : data_(std::move(data)) {}
     Json metadata(const fs::path& file, bool cover = true) const;
     fs::path coverCopy(const fs::path& source) const;
+    fs::path coverThumbnail(const fs::path& source, unsigned size) const;
     fs::path videoCoverCopy(const fs::path& source) const;
     Json streamDetails(const std::string& url) const;
     std::string lyrics(const fs::path& file) const;
