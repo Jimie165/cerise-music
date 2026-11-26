@@ -21,7 +21,7 @@ const LIVE_HOLD_MS = 900;
 const SETTLE_MS = 600;
 // Room around the row box for the widest blur (3σ of 5.4px) and glyph overflow, in CSS px.
 const RASTER_PAD = 24;
-// DOM-to-canvas cross-fade; keep in sync with the `[data-lyrics-gpu]` opacity transition.
+// DOM/canvas cross-fade, both ways; keep in sync with the row-shell child opacity transition.
 const HANDOFF_MS = 250;
 // Glyph offset, in CSS px, past which a text run restarts at the DOM position.
 const RUN_DRIFT_PX = 0.25;
@@ -76,7 +76,9 @@ interface GpuRow {
   raster: RowRaster | null;
   rasterKey: string;
   drawn: boolean;
-  drawnSince: number;
+  /** Canvas share of the cross-fade when `drawn` last flipped, and when that was. */
+  handoffFrom: number;
+  handoffAt: number;
   scaleElement: HTMLElement | null;
   seen: number;
 }
@@ -121,6 +123,12 @@ class Transition {
   running(now: number) {
     return now - this.start < this.duration;
   }
+}
+
+/** The canvas share of the DOM/canvas cross-fade; like the CSS transition, it reverses in place. */
+function handoffLevel(row: GpuRow, now: number) {
+  const step = (now - row.handoffAt) / HANDOFF_MS;
+  return row.drawn ? Math.min(1, row.handoffFrom + step) : Math.max(0, row.handoffFrom - step);
 }
 
 const parseBlur = (filter: string | null) => {
@@ -492,7 +500,8 @@ export class LyricsGpuRenderer {
         raster: null,
         rasterKey: '',
         drawn: false,
-        drawnSince: -Infinity,
+        handoffFrom: 0,
+        handoffAt: -Infinity,
         scaleElement: null,
         seen: 0,
       };
@@ -624,9 +633,9 @@ export class LyricsGpuRenderer {
   private draw(resources: GlResources, row: GpuRow, mounted: MountedLyricsRow, now: number) {
     const raster = row.raster;
     if (!raster || raster.empty) return;
-    // Fades in while the row's DOM fades out (the `[data-lyrics-gpu]` transition): the two paths
-    // differ by a few 8-bit levels at glyph edges, which a hard switch shows as a jump.
-    const alpha = row.opacity.value(now) * Math.min(1, (now - row.drawnSince) / HANDOFF_MS);
+    // Cross-fades against the row's DOM in both directions: the two paths differ at glyph edges,
+    // in scaling and in blur, which a hard switch (e.g. on hover) shows as a jump.
+    const alpha = row.opacity.value(now) * handoffLevel(row, now);
     if (alpha <= 0.002) return;
     const top = (this.context.itemTops[mounted.index] ?? 0) + mounted.y;
     const scale = mounted.scale;
@@ -704,19 +713,22 @@ export class LyricsGpuRenderer {
         }
         if (row.rasterKey !== key) busy = true;
       }
-      const drawn = wantsCanvas && row.rasterKey === key && row.raster !== null;
+      const current = row.rasterKey === key && row.raster !== null;
+      const drawn = wantsCanvas && current;
       if (drawn !== row.drawn) {
+        row.handoffFrom = handoffLevel(row, now);
+        row.handoffAt = now;
         row.drawn = drawn;
-        if (drawn) row.drawnSince = now;
         element.toggleAttribute(ROW_ATTRIBUTE, drawn);
       }
-      if (drawn) this.draw(resources, row, mounted, now);
+      // A released row keeps fading out on the canvas while its DOM fades back in.
+      if (current) this.draw(resources, row, mounted, now);
       // A live row is drawn by its DOM; only its pending release needs further frames.
       if (
         row.blur.running(now) ||
         row.opacity.running(now) ||
         (!live && now < row.liveUntil) ||
-        (drawn && now - row.drawnSince < HANDOFF_MS)
+        now - row.handoffAt < HANDOFF_MS
       )
         busy = true;
     });
