@@ -6,6 +6,7 @@ import PageContainer from '@/components/layout/PageContainer';
 import { type ArtistData } from '@/features/library/utils/grouping';
 import { type AlbumData } from '@/features/library/components/AlbumGridView';
 import CoverImage from '@/components/common/CoverImage';
+import SharedCover from '@/components/common/SharedCover';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
@@ -24,6 +25,7 @@ import { rememberSearchSong, useSearchHistory } from '@/features/search/useSearc
 import { historyService, type SearchInteraction } from '@/services/historyService';
 import type { QueueContext } from '@/utils/historyContext';
 import { albumRecentItem } from '@/utils/musicItemUtils';
+import { getCoverTransitionSource } from '@/utils/viewTransition';
 import { artistRecentItem } from '@/utils/recentCollections';
 import '@/features/search/SearchResults.css';
 
@@ -232,15 +234,15 @@ export default function SearchPage() {
       cover: entity.cover,
     });
 
-  const openArtist = (artist: ArtistData): void => {
+  const openArtist = (artist: ArtistData, card: HTMLElement): void => {
     rememberGroup('artist', artist);
     void searchContext('open_detail', `artist:${artist.name}`, null);
-    push({ type: 'artist_detail', data: artist });
+    push({ type: 'artist_detail', data: artist, transitionSource: getCoverTransitionSource(card) });
   };
-  const openAlbum = (album: AlbumData): void => {
+  const openAlbum = (album: AlbumData, card: HTMLElement): void => {
     rememberGroup('album', album);
     void searchContext('open_detail', `album:${album.name}`, null);
-    push({ type: 'album_detail', data: album });
+    push({ type: 'album_detail', data: album, transitionSource: getCoverTransitionSource(card) });
   };
 
   const hasAnyResults =
@@ -338,9 +340,9 @@ export default function SearchPage() {
                           : playGroup('album', item.album.name, item.album.songs)
                       ).catch(console.error);
                     };
-                    const open = (): void => {
-                      if (item.kind === 'artist') openArtist(item.artist);
-                      else if (item.kind === 'album') openAlbum(item.album);
+                    const open = (card: HTMLElement): void => {
+                      if (item.kind === 'artist') openArtist(item.artist, card);
+                      else if (item.kind === 'album') openAlbum(item.album, card);
                       else play();
                     };
                     const title =
@@ -372,7 +374,8 @@ export default function SearchPage() {
                               onPlay={play}
                             />
                           ) : (
-                            <div
+                            <SharedCover
+                              layoutId={`search-top-${item.kind}-${title}`}
                               className={`group/cover relative size-full overflow-hidden bg-surface-container-high ${item.kind === 'artist' ? 'search-portrait' : 'rounded-cover'}`}
                             >
                               <CoverImage
@@ -389,7 +392,7 @@ export default function SearchPage() {
                               <button
                                 type="button"
                                 aria-label={`前往${item.kind === 'artist' ? '艺人' : '专辑'} ${title}`}
-                                onClick={open}
+                                onClick={(event) => open(event.currentTarget)}
                                 className="absolute inset-0 rounded-[inherit]"
                               />
                               {item.kind === 'album' && (
@@ -404,11 +407,15 @@ export default function SearchPage() {
                                   </div>
                                 </>
                               )}
-                            </div>
+                            </SharedCover>
                           )}
                         </div>
                         <div className="min-w-0">
-                          <button type="button" className="search-top-title" onClick={open}>
+                          <button
+                            type="button"
+                            className="search-top-title"
+                            onClick={(event) => open(event.currentTarget.closest('article')!)}
+                          >
                             {title}
                           </button>
                           <p className="search-top-subtitle">{subtitle}</p>
@@ -437,14 +444,18 @@ export default function SearchPage() {
                 <h2>艺人</h2>
                 <HorizontalShelf label="艺人" className="search-artist-shelf" alignToCover>
                   {matchingArtists.map((artist) => {
-                    const open = (): void => openArtist(artist);
+                    const open = (card: HTMLElement): void => openArtist(artist, card);
                     return (
                       <article
                         data-history-target={`artist:${artist.name}`}
                         key={artist.name}
                         className="search-artist"
                       >
-                        <div data-shelf-cover className="search-portrait">
+                        <SharedCover
+                          data-shelf-cover
+                          layoutId={`search-artist-${artist.name}`}
+                          className="search-portrait"
+                        >
                           <CoverImage
                             song={artist.songs[0]}
                             fallback="artist"
@@ -455,11 +466,15 @@ export default function SearchPage() {
                           <button
                             type="button"
                             aria-label={`前往艺人 ${artist.name}`}
-                            onClick={open}
+                            onClick={(event) => open(event.currentTarget)}
                             className="absolute inset-0 rounded-full"
                           />
-                        </div>
-                        <button type="button" className="search-artist-name" onClick={open}>
+                        </SharedCover>
+                        <button
+                          type="button"
+                          className="search-artist-name"
+                          onClick={(event) => open(event.currentTarget.closest('article')!)}
+                        >
                           {artist.name}
                         </button>
                       </article>
@@ -474,7 +489,7 @@ export default function SearchPage() {
                 <h2>专辑</h2>
                 <HorizontalShelf label="专辑" className="album-shelf" alignToCover>
                   {matchingAlbums.map((album) => {
-                    const open = (): void => openAlbum(album);
+                    const open = (card: HTMLElement): void => openAlbum(album, card);
                     return (
                       <article
                         key={`${album.name}-${album.artist}`}
@@ -482,8 +497,9 @@ export default function SearchPage() {
                         data-history-target={`album:${album.artist}:${album.name}`}
                         className="album-card"
                       >
-                        <div
+                        <SharedCover
                           data-shelf-cover
+                          layoutId={`search-album-${album.artist}-${album.name}`}
                           className="group/cover relative aspect-square w-full overflow-hidden rounded-cover border border-black/5 bg-neutral-200 shadow-sm dark:border-white/5 dark:bg-neutral-800"
                         >
                           <CoverImage
@@ -495,7 +511,7 @@ export default function SearchPage() {
                           <button
                             type="button"
                             aria-label={`前往专辑 ${album.name}`}
-                            onClick={open}
+                            onClick={(event) => open(event.currentTarget)}
                             className="absolute inset-0 focus-visible:outline-primary focus-visible:outline-offset-[-3px]"
                           />
                           <div className="pointer-events-none absolute inset-0 bg-black/20 opacity-0 transition-opacity group-hover/cover:opacity-100 group-focus-within/cover:opacity-100" />
@@ -509,8 +525,12 @@ export default function SearchPage() {
                               }}
                             />
                           </div>
-                        </div>
-                        <button type="button" onClick={open} className="album-card-name">
+                        </SharedCover>
+                        <button
+                          type="button"
+                          onClick={(event) => open(event.currentTarget.closest('article')!)}
+                          className="album-card-name"
+                        >
                           {album.name}
                         </button>
                         <span className="detail-secondary">{album.artist}</span>

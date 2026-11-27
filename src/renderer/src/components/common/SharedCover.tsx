@@ -177,7 +177,7 @@ export function CoverTransitionOverlay() {
     if (!active || !coverId || !from || !to || !direction || !layer) return;
     const target = Array.from(
       document.querySelectorAll<HTMLElement>('[data-transition-cover]'),
-    ).find(
+    ).findLast(
       (element) =>
         element.dataset.transitionCover === coverId &&
         element.hasAttribute('data-cover-detail') === (direction === 'enter'),

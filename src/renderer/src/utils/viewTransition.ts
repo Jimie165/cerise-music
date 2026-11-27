@@ -63,16 +63,18 @@ export interface CoverTransitionSource {
   };
 }
 
-/** Capture the clicked cover before navigation, in content-viewport percentages. */
+/**
+ * Capture the clicked cover before navigation, in content-viewport percentages. `card` is the
+ * cover itself, an element inside it, or a card that contains it.
+ */
 export function getCoverTransitionSource(
   card: HTMLElement,
   visualCover?: HTMLElement,
 ): CoverTransitionSource | undefined {
   const cover =
     visualCover ??
-    (card.matches('[data-transition-cover]')
-      ? card
-      : card.querySelector<HTMLElement>('[data-transition-cover]'));
+    card.closest<HTMLElement>('[data-transition-cover]') ??
+    card.querySelector<HTMLElement>('[data-transition-cover]');
   const viewport = card.closest<HTMLElement>('[data-main-content-query]');
   const coverId = cover?.dataset.transitionCover ?? cover?.dataset.movingCover;
   if (!cover || !coverId || !viewport) return;
@@ -125,7 +127,7 @@ export function captureReturnCover(source?: CoverTransitionSource): CoverTransit
   const covers = Array.from(
     document.querySelectorAll<HTMLElement>('[data-transition-cover]'),
   ).filter((element) => element.dataset.transitionCover === source.coverId);
-  const detail = covers.find((element) => element.hasAttribute('data-cover-detail'));
+  const detail = covers.findLast((element) => element.hasAttribute('data-cover-detail'));
   if (!detail) return null;
   const movingCover = Array.from(
     document.querySelectorAll<HTMLElement>('[data-moving-cover]'),
@@ -138,7 +140,8 @@ export function captureReturnCover(source?: CoverTransitionSource): CoverTransit
   const snapshot = getCoverTransitionSource(detail, movingCover);
   if (!snapshot?.images?.length || !snapshot.frame) return null;
 
-  const target = covers.find((element) => !element.hasAttribute('data-cover-detail'));
+  // Stacked pages can repeat a cover; the topmost copy belongs to the page being revealed.
+  const target = covers.findLast((element) => !element.hasAttribute('data-cover-detail'));
   let destination = snapshot.frame;
   if (target) {
     const frame = getCoverFrame(target);

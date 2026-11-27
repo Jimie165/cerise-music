@@ -32,6 +32,7 @@ import OnlineArtistHeader from '@/features/online-music/OnlineArtistHeader';
 import SectionChevron from '@/components/common/SectionChevron';
 import OnlineAlbumCard, { OnlineAlbumCover } from '@/features/online-music/OnlineAlbumCard';
 import SongShelf from '@/components/common/SongShelf';
+import MoreByArtistShelf, { MORE_BY_ARTIST_LIMIT } from '@/components/common/MoreByArtistShelf';
 import OnlineSongCollection, {
   OnlineCollectionHeader,
 } from '@/features/online-music/OnlineSongCollection';
@@ -80,6 +81,11 @@ export default function OnlineDetailPage({
     null,
   );
   const [bioOpen, setBioOpen] = useState(false);
+  const [moreByArtist, setMoreByArtist] = useState<{
+    albumId: string;
+    items: OnlineAlbum[];
+    more: boolean;
+  } | null>(null);
   const { playSong, playList, shufflePlay } = usePlaybackActions();
   const metadata = useMemo(
     () =>
@@ -282,6 +288,28 @@ export default function OnlineDetailPage({
     };
   }, [kind, section, target.provider, latest]);
 
+  const albumArtist = album?.album.artists.find((item) => item.id);
+  useEffect(() => {
+    if (!album || !albumArtist) return;
+    const albumId = album.album.id;
+    let disposed = false;
+    void onlineMusicService
+      .artistAlbums(target.provider, albumArtist.id, 1)
+      .then((result) => {
+        if (disposed) return;
+        const items = result.items.filter((item) => item.id !== albumId);
+        setMoreByArtist({
+          albumId,
+          items: items.slice(0, MORE_BY_ARTIST_LIMIT),
+          more: result.has_more || items.length > MORE_BY_ARTIST_LIMIT,
+        });
+      })
+      .catch((error) => console.warn('Failed to load more albums by artist', error));
+    return () => {
+      disposed = true;
+    };
+  }, [album, albumArtist, target.provider]);
+
   return (
     <div className="online-detail">
       <DetailScrollHeader />
@@ -391,6 +419,28 @@ export default function OnlineDetailPage({
                     <p>{album.album.description}</p>
                   </details>
                 )}
+                {albumArtist &&
+                  moreByArtist?.albumId === album.album.id &&
+                  moreByArtist.items.length > 0 && (
+                    <MoreByArtistShelf
+                      artist={albumArtist.name}
+                      onOpenAll={
+                        moreByArtist.more
+                          ? () =>
+                              openOnlineArtistCollection(
+                                {
+                                  provider: target.provider,
+                                  id: albumArtist.id,
+                                  name: albumArtist.name,
+                                },
+                                'albums',
+                              )
+                          : undefined
+                      }
+                    >
+                      {moreByArtist.items.map(albumCard)}
+                    </MoreByArtistShelf>
+                  )}
               </>
             )}
             {artist && section && (

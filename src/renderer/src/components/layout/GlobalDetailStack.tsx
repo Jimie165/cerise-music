@@ -26,6 +26,7 @@ import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { AnimatePresence } from 'framer-motion';
 import ScrollArea from '@/components/common/ScrollArea';
+import { MORE_BY_ARTIST_LIMIT } from '@/components/common/MoreByArtistShelf';
 import {
   buildAlbums,
   getAlbumDisplayArtist,
@@ -347,7 +348,9 @@ function AlbumOverlay({
 }: OverlayProps) {
   const libraryVersion = useLibraryStore((state) => state.libraryVersion);
   const pop = useNavigationStore((state) => state.pop);
+  const pushView = useNavigationStore((state) => state.push);
   const resolvedSongIdsRef = useRef<Set<number> | null>(null);
+  const [artistSongs, setArtistSongs] = useState<SongMetadata[]>([]);
   const albumInitialData = useMemo<AlbumData>(() => {
     const data = initialData as Partial<AlbumData>;
     return {
@@ -374,15 +377,23 @@ function AlbumOverlay({
     async () => {
       const allSongs = await libraryService.getLibrarySongs();
       const resolvedIds = resolvedSongIdsRef.current;
-      return resolvedIds
+      const albumSongs = resolvedIds
         ? allSongs.filter((song) => typeof song.id === 'number' && resolvedIds.has(song.id))
         : allSongs.filter((song) =>
             songMatchesAlbum(song, albumInitialData.name, albumInitialData.artist),
           );
+      const artist = getAlbumDisplayArtist(albumSongs);
+      return {
+        albumSongs,
+        artistSongs: allSongs.filter(
+          (song) => song.artist === artist || song.album_artist?.trim() === artist,
+        ),
+      };
     },
-    (albumSongs) => {
+    ({ albumSongs, artistSongs }) => {
       const [firstSong] = albumSongs;
       if (!firstSong) return;
+      setArtistSongs(artistSongs);
       resolvedSongIdsRef.current = new Set(
         albumSongs.flatMap((song) => (typeof song.id === 'number' ? [song.id] : [])),
       );
@@ -396,6 +407,20 @@ function AlbumOverlay({
         artist: getAlbumDisplayArtist(albumSongs),
       });
     },
+  );
+
+  // Newest first, as on the artist page.
+  const moreAlbums = useMemo(
+    () =>
+      buildAlbums(artistSongs, 'name')
+        .filter((album) => album.name !== albumData.name)
+        .map((album) => ({
+          album,
+          year: Math.max(0, ...album.songs.map((song) => song.year ?? 0)),
+        }))
+        .sort((a, b) => b.year - a.year)
+        .map(({ album }) => album),
+    [artistSongs, albumData.name],
   );
 
   const playAlbum = (shuffle: boolean) => {
@@ -433,6 +458,39 @@ function AlbumOverlay({
       onOpenAlbumByName={() => {}}
       onOpenArtistByName={onOpenArtistByName}
       onAlbumDeleted={pop}
+      moreAlbums={moreAlbums.slice(0, MORE_BY_ARTIST_LIMIT)}
+      onOpenAlbum={(album, source) => {
+        useSelectionStore.getState().clearSelection();
+        pushView({ type: 'album_detail', data: album, transitionSource: source });
+      }}
+      onPlayAlbum={(album) =>
+        onPlayCollection({
+          songs: album.songs,
+          options: {
+            recentItem: albumRecentItem(album.name, album.artist, album.songs, album.cover_path),
+          },
+          context: { type: 'album_detail', name: album.name, id: album.name },
+        })
+      }
+      onOpenArtistAlbums={
+        moreAlbums.length > MORE_BY_ARTIST_LIMIT
+          ? () => {
+              useSelectionStore.getState().clearSelection();
+              pushView({
+                type: 'artist_detail',
+                tab: 'albums',
+                data: {
+                  name: albumData.artist,
+                  songs: artistSongs,
+                  count: artistSongs.length,
+                  albumCount: new Set(artistSongs.map((song) => song.album)).size,
+                  cover: artistSongs[0]?.cover_path || null,
+                  includeAlbumArtistSongs: true,
+                } satisfies ArtistData,
+              });
+            }
+          : undefined
+      }
     />
   );
 }

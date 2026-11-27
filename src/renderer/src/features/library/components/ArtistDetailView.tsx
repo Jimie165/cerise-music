@@ -1,6 +1,6 @@
 import SharedCover from '@/components/common/SharedCover';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
-import { pageMotion } from '@/utils/viewTransition';
+import { getCoverTransitionSource, pageMotion } from '@/utils/viewTransition';
 import { memo, useId, useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { Virtuoso } from 'react-virtuoso';
@@ -171,9 +171,10 @@ export default function ArtistDetailView({
         className={index === sortedAlbums.length - 1 ? '' : 'pb-12'}
       >
         <div className="flex flex-col md:flex-row gap-6 md:gap-8">
-          <div className="w-[220px] shrink-0 flex flex-col gap-2.5 mx-auto md:mx-0">
-            <div
+          <div className="w-55 shrink-0 flex flex-col gap-2.5 mx-auto md:mx-0">
+            <SharedCover
               role="presentation"
+              layoutId={`artist-album-${album.artist}-${album.name}`}
               className="aspect-square w-full rounded-cover apple-lockup-shadow bg-surface-container overflow-hidden cursor-pointer group relative"
               onClick={() => onPlayAlbum(album)}
             >
@@ -198,12 +199,17 @@ export default function ArtistDetailView({
                   className="bottom-1/2! left-1/2! -translate-x-1/2 translate-y-1/2 [&_.cover-card-button]:size-12! [&_.cover-card-button>svg]:size-6!"
                 />
               </div>
-            </div>
+            </SharedCover>
             <div className="px-0.5 text-center md:text-left">
               <div
                 role="presentation"
                 className="font-semibold text-on-surface text-[15px] leading-snug cursor-pointer hover:text-primary hover:underline transition-colors"
-                onClick={() => onOpenAlbum(album)}
+                onClick={(event) =>
+                  onOpenAlbum(
+                    album,
+                    getCoverTransitionSource(event.currentTarget.parentElement!.parentElement!),
+                  )
+                }
               >
                 {album.name}
               </div>
@@ -263,7 +269,7 @@ export default function ArtistDetailView({
         {/* Artist Cover */}
         <SharedCover
           source={transitionSource}
-          className="w-[220px] h-[220px] rounded-full shadow-[0_10px_24px_rgba(0,0,0,0.2)] ring-1 ring-black/[0.08] dark:ring-white/[0.08] bg-surface-container overflow-hidden shrink-0 mx-auto md:mx-0"
+          className="w-55 h-55 rounded-full shadow-[0_10px_24px_rgba(0,0,0,0.2)] ring-1 ring-black/8 dark:ring-white/8 bg-surface-container overflow-hidden shrink-0 mx-auto md:mx-0"
         >
           {artist.songs.length > 0 ? (
             <CoverImage
@@ -280,7 +286,7 @@ export default function ArtistDetailView({
         </SharedCover>
 
         {/* Info & Actions */}
-        <div className="flex flex-col gap-4 md:gap-0 md:justify-between md:min-h-[220px] text-center md:text-left min-w-0 flex-1">
+        <div className="flex flex-col gap-4 md:gap-0 md:justify-between md:min-h-55 text-center md:text-left min-w-0 flex-1">
           <div className="flex flex-1 flex-col justify-center">
             <h2 className="text-[28px] md:text-[34px] font-bold tracking-[-0.022em] text-on-surface wrap-break-words leading-[1.15]">
               {artist.name}
@@ -302,14 +308,14 @@ export default function ArtistDetailView({
                   onPlaySong(sortedSongs[0], 0, { restartIfCurrent: true, disableShuffle: true });
                 }
               }}
-              className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 rounded-full bg-primary hover:opacity-90 text-on-primary text-[14px] font-semibold transition-all active:scale-97"
+              className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-5 rounded-full bg-primary hover:opacity-90 text-on-primary text-[14px] font-semibold transition-all active:scale-97"
             >
               <IoPlay className="text-[18px]" />
               <span>播放</span>
             </button>
             <button
               onClick={onShuffle}
-              className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-4 whitespace-nowrap rounded-full bg-primary hover:opacity-90 text-on-primary text-[14px] font-semibold transition-all active:scale-97"
+              className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-4 whitespace-nowrap rounded-full bg-primary hover:opacity-90 text-on-primary text-[14px] font-semibold transition-all active:scale-97"
             >
               <IoShuffle className="text-[16px]" />
               <span>随机播放</span>
@@ -323,7 +329,7 @@ export default function ArtistDetailView({
         <div
           role="tablist"
           aria-label="艺人详情分类"
-          className="relative inline-flex items-center rounded-full p-[3px] bg-black/[0.05] dark:bg-white/[0.08]"
+          className="relative inline-flex items-center rounded-full p-0.75 bg-black/5 dark:bg-white/8"
         >
           <button
             type="button"
@@ -340,7 +346,7 @@ export default function ArtistDetailView({
             {activeTab === 'albums' && (
               <motion.div
                 layoutId={tabIndicatorId}
-                className="absolute inset-0 rounded-full bg-background dark:bg-surface-container-highest shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3)] border border-black/[0.04] dark:border-white/[0.08]"
+                className="absolute inset-0 rounded-full bg-background dark:bg-surface-container-highest shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3)] border border-black/4 dark:border-white/8"
                 transition={{ type: 'spring', duration: 0.3, bounce: 0.15 }}
               />
             )}
@@ -361,7 +367,7 @@ export default function ArtistDetailView({
             {activeTab === 'songs' && (
               <motion.div
                 layoutId={tabIndicatorId}
-                className="absolute inset-0 rounded-full bg-background dark:bg-surface-container-highest shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3)] border border-black/[0.04] dark:border-white/[0.08]"
+                className="absolute inset-0 rounded-full bg-background dark:bg-surface-container-highest shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3)] border border-black/4 dark:border-white/8"
                 transition={{ type: 'spring', duration: 0.3, bounce: 0.15 }}
               />
             )}
