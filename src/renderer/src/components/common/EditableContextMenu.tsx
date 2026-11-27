@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MenuGlass } from '@/components/common/MenuSurface';
+import { snapToDevicePixel } from '@/hooks/menu/menuPosition';
 import {
   IoCopyOutline,
   IoCutOutline,
@@ -198,13 +199,14 @@ export default function EditableContextMenu() {
     };
   }, []);
 
-  useEffect(() => {
+  // Before paint, and with offset sizes: the bounding rect would be shrunk by the scale-in animation.
+  useLayoutEffect(() => {
     if (!menu || !menuRef.current) return;
 
-    const rect = menuRef.current.getBoundingClientRect();
+    const { offsetWidth, offsetHeight } = menuRef.current;
     setPosition({
-      left: Math.max(8, Math.min(menu.x, window.innerWidth - rect.width - 8)),
-      top: Math.max(8, Math.min(menu.y, window.innerHeight - rect.height - 8)),
+      left: snapToDevicePixel(Math.max(8, Math.min(menu.x, window.innerWidth - offsetWidth - 8))),
+      top: snapToDevicePixel(Math.max(8, Math.min(menu.y, window.innerHeight - offsetHeight - 8))),
     });
   }, [menu]);
 

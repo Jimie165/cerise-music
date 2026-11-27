@@ -409,12 +409,16 @@ export default function NowPlayingPanelToggles({
               </motion.div>
             )}
           </AnimatePresence>
+          {/*
+           * 菜单由 CSS 锚定在胶囊上方，尺寸均按 --np-toggle 等比计算，位置无法像光标菜单那样对齐设备像素。
+           * 常驻合成层，避免缩放动画结束、图层撤销后文字按小数像素重绘而跳动。
+           */}
           {showTranslationToggle && (
             <MenuItems
               as={MenuSurface}
               modal={false}
               transition
-              className="menu-dropdown absolute! inset-x-0 bottom-full w-auto! origin-[calc(var(--np-toggle)*0.5)_calc(100%+var(--np-toggle)*0.63)] whitespace-nowrap mb-[calc(var(--np-toggle)*0.13)] p-[calc(var(--np-toggle)*0.155)]! text-[calc(var(--np-toggle)*0.35)]! [&_button]:h-[calc(var(--np-toggle)*0.82)] [&_button]:py-0! [&_button]:px-[calc(var(--np-toggle)*0.3)]! [&_button>div]:gap-[calc(var(--np-toggle)*0.245)]! [&_svg:not([data-menu-chevron])]:size-[calc(var(--np-toggle)*0.53)]!"
+              className="menu-dropdown will-change-transform absolute! inset-x-0 bottom-full w-auto! origin-[calc(var(--np-toggle)*0.5)_calc(100%+var(--np-toggle)*0.63)] whitespace-nowrap mb-[calc(var(--np-toggle)*0.13)] p-[calc(var(--np-toggle)*0.155)]! text-[calc(var(--np-toggle)*0.35)]! [&_button]:h-[calc(var(--np-toggle)*0.82)] [&_button]:py-0! [&_button]:px-[calc(var(--np-toggle)*0.3)]! [&_button>div]:gap-[calc(var(--np-toggle)*0.245)]! [&_svg:not([data-menu-chevron])]:size-[calc(var(--np-toggle)*0.53)]!"
             >
               <AnimatedMenuBody key={menuSession}>
                 <AnimatePresence mode="wait" initial={false} custom={menuDirection}>

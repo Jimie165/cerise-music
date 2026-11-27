@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { MenuItemData } from '@/hooks/menu/useSongOperations';
 import { MenuSurface, MenuEntries } from '@/components/common/MenuSurface';
+import { snapToDevicePixel } from '@/hooks/menu/menuPosition';
 import { useMenuDismiss } from '@/hooks/menu/useMenuDismiss';
 
 interface CursorContextMenuProps {
@@ -56,6 +57,8 @@ export default function CursorContextMenu({
       if (newLeft < 0) newLeft = 0;
       // Constrain top to 0 (don't go off-screen top)
       if (newTop < 0) newTop = 0;
+      newTop = snapToDevicePixel(newTop);
+      newLeft = snapToDevicePixel(newLeft);
 
       setPosition((previous) =>
         previous.top === newTop && previous.left === newLeft
@@ -65,10 +68,13 @@ export default function CursorContextMenu({
     }
   }, [x, y, menuGroups, placement]);
 
-  // Render using Portal to document.body
+  // Render using Portal to document.body. React still bubbles portal events to the
+  // trigger's ancestors, so the overlay (which outlives the close animation) must not
+  // let clicks reach rows that play on click.
   return createPortal(
     <>
       <div
+        role="presentation"
         data-tauri-drag-region="false"
         className="fixed inset-0 z-9998"
         style={{ touchAction: 'none' }}
@@ -76,8 +82,11 @@ export default function CursorContextMenu({
           e.preventDefault();
           close();
         }}
+        onClick={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => {
           e.preventDefault();
+          e.stopPropagation();
           close();
         }}
         onWheel={(e) => {
@@ -96,6 +105,7 @@ export default function CursorContextMenu({
         }}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}
+        onDoubleClick={(event) => event.stopPropagation()}
         onContextMenu={(event) => event.preventDefault()}
         onAnimationEnd={(event) => {
           if (event.animationName === 'menu-scale-out') onClose();

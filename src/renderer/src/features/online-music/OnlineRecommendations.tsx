@@ -207,7 +207,7 @@ function HighlightCard({
           <div className="recommendation-feature-text">
             <CardPlayButton
               variant="cover"
-              className="!bottom-full !left-auto !right-0 mb-3"
+              className="bottom-full! left-auto! right-0! mb-3"
               onClick={() => item.play('play')}
             />
             <p>{item.reason}</p>

@@ -240,12 +240,15 @@ export class AnimatedLyricsAnimator {
     if (anchor !== undefined && this.rows.has(anchor)) {
       scrollY = this.getScrollOffset(visualShifts, scrollY, anchor);
     }
-    // 手动接管只停止旧滚动的速度和待执行延迟，保留每行当前坐标与激活缩放。
-    this.rows.forEach((state) => {
-      const y = state.translateY.getPosition();
-      state.translateY.setPosition(y);
-      state.targetTranslateY = y;
+    // 接管时各行可能仍处于错峰牵引的中途；冻结当前坐标会把行间空隙或重叠保留到整个手动滚动期间。
+    // 取消待执行延迟，让每行从当前位置收敛到同一滚动基准下的版面坐标；背景行的组内偏移不随滚动变化。
+    this.rows.forEach((state, index) => {
+      const target = state.parent ? state.targetTranslateY : (visualShifts[index] ?? 0) - scrollY;
+      state.translateY.setTarget(target, MANUAL_SCROLL_SPRING, 0);
+      state.targetTranslateY = target;
+      if (state.translateY.isAnimating()) this.animatingRows.add(index);
     });
+    if (this.animatingRows.size > 0) this.start();
     this.manualScroll = {
       origin: scrollY,
       target: scrollY,
@@ -289,6 +292,11 @@ export class AnimatedLyricsAnimator {
     if (!spatial || !state || index === manual.anchor || idle < MANUAL_SCROLL_IDLE_MS) return false;
     const top = spatial.itemTops[index] + this.getRowY(state);
     return top < spatial.viewportHeight && top + (spatial.itemHeights[index] ?? 0) > 0;
+  }
+
+  /** 行目标的滚动基准：手动滚动期间滚动量由共享弹簧承担，行模型只跟随版面偏移。 */
+  getTargetScrollBase(fallback: number) {
+    return this.manualScroll?.origin ?? fallback;
   }
 
   getAutoFollowDelay() {
@@ -360,7 +368,7 @@ export class AnimatedLyricsAnimator {
     rowVisualStyle: AnimatedLyricsRowVisualStyle,
   ) {
     const state = this.ensureModel(index, targetY, targetScale);
-    if (this.manualScroll) targetY = state.translateY.getPosition();
+    if (this.manualScroll) delay = 0;
     const wasAttached = state.element === element;
     const wasDetached = state.detachedAt !== null;
     // React StrictMode replays layout effects without removing the DOM
@@ -605,7 +613,7 @@ export class AnimatedLyricsAnimator {
   ) {
     const state = this.rows.get(index);
     if (!state) return;
-    if (this.manualScroll) translateY = state.translateY.getPosition();
+    if (this.manualScroll) delay = 0;
     state.targetTranslateY = translateY;
     state.targetScale = scale;
 
@@ -900,7 +908,7 @@ export function useAnimatedLyricsAnimator({
         getRowTargetY(
           index,
           targets.visualShifts,
-          targets.targetScrollY,
+          animator.getTargetScrollBase(targets.targetScrollY),
           targets.parentDisplayIndexMap,
         ),
       targets.activeIndices,
@@ -911,7 +919,7 @@ export function useAnimatedLyricsAnimator({
         getRowTargetY(
           index,
           targets.visualShifts,
-          targets.targetScrollY,
+          animator.getTargetScrollBase(targets.targetScrollY),
           targets.parentDisplayIndexMap,
         ),
       targets.activeIndices,
@@ -965,7 +973,7 @@ export function useAnimatedLyricsAnimator({
           getRowTargetY(
             index,
             targets.visualShifts,
-            targets.targetScrollY,
+            animator.getTargetScrollBase(targets.targetScrollY),
             targets.parentDisplayIndexMap,
           ),
         targets.activeIndices,
@@ -977,7 +985,7 @@ export function useAnimatedLyricsAnimator({
         getRowTargetY(
           index,
           targets.visualShifts,
-          targets.targetScrollY,
+          animator.getTargetScrollBase(targets.targetScrollY),
           targets.parentDisplayIndexMap,
         ),
         getScaleTarget(index, targets.activeIndices, targets.parentDisplayIndexMap),

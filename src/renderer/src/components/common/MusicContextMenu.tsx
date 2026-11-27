@@ -15,6 +15,7 @@ import {
   IoPencil,
 } from 'react-icons/io5';
 import { MenuSurface, MenuEntries } from '@/components/common/MenuSurface';
+import { snapToDevicePixel } from '@/hooks/menu/menuPosition';
 import MoreIcon from '@/components/common/MoreIcon';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import type { MenuItemData } from '@/hooks/menu/useSongOperations';
@@ -252,6 +253,8 @@ function MenuContent({
         className="menu-dropdown"
         style={positionedStyle}
         onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
       >
         {children}
       </MenuItems>
@@ -396,6 +399,8 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
       }
     }
     if (top < padding) top = padding;
+    top = snapToDevicePixel(top);
+    left = snapToDevicePixel(left);
 
     setMenuPosition((prev) =>
       prev && prev.top === top && prev.left === left && prev.origin === origin
