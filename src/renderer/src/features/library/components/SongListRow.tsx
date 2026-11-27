@@ -1,6 +1,7 @@
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import { canOpenSongAlbum, canOpenSongArtist } from '@/utils/musicItemUtils';
 import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
+import { getLoadedCoverPreview } from '@/utils/viewTransition';
 import React from 'react';
 import { IoStar, IoStarOutline } from 'react-icons/io5';
 import clsx from 'clsx';
@@ -233,7 +234,10 @@ function SongListRowImpl({
             if (!albumLinked) return;
             if (song.online) {
               e.stopPropagation();
-              void openOnlineTrackDetail(song.online, 'album');
+              const coverPreview = getLoadedCoverPreview(
+                e.currentTarget.closest<HTMLElement>('[data-history-target]'),
+              );
+              void openOnlineTrackDetail(song.online, 'album', undefined, coverPreview);
             } else if (onOpenAlbum && song.album) {
               e.stopPropagation();
               onOpenAlbum(song.album);

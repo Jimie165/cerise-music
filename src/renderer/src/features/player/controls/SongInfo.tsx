@@ -4,11 +4,13 @@ import { canOpenSongAlbum, canOpenSongArtist } from '@/utils/musicItemUtils';
 import clsx from 'clsx';
 import { IoStar } from 'react-icons/io5';
 import { FiMaximize2 } from 'react-icons/fi';
+import { useRef } from 'react';
 
 import type { SongMetadata } from '@/types';
 import CoverImage from '@/components/common/CoverImage';
 import OverflowMarquee from '@/components/common/OverflowMarquee';
 import { useNavigationStore } from '@/store/useNavigationStore';
+import { getLoadedCoverPreview } from '@/utils/viewTransition';
 
 interface SongInfoProps {
   metadata: SongMetadata | null;
@@ -25,6 +27,7 @@ export default function SongInfo({
   isMini = false,
 }: SongInfoProps) {
   const metadata = activeSong ?? restoringSong;
+  const coverRef = useRef<HTMLButtonElement>(null);
   const push = useNavigationStore((state) => state.push);
   const canNavigate = !!metadata && (typeof metadata.id === 'number' || Boolean(metadata.online));
 
@@ -32,6 +35,7 @@ export default function SongInfo({
     <div className="player-song-info flex min-w-0 origin-[25%_50%] justify-start [clip-path:inset(-8px)] transition-[opacity,filter,transform,clip-path] duration-450 ease-(--spring-info-out)">
       <div className={clsx('flex h-14 w-full min-w-0 items-center text-left', !isMini && 'pb-1.5')}>
         <button
+          ref={coverRef}
           type="button"
           aria-label="展开正在播放"
           disabled={!!restoringSong}
@@ -104,7 +108,9 @@ export default function SongInfo({
                   type="button"
                   disabled={!canNavigate || !canOpenSongAlbum(metadata)}
                   onClick={() => {
-                    if (metadata.online) void openOnlineTrackDetail(metadata.online, 'album');
+                    const coverPreview = getLoadedCoverPreview(coverRef.current);
+                    if (metadata.online)
+                      void openOnlineTrackDetail(metadata.online, 'album', undefined, coverPreview);
                     else
                       push({
                         type: 'album_detail',
@@ -113,6 +119,7 @@ export default function SongInfo({
                           artist: metadata.artist,
                           songs: [],
                           cover: metadata.cover_path || null,
+                          coverPreview,
                           count: 0,
                         },
                       });

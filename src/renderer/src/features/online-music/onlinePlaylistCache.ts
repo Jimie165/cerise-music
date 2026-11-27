@@ -36,7 +36,7 @@ export function onlinePlaylistTrackCount(provider: MusicProvider, id: string) {
 
 export function loadOnlinePlaylistTracks(
   provider: MusicProvider,
-  playlist: OnlinePlaylist,
+  playlist: Pick<OnlinePlaylist, 'id' | 'count'>,
   refresh = false,
 ): OnlinePlaylistTracks {
   const key = `${provider}/${playlist.id}`;

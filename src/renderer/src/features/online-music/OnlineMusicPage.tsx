@@ -560,12 +560,13 @@ function PlatformPanel({
               playlists={playlists}
               provider={provider}
               busy={loading || !!playing}
-              onOpen={(playlist, card) =>
+              onOpen={(playlist, card) => {
+                const source = getCoverTransitionSource(card);
                 openOnlinePlaylist(
                   { provider, id: playlist.id, name: playlist.name, playlist },
-                  getCoverTransitionSource(card),
-                )
-              }
+                  source?.images?.length ? source : undefined,
+                );
+              }}
               onPlay={(playlist, shuffle) => {
                 void quickPlayPlaylist(playlist, shuffle);
               }}

@@ -126,7 +126,13 @@ export default function RecentSearches() {
     useSearchHistory.getState().remember(item);
     try {
       if (item.source !== 'local') {
-        openOnlineDetail(item.kind, { provider: item.source, id: item.id, name: item.name });
+        openOnlineDetail(item.kind, {
+          provider: item.source,
+          id: item.id,
+          name: item.name,
+          cover: item.cover,
+          artist: item.artist,
+        });
       } else {
         const songs = await libraryService.scanLibrary();
         const current = useNavigationStore.getState();

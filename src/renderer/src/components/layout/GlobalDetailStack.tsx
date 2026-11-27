@@ -1,7 +1,7 @@
 import { sortAlbumSongs } from '@/utils/songSort';
 import { memo, useMemo, useRef, useState } from 'react';
 import { useLoad } from '@/hooks/useLoad';
-import { useNavigationStore } from '@/store/useNavigationStore';
+import { useNavigationStore, type PlaylistDetailTarget } from '@/store/useNavigationStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { libraryService } from '@/services/libraryService';
@@ -12,6 +12,7 @@ import OnlineReleasesPage from '@/features/online-music/OnlineReleasesPage';
 import OnlineFollowedArtistsPage from '@/features/online-music/OnlineFollowedArtistsPage';
 import OnlineSearchResults from '@/features/online-music/OnlineSearchResults';
 import OnlinePlaylistDetail from '@/features/online-music/OnlinePlaylistDetail';
+import PlaylistDetail from '@/features/playlists/detail/PlaylistDetail';
 import {
   isOnlineDetailTarget,
   isOnlineRecommendationTarget,
@@ -236,6 +237,15 @@ function GlobalDetailStack() {
                           active={isTopOverlay}
                         />
                       ) : null;
+                    case 'playlist_detail':
+                      return (
+                        <PlaylistDetail
+                          {...(activeView.data as PlaylistDetailTarget)}
+                          transitionSource={activeView.transitionSource}
+                          isVisible={isTopOverlay}
+                          entered={canLoadLocalDetails}
+                        />
+                      );
                     case 'online_playlist_detail':
                       return isOnlineDetailTarget(activeView.data) ? (
                         <OnlinePlaylistDetail
@@ -254,6 +264,8 @@ function GlobalDetailStack() {
                             (activeView.data as OnlineArtistCollectionTarget).artistSnapshot
                           }
                           active={isTopOverlay}
+                          entered={canLoadLocalDetails}
+                          transitionSource={activeView.transitionSource}
                           section={
                             activeView.tab === 'songs' || activeView.tab === 'albums'
                               ? activeView.tab
@@ -358,6 +370,7 @@ function AlbumOverlay({
       artist: data.artist ?? '',
       cover: data.cover ?? data.cover_path ?? null,
       cover_path: data.cover_path ?? data.cover ?? null,
+      coverPreview: data.coverPreview,
       songs: Array.isArray(data.songs) ? data.songs : [],
     };
   }, [initialData]);
@@ -370,10 +383,12 @@ function AlbumOverlay({
   );
   useContentArtworkTheme(albumData.cover || albumData.songs[0]?.cover_path, isActive);
 
-  // An artist page may only provide a subset of an album. Show it during entry,
-  // then resolve the complete album once the transition has settled.
+  // Text links can have artwork but no tracks. Start their read during entry so the
+  // animation doesn't add to the wait. Views with seeded tracks can settle first.
   useLoad(
-    ready && isActive && albumInitialData.name ? libraryVersion : null,
+    isActive && albumInitialData.name && (ready || !albumInitialData.songs.length)
+      ? libraryVersion
+      : null,
     async () => {
       const allSongs = await libraryService.getLibrarySongs();
       const resolvedIds = resolvedSongIdsRef.current;
@@ -407,6 +422,7 @@ function AlbumOverlay({
         artist: getAlbumDisplayArtist(albumSongs),
       });
     },
+    { defer: !albumInitialData.songs.length },
   );
 
   // Newest first, as on the artist page.

@@ -8,6 +8,7 @@ import { useThemeStore } from '@/store/useThemeStore';
 export type ViewType =
   | 'artist_detail'
   | 'album_detail'
+  | 'playlist_detail'
   | 'online_album_detail'
   | 'online_artist_detail'
   | 'online_playlist_detail'
@@ -16,13 +17,18 @@ export type ViewType =
   | 'online_followed_artists'
   | 'recent_history';
 
-export interface PlaylistDetailState {
-  scrollKey?: number;
+export interface PlaylistDetailTarget {
   id: number | 'favorites';
   name: string;
+}
+
+export interface PlaylistDetailState extends PlaylistDetailTarget {
+  scrollKey?: number;
   transitionSource?: CoverTransitionSource;
   /** Opened from the sidebar: a top-level destination with no history to return to. */
   root?: boolean;
+  /** Opened from another page whose state is already in the main history. */
+  returnToPreviousPage?: boolean;
 }
 
 export interface ViewState {
@@ -98,6 +104,15 @@ interface NavigationState {
 
   _lastPushedOverlayKey: string | null;
   _lastPushedAt: number;
+}
+
+export function getCurrentPlaylistDetail({
+  activeOverlay,
+  activePlaylistDetail,
+}: Pick<NavigationState, 'activeOverlay' | 'activePlaylistDetail'>): PlaylistDetailTarget | null {
+  return activeOverlay?.type === 'playlist_detail'
+    ? (activeOverlay.data as PlaylistDetailTarget)
+    : activePlaylistDetail;
 }
 
 const OVERLAY_PUSH_DEBOUNCE_MS = 260;
@@ -413,7 +428,12 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         ...keys.updates(),
         currentTab: 'songs',
         mainHistory: resetHistory ? [] : appendMainHistory(state),
-        activePlaylistDetail: { ...detail, ...root, scrollKey: detailScrollKey },
+        activePlaylistDetail: {
+          ...detail,
+          ...root,
+          scrollKey: detailScrollKey,
+          returnToPreviousPage: !resetHistory,
+        },
         playlistDetailEntered: false,
         coverTransition: null,
         overlayStack: [],
@@ -518,7 +538,12 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
       return;
     }
 
-    if (currentPage === 'playlists' && activePlaylistDetail && !activePlaylistDetail.root) {
+    if (
+      currentPage === 'playlists' &&
+      activePlaylistDetail &&
+      !activePlaylistDetail.root &&
+      !activePlaylistDetail.returnToPreviousPage
+    ) {
       get().closePlaylistDetail();
       return;
     }

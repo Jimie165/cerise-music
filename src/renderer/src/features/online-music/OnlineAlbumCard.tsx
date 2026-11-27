@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import '@/components/common/ShelfItems.css';
 import { toast } from 'react-hot-toast';
 import CoverImage from '@/components/common/CoverImage';
@@ -14,7 +14,7 @@ import {
   onlineMusicService,
   onlineTrackMetadata,
 } from '@/features/online-music/onlineMusicService';
-import { openOnlineDetail } from '@/features/online-music/onlineNavigation';
+import { openOnlineAlbum } from '@/features/online-music/onlineNavigation';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import type { MusicProvider, OnlineAlbum } from '@/features/online-music/types';
 
@@ -30,10 +30,12 @@ export function OnlineAlbumCover({
   onInteract?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const layoutId = useId();
+  const coverButtonRef = useRef<HTMLButtonElement>(null);
   const { playList, shufflePlay } = usePlaybackActions();
   const open = () => {
     onInteract?.();
-    openOnlineDetail('album', { provider, id: album.id, name: album.name });
+    openOnlineAlbum(provider, album, coverButtonRef.current ?? undefined);
   };
   const play = async (action: 'play' | 'shuffle' | 'queue' | 'add' = 'play') => {
     if (busy) return;
@@ -71,6 +73,7 @@ export function OnlineAlbumCover({
   return (
     <SharedCover
       data-shelf-cover
+      layoutId={layoutId}
       className="group/cover aspect-square w-full rounded-cover shadow-sm bg-neutral-200 dark:bg-neutral-800 overflow-hidden relative border border-black/5 dark:border-white/5"
     >
       <CoverImage
@@ -79,6 +82,7 @@ export function OnlineAlbumCover({
         iconClassName="text-6xl opacity-50"
       />
       <button
+        ref={coverButtonRef}
         type="button"
         aria-label={`前往专辑 ${album.name}`}
         className="absolute inset-0 focus-visible:outline-primary focus-visible:outline-offset-[-3px]"
@@ -150,9 +154,9 @@ export default function OnlineAlbumCard({
       <OnlineAlbumCover album={album} provider={provider} onInteract={onInteract} />
       <button
         type="button"
-        onClick={() => {
+        onClick={(event) => {
           onInteract?.();
-          openOnlineDetail('album', { provider, id: album.id, name: album.name });
+          openOnlineAlbum(provider, album, event.currentTarget.closest('article') ?? undefined);
         }}
         className="album-card-name"
       >

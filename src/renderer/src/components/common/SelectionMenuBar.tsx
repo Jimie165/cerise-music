@@ -4,7 +4,7 @@ import MoreIcon from '@/components/common/MoreIcon';
 import { useRef, useLayoutEffect, useState, useMemo } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useSelectionStore } from '@/store/useSelectionStore';
-import { useNavigationStore } from '@/store/useNavigationStore';
+import { getCurrentPlaylistDetail, useNavigationStore } from '@/store/useNavigationStore';
 import { useSongOperations } from '@/hooks/menu/useSongOperations';
 import { getSelectionMenuContext } from '@/hooks/menu/useMultiSelectMenuItems';
 import type { MusicItem } from '@/utils/musicItemUtils';
@@ -35,7 +35,7 @@ export default function SelectionMenuBar({ leftOffset }: { leftOffset: number })
   const context = useNavigationStore(({ activeOverlay, activePlaylistDetail, currentPage }) =>
     getSelectionMenuContext({ activeOverlay, activePlaylistDetail, currentPage, selectionType }),
   );
-  const playlistId = useNavigationStore((state) => state.activePlaylistDetail?.id);
+  const playlistId = useNavigationStore((state) => getCurrentPlaylistDetail(state)?.id);
 
   const [visibleCount, setVisibleCount] = useState(4);
   const containerRef = useRef<HTMLDivElement>(null);

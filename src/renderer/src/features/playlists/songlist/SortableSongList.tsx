@@ -72,6 +72,7 @@ const renderHeaderCell = (label: ReactNode, className?: string, alignRight = fal
 );
 
 interface SortableSongListProps {
+  active: boolean;
   songs: SongMetadata[];
   onPlay: (song: SongMetadata, index: number, options?: { restartIfCurrent?: boolean }) => void;
   onReorder: (newOrder: SongMetadata[]) => void;
@@ -139,6 +140,7 @@ const SortableItem = memo((props: SortableItemProps) => {
 });
 
 export default function SortableSongList({
+  active,
   songs,
   onPlay,
   onReorder,
@@ -198,7 +200,7 @@ export default function SortableSongList({
 
   // Handle Select All Request
   useEffect(() => {
-    if (selectAllRequested && isSelectionMode) {
+    if (active && selectAllRequested && isSelectionMode) {
       const items = songs
         .map((song, index) => ({
           id: getSongId(song, index),
@@ -209,13 +211,13 @@ export default function SortableSongList({
       selectAll(items, 'song');
       setSelectAllRequested(false);
     }
-  }, [selectAllRequested, isSelectionMode, songs, selectAll, setSelectAllRequested]);
+  }, [active, selectAllRequested, isSelectionMode, songs, selectAll, setSelectAllRequested]);
 
   useEffect(() => {
-    if (!isSelectionMode) return;
+    if (!active || !isSelectionMode) return;
     const ids = songs.map((song, index) => getSongId(song, index)).filter((id) => id !== '');
     setSelectableIds(ids);
-  }, [isSelectionMode, songs, setSelectableIds]);
+  }, [active, isSelectionMode, songs, setSelectableIds]);
 
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 

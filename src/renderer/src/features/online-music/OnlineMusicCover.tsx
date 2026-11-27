@@ -13,12 +13,15 @@ export default function OnlineMusicCover({
   playlistId,
   className,
   thumbnail = 512,
+  fallbackCover,
 }: {
   path: string;
   provider: MusicProvider;
   playlistId: string;
   className?: string;
   thumbnail?: CoverThumbnailSize;
+  /** Supplied by a detail page that already owns the track request. */
+  fallbackCover?: string;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -66,9 +69,12 @@ export default function OnlineMusicCover({
       let url = failedSource === path ? null : await resolveMediaPath(path, thumbnail);
       let fallback = false;
       if (!url) {
-        const page = await onlineMusicService.tracks(provider, playlistId, 1);
+        const cover =
+          fallbackCover ??
+          (await onlineMusicService.tracks(provider, playlistId, 1)).items.find(
+            (track) => track.cover,
+          )?.cover;
         if (!active) return;
-        const cover = page.items.find((track) => track.cover)?.cover;
         if (cover) {
           setFallbackSource({ source: path, path: cover });
           url = await resolveMediaPath(cover, thumbnail);
@@ -83,7 +89,7 @@ export default function OnlineMusicCover({
     return () => {
       active = false;
     };
-  }, [visible, path, provider, playlistId, failedSource, revision, thumbnail]);
+  }, [visible, path, provider, playlistId, failedSource, revision, thumbnail, fallbackCover]);
 
   const current = image?.source === path ? image : null;
   return (

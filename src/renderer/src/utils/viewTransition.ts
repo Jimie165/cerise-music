@@ -1,5 +1,12 @@
 import type { HTMLMotionProps, Transition } from 'framer-motion';
 
+export function getLoadedCoverPreview(
+  container: HTMLElement | null | undefined,
+): string | undefined {
+  const image = container?.querySelector<HTMLImageElement>('img[data-cover-loaded]');
+  return image?.complete && image.naturalWidth ? image.currentSrc : undefined;
+}
+
 export const viewTransition: Transition = {
   type: 'tween',
   duration: 0.24,
@@ -142,17 +149,28 @@ export function captureReturnCover(source?: CoverTransitionSource): CoverTransit
 
   // Stacked pages can repeat a cover; the topmost copy belongs to the page being revealed.
   const target = covers.findLast((element) => !element.hasAttribute('data-cover-detail'));
-  let destination = snapshot.frame;
-  if (target) {
-    const frame = getCoverFrame(target);
-    if (frame.width > 0 && frame.height > 0) destination = frame;
-  }
-  if (!destination) return null;
-  snapshot.flight = { direction: 'return', from: snapshot.frame, to: destination, ready: !target };
   const scrollViewport = target?.closest<HTMLElement>('[data-scroll-viewport]');
-  if (scrollViewport) {
-    snapshot.flight.scroll = { top: scrollViewport.scrollTop, left: scrollViewport.scrollLeft };
-  }
+  if (!target || !scrollViewport) return null;
+  const frame = getCoverFrame(target);
+  const hasLayout = frame.width > 0 && frame.height > 0;
+  const bounds = scrollViewport.getBoundingClientRect();
+  if (
+    hasLayout &&
+    (frame.top + frame.height <= bounds.top ||
+      frame.top >= bounds.bottom ||
+      frame.left + frame.width <= bounds.left ||
+      frame.left >= bounds.right)
+  )
+    return null;
+  // A covered detail may get its layout back only after it becomes the top overlay.
+  const destination = hasLayout ? frame : source.frame;
+  if (!destination) return null;
+  snapshot.flight = {
+    direction: 'return',
+    from: snapshot.frame,
+    to: destination,
+    scroll: { top: scrollViewport.scrollTop, left: scrollViewport.scrollLeft },
+  };
   const viewport = detail
     .closest<HTMLElement>('[data-main-content-query]')
     ?.getBoundingClientRect();
@@ -226,7 +244,12 @@ export function getDetailStackExitMotion(
       transition: pageMotion.transition,
     };
   }
-  const motion = getDetailMotion(source, context.coverTransition, context.moreTransitionsEnabled);
+  const returnSource = context.coverTransition;
+  const motion = getDetailMotion(
+    returnSource?.coverId === source?.coverId ? source : undefined,
+    returnSource,
+    context.moreTransitionsEnabled,
+  );
   // Only evicting an older, still-covered layer should skip the exit animation.
   return index < context.depth
     ? { ...motion.animate, transition: { duration: 0 } }

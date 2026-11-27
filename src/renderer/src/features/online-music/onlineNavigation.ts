@@ -8,9 +8,10 @@ import type {
   OnlineSearchSection,
   OnlineArtistDetail,
   OnlineArtist,
+  OnlineAlbum,
 } from '@/features/online-music/types';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
-import type { CoverTransitionSource } from '@/utils/viewTransition';
+import { getCoverTransitionSource, type CoverTransitionSource } from '@/utils/viewTransition';
 
 export function isOnlineDetailTarget(data: unknown): data is OnlineDetailTarget {
   return (
@@ -25,15 +26,41 @@ export function isOnlineDetailTarget(data: unknown): data is OnlineDetailTarget 
   );
 }
 
-export function openOnlineDetail(kind: 'album' | 'artist', target: OnlineDetailTarget) {
+export type OnlineDetailPreview = OnlineDetailTarget & {
+  cover?: string | null;
+  coverPreview?: string;
+  artist?: string;
+};
+
+export function openOnlineDetail(
+  kind: 'album' | 'artist',
+  target: OnlineDetailPreview,
+  transitionSource?: CoverTransitionSource,
+) {
   useNavigationStore.getState().push({
     type: kind === 'album' ? 'online_album_detail' : 'online_artist_detail',
     data: target,
+    ...(transitionSource && { transitionSource }),
   });
 }
 
+export function openOnlineAlbum(provider: MusicProvider, album: OnlineAlbum, card?: HTMLElement) {
+  const source = card && getCoverTransitionSource(card);
+  openOnlineDetail(
+    'album',
+    {
+      provider,
+      id: album.id,
+      name: album.name,
+      cover: album.cover,
+      artist: album.artists.map((artist) => artist.name).join('、'),
+    },
+    source?.images?.length ? source : undefined,
+  );
+}
+
 export type OnlinePlaylistTarget = OnlineDetailTarget & {
-  playlist?: OnlinePlaylist;
+  playlist?: Omit<OnlinePlaylist, 'owned'> & { owned?: boolean };
   /** Songs of a generated collection that has no platform playlist behind it. */
   tracks?: OnlineTrack[];
 };
@@ -115,12 +142,20 @@ export async function openOnlineTrackDetail(
   track: OnlineTrack,
   kind: 'album' | 'artist',
   onNavigate?: () => void,
+  coverPreview?: string,
 ) {
   const origin = useNavigationStore.getState();
   try {
     if (kind === 'album') {
       if (!track.album_id) throw new Error('这首歌曲暂未提供专辑信息');
-      openOnlineDetail(kind, { provider: track.provider, id: track.album_id, name: track.album });
+      openOnlineDetail(kind, {
+        provider: track.provider,
+        id: track.album_id,
+        name: track.album,
+        cover: track.cover,
+        coverPreview,
+        artist: track.artist,
+      });
     } else {
       let artists = track.artists;
       if (!artists?.length && track.album_id) {

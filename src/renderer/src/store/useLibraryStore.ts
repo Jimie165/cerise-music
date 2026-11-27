@@ -381,6 +381,8 @@ export const useLibraryStore = create<LibraryState>()(
           const filtered = state.recentHistory.filter((i) => {
             if (i.id === safeItem.id) return false;
             if (safeItem.type !== 'album' || i.type !== 'album') return true;
+            if (safeItem.id.startsWith('online-album://') || i.id.startsWith('online-album://'))
+              return true;
 
             const sameTitle =
               i.title.trim().toLocaleLowerCase() === safeItem.title.trim().toLocaleLowerCase();

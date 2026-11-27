@@ -13,6 +13,7 @@ import { useNavigationStore } from '@/store/useNavigationStore';
 import { musicProviders } from '@/features/online-music/types';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import { canOpenSongAlbum, canOpenSongArtist } from '@/utils/musicItemUtils';
+import { getLoadedCoverPreview } from '@/utils/viewTransition';
 
 const getSongId = (song: SongMetadata, index: number) => {
   if (song.unique_id !== undefined && song.unique_id !== null) return song.unique_id.toString();
@@ -193,8 +194,22 @@ export const SongListItem = memo(
             if (e.detail !== 1) return;
             if (!albumLinked) return;
             e.stopPropagation();
-            if (song.online) void openOnlineTrackDetail(song.online, 'album');
-            else push({ type: 'album_detail', data: { name: song.album, artist: song.artist } });
+            const coverPreview = getLoadedCoverPreview(
+              e.currentTarget.closest<HTMLElement>('[data-history-target]'),
+            );
+            if (song.online)
+              void openOnlineTrackDetail(song.online, 'album', undefined, coverPreview);
+            else {
+              push({
+                type: 'album_detail',
+                data: {
+                  name: song.album,
+                  artist: song.artist,
+                  cover: song.cover_path,
+                  coverPreview,
+                },
+              });
+            }
           }}
           onDoubleClick={(e) => {
             e.stopPropagation();

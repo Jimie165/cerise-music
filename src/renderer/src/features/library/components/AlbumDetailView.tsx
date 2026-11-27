@@ -87,6 +87,7 @@ export default function AlbumDetailView({
           )
         }
         cover={album.cover}
+        coverPreview={album.coverPreview}
         song={album.songs[0]}
         transitionSource={transitionSource}
         metadata={

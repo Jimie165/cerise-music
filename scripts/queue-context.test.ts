@@ -6,12 +6,14 @@ import { pathToFileURL } from 'node:url';
 
 await test('queue source links accept concrete album and playlist pages but keep generic sources hidden', async (t) => {
   const visits: unknown[] = [];
+  let activeOverlay: { type: 'playlist_detail'; data: { id: number; name: string } } | null = null;
   const globals = globalThis as unknown as Record<string, unknown>;
   globals['__queueNavigationTest'] = {
     getState: () => ({
       currentPage: 'home',
+      activeOverlay,
       activePlaylistDetail: null,
-      hasOverlay: false,
+      hasOverlay: activeOverlay !== null,
       push: (view: unknown) => visits.push(view),
       openPlaylistDetail: (playlist: unknown) => visits.push(playlist),
     }),
@@ -21,7 +23,10 @@ await test('queue source links accept concrete album and playlist pages but keep
       if (specifier === '@/store/useNavigationStore')
         return {
           shortCircuit: true,
-          url: 'data:text/javascript,export const useNavigationStore = globalThis.__queueNavigationTest;',
+          url: `data:text/javascript,${encodeURIComponent(`
+            export const useNavigationStore = globalThis.__queueNavigationTest;
+            export const getCurrentPlaylistDetail = state => state.activeOverlay?.data ?? state.activePlaylistDetail;
+          `)}`,
         };
       if (specifier === '@/features/online-music/onlineMusicService')
         return {
@@ -70,6 +75,12 @@ await test('queue source links accept concrete album and playlist pages but keep
   });
   assert.deepEqual(visits.at(-1), { id: 42, name: local.name });
   assert.equal(closes, 4);
+  activeOverlay = { type: 'playlist_detail', data: { id: 42, name: local.name } };
+  navigateFromQueueContext(local, () => {
+    closes++;
+  });
+  assert.equal(visits.length, 4, 'the visible playlist detail does not reopen');
+  assert.equal(closes, 5);
   for (const context of [
     null,
     { type: 'home', name: '主页', id: 'home' },

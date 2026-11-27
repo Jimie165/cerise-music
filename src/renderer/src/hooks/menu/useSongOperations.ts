@@ -6,7 +6,7 @@ import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { useDialogStore } from '@/store/useDialogStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
-import { useNavigationStore } from '@/store/useNavigationStore';
+import { getCurrentPlaylistDetail, useNavigationStore } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { resolveSongsFromItems, getMusicItemType } from '@/utils/musicItemUtils';
 import type { MusicItem } from '@/utils/musicItemUtils';
@@ -105,7 +105,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
   const clearSelection = useSelectionStore((state) => state.clearSelection);
   const playlistSource = useCallback((): QueueContext | undefined => {
     if (context !== 'playlist' || playlistId === undefined) return undefined;
-    const detail = useNavigationStore.getState().activePlaylistDetail;
+    const detail = getCurrentPlaylistDetail(useNavigationStore.getState());
     return {
       type: 'playlist_detail',
       id: String(playlistId),

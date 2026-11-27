@@ -134,11 +134,14 @@ export function isOnlineRecentItem(item: RecentItem): boolean {
   return (
     item.online !== undefined ||
     !!item.songs?.some((song) => song.online) ||
-    /^online(-(artist|playlist))?:\/\//.test(item.path)
+    /^online(-(album|artist|playlist))?:\/\//.test(item.path)
   );
 }
 
-export function onlinePlaylistItem(provider: MusicProvider, playlist: OnlinePlaylist): RecentItem {
+export function onlinePlaylistItem(
+  provider: MusicProvider,
+  playlist: Omit<OnlinePlaylist, 'owned'>,
+): RecentItem {
   const id = `online-playlist://${provider}/${encodeURIComponent(playlist.id)}`;
   return {
     id,

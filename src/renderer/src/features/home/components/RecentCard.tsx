@@ -13,6 +13,7 @@ import CoverImage from '@/components/common/CoverImage';
 import ArtistPortrait from '@/components/common/ArtistPortrait';
 import PlaylistCoverCollage from '@/components/common/PlaylistCoverCollage';
 import CardPlayButton from '@/components/common/CardPlayButton';
+import SharedCover from '@/components/common/SharedCover';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import type { useRecentPlayback } from '@/features/home/hooks/useRecentPlayback';
 
@@ -53,8 +54,12 @@ export default function RecentCard({
   const toggleSelection = useSelectionStore((state) => state.toggleSelection);
   const toggleSelectionMode = useSelectionStore((state) => state.toggleSelectionMode);
   const isSelectionMode = useSelectionStore((state) => selectable && state.isSelectionMode);
-  const { handleItemClick, handleContextMenu } = playback;
+  const { handleItemClick, handleContextMenu, playItem } = playback;
   const isSelected = useSelectionStore((state) => selectable && state.selectedIds.has(item.id));
+  const sharedCover =
+    item.type === 'album' ||
+    (item.type === 'playlist' && (!item.songs || item.id.startsWith('online-playlist://')));
+  const Cover = sharedCover ? SharedCover : 'div';
   const description = `${item.description}${item.album ? ` · ${item.album}` : ''}`;
   const coverSong = useMemo<SongMetadata>(
     () => ({
@@ -80,8 +85,9 @@ export default function RecentCard({
       }}
       onContextMenu={(e) => handleContextMenu(e, item)}
     >
-      <div
+      <Cover
         data-shelf-cover
+        {...(sharedCover && { layoutId: `recent-cover-${item.id}` })}
         className={clsx(
           'aspect-square w-full rounded-cover apple-lockup-shadow bg-surface-container overflow-hidden relative flex items-center justify-center',
           isSelected && 'ring-2 ring-primary',
@@ -141,7 +147,7 @@ export default function RecentCard({
             <CardPlayButton
               variant="cover"
               onClick={() => {
-                void handleItemClick(item).catch(console.error);
+                void playItem(item).catch(console.error);
               }}
               className="bottom-2.5 left-2.5"
             />
@@ -152,7 +158,7 @@ export default function RecentCard({
               items={item}
               context="recent"
               onPlay={() => {
-                void handleItemClick(item).catch(console.error);
+                void playItem(item).catch(console.error);
               }}
               isSelected={isSelected}
               hideSelect={!selectable}
@@ -164,7 +170,7 @@ export default function RecentCard({
             />
           </div>
         )}
-      </div>
+      </Cover>
 
       <div className="mt-1.5 flex flex-col min-w-0">
         <CustomTooltip

@@ -11,7 +11,6 @@ import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import { ContentBackground } from '@/components/layout/ContentSurface';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
-import { useNavigationStore } from '@/store/useNavigationStore';
 
 import SortableSongList from '@/features/playlists/songlist/SortableSongList';
 import type { SortKey, SortOrder } from '@/utils/songSort';
@@ -34,6 +33,7 @@ interface PlaylistDetailProps {
   id: number | 'favorites';
   name: string;
   isVisible: boolean;
+  entered: boolean;
   onClose?: () => void;
   transitionSource?: CoverTransitionSource;
 }
@@ -84,6 +84,7 @@ export default function PlaylistDetail({
   name: initialName,
   transitionSource,
   isVisible,
+  entered,
 }: PlaylistDetailProps) {
   useEffect(() => {
     window.dispatchEvent(new Event('cerise:history-roots'));
@@ -92,7 +93,7 @@ export default function PlaylistDetail({
     };
   }, []);
   const isPresent = useIsPresent();
-  const entered = useNavigationStore((state) => state.playlistDetailEntered);
+  const isActive = isVisible && isPresent;
   const [songs, setSongs] = useState<SongMetadata[]>(() => songsCache.get(id) ?? []);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -420,12 +421,6 @@ export default function PlaylistDetail({
     }
   };
   const playlistInfoReady = playlistInfoResult?.id === id;
-  const isActive = useNavigationStore(
-    (state) =>
-      !state.hasOverlay &&
-      state.currentPage === 'playlists' &&
-      state.activePlaylistDetail?.id === id,
-  );
   useContentArtworkTheme(sortedSongs[0]?.cover_path, isActive);
 
   return (
@@ -536,7 +531,7 @@ export default function PlaylistDetail({
             </SharedCover>
 
             {/* Edit Button Overlay */}
-            {!isFavorites && entered && isPresent && isActive && (
+            {!isFavorites && entered && isActive && (
               <div className="cover-reveal absolute inset-0 flex items-center justify-center rounded-cover-lg [--cover-reveal-dim:rgb(51_51_51/0.35)] group-hover:[--cover-reveal:1]">
                 <CustomTooltip text="编辑信息" placement="top">
                   <button
@@ -607,6 +602,7 @@ export default function PlaylistDetail({
       ) : (
         <div className="page-content-inset relative z-10">
           <SortableSongList
+            active={isActive}
             songs={filteredSongs}
             onPlay={(song, index, options) => {
               void handlePlaySong(song, index, options).catch(console.error);

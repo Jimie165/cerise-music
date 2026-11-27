@@ -5,12 +5,83 @@ import type { RecentItem, SongMetadata } from '@/types';
 import { fileService } from '@/services/fileService';
 import { libraryService } from '@/services/libraryService';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
+import { useNavigationStore, type PlaylistDetailTarget } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { getSelectedPath } from '@/utils/dialogSelection';
 import { songMatchesAlbum } from '@/features/library/utils/grouping';
 import { onlineTrackMetadata } from '@/features/online-music/onlineMusicService';
+import {
+  isOnlineDetailTarget,
+  openOnlineDetail,
+  openOnlinePlaylist,
+} from '@/features/online-music/onlineNavigation';
 import { resolveSongsFromItems } from '@/utils/musicItemUtils';
+import { getRecentOnlineAlbum } from '@/utils/recentCollections';
+import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { QueueContext } from '@/utils/historyContext';
+
+function openRecentDetail(item: RecentItem, card: HTMLElement): boolean {
+  const { id, type, title, cover_path: cover } = item;
+  if (type === 'file' || type === 'folder' || !title.trim()) return false;
+
+  const source = getCoverTransitionSource(card);
+  const transitionSource = source?.images?.length ? source : undefined;
+  const album = getRecentOnlineAlbum(item);
+  if (album) {
+    openOnlineDetail('album', { ...album, cover, artist: item.artist }, transitionSource);
+    return true;
+  }
+
+  if (id.startsWith('online-playlist://') || id.startsWith('online-artist://')) {
+    const url = URL.parse(id);
+    if (!url) return false;
+    const target = {
+      provider: url.hostname,
+      id: decodeURIComponent(url.pathname.slice(1)),
+      name: title,
+    };
+    if (!target.id || !isOnlineDetailTarget(target)) return false;
+
+    if (type === 'playlist') {
+      // Recent recommendations can refer to playlists outside the user's own collection.
+      openOnlinePlaylist(
+        {
+          ...target,
+          playlist: { id: target.id, name: title, cover: cover ?? '', count: 0 },
+        },
+        transitionSource,
+      );
+    } else if (type === 'artist') {
+      openOnlineDetail('artist', target);
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  const { push } = useNavigationStore.getState();
+  if (type === 'playlist') {
+    if (item.songs) return false;
+    const rawId = id.replace(/^playlist:/, '');
+    const playlistId = rawId === 'favorites' ? 'favorites' : Number.parseInt(rawId, 10);
+    if (playlistId !== 'favorites' && (!Number.isSafeInteger(playlistId) || playlistId < 1))
+      return false;
+    push({
+      type: 'playlist_detail',
+      data: { id: playlistId, name: title } satisfies PlaylistDetailTarget,
+      transitionSource,
+    });
+  } else if (type === 'album') {
+    push({
+      type: 'album_detail',
+      data: { name: title, artist: item.artist, cover },
+      transitionSource,
+    });
+  } else {
+    push({ type: 'artist_detail', data: { name: title, songs: item.songs, cover } });
+  }
+  return true;
+}
 
 export function useRecentPlayback() {
   const { playSong, playList } = usePlaybackActions();
@@ -135,20 +206,18 @@ export function useRecentPlayback() {
     }
   };
 
-  const handleItemClick = async (item: RecentItem, e?: React.MouseEvent) => {
-    const { isSelectionMode, toggleSelection } = useSelectionStore.getState();
-    const id = item.id;
-
-    if (isSelectionMode) {
-      e?.stopPropagation();
-      toggleSelection(id, item.type, item);
-      return;
-    }
-
+  const playItem = async (item: RecentItem) => {
+    const onlineAlbum = getRecentOnlineAlbum(item);
     const playListHelper = async (songs: SongMetadata[]) => {
       if (songs.length === 0) return;
       let context: QueueContext = { type: 'home', name: '主页', id: 'home' };
-      if (item.type === 'playlist' && !item.songs) {
+      if (onlineAlbum) {
+        context = {
+          type: 'online_album',
+          name: onlineAlbum.name,
+          id: `${onlineAlbum.provider}/${onlineAlbum.id}`,
+        };
+      } else if (item.type === 'playlist' && !item.songs) {
         if (item.id.startsWith('online-playlist://')) {
           const url = new URL(item.id);
           context = {
@@ -202,7 +271,7 @@ export function useRecentPlayback() {
       } catch (err) {
         console.error('Failed to play folder', err);
       }
-    } else if (item.type === 'album') {
+    } else if (item.type === 'album' && !onlineAlbum) {
       try {
         const allSongs = await libraryService.scanLibrary();
         const albumSongs = allSongs.filter((s) => songMatchesAlbum(s, item.title, item.artist));
@@ -210,7 +279,7 @@ export function useRecentPlayback() {
       } catch (err) {
         console.error('Failed to play recent album', err);
       }
-    } else if (item.type === 'playlist' || item.type === 'artist') {
+    } else if (item.type === 'playlist' || item.type === 'artist' || onlineAlbum) {
       try {
         await playListHelper(await resolveSongsFromItems([item]));
       } catch (err) {
@@ -228,6 +297,16 @@ export function useRecentPlayback() {
       });
     } else {
       void playSingleFile(item.path, item.isLibraryItem, item).catch(console.error);
+    }
+  };
+
+  const handleItemClick = async (item: RecentItem, event: React.MouseEvent) => {
+    const { isSelectionMode, toggleSelection } = useSelectionStore.getState();
+    if (isSelectionMode) {
+      event.stopPropagation();
+      toggleSelection(item.id, item.type, item);
+    } else if (!openRecentDetail(item, event.currentTarget as HTMLElement)) {
+      await playItem(item);
     }
   };
 
@@ -269,6 +348,7 @@ export function useRecentPlayback() {
     setContextMenu,
     handleContextMenu,
     handleItemClick,
+    playItem,
     handleOpenFolder,
     handleOpenFile,
     buildFolderRecentItem,

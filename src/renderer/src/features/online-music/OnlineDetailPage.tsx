@@ -16,16 +16,17 @@ import type {
   OnlineAlbum,
   OnlineAlbumDetail,
   OnlineArtistDetail,
-  OnlineDetailTarget,
 } from '@/features/online-music/types';
 import {
   onlineMusicService,
   onlineTrackMetadata,
 } from '@/features/online-music/onlineMusicService';
 import {
-  openOnlineDetail,
+  openOnlineAlbum,
   openOnlineArtistCollection,
+  type OnlineDetailPreview,
 } from '@/features/online-music/onlineNavigation';
+import type { CoverTransitionSource } from '@/utils/viewTransition';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import OnlineArtistHeader from '@/features/online-music/OnlineArtistHeader';
 
@@ -52,12 +53,16 @@ export default function OnlineDetailPage({
   active,
   section,
   initialArtist,
+  transitionSource,
+  entered,
 }: {
   kind: 'album' | 'artist';
-  target: OnlineDetailTarget;
+  target: OnlineDetailPreview;
   active: boolean;
   section?: 'songs' | 'albums';
   initialArtist?: OnlineArtistDetail;
+  transitionSource?: CoverTransitionSource;
+  entered: boolean;
 }) {
   const artistSnapshot = kind === 'artist' && section === 'songs' ? initialArtist : undefined;
   const [album, setAlbum] = useState<OnlineAlbumDetail | null>(null);
@@ -94,11 +99,11 @@ export default function OnlineDetailPage({
         : (artist?.songs ?? []).map(onlineTrackMetadata),
     [album, artist],
   );
-  const cover = album?.album.cover ?? artist?.cover;
+  const cover = album?.album.cover || target.cover;
   const [videoColor, setVideoColor] = useState<number | null>(null);
   // The page palette follows the header photo, or the bottom of a full-bleed motion cover.
   useContentArtworkTheme(
-    album?.album.cover ?? (artist?.banner || artist?.cover),
+    kind === 'album' ? cover : artist?.banner || artist?.cover,
     active,
     videoColor,
   );
@@ -257,8 +262,6 @@ export default function OnlineDetailPage({
       options: { recentItem: recentItem ?? undefined },
     }).catch((error) => toast.error(message(error)));
   };
-  const openAlbum = (item: OnlineAlbum) =>
-    openOnlineDetail('album', { provider: target.provider, id: item.id, name: item.name });
   const albumCard = (item: OnlineAlbum) => (
     <OnlineAlbumCard key={item.id} album={item} provider={target.provider} />
   );
@@ -314,6 +317,64 @@ export default function OnlineDetailPage({
     <div className="online-detail">
       <DetailScrollHeader />
       <main className={`online-detail-content online-detail-${kind}`}>
+        {kind === 'album' && (
+          <AlbumDetailHeader
+            name={album?.album.name ?? target.name}
+            artist={
+              album ? (
+                <OnlineArtistLinks artists={album.album.artists} provider={target.provider} />
+              ) : (
+                target.artist
+              )
+            }
+            cover={cover}
+            coverPreview={target.coverPreview}
+            song={metadata[0]}
+            transitionSource={transitionSource}
+            playVideo={active && entered}
+            onBackdropColor={setVideoColor}
+            metadata={
+              <>
+                <span>
+                  {album?.album.genre ||
+                    album?.album.language ||
+                    (album?.album.kind && !/^\d+$/.test(album.album.kind)
+                      ? album.album.kind
+                      : '专辑')}
+                </span>
+                {album &&
+                  [year(album.album.release_date)].filter(Boolean).map((value) => (
+                    <Fragment key={value}>
+                      <span>·</span>
+                      <span>{value}年</span>
+                    </Fragment>
+                  ))}
+              </>
+            }
+            actions={
+              <>
+                <button
+                  type="button"
+                  className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-5 rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
+                  disabled={!metadata.length}
+                  onClick={() => playAll()}
+                >
+                  <IoPlay className="text-[18px]" />
+                  播放
+                </button>
+                <button
+                  type="button"
+                  className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-4 whitespace-nowrap rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
+                  disabled={!metadata.length}
+                  onClick={() => playAll(true)}
+                >
+                  <IoShuffle className="text-[16px]" />
+                  随机播放
+                </button>
+              </>
+            }
+          />
+        )}
         {loading && (
           <div aria-live="polite" className="online-detail-status">
             <LoadingRing label="正在加载…" />
@@ -339,55 +400,6 @@ export default function OnlineDetailPage({
           <>
             {album && (
               <>
-                <AlbumDetailHeader
-                  name={album.album.name}
-                  artist={
-                    <OnlineArtistLinks artists={album.album.artists} provider={target.provider} />
-                  }
-                  cover={cover}
-                  song={metadata[0]}
-                  playVideo={active}
-                  onBackdropColor={setVideoColor}
-                  metadata={
-                    <>
-                      <span>
-                        {album.album.genre ||
-                          album.album.language ||
-                          (album.album.kind && !/^\d+$/.test(album.album.kind)
-                            ? album.album.kind
-                            : '专辑')}
-                      </span>
-                      {[year(album.album.release_date)].filter(Boolean).map((value) => (
-                        <Fragment key={value}>
-                          <span>·</span>
-                          <span>{value}年</span>
-                        </Fragment>
-                      ))}
-                    </>
-                  }
-                  actions={
-                    <>
-                      <button
-                        type="button"
-                        className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-5 rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
-                        disabled={!metadata.length}
-                        onClick={() => playAll()}
-                      >
-                        <IoPlay className="text-[18px]" />
-                        播放
-                      </button>
-                      <button
-                        type="button"
-                        className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-4 whitespace-nowrap rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
-                        disabled={!metadata.length}
-                        onClick={() => playAll(true)}
-                      >
-                        <IoShuffle className="text-[16px]" />
-                        随机播放
-                      </button>
-                    </>
-                  }
-                />
                 <section aria-label="专辑曲目">
                   <SongListView
                     songs={metadata}
@@ -501,7 +513,6 @@ export default function OnlineDetailPage({
             {artist && !section && (
               <>
                 <OnlineArtistHeader
-                  key={artist.id}
                   artist={artist}
                   playable={!!metadata.length}
                   onPlay={() => playAll()}
@@ -522,7 +533,14 @@ export default function OnlineDetailPage({
                           <button
                             type="button"
                             className="online-latest-title"
-                            onClick={() => openAlbum(latest)}
+                            onClick={(event) =>
+                              openOnlineAlbum(
+                                target.provider,
+                                latest,
+                                event.currentTarget.closest<HTMLElement>('.online-latest-card') ??
+                                  undefined,
+                              )
+                            }
                           >
                             {latest.name}
                           </button>

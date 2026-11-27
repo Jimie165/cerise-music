@@ -24,6 +24,7 @@ await test('real DOM observes late detail roots, reused rows and scrolling with 
     window.events = [];
     const state = {currentPage:'playlists', scrollKey:1, searchQuery:'', activeOverlay:null, activePlaylistDetail:{id:1}};
     const useNavigationStore = {getState:()=>state, subscribe:()=>()=>{}};
+    const getCurrentPlaylistDetail = state => state.activePlaylistDetail;
     const useLibraryStore = {getState:()=>({playlist:[],queueContext:null}),subscribe:()=>()=>{}};
     const usePlayerStore = {getState:()=>({playbackSessionId:0,metadata:null}),subscribe:()=>()=>{}};
     const searchOrigin=()=>null;

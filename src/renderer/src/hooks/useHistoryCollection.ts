@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { activityRecorder, searchOrigin } from '@/services/activityService';
 import { setHistoryContext } from '@/services/localService';
-import { useNavigationStore } from '@/store/useNavigationStore';
+import { getCurrentPlaylistDetail, useNavigationStore } from '@/store/useNavigationStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 
@@ -9,13 +9,15 @@ function context() {
   const navigation = useNavigationStore.getState();
   const player = usePlayerStore.getState();
   const overlay = navigation.activeOverlay;
-  const target = overlay?.data as { id?: string; name?: string; provider?: string } | undefined;
+  const target = overlay?.data as
+    | { id?: number | string; name?: string; provider?: string }
+    | undefined;
   return {
     page: navigation.currentPage,
     page_instance: navigation.scrollKey,
     overlay: overlay?.type ?? null,
     target: target ? { id: target.id, name: target.name, provider: target.provider } : null,
-    playlist: navigation.activePlaylistDetail?.id ?? null,
+    playlist: getCurrentPlaylistDetail(navigation)?.id ?? null,
     search_query: navigation.searchQuery,
     search_origin: searchOrigin(navigation.searchQuery),
     playback_session: player.playbackSessionId,

@@ -31,7 +31,7 @@ const errorMessage = (error: unknown) =>
 /** A generated collection already carries its songs; a platform playlist is fetched. */
 const playlistTracks = (
   provider: OnlinePlaylistTarget['provider'],
-  playlist: OnlinePlaylist,
+  playlist: Pick<OnlinePlaylist, 'id' | 'count'>,
   snapshot: OnlineTrack[] | undefined,
   refresh = false,
 ) =>
@@ -54,9 +54,9 @@ export default function OnlinePlaylistDetail({
   transitionSource?: CoverTransitionSource;
 }) {
   const { provider, tracks: snapshot } = target;
-  const [playlist, setPlaylist] = useState<OnlinePlaylist | null>(target.playlist ?? null);
-  const [tracks, setTracks] = useState<OnlineTrack[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [playlist, setPlaylist] = useState(target.playlist ?? null);
+  const [tracks, setTracks] = useState<OnlineTrack[]>(snapshot ?? []);
+  const [loading, setLoading] = useState(!snapshot);
   const [prefetching, setPrefetching] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
@@ -227,6 +227,7 @@ export default function OnlinePlaylistDetail({
               path={playlist?.cover ?? ''}
               provider={provider}
               playlistId={target.id}
+              fallbackCover={tracks.find((track) => track.cover)?.cover ?? ''}
               thumbnail={768}
               className="size-full"
             />
@@ -238,7 +239,13 @@ export default function OnlinePlaylistDetail({
               </h1>
               {playlist && (
                 <p className="mt-1 text-xs text-on-surface-variant">
-                  {snapshot ? '为你推荐' : playlist.owned ? '自建歌单' : '收藏歌单'}
+                  {snapshot
+                    ? '为你推荐'
+                    : playlist.owned === undefined
+                      ? '在线歌单'
+                      : playlist.owned
+                        ? '自建歌单'
+                        : '收藏歌单'}
                   {trackCount !== undefined && ` · ${trackCount} 首歌曲`}
                 </p>
               )}

@@ -1,7 +1,7 @@
 import { withoutQueueMetadata } from '@/store/actions/queueActions';
 import type { RecentItem, SongMetadata } from '@/types';
 import type { QueueContext } from '@/utils/historyContext';
-import type { MusicProvider } from '@shared/music-catalog';
+import type { MusicProvider, OnlineDetailTarget } from '@shared/music-catalog';
 
 function recentTracks(songs: SongMetadata[]): SongMetadata[] {
   return songs.flatMap((song) => {
@@ -11,8 +11,7 @@ function recentTracks(songs: SongMetadata[]): SongMetadata[] {
   });
 }
 
-export function playlistSnapshotItem(songs: SongMetadata[], context?: QueueContext): RecentItem {
-  const tracks = recentTracks(songs);
+function playlistSnapshotId(tracks: SongMetadata[], context?: QueueContext): string {
   // Include the tracks so two selections from the same page can be replayed independently.
   const key = JSON.stringify([
     context?.type,
@@ -24,12 +23,39 @@ export function playlistSnapshotItem(songs: SongMetadata[], context?: QueueConte
   for (let index = 0; index < key.length; index++) {
     hash = Math.imul(hash ^ key.charCodeAt(index), 16777619);
   }
-  const id = `queue:${(hash >>> 0).toString(36)}`;
+  return `queue:${(hash >>> 0).toString(36)}`;
+}
+
+function onlineAlbumTarget(source: string, name: string): OnlineDetailTarget | undefined {
+  const separator = source.indexOf('/');
+  const provider = source.slice(0, separator);
+  const id = source.slice(separator + 1);
+  if (separator > 0 && id && (provider === 'netease' || provider === 'qq' || provider === 'kugou'))
+    return { provider, id, name };
+}
+
+export function getRecentOnlineAlbum(item: RecentItem): OnlineDetailTarget | undefined {
+  if (item.type !== 'album' || !item.id.startsWith('online-album://')) return;
+  const url = new URL(item.id);
+  return onlineAlbumTarget(
+    `${url.hostname}/${decodeURIComponent(url.pathname.slice(1))}`,
+    item.title,
+  );
+}
+
+export function playlistSnapshotItem(songs: SongMetadata[], context?: QueueContext): RecentItem {
+  const tracks = recentTracks(songs);
+  const album =
+    context?.type === 'online_album' && onlineAlbumTarget(context.id ?? '', context.name);
+  const id = album
+    ? `online-album://${album.provider}/${encodeURIComponent(album.id)}`
+    : playlistSnapshotId(tracks, context);
   return {
     id,
     path: id,
-    type: 'playlist',
+    type: album ? 'album' : 'playlist',
     title: context?.name ?? '播放列表',
+    ...(album && { artist: tracks[0]?.artist }),
     description: `${tracks.length} 首歌曲`,
     cover_path: tracks.find((song) => song.cover_path)?.cover_path,
     lastPlayed: Date.now(),

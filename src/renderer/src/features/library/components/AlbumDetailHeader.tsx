@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import clsx from 'clsx';
 import SharedCover from '@/components/common/SharedCover';
 import CoverImage from '@/components/common/CoverImage';
@@ -11,11 +12,18 @@ import {
 import type { SongMetadata } from '@/types';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { NARROW_CONTENT_WIDTH } from '@/utils/sidebarLayout';
+import { useNavigationStore } from '@/store/useNavigationStore';
+
+const coverFade = {
+  hidden: { '--album-cover-opacity': 0 },
+  visible: { '--album-cover-opacity': 1 },
+};
 
 interface AlbumDetailHeaderProps {
   name: string;
   artist: ReactNode;
   cover?: string | null;
+  coverPreview?: string;
   song?: SongMetadata;
   metadata: ReactNode;
   actions: ReactNode;
@@ -30,6 +38,7 @@ export default function AlbumDetailHeader({
   name,
   artist,
   cover,
+  coverPreview,
   song,
   metadata,
   actions,
@@ -37,6 +46,24 @@ export default function AlbumDetailHeader({
   playVideo = false,
   onBackdropColor,
 }: AlbumDetailHeaderProps) {
+  const reducedMotion = useReducedMotion();
+  const [loadedCover, setLoadedCover] = useState<{ path: string; src: string } | null>(null);
+  const [displayedCover, setDisplayedCover] = useState(loadedCover);
+  const coverPath = cover || song?.cover_path;
+  const decodedCover = loadedCover?.path === coverPath ? loadedCover : null;
+  const initialCover =
+    coverPreview ??
+    (transitionSource?.images?.length === 1 ? transitionSource.images[0].src : undefined);
+  const previousCover =
+    !decodedCover || decodedCover !== displayedCover
+      ? (displayedCover?.src ?? initialCover)
+      : undefined;
+  const coverEntering = useNavigationStore(
+    ({ coverTransition }) =>
+      coverTransition?.flight?.direction === 'enter' &&
+      coverTransition.coverId === transitionSource?.coverId &&
+      !coverTransition.flight.handedOff,
+  );
   const containerRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState<boolean>();
   useLayoutEffect(() => {
@@ -156,13 +183,47 @@ export default function AlbumDetailHeader({
             source={transitionSource}
             className="w-67.5 max-w-full aspect-square rounded-cover-lg shadow-[0_10px_20px_rgba(0,0,0,0.2)] ring-1 ring-black/8 dark:ring-white/8 bg-surface-container overflow-hidden shrink-0 relative z-10"
           >
-            <CoverImage
-              song={song}
-              src={cover}
-              thumbnail={768}
-              className="absolute inset-0 w-full h-full object-cover"
-              iconClassName="text-7xl opacity-40"
-            />
+            {previousCover && (
+              <img src={previousCover} alt="" className="absolute inset-0 size-full object-cover" />
+            )}
+            <motion.div
+              key={coverPath}
+              className={clsx(
+                'absolute inset-0 [&>img]:opacity-(--album-cover-opacity)',
+                previousCover && '[&>div]:opacity-0',
+              )}
+              initial={false}
+              animate={decodedCover && !coverEntering ? 'visible' : 'hidden'}
+              variants={coverFade}
+              transition={{ duration: reducedMotion ? 0 : 0.2, ease: 'easeOut' }}
+              onAnimationComplete={(phase) => {
+                if (phase === 'visible' && decodedCover) setDisplayedCover(decodedCover);
+              }}
+            >
+              <CoverImage
+                song={song}
+                src={cover}
+                thumbnail={768}
+                className="absolute inset-0 w-full h-full object-cover"
+                iconClassName="text-7xl opacity-40"
+                onImageLoad={
+                  coverPath && !decodedCover
+                    ? (image) => {
+                        const src = image.currentSrc;
+                        void image.decode().then(
+                          () => {
+                            if (image.isConnected && image.currentSrc === src)
+                              setLoadedCover({ path: coverPath, src });
+                          },
+                          () => {
+                            // A failed decode leaves the already visible image in place.
+                          },
+                        );
+                      }
+                    : undefined
+                }
+              />
+            </motion.div>
             {video}
           </SharedCover>
         )}

@@ -25,6 +25,7 @@ export interface AlbumData {
   artist: string;
   cover: string | null;
   cover_path: string | null;
+  coverPreview?: string;
   songs: SongMetadata[];
 }
 

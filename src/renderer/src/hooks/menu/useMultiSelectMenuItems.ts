@@ -15,6 +15,7 @@ export function getSelectionMenuContext({
   Pick<ReturnType<typeof useSelectionStore.getState>, 'selectionType'>): MusicMenuContext {
   if (activeOverlay?.type === 'online_album_detail') return 'album_detail';
   if (activeOverlay?.type === 'online_artist_detail') return 'artist_detail';
+  if (activeOverlay?.type === 'playlist_detail') return 'playlist';
   if (
     activeOverlay?.type === 'online_playlist_detail' ||
     activeOverlay?.type === 'online_search_detail'

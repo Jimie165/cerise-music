@@ -120,12 +120,13 @@ export default function HomeRecommendations({
           />
         </div>
       )}
-      onOpenPlaylist={(playlist, card, tracks) =>
+      onOpenPlaylist={(playlist, card, tracks) => {
+        const source = getCoverTransitionSource(card);
         openOnlinePlaylist(
           { provider, id: playlist.id, name: playlist.name, playlist, tracks },
-          getCoverTransitionSource(card),
-        )
-      }
+          source?.images?.length ? source : undefined,
+        );
+      }}
       onPlayPlaylist={(playlist, mode) => void playPlaylist(playlist, mode)}
       afterHighlights={recentShelf}
     />

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { IoPlay, IoShuffle } from 'react-icons/io5';
 import { AddToPlaylistIcon, AddToQueueIcon } from '@/components/common/PlaylistActionIcons';
@@ -7,6 +7,7 @@ import HorizontalShelf from '@/components/common/HorizontalShelf';
 import SectionChevron from '@/components/common/SectionChevron';
 import SongShelf from '@/components/common/SongShelf';
 import CoverImage from '@/components/common/CoverImage';
+import SharedCover from '@/components/common/SharedCover';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
 import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
@@ -20,7 +21,7 @@ import {
 import OnlineAlbumCard from '@/features/online-music/OnlineAlbumCard';
 import OnlineArtistCard from '@/features/online-music/OnlineArtistCard';
 import {
-  openOnlineDetail,
+  openOnlineAlbum,
   openOnlineFollowedArtists,
   openOnlineReleases,
 } from '@/features/online-music/onlineNavigation';
@@ -124,9 +125,10 @@ function CollectionCard({
   onPlay: (mode: PlayMode) => void;
   subtitle?: string;
 }) {
+  const layoutId = useId();
   return (
     <article data-music-context-target className="recommendation-collection group">
-      <div data-shelf-cover className="recommendation-collection-cover">
+      <SharedCover layoutId={layoutId} data-shelf-cover className="recommendation-collection-cover">
         <button
           aria-label={`打开${name}`}
           onClick={(event) => onOpen(event.currentTarget)}
@@ -148,10 +150,10 @@ function CollectionCard({
             onAddToPlaylist={() => onPlay('add')}
           />
         </div>
-      </div>
+      </SharedCover>
       <button
         className="recommendation-collection-title"
-        onClick={(event) => onOpen(event.currentTarget)}
+        onClick={(event) => onOpen(event.currentTarget.closest('article')!)}
       >
         {name}
       </button>
@@ -183,9 +185,12 @@ function HighlightCard({
   item: Highlight;
   onMenu: (item: Highlight, x: number, y: number) => void;
 }) {
+  const layoutId = useId();
+  const Cover = item.station ? 'div' : SharedCover;
   return (
     <article data-music-context-target className="recommendation-feature group">
-      <div
+      <Cover
+        {...(!item.station && { layoutId })}
         data-shelf-cover
         role="presentation"
         className={`recommendation-feature-cover ${typeof item.cover === 'number' ? `station-art-${item.cover}` : ''}`}
@@ -215,7 +220,7 @@ function HighlightCard({
             {item.subtitle && <span>{item.subtitle}</span>}
           </div>
         </div>
-      </div>
+      </Cover>
     </article>
   );
 }
@@ -439,7 +444,7 @@ export default function OnlineRecommendations({
     title: album.name,
     subtitle: album.artists.map((artist) => artist.name).join('、'),
     cover: album.cover,
-    open: () => openOnlineDetail('album', { provider, id: album.id, name: album.name }),
+    open: (element) => openOnlineAlbum(provider, album, element),
     play: (mode) =>
       void playFetched(
         `album:${album.id}`,

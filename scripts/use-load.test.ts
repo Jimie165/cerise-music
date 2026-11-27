@@ -141,7 +141,7 @@ window.runScenario = async () => {
     getPlaylists: () => { infoCalls++; return info.promise; },
   };
   let detailRoot = createRoot(document.getElementById('root'));
-  const showDetail = id => flushSync(() => detailRoot.render(createElement(PlaylistDetail, {id, name: 'playlist', isVisible: true})));
+  const showDetail = id => flushSync(() => detailRoot.render(createElement(PlaylistDetail, {id, name: 'playlist', isVisible: true, entered: true})));
   const has = name => document.querySelector('[data-component="' + name + '"]');
   showDetail(1);
   await settle();
@@ -201,8 +201,6 @@ window.runScenario = async () => {
             return `export const libraryService = Object.fromEntries(['getPlaylistSongs','getPlaylists','getFavorites','getFavoritesDates'].map(name => [name, (...args) => window.fixtureService[name](...args)]));`;
           if (source.endsWith('useLibraryStore'))
             return `const state = {getPlaylistSettings: () => ({sortKey:'manual',sortOrder:'asc'}),setPlaylistSettings:()=>{},favoriteSet:new Set(),favoritesLoaded:false,playlistVersion:0,libraryVersion:0,favoritesVersion:0}; export const useLibraryStore = selector => selector(state);`;
-          if (source.endsWith('useNavigationStore'))
-            return `export const useNavigationStore = selector => selector({playlistDetailEntered:true,hasOverlay:false,currentPage:'playlists',activePlaylistDetail:{id:1}});`;
           if (source.endsWith('useThemeStore'))
             return 'export const useThemeStore = selector => selector({artworkBackgroundEnabled:false});';
           if (source.endsWith('useContentArtworkTheme'))

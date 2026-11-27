@@ -179,8 +179,15 @@ const { useLibraryStore } = (await load('store/useLibraryStore.ts')) as {
 const { resolveSongsFromItems } = (await load('utils/musicItemUtils.ts')) as {
   resolveSongsFromItems: (items: RecentItem[]) => Promise<Song[]>;
 };
-const { artistRecentItem } = (await load('utils/recentCollections.ts')) as {
+const { artistRecentItem, getRecentOnlineAlbum, playlistSnapshotItem } = (await load(
+  'utils/recentCollections.ts',
+)) as {
   artistRecentItem: (name: string, songs: Song[], cover: string) => RecentItem;
+  getRecentOnlineAlbum: (item: RecentItem) => unknown;
+  playlistSnapshotItem: (
+    songs: Song[],
+    context: { type: string; id: string; name: string },
+  ) => RecentItem;
 };
 hooks.deregister();
 
@@ -293,6 +300,25 @@ await test('playing and shuffling one artist keep one replayable artist card', a
     [['artist', 'Artist', 'portrait.png']],
   );
   assert.deepEqual(await resolveSongsFromItems(recent), songs);
+});
+
+await test('recent online albums keep their detail identity', async () => {
+  const track = {
+    ...a,
+    path: 'online://qq/track',
+    online: { provider: 'qq', album_id: 'album/id' },
+  };
+  const context = { type: 'online_album', id: 'qq/album/id', name: 'Online album' };
+  const target = { provider: 'qq', id: 'album/id', name: context.name };
+  const recent = playlistSnapshotItem([track], context);
+  assert.equal(recent.type, 'album');
+  assert.equal(recent.id, 'online-album://qq/album%2Fid');
+  assert.deepEqual(getRecentOnlineAlbum(recent), target);
+  assert.deepEqual(await resolveSongsFromItems([recent]), [track]);
+
+  const temporaryQueue = playlistSnapshotItem([track], { ...context, type: 'other' });
+  assert.equal(temporaryQueue.type, 'playlist');
+  assert.equal(getRecentOnlineAlbum(temporaryQueue), undefined);
 });
 
 await test('the library toolbar shuffle records the selected track', async () => {

@@ -1,4 +1,4 @@
-import { useNavigationStore } from '@/store/useNavigationStore';
+import { getCurrentPlaylistDetail, useNavigationStore } from '@/store/useNavigationStore';
 import {
   isOnlineDetailTarget,
   openOnlineDetail,
@@ -60,9 +60,8 @@ export function navigateFromQueueContext(
   // Opening a playlist or the library again restarts it (the sidebar relies on that), so a link
   // to the page already on screen must only close the queue.
   const showingPlaylist = (playlistId: number | 'favorites') =>
-    navigationStore.currentPage === 'playlists' &&
-    navigationStore.activePlaylistDetail?.id === playlistId &&
-    !navigationStore.hasOverlay;
+    getCurrentPlaylistDetail(navigationStore)?.id === playlistId &&
+    (!navigationStore.hasOverlay || navigationStore.activeOverlay?.type === 'playlist_detail');
 
   if (id === 'favorites' || id === 'playlist:favorites') {
     if (!showingPlaylist('favorites'))
