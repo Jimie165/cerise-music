@@ -128,7 +128,7 @@ function SongRow({
       <div
         role="presentation"
         className={clsx(
-          'relative rounded-sm overflow-hidden shrink-0 bg-neutral-800 shadow-sm group-hover:shadow-md transition-all cursor-pointer',
+          'relative rounded-cover-sm overflow-hidden shrink-0 bg-neutral-800 shadow-sm group-hover:shadow-md transition-all cursor-pointer',
           isContent && 'w-12 h-12',
         )}
         style={

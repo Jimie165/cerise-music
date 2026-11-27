@@ -242,7 +242,7 @@ export default function ArtworkEditor({
       >
         <div
           className={clsx(
-            'group relative mx-auto max-h-full overflow-hidden rounded-lg border border-(--dialog-outline-color) bg-on-surface/5 shadow-sm',
+            'group relative mx-auto max-h-full overflow-hidden rounded-cover-lg border border-(--dialog-outline-color) bg-on-surface/5 shadow-sm',
             embedded ? 'h-full w-full' : FRAME_TRANSITION,
           )}
           style={embedded ? undefined : { aspectRatio: ratio, width: `${ratio * 100}%` }}

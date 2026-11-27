@@ -163,7 +163,7 @@ export default function InfoDialog({
             <>
               <div className="space-y-5 sm:space-y-6 overflow-y-auto pr-1 sm:pr-2 min-h-0 overscroll-contain">
                 <div className="flex flex-col sm:flex-row gap-6 items-center sm:items-start">
-                  <div className="w-32 h-32 sm:w-40 sm:h-40 rounded-[10px] bg-surface-container overflow-hidden shadow-md shrink-0 border border-(--dialog-outline-color)">
+                  <div className="w-32 h-32 sm:w-40 sm:h-40 rounded-cover-lg bg-surface-container overflow-hidden shadow-md shrink-0 border border-(--dialog-outline-color)">
                     <CoverImage
                       song={displayMeta}
                       className="w-full h-full"

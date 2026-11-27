@@ -92,7 +92,7 @@ export default function MetadataEditDialogShell<T extends string>({
                     </button>
 
                     <div className="flex items-start gap-3 pr-10">
-                      <div className="h-19 w-19 shrink-0 overflow-hidden rounded-[5px] bg-on-surface/5 shadow-sm border border-(--dialog-outline-color)">
+                      <div className="h-19 w-19 shrink-0 overflow-hidden rounded-cover bg-on-surface/5 shadow-sm border border-(--dialog-outline-color)">
                         {cover}
                       </div>
                       <div className="min-w-0 pt-1">{header}</div>

@@ -43,7 +43,7 @@ export default function PlaylistCard({
         data-transition-cover={coverId}
         layoutId={coverId}
         className={clsx(
-          'relative aspect-square overflow-hidden rounded-[8px] bg-surface-container apple-lockup-shadow',
+          'relative aspect-square overflow-hidden rounded-cover bg-surface-container apple-lockup-shadow',
           selected && 'ring-2 ring-primary',
         )}
       >
@@ -59,7 +59,7 @@ export default function PlaylistCard({
         >
           {name}
         </h3>
-        <div className="mt-[1px] flex items-center gap-2 text-[13px] leading-[1.35] text-on-surface-variant">
+        <div className="mt-px flex items-center gap-2 text-[13px] leading-[1.35] text-on-surface-variant">
           <span>{count} 首歌曲</span>
         </div>
       </div>

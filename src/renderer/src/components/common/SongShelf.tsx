@@ -38,7 +38,7 @@ export default function SongShelf({
               >
                 <SongCoverOverlay
                   song={song}
-                  className="shelf-song-cover rounded-md"
+                  className="shelf-song-cover rounded-cover-sm"
                   onPlay={() => onPlay(index)}
                 />
                 <div className="shelf-song-text">

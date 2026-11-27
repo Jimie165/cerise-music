@@ -71,7 +71,7 @@ export function OnlineAlbumCover({
   return (
     <SharedCover
       data-shelf-cover
-      className="group/cover aspect-square w-full rounded-2xl shadow-sm bg-neutral-200 dark:bg-neutral-800 overflow-hidden relative border border-black/5 dark:border-white/5"
+      className="group/cover aspect-square w-full rounded-cover shadow-sm bg-neutral-200 dark:bg-neutral-800 overflow-hidden relative border border-black/5 dark:border-white/5"
     >
       <CoverImage
         src={album.cover}

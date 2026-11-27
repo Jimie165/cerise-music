@@ -26,7 +26,7 @@ export function ArtistArtwork({
       data-shelf-cover
       className={
         framed
-          ? 'aspect-square w-full overflow-hidden rounded-lg bg-surface-container apple-lockup-shadow'
+          ? 'aspect-square w-full overflow-hidden rounded-cover bg-surface-container apple-lockup-shadow'
           : 'search-portrait'
       }
     >
@@ -39,7 +39,7 @@ export function ArtistArtwork({
         type="button"
         aria-label={`前往艺人 ${artist.name}`}
         onClick={onOpen}
-        className={framed ? 'absolute inset-0 rounded-lg' : 'absolute inset-0 rounded-full'}
+        className={framed ? 'absolute inset-0 rounded-cover' : 'absolute inset-0 rounded-full'}
       />
     </SharedCover>
   );

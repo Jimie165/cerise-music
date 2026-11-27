@@ -73,7 +73,12 @@ function CurrentQueueRow({
           setCursorPosition({ x: event.clientX, y: event.clientY });
         }}
       >
-        <SongCoverOverlay song={song} isActive className="h-12 w-12 rounded-sm" onPlay={onPlay} />
+        <SongCoverOverlay
+          song={song}
+          isActive
+          className="h-12 w-12 rounded-cover-sm"
+          onPlay={onPlay}
+        />
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium leading-relaxed text-primary">
             {song.title}
@@ -417,7 +422,7 @@ export default function NowPlayingQueue({
                 aria-label={source.radio.disabled ? '开启自动连播' : '关闭自动连播'}
                 aria-pressed={!source.radio.disabled}
                 className={clsx(
-                  'group/toggle flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[7px] p-1 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2',
+                  'group/toggle flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-cover p-1 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2',
                   isContent
                     ? '[&_svg]:opacity-100 hover:opacity-80'
                     : 'text-white [&:hover_svg[data-selected=false]]:opacity-60',
@@ -570,7 +575,7 @@ export default function NowPlayingQueue({
                 >
                   <div
                     className={clsx(
-                      'relative rounded-sm overflow-hidden shrink-0 bg-neutral-800',
+                      'relative rounded-cover-sm overflow-hidden shrink-0 bg-neutral-800',
                       isContent && 'w-12 h-12',
                     )}
                     style={

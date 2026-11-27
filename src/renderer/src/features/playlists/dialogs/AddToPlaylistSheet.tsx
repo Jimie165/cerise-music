@@ -56,7 +56,7 @@ function PlaylistSheetCover({ playlist, version }: { playlist: Playlist; version
   return (
     <div
       ref={ref}
-      className="w-12 h-12 rounded-lg bg-on-surface/8 flex items-center justify-center overflow-hidden shrink-0"
+      className="w-12 h-12 rounded-cover-sm bg-on-surface/8 flex items-center justify-center overflow-hidden shrink-0"
     >
       {visible && customCover ? (
         <CoverImage src={customCover} thumbnail={128} className="w-full h-full object-cover" />
@@ -289,7 +289,7 @@ export default function AddToPlaylistSheet() {
                       disabled={adding}
                       className="flex items-center gap-3 w-full p-3 rounded-xl hover:bg-on-surface/5 transition-colors text-left group"
                     >
-                      <div className="w-12 h-12 rounded-lg bg-on-surface/8 flex items-center justify-center text-on-surface-variant group-hover:text-primary transition-colors">
+                      <div className="w-12 h-12 rounded-cover-sm bg-on-surface/8 flex items-center justify-center text-on-surface-variant group-hover:text-primary transition-colors">
                         <IoAdd className="text-2xl" />
                       </div>
                       <span className="font-medium text-primary">新建播放列表</span>

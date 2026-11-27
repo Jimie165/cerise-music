@@ -89,7 +89,7 @@ function OnlinePlaylistCard({
         data-transition-cover={coverId}
         layoutId={coverId}
         className={clsx(
-          'relative aspect-square overflow-hidden rounded-lg bg-neutral-100 shadow-[0_2px_10px_rgba(0,0,0,0.08)] ring-1 ring-black/5 dark:bg-neutral-800 dark:ring-white/10',
+          'relative aspect-square overflow-hidden rounded-cover bg-neutral-100 shadow-[0_2px_10px_rgba(0,0,0,0.08)] ring-1 ring-black/5 dark:bg-neutral-800 dark:ring-white/10',
           selected && 'ring-2 ring-primary',
         )}
       >

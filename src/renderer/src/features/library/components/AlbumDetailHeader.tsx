@@ -154,7 +154,7 @@ export default function AlbumDetailHeader({
         ) : (
           <SharedCover
             source={transitionSource}
-            className="w-67.5 max-w-full aspect-square rounded-[10px] shadow-[0_10px_20px_rgba(0,0,0,0.2)] ring-1 ring-black/8 dark:ring-white/8 bg-surface-container overflow-hidden shrink-0 relative z-10"
+            className="w-67.5 max-w-full aspect-square rounded-cover-lg shadow-[0_10px_20px_rgba(0,0,0,0.2)] ring-1 ring-black/8 dark:ring-white/8 bg-surface-container overflow-hidden shrink-0 relative z-10"
           >
             <CoverImage
               song={song}

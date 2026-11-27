@@ -221,7 +221,7 @@ export default function OnlinePlaylistDetail({
         <div className="mb-8 flex flex-col gap-6 sm:flex-row sm:items-stretch sm:gap-7">
           <SharedCover
             source={transitionSource}
-            className="aspect-square w-52 self-center overflow-hidden rounded-lg shadow-[0_10px_30px_rgba(0,0,0,0.18)] ring-1 ring-black/5 sm:w-60 sm:self-auto lg:w-65 dark:ring-white/10"
+            className="aspect-square w-52 self-center overflow-hidden rounded-cover-lg shadow-[0_10px_30px_rgba(0,0,0,0.18)] ring-1 ring-black/5 sm:w-60 sm:self-auto lg:w-65 dark:ring-white/10"
           >
             <OnlineMusicCover
               path={playlist?.cover ?? ''}

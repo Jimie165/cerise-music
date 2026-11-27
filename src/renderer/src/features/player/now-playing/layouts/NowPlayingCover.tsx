@@ -158,12 +158,12 @@ export function NowPlayingCover({
         ref={pictureRef}
         className={clsx(
           'relative w-full h-full overflow-hidden bg-white/5',
-          !frame && 'rounded-xl',
+          !frame && 'rounded-cover-lg',
         )}
         initial={frame ? false : undefined}
         animate={{
           scale: immersive ? 1 : coverScale,
-          ...(frame && { borderRadius: immersive ? 0 : compact ? 8 : 14 }),
+          ...(frame && { borderRadius: immersive ? 0 : compact ? 5 : 10 }),
           boxShadow: immersive
             ? 'none'
             : compact

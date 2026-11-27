@@ -117,6 +117,11 @@
   --color-glass-border: var(--glass-border);
   --color-menu-highlight: var(--menu-highlight);
   --color-menu-hover: var(--menu-hover);
+
+  /* Cover art radii: list rows and the player bar, grid cards, headers. */
+  --radius-cover-sm: 5px;
+  --radius-cover: 7px;
+  --radius-cover-lg: 10px;
 }
 
 @property --kf {

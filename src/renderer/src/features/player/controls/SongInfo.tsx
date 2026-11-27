@@ -36,7 +36,7 @@ export default function SongInfo({
           aria-label="展开正在播放"
           disabled={!!restoringSong}
           onClick={onToggleFullScreen}
-          className="group/cover relative mr-2 flex size-8.5 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-container shadow-sm ring-1 ring-(--player-cover-ring) transition-transform duration-150 hover:scale-105 focus-visible:scale-105"
+          className="group/cover relative mr-2 flex size-8.5 shrink-0 items-center justify-center overflow-hidden rounded-cover-sm bg-surface-container shadow-sm ring-1 ring-(--player-cover-ring) transition-transform duration-150 hover:scale-105 focus-visible:scale-105"
         >
           <CoverImage
             thumbnail={128}

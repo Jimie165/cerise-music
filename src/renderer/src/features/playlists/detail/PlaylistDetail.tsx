@@ -516,7 +516,7 @@ export default function PlaylistDetail({
             <SharedCover
               source={transitionSource}
               className={clsx(
-                'w-[270px] h-[270px] rounded-[10px] shadow-[0_10px_20px_rgba(0,0,0,0.2)] ring-1 ring-black/[0.08] dark:ring-white/[0.08] flex items-center justify-center overflow-hidden',
+                'w-67.5 h-67.5 rounded-cover-lg shadow-[0_10px_20px_rgba(0,0,0,0.2)] ring-1 ring-black/8 dark:ring-white/8 flex items-center justify-center overflow-hidden',
                 'bg-surface-container',
               )}
             >
@@ -537,7 +537,7 @@ export default function PlaylistDetail({
 
             {/* Edit Button Overlay */}
             {!isFavorites && entered && isPresent && isActive && (
-              <div className="cover-reveal absolute inset-0 flex items-center justify-center rounded-[10px] [--cover-reveal-dim:rgb(51_51_51/0.35)] group-hover:[--cover-reveal:1]">
+              <div className="cover-reveal absolute inset-0 flex items-center justify-center rounded-cover-lg [--cover-reveal-dim:rgb(51_51_51/0.35)] group-hover:[--cover-reveal:1]">
                 <CustomTooltip text="编辑信息" placement="top">
                   <button
                     onClick={() => setIsEditOpen(true)}
@@ -551,9 +551,9 @@ export default function PlaylistDetail({
           </div>
 
           {/* Metadata */}
-          <div className="flex-1 min-w-0 md:min-h-[270px] flex flex-col gap-4 md:gap-0 md:justify-between text-center md:text-left items-center md:items-start">
+          <div className="flex-1 min-w-0 md:min-h-67.5 flex flex-col gap-4 md:gap-0 md:justify-between text-center md:text-left items-center md:items-start">
             <div className="flex flex-1 flex-col justify-center items-center md:items-start">
-              <h1 className="text-[22px] leading-[26px] md:text-[26px] md:leading-[30px] font-bold tracking-[-0.015em] text-on-surface text-balance">
+              <h1 className="text-[22px] leading-6.5 md:text-[26px] md:leading-7.5 font-bold tracking-[-0.015em] text-on-surface text-balance">
                 {displayName}
               </h1>
 
@@ -561,7 +561,7 @@ export default function PlaylistDetail({
                 <time
                   dateTime={updatedAt}
                   title={new Date(updatedAt).toLocaleString('zh-CN')}
-                  className="mt-1.5 text-[13px] leading-[18px] font-semibold text-on-surface-variant"
+                  className="mt-1.5 text-[13px] leading-4.5 font-semibold text-on-surface-variant"
                 >
                   {updatedLabel}
                 </time>
@@ -580,7 +580,7 @@ export default function PlaylistDetail({
                 onClick={() => {
                   void handlePlayAll().catch(console.error);
                 }}
-                className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-5 bg-primary hover:opacity-90 text-on-primary rounded-full transition-all text-[14px] font-semibold active:scale-97"
+                className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-5 bg-primary hover:opacity-90 text-on-primary rounded-full transition-all text-[14px] font-semibold active:scale-97"
               >
                 <IoPlay className="text-[18px]" />
                 播放
@@ -589,7 +589,7 @@ export default function PlaylistDetail({
                 onClick={() => {
                   void handleShuffle().catch(console.error);
                 }}
-                className="flex items-center justify-center gap-1.5 h-9 min-w-[116px] px-4 whitespace-nowrap bg-primary hover:opacity-90 text-on-primary rounded-full transition-all text-[14px] font-semibold active:scale-97"
+                className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-4 whitespace-nowrap bg-primary hover:opacity-90 text-on-primary rounded-full transition-all text-[14px] font-semibold active:scale-97"
               >
                 <IoShuffle className="text-[16px]" />
                 随机播放
@@ -620,7 +620,7 @@ export default function PlaylistDetail({
             playlistId={typeof id === 'number' ? id : undefined}
             context={id === 'favorites' ? 'library' : 'playlist'}
           />
-          <footer className="mt-6 pt-2 text-[13px] leading-[18px] text-on-surface-variant">
+          <footer className="mt-6 pt-2 text-[13px] leading-4.5 text-on-surface-variant">
             <p>
               {sortedSongs.length} 首歌曲、{formatTotalDuration(totalDuration)}
             </p>

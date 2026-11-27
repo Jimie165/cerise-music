@@ -129,7 +129,7 @@ export default function RestoreExcludedSongsDialog({
                             onChange={() => toggleSong(id)}
                             className="h-4 w-4 shrink-0 accent-primary"
                           />
-                          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg">
+                          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-cover-sm">
                             <CoverImage song={song} thumbnail={128} />
                           </div>
                           <div className="min-w-0 flex-1">

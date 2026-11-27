@@ -174,7 +174,7 @@ export default function ArtistDetailView({
           <div className="w-[220px] shrink-0 flex flex-col gap-2.5 mx-auto md:mx-0">
             <div
               role="presentation"
-              className="aspect-square w-full rounded-[10px] apple-lockup-shadow bg-surface-container overflow-hidden cursor-pointer group relative"
+              className="aspect-square w-full rounded-cover apple-lockup-shadow bg-surface-container overflow-hidden cursor-pointer group relative"
               onClick={() => onPlayAlbum(album)}
             >
               {album.songs.length > 0 ? (

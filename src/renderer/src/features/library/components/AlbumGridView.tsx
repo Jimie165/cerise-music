@@ -178,7 +178,7 @@ export default function AlbumGridView({
                   data-transition-cover={`${coverScope}-${id}`}
                   layoutId={`${coverScope}-${id}`}
                   className={clsx(
-                    'aspect-square w-full rounded-[8px] apple-lockup-shadow bg-surface-container overflow-hidden relative',
+                    'aspect-square w-full rounded-cover apple-lockup-shadow bg-surface-container overflow-hidden relative',
                     isSelected && 'ring-2 ring-primary',
                   )}
                 >
@@ -266,7 +266,7 @@ export default function AlbumGridView({
                       <span
                         role="presentation"
                         className={clsx(
-                          'mt-[1px] block truncate text-[13px] leading-[1.35] text-on-surface-variant',
+                          'mt-px block truncate text-[13px] leading-[1.35] text-on-surface-variant',
                           canOpenArtist && 'hover:text-primary hover:underline transition-colors',
                         )}
                         onClick={(e) => {

@@ -55,7 +55,7 @@
   position: relative;
   aspect-ratio: 3 / 4;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--radius-cover-lg);
   background: var(--color-surface-container);
 }
 .recommendation-feature-shade {
@@ -102,7 +102,7 @@
   position: relative;
   aspect-ratio: 1;
   overflow: hidden;
-  border-radius: 9px;
+  border-radius: var(--radius-cover);
   background: var(--color-surface-container);
 }
 .recommendation-collection-title {
@@ -171,7 +171,7 @@
 .recommendation-skeleton span {
   flex: 0 0 180px;
   aspect-ratio: 1;
-  border-radius: 9px;
+  border-radius: var(--radius-cover);
 }
 /* Loading placeholders and covers still on their way get a soft highlight sweeping across; a
    cover stops once its image has decoded (or turned out to have none). */
@@ -212,7 +212,7 @@
 .recommendation-feature-skeleton span {
   flex-basis: clamp(200px, 21vw, 270px);
   aspect-ratio: 3 / 4;
-  border-radius: 10px;
+  border-radius: var(--radius-cover-lg);
 }
 /* Same pointer rules as the online detail pages: links and actions show a hand. */
 .online-recommendations :is(button:not(:disabled), a[href]) {

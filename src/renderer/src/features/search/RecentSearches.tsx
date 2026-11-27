@@ -194,12 +194,12 @@ export default function RecentSearches() {
               className="search-top-card recent-search-card"
             >
               <div
-                className={`search-top-artwork recent-search-cover group/cover relative ${item.kind === 'artist' ? 'rounded-full' : 'rounded-md'}`}
+                className={`search-top-artwork recent-search-cover group/cover relative ${item.kind === 'artist' ? 'rounded-full' : 'rounded-cover-sm'}`}
               >
                 {song ? (
                   <SongCoverOverlay
                     song={song}
-                    className="size-full rounded-md"
+                    className="size-full rounded-cover-sm"
                     onPlay={() => void act(item, 'play')}
                   />
                 ) : (

@@ -174,7 +174,7 @@ function StatsRow({ song, rank, onPlay }: { song: StatsSong; rank: number; onPla
       <span className="w-6 shrink-0 text-right text-xs text-on-surface-variant tabular-nums">
         {rank}
       </span>
-      <div className="relative size-9 shrink-0 overflow-hidden rounded">
+      <div className="relative size-9 shrink-0 overflow-hidden rounded-cover-sm">
         <CoverImage
           song={song}
           className="size-full"
@@ -327,7 +327,7 @@ function SuggestLessGroup() {
           </SettingsRow>
           {songs.slice(0, visible).map((song) => (
             <div key={song.id} className="flex items-center gap-3 px-3.5 py-2">
-              <div className="size-9 shrink-0 overflow-hidden rounded">
+              <div className="size-9 shrink-0 overflow-hidden rounded-cover-sm">
                 <CoverImage
                   song={song}
                   className="size-full"

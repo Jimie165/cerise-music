@@ -83,7 +83,7 @@ export default function RecentCard({
       <div
         data-shelf-cover
         className={clsx(
-          'aspect-square w-full rounded-[8px] apple-lockup-shadow bg-surface-container overflow-hidden relative flex items-center justify-center',
+          'aspect-square w-full rounded-cover apple-lockup-shadow bg-surface-container overflow-hidden relative flex items-center justify-center',
           isSelected && 'ring-2 ring-primary',
         )}
       >
@@ -187,7 +187,7 @@ export default function RecentCard({
             onlyWhenOverflow
             className="inline-block w-fit max-w-full min-w-0 align-top"
           >
-            <span className="mt-[1px] block truncate text-[13px] leading-[1.35] text-on-surface-variant">
+            <span className="mt-px block truncate text-[13px] leading-[1.35] text-on-surface-variant">
               {description}
             </span>
           </CustomTooltip>

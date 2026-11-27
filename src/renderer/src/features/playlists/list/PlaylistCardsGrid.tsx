@@ -94,7 +94,7 @@ export default function PlaylistCardsGrid({
                 data-transition-cover="playlist-cover-favorites"
                 layoutId="playlist-cover-favorites"
                 className={clsx(
-                  'relative aspect-square rounded-[8px] overflow-hidden bg-surface-container apple-lockup-shadow',
+                  'relative aspect-square rounded-cover overflow-hidden bg-surface-container apple-lockup-shadow',
                   isSelected && 'ring-2 ring-primary',
                 )}
               >
@@ -126,7 +126,7 @@ export default function PlaylistCardsGrid({
 
                 <div
                   className={clsx(
-                    'absolute inset-0 bg-[#333333]/30 transition-opacity duration-100 ease-in rounded-[8px]',
+                    'absolute inset-0 bg-[#333333]/30 transition-opacity duration-100 ease-in rounded-cover',
                     !isSelectionMode ? 'opacity-0 group-hover:opacity-100' : 'opacity-0',
                   )}
                 >

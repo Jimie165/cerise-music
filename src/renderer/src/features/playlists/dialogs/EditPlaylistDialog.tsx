@@ -118,7 +118,7 @@ export default function EditPlaylistDialog({
                         onClick={() => {
                           void handleSelectCover().catch(console.error);
                         }}
-                        className="group relative w-36 h-36 rounded-xl bg-on-surface/5 flex flex-col items-center justify-center transition-colors overflow-hidden border border-(--dialog-outline-color) shadow-sm"
+                        className="group relative w-36 h-36 rounded-cover bg-on-surface/5 flex flex-col items-center justify-center transition-colors overflow-hidden border border-(--dialog-outline-color) shadow-sm"
                       >
                         {coverPath ? (
                           <CoverImage

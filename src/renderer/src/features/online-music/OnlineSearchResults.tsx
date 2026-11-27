@@ -236,7 +236,7 @@ export default function OnlineSearchResults({
           ) : (
             <SongCoverOverlay
               song={onlineTrackMetadata(result.item)}
-              className="size-full rounded-md"
+              className="size-full rounded-cover"
               onPlay={open}
             />
           )}
