@@ -6,11 +6,12 @@
 #include <string>
 
 namespace cerise {
+enum class LoudnessSource { measured, platform, typical };
+
 struct Loudness {
     // Integrated EBU R128 loudness (LUFS) and linear sample peak; a zero peak is unknown.
     double lufs = 0, peak = 0;
-    // False for the library's typical loudness, used until a track has been measured.
-    bool measured = true;
+    LoudnessSource source = LoudnessSource::measured;
 };
 // Gain that brings a track to the playback target without driving its peaks into clipping.
 float balanceGain(const Loudness& loudness);

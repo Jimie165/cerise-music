@@ -103,6 +103,9 @@ export class AudioStream {
     if (this.length === undefined) throw new Error('音频流尚未打开');
     return this.length;
   }
+  get loudness(): OnlineStream['loudness'] {
+    return this.spec.loudness;
+  }
   /** The opened resource's content version: unchanged by refreshes, which reject a new one. */
   get version(): string {
     if (!this.headDigest) throw new Error('音频流尚未打开');
@@ -183,6 +186,9 @@ export class AudioStream {
         shared.controller.abort();
       }
     }
+  }
+  get materializedFile(): string | null {
+    return this.cachedFile;
   }
   close(): void {
     this.adopt();

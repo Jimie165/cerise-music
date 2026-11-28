@@ -16,6 +16,8 @@ export interface OnlineTrack {
   album: string;
   duration: number;
   cover: string;
+  // QQ's track-level playback gain (dB) and linear peak.
+  volume?: { gain: number; peak: number };
 }
 
 export interface OnlineAudioDetails {

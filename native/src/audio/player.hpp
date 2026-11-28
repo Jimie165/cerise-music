@@ -70,7 +70,7 @@ class Player {
         std::uint64_t sourceEndFrame = 0;
         // Volume balance: set when the deck's track is assigned, never while it plays.
         std::string loudnessKey, loudnessStamp;
-        // The stored level, looked up with the track; its policy waits for the decoded format.
+        // The best known level for playback, including the platform estimate or library typical.
         std::optional<Loudness> stored;
         // Published by a reader that decoded the whole track from its start (measuredReady).
         std::optional<Loudness> measured;
@@ -79,7 +79,7 @@ class Player {
         static constexpr float gainOpen = -1, gainLocked = -2;
         std::atomic<float> arrivingGain{gainOpen};
         float pcmBalance = 1, spatialBalance = 1;
-        bool loudnessMeasured = false;
+        bool loudnessMeasured = false; // This exact source has a local measurement.
         std::atomic_bool measuredReady{false};
     };
     std::unique_ptr<Deck> current_ = std::make_unique<Deck>(), next_, retiring_;

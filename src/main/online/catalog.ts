@@ -49,6 +49,10 @@ export function track(provider: MusicProvider, input: Json): OnlineTrack {
       .find((x) => x !== null && typeof x === 'object' && !Array.isArray(x)) ?? input;
   const ne = provider === 'netease',
     qq = provider === 'qq';
+  const gain = Number(str(f(v, 'volume', 'gain')).trim() || NaN);
+  const peak = Number(str(f(v, 'volume', 'peak')).trim() || NaN);
+  const volume =
+    qq && Number.isFinite(gain) && Number.isFinite(peak) && peak > 0 ? { gain, peak } : undefined;
   const album = ne ? (f(v, 'al') ?? f(v, 'album')) : f(v, 'album');
   const artists =
     provider === 'kugou'
@@ -81,6 +85,7 @@ export function track(provider: MusicProvider, input: Json): OnlineTrack {
   }
   return {
     provider,
+    ...(volume && { volume }),
     id: ne
       ? str(f(v, 'id'))
       : qq

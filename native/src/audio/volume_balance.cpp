@@ -25,7 +25,7 @@ float balanceGain(const Loudness& loudness) {
     auto gain = target - loudness.lufs;
     if (gain > 0) {
         // Only a known peak proves the headroom, and a typical level is no reason to boost.
-        gain = loudness.measured && loudness.peak > 0
+        gain = loudness.source != LoudnessSource::typical && loudness.peak > 0
                    ? std::min({gain, maxBoost, peakCeiling - 20 * std::log10(loudness.peak)})
                    : 0;
         gain = std::max(gain, 0.0);

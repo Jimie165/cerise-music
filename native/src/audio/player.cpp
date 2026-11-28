@@ -827,7 +827,7 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
                       mapping->output(static_cast<double>(deck.sourceEndFrame) / rate_) * rate_))
                 : deck.sourceEndFrame);
         deck.sourcePosition = position;
-        // An unmeasured track read from its start is measured on the way, at no decoding cost.
+        // Reuse the decoded PCM to verify a source that has no local measurement yet.
         const bool measure = volumeBalance_.load() && !deck.loudnessMeasured && position == 0;
         deck.reader_ = std::jthread([this, &deck, &next, measure,
                                      initial = std::move(deck.preparedPcm_)](std::stop_token stop) {
@@ -1157,18 +1157,30 @@ void Player::findDeckLoudness(Deck& deck) {
     const auto identity = deck.args.value(
         "identity", loopbackStream(input) ? input : utf8(fs::weakly_canonical(path(input))));
     deck.loudnessKey = deck.args.value("loudness_key", identity);
+    deck.measuredReady.store(false);
     auto found = findLoudness ? findLoudness(deck.loudnessKey) : StoredLoudness{};
     deck.stored = found.loudness;
     deck.loudnessStamp = std::move(found.stamp);
-    deck.loudnessMeasured = deck.stored && deck.stored->measured;
-    deck.measuredReady.store(false);
+    deck.loudnessMeasured = deck.stored && deck.stored->source == LoudnessSource::measured;
+    if (deck.loudnessMeasured)
+        return;
+    if (const auto level = deck.args.find("platform_loudness");
+        level != deck.args.end() && level->is_object()) {
+        const auto lufs = level->find("lufs"), peak = level->find("peak");
+        if (lufs != level->end() && lufs->is_number() && peak != level->end() &&
+            peak->is_number()) {
+            const auto integrated = lufs->get<double>(), linearPeak = peak->get<double>();
+            if (std::isfinite(integrated) && std::isfinite(linearPeak) && linearPeak > 0)
+                deck.stored = Loudness{integrated, linearPeak, LoudnessSource::platform};
+        }
+    }
 }
 void Player::assignLoudness(Deck& deck, bool joc) {
     auto loudness = deck.stored;
     // The library's typical level describes stereo masters. An Atmos mix is delivered far
     // quieter (around -18 LUFS), and native Atmos playback is never measured, so an unmeasured
     // one keeps unity gain instead of being turned down further.
-    if (joc && loudness && !loudness->measured)
+    if (joc && loudness && loudness->source == LoudnessSource::typical)
         loudness.reset();
     deck.balanceGain.store(loudness ? balanceGain(*loudness) : 1);
     // The deck is not audible yet: start at the target rather than gliding into it.

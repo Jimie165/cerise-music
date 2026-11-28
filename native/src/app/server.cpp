@@ -175,9 +175,10 @@ int serve(int argc, char* argv[]) {
                                                    unsaved.at("peak").get<double>()};
                     else if (row.contains("lufs")) {
                         const auto& peak = row.at("peak");
-                        result.loudness = Loudness{row.at("lufs").get<double>(),
-                                                   peak.is_null() ? 0 : peak.get<double>(),
-                                                   row.at("measured").get<bool>()};
+                        result.loudness = Loudness{
+                            row.at("lufs").get<double>(), peak.is_null() ? 0 : peak.get<double>(),
+                            row.at("measured").get<bool>() ? LoudnessSource::measured
+                                                           : LoudnessSource::typical};
                     }
                     return result;
                 } catch (const std::exception& error) {

@@ -2793,13 +2793,14 @@ await test('volume balance keys loudness by the source actually played', async (
   });
   await call('audio.captureStart');
   await call('audio.setVolumeBalance', { enabled: true });
-  const peakOf = async (loudnessKey: string) => {
+  const peakOf = async (loudnessKey: string, platformLoudness?: { lufs: number; peak: number }) => {
     const session = await call('audio.beginLoad');
     await call('audio.play', {
       path: file,
       session,
-      identity: 'online://qq/song',
+      identity: loudnessKey.slice(0, loudnessKey.indexOf('#')),
       loudness_key: loudnessKey,
+      platform_loudness: platformLoudness,
     });
     await new Promise((resolve) => setTimeout(resolve, 400));
     await call('audio.captureRead');
@@ -2813,6 +2814,36 @@ await test('volume balance keys loudness by the source actually played', async (
   // Its own measured file is turned down to -16 LUFS: 0.1 * 10^(-7.4 / 20).
   const measured = await peakOf('online://qq/song#M800song.mp3');
   assert.ok(measured > 0.035 && measured < 0.05, `measured source peak ${measured}`);
+  // A local measurement takes precedence over platform data for the same source version.
+  const measuredWithPlatform = await peakOf('online://qq/song#M800song.mp3', {
+    lufs: -16,
+    peak: 1,
+  });
+  assert.ok(
+    measuredWithPlatform > 0.035 && measuredWithPlatform < 0.05,
+    `measured source peak ${measuredWithPlatform}`,
+  );
+  // A different source uses the platform level and the same -16 LUFS target.
+  const platform = await peakOf('online://qq/song#F000song.flac', { lufs: -10, peak: 1 });
+  assert.ok(platform > 0.047 && platform < 0.054, `platform source peak ${platform}`);
+  // +6 dB would exceed the -1 dB peak ceiling. The resulting gain is about +1.5 dB.
+  const limited = await peakOf('online://qq/song#F000song.flac', { lufs: -22, peak: 0.75 });
+  assert.ok(limited > 0.115 && limited < 0.125, `peak-limited source peak ${limited}`);
+  const fallback = await peakOf('online://qq/song#M800song.mp3');
+  assert.ok(fallback > 0.035 && fallback < 0.05, `fallback source peak ${fallback}`);
+
+  // Finish decoding an online version that initially had only a platform estimate.
+  const key = 'online://netease/song#song.flac@new';
+  const estimate = { lufs: -10, peak: 1 };
+  const firstPlay = await peakOf(key, estimate);
+  assert.ok(firstPlay > 0.047 && firstPlay < 0.054, `first play peak ${firstPlay}`);
+  const deadline = Date.now() + 6000;
+  while (!((await call('loudness.get', { key })) as { measured?: boolean }).measured) {
+    assert.ok(Date.now() < deadline, 'Playback did not store a local measurement');
+    await new Promise((resolve) => setTimeout(resolve, 70));
+  }
+  const replay = await peakOf(key, estimate);
+  assert.ok(replay > 0.145 && replay < 0.18, `replay peak ${replay}`);
 });
 
 await test('a measurement that cannot be stored does not stop later ones', async (t) => {
@@ -2926,13 +2957,14 @@ await test('a queued track takes a measurement that finishes before it starts', 
     assert.ok(Date.now() < deadline);
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
-  // Queued unmeasured, as a prefetched online song is before its download is measured.
+  // A queued track can start with a platform level while a local measurement is in flight.
   assert.equal(
     await call('audio.queueNext', {
       path: next,
       session,
       token: 'queued',
       loudness_key: key,
+      platform_loudness: { lufs: -16, peak: 1 },
     }),
     true,
   );

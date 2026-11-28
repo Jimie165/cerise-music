@@ -2479,37 +2479,50 @@ const audioModule = (await import(
 )) as typeof AudioModule;
 await test('online audio resolves QQ media filenames and probes the selected address', async (t) => {
   const c = { cookie: '', user_id: '', nickname: '', device_id: 'device' };
-  const song = {
-    provider: 'qq',
-    id: 'song',
-    media_id: 'media',
-    album_id: 'album',
-    title: 'Song',
-    artist: 'Artist',
-    album: 'Album',
-    cover: '',
-    duration: 10,
-  } as OnlineTrack;
+  const rawTrack = {
+    mid: 'song',
+    file: { media_mid: 'media' },
+    volume: { gain: -10.2, peak: 0.98, lra: 3.7 },
+  };
+  const song = catalogModule.track('qq', { musicData: rawTrack });
+  const loudness = { lufs: -18.04 + 10.2, peak: 0.98 };
+  let detailRequests = 0;
+  let filename = 'M500media.mp3';
   t.mock.method(globalThis, 'fetch', (_input: string | URL | Request, init?: RequestInit) => {
     if (!init?.body) return Promise.resolve(new Response(new Uint8Array([1]), { status: 206 }));
     const body = JSON.parse(init.body as string) as Json;
+    if (http.field(body, 'req_0', 'method') === 'get_song_detail_yqq') {
+      detailRequests++;
+      return reply({ code: 0, req_0: { code: 0, data: { track_info: rawTrack } } });
+    }
     const param = http.field(body, 'req_0', 'param');
-    assert.ok(http.list(http.field(param, 'filename')).includes('M500media.mp3'));
+    assert.ok(http.list(http.field(param, 'filename')).includes(filename));
     return reply({
       code: 0,
       req_0: {
         code: 0,
         data: {
           sip: ['https://stream.qqmusic.qq.com/'],
-          midurlinfo: [{ result: 0, purl: 'audio.mp3' }],
+          midurlinfo: [{ result: 0, purl: 'audio.mp3', filename }],
         },
       },
     });
   });
-  assert.equal(
-    (await audioModule.resolveAudio(song, 'standard', c)).url,
-    'https://stream.qqmusic.qq.com/audio.mp3',
-  );
+  const stream = await audioModule.resolveAudio(song, 'standard', c);
+  assert.equal(stream.url, 'https://stream.qqmusic.qq.com/audio.mp3');
+  assert.deepEqual(stream.loudness, loudness);
+  assert.equal(detailRequests, 0);
+  // Search results carry no volume; the song detail supplies it.
+  const { volume: _volume, ...searched } = song;
+  assert.deepEqual((await audioModule.resolveAudio(searched, 'standard', c)).loudness, loudness);
+  assert.equal(detailRequests, 1);
+  filename = 'F000media.flac';
+  assert.deepEqual((await audioModule.resolveAudio(song, 'lossless', c)).loudness, {
+    lufs: -18 + 10.2,
+    peak: 0.98,
+  });
+  filename = 'M500media.mp3';
+  assert.deepEqual((await audioModule.resolveAudio(song, 'lossless', c)).loudness, loudness);
 });
 await test('online audio refuses trial-only tracks and unsafe track IDs', async (t) => {
   const c = { cookie: '', user_id: '', nickname: '', device_id: 'device' };
@@ -2524,16 +2537,25 @@ await test('online audio refuses trial-only tracks and unsafe track IDs', async 
     cover: '',
     duration: 10,
   } as OnlineTrack;
+  let freeTrialInfo: Json = { start: 0, end: 30 };
+  let peak: Json = 0.6692;
   t.mock.method(globalThis, 'fetch', () =>
     reply({
       code: 200,
       data: [
-        { code: 200, url: 'https://example.com/trial.mp3', freeTrialInfo: { start: 0, end: 30 } },
+        { code: 200, url: 'https://example.com/track.mp3', freeTrialInfo, gain: -3.6346, peak },
       ],
     }),
   );
   await assert.rejects(audioModule.resolveAudio(song, 'standard', c), /完整音频/);
   await assert.rejects(audioModule.resolveAudio({ ...song, id: '../123' }, 'standard', c), /无效/);
+  freeTrialInfo = null;
+  assert.deepEqual((await audioModule.resolveAudio(song, 'standard', c)).loudness, {
+    lufs: -18 + 3.6346,
+    peak,
+  });
+  peak = null;
+  assert.equal((await audioModule.resolveAudio(song, 'standard', c)).loudness, undefined);
 });
 
 await test('Dolby audio accepts full NetEase Dolby streams and rejects fallback and trial responses', async (t) => {
@@ -2553,11 +2575,15 @@ await test('Dolby audio accepts full NetEase Dolby streams and rejects fallback 
   let level = 'dolby';
   let freeTrialInfo: Json = null;
   t.mock.method(globalThis, 'fetch', () =>
-    reply({ code: 200, data: [{ code: 200, url: address, freeTrialInfo, level }] }),
+    reply({
+      code: 200,
+      data: [{ code: 200, url: address, freeTrialInfo, level, gain: 0, peak: 0.9 }],
+    }),
   );
   const [spec, ...rest] = await audioModule.resolveDolbyAudio(song, c);
   assert.equal(spec?.url, address);
   assert.equal(spec?.quality, audioModule.dolbySourceQuality);
+  assert.equal(spec?.loudness, undefined);
   assert.deepEqual(rest, []);
   level = 'hires';
   assert.deepEqual(await audioModule.resolveDolbyAudio(song, c), []);
@@ -3646,6 +3672,8 @@ await test('playlist pages load in bounded parallel batches without partial resu
 });
 await test('Kugou Hi-Res uses its distinct resource hash and actual format', async (t) => {
   const hash = '1234567890abcdef1234567890abcdef';
+  let volume: Json = '-19.2';
+  let volumePeak: Json = '-4.4';
   const song = {
     provider: 'kugou',
     id: 'abcdef1234567890abcdef1234567890',
@@ -3679,16 +3707,28 @@ await test('Kugou Hi-Res uses its distinct resource hash and actual format', asy
         hash,
         is_trial: 0,
         timeLength: 10,
+        volume,
+        volume_peak: volumePeak,
+        volume_gain: 2.2,
       },
     });
   });
-  const spec = await audioModule.resolveAudio(song, 'hires', {
+  const c = {
     cookie: '',
     user_id: '',
     nickname: '',
     device_id: 'device',
-  });
+  };
+  const spec = await audioModule.resolveAudio(song, 'hires', c);
   assert.equal(spec.quality, '高解析度无损 · FLAC');
+  assert.deepEqual(spec.loudness, { lufs: -19.2, peak: 10 ** (-4.4 / 20) });
+  volumePeak = 0;
+  assert.deepEqual((await audioModule.resolveAudio(song, 'hires', c)).loudness, {
+    lufs: -19.2,
+    peak: 1,
+  });
+  volume = 0;
+  assert.equal((await audioModule.resolveAudio(song, 'hires', c)).loudness, undefined);
 });
 
 await test('gapless backend replaces mismatched online streams and reuses matching requests', async (t) => {
@@ -3697,6 +3737,12 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   Object.defineProperty(process, 'resourcesPath', { configurable: true, value: directory });
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>();
   const calls: { method: string; args: Record<string, unknown> }[] = [];
+  const measuredFallback = Promise.withResolvers<unknown>();
+  const autoMixMeasurements = new Map<string, PromiseWithResolvers<void>>([
+    ['online://netease/mix-current', Promise.withResolvers<void>()],
+    ['online://kugou/mix-next', Promise.withResolvers<void>()],
+  ]);
+  const platformLoudness = { lufs: -9, peak: 1 };
   let emitCore: (name: string, payload: unknown) => void = () => {};
   const dolbyQuality = audioModule.dolbySourceQuality;
   // The platform may return fewer candidates once one has failed.
@@ -3729,11 +3775,17 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
       removeHandler: () => {},
     },
     LocalCore: class {
+      volumeBalance = true;
       constructor(_executable: string, _data: string, emit: typeof emitCore) {
         emitCore = emit;
       }
       invoke(method: string, args: Record<string, unknown>) {
         calls.push({ method, args });
+        if (method === 'loudness.get') return Promise.resolve({ measured: false });
+        if (method === 'loudness.measure') {
+          measuredFallback.resolve(args['key']);
+          autoMixMeasurements.get(String(args['key']).split('#', 1)[0]!)?.resolve();
+        }
         if (method === 'audio.beginLoad') return Promise.resolve(4);
         if (method === 'audio.snapshot') {
           const playing = calls.findLast((call) => call.method === 'audio.play')?.args;
@@ -3769,7 +3821,15 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
     },
     localExecutable: () => 'unused',
     resolveAudio: (track: OnlineTrack) =>
-      Promise.resolve({ url: `https://audio.test/${track.id}`, referer: '', quality: 'high' }),
+      Promise.resolve({
+        url: `https://audio.test/${track.id}`,
+        referer: '',
+        quality: 'high',
+        ...((track.id === 'gapless-a' ||
+          autoMixMeasurements.has(`online://${track.provider}/${track.id}`)) && {
+          loudness: platformLoudness,
+        }),
+      }),
     resolveDolbyAudio: (track: OnlineTrack) =>
       Promise.resolve(
         dolbyPrefixes.map((prefix) => ({
@@ -3780,6 +3840,23 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
       ),
     dolbyCandidateFile: audioModule.dolbyCandidateFile,
     dolbyCandidateKey: audioModule.dolbyCandidateKey,
+    MixAnalyzer: class {
+      analyze() {
+        return Promise.resolve({
+          version: 1,
+          start: 0,
+          end: 0,
+          valid_start: 0,
+          valid_end: 0,
+          beats: [],
+          downbeats: [],
+          anchors: [],
+          rms: [],
+          pulse: [],
+          vocal_ratio: [],
+        });
+      }
+    },
     cacheCover: () => Promise.resolve(null),
     loadWithFallback: (track: OnlineTrack, options: { load: (track: OnlineTrack) => unknown }) =>
       options.load(track),
@@ -3798,6 +3875,7 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
     ],
     ['@main/online/artwork.js', ['cacheCover']],
     ['@main/online/fallback.js', ['loadWithFallback']],
+    ['@main/automix/analyzer.js', ['MixAnalyzer']],
   ]);
   const hooks = registerHooks({
     resolve(specifier, context, next) {
@@ -3850,6 +3928,8 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   });
   assert.equal(await invoke(event, 'audio.queueNext', args(a, 'a')), true);
   const first = calls.findLast((call) => call.method === 'audio.queueNext')!.args;
+  assert.deepEqual(first['platform_loudness'], platformLoudness);
+  assert.ok(!calls.some((call) => call.method.startsWith('loudness.')));
   assert.equal(await invoke(event, 'audio.queueNext', args(a, 'a')), true);
   assert.equal(
     calls.findLast((call) => call.method === 'audio.queueNext')!.args['path'],
@@ -3861,6 +3941,8 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   const second = calls.findLast((call) => call.method === 'audio.queueNext')!.args;
   assert.notEqual(second['path'], first['path']);
   assert.equal(second['identity'], `online://${b.provider}/${b.id}`);
+  assert.equal(second['platform_loudness'], undefined);
+  assert.equal(await measuredFallback.promise, second['loudness_key']);
   assert.ok(calls.some((call) => call.method === 'audio.queueNext' && call.args['path'] === ''));
   const beforeSettings = calls.filter((call) => call.method === 'audio.queueNext').length;
   await invoke(event, 'audio.setCrossfade', { seconds: 8 });
@@ -3931,6 +4013,10 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
     calls.filter((call) => call.method === 'audio.play').map((call) => call.args['quality']),
     [dolbyQuality, dolbyQuality, 'high'],
     'a Dolby decoder failure tries the remaining candidates by file, then the selected quality',
+  );
+  assert.deepEqual(
+    calls.findLast((call) => call.method === 'audio.play')?.args['platform_loudness'],
+    platformLoudness,
   );
   dolbyPrefixes = ['D003', 'D001'];
   const details = (await invoke(event, 'audio.details', {
@@ -4014,6 +4100,33 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
       ['high', 2, session],
     ],
     'rapid toggles apply in order while preserving the position and active session',
+  );
+
+  const mixCurrent: OnlineTrack = { ...b, provider: 'netease', id: 'mix-current' };
+  const mixNext: OnlineTrack = { ...mixCurrent, provider: 'kugou', id: 'mix-next' };
+  await invoke(event, 'audio.online', {
+    track: mixCurrent,
+    quality: 'high',
+    autoplay: true,
+    session,
+  });
+  await prefetch(event, mixNext, 'high', false);
+  assert.equal(await invoke(event, 'audio.queueNext', { ...args(mixNext, 'mix'), session }), true);
+  const mixJobs = () =>
+    calls.filter(
+      ({ method, args }) =>
+        method === 'loudness.measure' &&
+        autoMixMeasurements.has(String(args['key']).split('#', 1)[0]!),
+    );
+  assert.equal(mixJobs().length, 0, 'ordinary prefetch uses available platform loudness');
+  await invoke(event, 'audio.setAutoMix', { enabled: true, mode: 'standard' });
+  await t.test(
+    'AutoMix measures both complete files even if playback skips their ends',
+    { timeout: 4000 },
+    async () => {
+      await Promise.all([...autoMixMeasurements.values()].map(({ promise }) => promise));
+      assert.equal(mixJobs().length, 2);
+    },
   );
 });
 

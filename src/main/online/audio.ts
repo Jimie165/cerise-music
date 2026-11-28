@@ -9,6 +9,7 @@ export interface OnlineStream {
   referer: string;
   quality?: string;
   mediaType?: 'audio/mp4';
+  loudness?: { lufs: number; peak: number };
 }
 
 export const dolbySourceQuality = 'Dolby Audio 输出';
@@ -53,7 +54,8 @@ export async function resolveDolbyAudio(
       ];
     }
   } else if (track.provider === 'qq' && /^[a-z\d_-]+$/i.test(track.id)) {
-    const media = await qqMediaId(track, c, signal);
+    // The track volume describes the stereo mix, not the Dolby one.
+    const { media } = await qqPlaybackInfo(track, c, signal, false);
     const ids = [...new Set([media, track.id].filter(Boolean))];
     // D003 (768 kbps) and D001 (448 kbps) are DD+ JOC, best first; QQ's D004 is AC-4.
     const prefixes = ['D003', 'D001'];
@@ -119,10 +121,18 @@ export const dolbyCandidateFile = (stream: OnlineStream): string =>
 export const dolbyCandidateKey = (stream: OnlineStream): string =>
   `${new URL(stream.url).host}/${dolbyCandidateFile(stream)}`;
 
-async function qqMediaId(track: OnlineTrack, c: Credentials, signal?: AbortSignal) {
+/** The media id for file names and, for stereo playback, the track's volume. */
+async function qqPlaybackInfo(
+  track: OnlineTrack,
+  c: Credentials,
+  signal: AbortSignal | undefined,
+  stereo: boolean,
+) {
   let media = track.media_id;
-  if (!media) {
-    // The detail lookup only adds candidate file names; the song id itself is still tried.
+  let volume = stereo ? track.volume : undefined;
+  // Search results carry neither volume nor always a media id; the song detail has both.
+  if (!media || (stereo && !volume)) {
+    // The song id itself is still tried if the detail is unavailable.
     const detail = await qqRequest(
       c,
       'music.pf_song_detail_svr',
@@ -134,10 +144,14 @@ async function qqMediaId(track: OnlineTrack, c: Credentials, signal?: AbortSigna
       signal?.throwIfAborted();
       return null;
     });
-    media = detail ? normalizeTrack('qq', f(detail, 'track_info')).media_id : '';
+    if (detail) {
+      const song = normalizeTrack('qq', f(detail, 'track_info'));
+      media ||= song.media_id;
+      if (stereo && song.id === track.id) volume = song.volume;
+    }
   }
   if (media && !/^[a-z\d_-]+$/i.test(media)) throw new Error('无效 QQ 音频标识');
-  return media;
+  return { media, volume };
 }
 
 export async function resolveAudio(
@@ -185,10 +199,18 @@ export async function resolveAudio(
       }
       const data = list(f(v, 'data'))[0] ?? null;
       const address = str(f(data, 'url'));
-      if (address && f(data, 'code') === 200 && f(data, 'freeTrialInfo') === null)
+      if (address && f(data, 'code') === 200 && f(data, 'freeTrialInfo') === null) {
+        // The stereo gain is relative to -18 LUFS, as checked against the served audio.
+        const gain = Number(str(f(data, 'gain')).trim() || NaN);
+        const peak = Number(str(f(data, 'peak')).trim() || NaN);
+        const loudness =
+          Number.isFinite(gain) && Number.isFinite(peak) && peak > 0
+            ? { lufs: -18 - gain, peak }
+            : undefined;
         return {
           url: address,
           referer: 'https://music.163.com/',
+          ...(loudness && { loudness }),
           quality:
             str(f(data, 'level')) === 'hires'
               ? '高解析度无损 · FLAC'
@@ -199,9 +221,10 @@ export async function resolveAudio(
                   Math.round(Number(f(data, 'br')) / 1000) +
                   ' kbps',
         };
+      }
     }
   } else if (track.provider === 'qq') {
-    const media = await qqMediaId(track, c, signal);
+    const { media, volume } = await qqPlaybackInfo(track, c, signal, true);
     const formats =
       quality === 'hires'
         ? ['RS01:flac', 'F000:flac', 'M800:mp3', 'M500:mp3', 'C400:m4a']
@@ -271,9 +294,13 @@ export async function resolveAudio(
         }
         if (response.ok) {
           const prefix = str(f(info, 'filename')).slice(0, 4) || purl.split('/').pop()?.slice(0, 4);
+          // Choose the reference for the file we actually got, including quality fallback.
+          const reference = prefix === 'F000' || prefix === 'RS01' ? -18 : -18.04;
+          const loudness = volume && { lufs: reference - volume.gain, peak: volume.peak };
           return {
             url: address.href,
             referer: 'https://y.qq.com/',
+            ...(loudness && { loudness }),
             quality:
               prefix === 'RS01'
                 ? '高解析度无损 · FLAC'
@@ -406,9 +433,18 @@ export async function resolveAudio(
           Number(f(data, 'bitRate')) || Number(f(data, 'bitrate')) || Number(f(data, 'bit_rate'));
         const kbps = bitrate < 1000 ? bitrate : Math.round(bitrate / 1000);
         const returnedHash = str(f(data, 'hash') ?? f(data, 'fileHash') ?? f(data, 'filehash'));
+        // The tracker reports integrated LUFS in volume and true peak in dBTP.
+        const lufs = Number(str(f(data, 'volume')).trim() || NaN);
+        const peakDb = Number(str(f(data, 'volume_peak')).trim() || NaN);
+        const peak = 10 ** (peakDb / 20);
+        const loudness =
+          Number.isFinite(lufs) && lufs < 0 && Number.isFinite(peak) && peak > 0
+            ? { lufs, peak }
+            : undefined;
         return {
           url: address,
           referer: 'https://www.kugou.com/',
+          ...(loudness && { loudness }),
           quality:
             extension === 'flac'
               ? q === 'high' && returnedHash.toLowerCase() === hiresHash.toLowerCase()
