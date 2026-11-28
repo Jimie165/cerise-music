@@ -8,5 +8,10 @@ export default function CoverPlaybackIcon({
   className?: string;
 }) {
   const Icon = playing ? IoPause : IoPlay;
-  return <Icon aria-hidden="true" className={`text-[clamp(1rem,1.8vw,1.5rem)] ${className}`} />;
+  return (
+    <Icon
+      aria-hidden="true"
+      className={`cover-playback-icon text-[clamp(1rem,1.8vw,1.5rem)] ${className}`}
+    />
+  );
 }

@@ -124,34 +124,27 @@ export default function PlaylistCardsGrid({
                   </div>
                 )}
 
-                <div
-                  className={clsx(
-                    'absolute inset-0 bg-[#333333]/30 transition-opacity duration-100 ease-in rounded-cover',
-                    !isSelectionMode ? 'opacity-0 group-hover:opacity-100' : 'opacity-0',
-                  )}
-                >
-                  {!isSelectionMode && (
-                    <>
-                      <CardPlayButton
-                        variant="cover"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handlePlayFavorites();
-                        }}
-                      />
-                      <FavoritesCardMenu
-                        handlePlayFavorites={handlePlayFavorites}
-                        handleAddFavoritesToQueue={handleAddFavoritesToQueue}
-                        setFavoritesContextMenu={setFavoritesContextMenu}
-                        setContextMenu={setContextMenu}
-                        toggleSelectionMode={toggleSelectionMode}
-                        toggleSelection={toggleSelection}
-                        isSelectionMode={isSelectionMode}
-                        isSelected={isSelected}
-                      />
-                    </>
-                  )}
-                </div>
+                {!isSelectionMode && (
+                  <div className="cover-reveal absolute inset-0 rounded-cover group-hover:reveal-cover-actions group-focus-within:reveal-cover-actions">
+                    <CardPlayButton
+                      variant="cover"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePlayFavorites();
+                      }}
+                    />
+                    <FavoritesCardMenu
+                      handlePlayFavorites={handlePlayFavorites}
+                      handleAddFavoritesToQueue={handleAddFavoritesToQueue}
+                      setFavoritesContextMenu={setFavoritesContextMenu}
+                      setContextMenu={setContextMenu}
+                      toggleSelectionMode={toggleSelectionMode}
+                      toggleSelection={toggleSelection}
+                      isSelectionMode={isSelectionMode}
+                      isSelected={isSelected}
+                    />
+                  </div>
+                )}
                 {isSelectionMode && (
                   <div className="absolute inset-0 bg-black/15 transition-opacity pointer-events-none" />
                 )}
@@ -228,7 +221,7 @@ export default function PlaylistCardsGrid({
             )}
 
             {!isSelectionMode && (
-              <div className="absolute inset-0 bg-[#333333]/30 opacity-0 group-hover:opacity-100 transition-opacity duration-100 ease-in">
+              <div className="cover-reveal absolute inset-0 group-hover:reveal-cover-actions group-focus-within:reveal-cover-actions">
                 <CardPlayButton
                   variant="cover"
                   onClick={(e) => {

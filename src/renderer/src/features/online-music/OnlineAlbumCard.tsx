@@ -74,6 +74,7 @@ export function OnlineAlbumCover({
     <SharedCover
       data-shelf-cover
       layoutId={layoutId}
+      aria-busy={compact ? busy : undefined}
       className="group/cover aspect-square w-full rounded-cover shadow-sm bg-neutral-200 dark:bg-neutral-800 overflow-hidden relative border border-black/5 dark:border-white/5"
     >
       <CoverImage
@@ -88,45 +89,43 @@ export function OnlineAlbumCover({
         className="absolute inset-0 focus-visible:outline-primary focus-visible:outline-offset-[-3px]"
         onClick={open}
       />
-      <div className="absolute inset-0 pointer-events-none bg-black/20 opacity-0 group-hover/cover:opacity-100 group-focus-within/cover:opacity-100 transition-opacity" />
-      <div
-        className="cover-reveal [--cover-reveal-dim:transparent] group-hover/cover:[--cover-reveal:1] group-focus-within/cover:[--cover-reveal:1]"
-        aria-busy={busy}
-      >
-        <CardPlayButton
-          variant="cover"
-          className={
-            compact
-              ? 'bottom-1/2! left-1/2! -translate-x-1/2 translate-y-1/2'
-              : 'bottom-(--cover-button-inset,0.75rem) left-(--cover-button-inset,0.75rem)'
-          }
-          onClick={() => {
-            void play();
-          }}
-        />
-        {!compact && (
-          <MusicContextMenu
-            className="absolute bottom-(--cover-button-inset,0.75rem) right-(--cover-button-inset,0.75rem)"
-            variant="cover"
-            tooltipText="更多"
-            type="album"
-            hideSelect
-            onPlay={() => {
-              void play();
-            }}
-            onShuffle={() => {
-              void play('shuffle');
-            }}
-            onAddToQueue={() => {
-              void play('queue');
-            }}
-            onAddToPlaylist={() => {
-              void play('add');
-            }}
-            onShowAlbum={open}
-          />
-        )}
-      </div>
+      {compact ? (
+        <CardPlayButton variant="compact" onClick={() => void play()} />
+      ) : (
+        <>
+          <div className="absolute inset-0 pointer-events-none bg-black/20 opacity-0 group-hover/cover:opacity-100 group-focus-within/cover:opacity-100 transition-opacity" />
+          <div
+            className="cover-reveal [--cover-reveal-dim:transparent] group-hover/cover:reveal-cover-actions group-focus-within/cover:reveal-cover-actions"
+            aria-busy={busy}
+          >
+            <CardPlayButton
+              variant="cover"
+              className="bottom-(--cover-button-inset,0.75rem) left-(--cover-button-inset,0.75rem)"
+              onClick={() => void play()}
+            />
+            <MusicContextMenu
+              className="absolute bottom-(--cover-button-inset,0.75rem) right-(--cover-button-inset,0.75rem)"
+              variant="cover"
+              tooltipText="更多"
+              type="album"
+              hideSelect
+              onPlay={() => {
+                void play();
+              }}
+              onShuffle={() => {
+                void play('shuffle');
+              }}
+              onAddToQueue={() => {
+                void play('queue');
+              }}
+              onAddToPlaylist={() => {
+                void play('add');
+              }}
+              onShowAlbum={open}
+            />
+          </div>
+        </>
+      )}
     </SharedCover>
   );
 }

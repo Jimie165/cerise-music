@@ -111,7 +111,7 @@ function useRecommendation<T>(
 export type PlayMode = 'play' | 'shuffle' | 'queue' | 'add';
 /** Hover overlay shared by every card: dims the cover and fades in its buttons. */
 const revealClass =
-  'cover-reveal recommendation-cover-actions group-hover:[--cover-reveal:1] group-focus-within:[--cover-reveal:1]';
+  'cover-reveal recommendation-cover-actions group-hover:reveal-cover-actions group-focus-within:reveal-cover-actions';
 function CollectionCard({
   name,
   cover,

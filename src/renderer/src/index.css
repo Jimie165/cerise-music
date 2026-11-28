@@ -1072,11 +1072,18 @@ body {
   initial-value: 1;
 }
 
-/* Layered, so the hover utilities (group-hover:[--cover-reveal:1]) can override it. */
+/* The same reveal state enables the backdrop and fades in the cover actions. */
+@utility reveal-cover-actions {
+  --cover-reveal: 1;
+  --cover-backdrop-visibility: visible;
+}
+
 @layer components {
   .cover-reveal {
     --cover-reveal: 0;
-    transition: --cover-reveal 100ms ease-in;
+    --cover-reveal-duration: 100ms;
+    --cover-backdrop-visibility: hidden;
+    transition: --cover-reveal var(--cover-reveal-duration) ease-in;
   }
 }
 
@@ -1093,7 +1100,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   @layer components {
     .cover-reveal {
-      transition: none;
+      --cover-reveal-duration: 0ms;
     }
   }
 }
@@ -1110,7 +1117,30 @@ body {
   z-index: -1;
   border-radius: inherit;
   pointer-events: none;
+  /* Keep the backdrop visible until the fade-out finishes. */
+  visibility: var(--cover-backdrop-visibility, visible);
+  transition: visibility var(--cover-reveal-duration, 0ms);
   @apply backdrop-blur-xl backdrop-saturate-180;
+}
+
+/* A cursor menu shields the cards until its close animation finishes. */
+body:has(> [data-cursor-menu-backdrop]) {
+  & .cover-reveal {
+    --cover-reveal: 0;
+    --cover-reveal-duration: 0ms;
+  }
+
+  &
+    :is(
+      .cover-card-button,
+      .compact-cover-play,
+      .cover-playback-icon,
+      .search-top-card .search-top-menu
+    ) {
+    --cover-backdrop-visibility: hidden;
+    opacity: 0;
+    transition: none;
+  }
 }
 
 .cover-card-button > svg {

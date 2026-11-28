@@ -75,11 +75,13 @@ export default function CursorContextMenu({
     <>
       <div
         role="presentation"
+        data-cursor-menu-backdrop
         data-tauri-drag-region="false"
         className="fixed inset-0 z-9998"
         style={{ touchAction: 'none' }}
         onPointerDown={(e) => {
-          e.preventDefault();
+          // Let the browser clear focus on the underlying trigger without passing the click through.
+          e.stopPropagation();
           close();
         }}
         onClick={(e) => e.stopPropagation()}

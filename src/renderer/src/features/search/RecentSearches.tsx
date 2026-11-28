@@ -223,16 +223,7 @@ export default function RecentSearches() {
                       onClick={() => void open(item)}
                     />
                     {item.kind === 'album' && (
-                      <>
-                        <div className="pointer-events-none absolute inset-0 bg-black/20 opacity-0 transition-opacity group-hover/cover:opacity-100 group-focus-within/cover:opacity-100" />
-                        <div className="opacity-0 transition-opacity group-hover/cover:opacity-100 group-focus-within/cover:opacity-100">
-                          <CardPlayButton
-                            variant="cover"
-                            className="bottom-1/2! left-1/2! -translate-x-1/2 translate-y-1/2"
-                            onClick={() => void act(item, 'play')}
-                          />
-                        </div>
-                      </>
+                      <CardPlayButton variant="compact" onClick={() => void act(item, 'play')} />
                     )}
                   </>
                 )}

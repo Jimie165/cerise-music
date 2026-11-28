@@ -532,7 +532,7 @@ export default function PlaylistDetail({
 
             {/* Edit Button Overlay */}
             {!isFavorites && entered && isActive && (
-              <div className="cover-reveal absolute inset-0 flex items-center justify-center rounded-cover-lg [--cover-reveal-dim:rgb(51_51_51/0.35)] group-hover:[--cover-reveal:1]">
+              <div className="cover-reveal absolute inset-0 flex items-center justify-center rounded-cover-lg [--cover-reveal-dim:rgb(51_51_51/0.35)] group-hover:reveal-cover-actions">
                 <CustomTooltip text="编辑信息" placement="top">
                   <button
                     onClick={() => setIsEditOpen(true)}

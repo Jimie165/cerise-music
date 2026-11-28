@@ -214,7 +214,7 @@ export default function AlbumGridView({
                   )}
 
                   {!isSelectionMode && (
-                    <div className="cover-reveal absolute inset-0 group-hover:[--cover-reveal:1]">
+                    <div className="cover-reveal absolute inset-0 group-hover:reveal-cover-actions">
                       <CardPlayButton
                         variant="cover"
                         onClick={() => onPlayAlbum(album)}

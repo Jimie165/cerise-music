@@ -396,16 +396,7 @@ export default function SearchPage() {
                                 className="absolute inset-0 rounded-[inherit]"
                               />
                               {item.kind === 'album' && (
-                                <>
-                                  <div className="pointer-events-none absolute inset-0 bg-black/20 opacity-0 transition-opacity group-hover/cover:opacity-100 group-focus-within/cover:opacity-100" />
-                                  <div className="opacity-0 transition-opacity group-hover/cover:opacity-100 group-focus-within/cover:opacity-100">
-                                    <CardPlayButton
-                                      variant="cover"
-                                      className="bottom-1/2! left-1/2! -translate-x-1/2 translate-y-1/2"
-                                      onClick={play}
-                                    />
-                                  </div>
-                                </>
+                                <CardPlayButton variant="compact" onClick={play} />
                               )}
                             </SharedCover>
                           )}
@@ -514,10 +505,10 @@ export default function SearchPage() {
                             onClick={(event) => open(event.currentTarget)}
                             className="absolute inset-0 focus-visible:outline-primary focus-visible:outline-offset-[-3px]"
                           />
-                          <div className="pointer-events-none absolute inset-0 bg-black/20 opacity-0 transition-opacity group-hover/cover:opacity-100 group-focus-within/cover:opacity-100" />
-                          <div className="opacity-0 transition-opacity group-hover/cover:opacity-100 group-focus-within/cover:opacity-100">
+                          <div className="cover-reveal pointer-events-none absolute inset-0 [--cover-reveal-dim:rgb(0_0_0/0.2)] group-hover/cover:reveal-cover-actions group-focus-within/cover:reveal-cover-actions">
                             <CardPlayButton
                               variant="cover"
+                              className="pointer-events-auto"
                               onClick={() => {
                                 void playGroup('album', album.name, album.songs).catch(
                                   console.error,

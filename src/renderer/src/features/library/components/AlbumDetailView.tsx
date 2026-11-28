@@ -188,7 +188,7 @@ export default function AlbumDetailView({
                     }
                     className="absolute inset-0 focus-visible:outline-primary focus-visible:outline-offset-[-3px]"
                   />
-                  <div className="cover-reveal pointer-events-none absolute inset-0 group-hover/cover:[--cover-reveal:1] group-focus-within/cover:[--cover-reveal:1]">
+                  <div className="cover-reveal pointer-events-none absolute inset-0 group-hover/cover:reveal-cover-actions group-focus-within/cover:reveal-cover-actions">
                     <CardPlayButton
                       variant="cover"
                       onClick={() => onPlayAlbum(item)}
