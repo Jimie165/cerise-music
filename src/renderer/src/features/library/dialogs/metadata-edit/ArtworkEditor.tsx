@@ -53,7 +53,7 @@ const KINDS: Record<
 interface ArtworkEditorProps {
   song?: SongMetadata;
   readOnly?: boolean;
-  actionsContainer?: HTMLElement | null;
+  actionsContainer: HTMLElement | null;
   artwork: Record<ArtworkKind, ArtworkSlot>;
   removeMenuId: string;
   onSelect: (kind: ArtworkKind, path: string) => void;
@@ -124,7 +124,8 @@ export default function ArtworkEditor({
   const slot = artwork[kind];
   const index = ARTWORK_KINDS.indexOf(kind);
   const ratio = kind === 'portrait' ? 3 / 4 : 1;
-  const embedded = actionsContainer !== undefined;
+  const showKind = !readOnly && videoCoversEnabled;
+  const showLabels = showKind || slot.mixed;
 
   const showPage = (target: ArtworkKind) =>
     setPage({ kind: target, direction: ARTWORK_KINDS.indexOf(target) > index ? 1 : -1 });
@@ -150,10 +151,18 @@ export default function ArtworkEditor({
   };
 
   const actions = (
-    <div
-      className={embedded ? 'flex items-center gap-2' : 'mt-4 flex items-center justify-between'}
-    >
-      {slot.custom ? (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={() => {
+          void handleSelect().catch(console.error);
+        }}
+        className="inline-flex h-9 items-center gap-1.5 rounded-md px-2 text-[15px] font-medium text-primary transition-colors hover:bg-primary/10"
+      >
+        <IoAdd className="text-[24px]" />
+        添加封面
+      </button>
+      {slot.custom && (
         <button
           type="button"
           onClick={handleRemove}
@@ -162,22 +171,7 @@ export default function ArtworkEditor({
           <IoTrashOutline className="text-[20px]" />
           移除封面
         </button>
-      ) : (
-        <div />
       )}
-      <button
-        type="button"
-        onClick={() => {
-          void handleSelect().catch(console.error);
-        }}
-        className={clsx(
-          'inline-flex h-9 items-center gap-1.5 rounded-md px-2 text-[15px] font-medium text-primary transition-colors hover:bg-primary/10',
-          embedded && 'order-first',
-        )}
-      >
-        <IoAdd className="text-[24px]" />
-        添加封面
-      </button>
     </div>
   );
 
@@ -233,19 +227,17 @@ export default function ArtworkEditor({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col items-center justify-center">
+    <div className="flex h-full min-h-0 flex-col items-center justify-center-safe overflow-y-auto pb-6">
       <div
-        className={
-          embedded ? clsx('h-[90%] max-h-115 max-w-full', FRAME_TRANSITION) : 'w-[min(430px,100%)]'
-        }
-        style={embedded ? { aspectRatio: ratio } : undefined}
+        className={clsx(
+          'max-h-115 max-w-full shrink-0',
+          showLabels ? 'h-[min(90%,calc(100%-2rem))]' : 'h-[90%]',
+          FRAME_TRANSITION,
+        )}
+        style={{ aspectRatio: ratio }}
       >
         <div
-          className={clsx(
-            'group relative mx-auto max-h-full overflow-hidden rounded-cover-lg border border-(--dialog-outline-color) bg-on-surface/5 shadow-sm',
-            embedded ? 'h-full w-full' : FRAME_TRANSITION,
-          )}
-          style={embedded ? undefined : { aspectRatio: ratio, width: `${ratio * 100}%` }}
+          className="group relative mx-auto h-full max-h-full w-full overflow-hidden rounded-cover-lg border border-(--dialog-outline-color) bg-on-surface/5 shadow-sm"
           onContextMenu={(event) => {
             event.preventDefault();
             if (!readOnly && slot.custom) {
@@ -278,28 +270,27 @@ export default function ArtworkEditor({
               )}
             </motion.div>
           </AnimatePresence>
-          {!readOnly && videoCoversEnabled && (
-            <CustomTooltip
-              text={KINDS[kind].hint ?? ''}
-              disabled={!KINDS[kind].hint}
-              placement="bottom"
-              className="absolute left-3 top-3"
-            >
+          {!readOnly && pageArrow(kinds[index - 1], false)}
+          {!readOnly && pageArrow(kinds[index + 1], true)}
+        </div>
+      </div>
+
+      {showLabels && (
+        <div className="mt-2 flex w-[min(460px,100%)] shrink-0 items-center justify-between gap-2">
+          {showKind && (
+            <CustomTooltip text={KINDS[kind].hint ?? ''} disabled={!KINDS[kind].hint}>
               <span className="rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-white backdrop-blur-md">
                 {KINDS[kind].badge}
               </span>
             </CustomTooltip>
           )}
           {slot.mixed && (
-            <span className="absolute right-3 top-3 rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-white backdrop-blur-md">
+            <span className="ml-auto rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-white backdrop-blur-md">
               多个封面
             </span>
           )}
-          {!readOnly && pageArrow(kinds[index - 1], false)}
-          {!readOnly && pageArrow(kinds[index + 1], true)}
         </div>
-        {!readOnly && !embedded && actions}
-      </div>
+      )}
 
       {!readOnly && actionsContainer && createPortal(actions, actionsContainer)}
 

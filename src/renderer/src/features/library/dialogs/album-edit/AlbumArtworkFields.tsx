@@ -12,6 +12,7 @@ import type { SongMetadata } from '@/types';
 
 interface AlbumArtworkFieldsProps {
   album: AlbumData;
+  actionsContainer: HTMLElement | null;
   values: ArtworkFieldValues;
   onChange: (values: ArtworkFieldValues) => void;
   onError: (message: string) => void;
@@ -25,6 +26,7 @@ const SONG_FIELDS = {
 
 export default function AlbumArtworkFields({
   album,
+  actionsContainer,
   values,
   onChange,
   onError,
@@ -48,6 +50,7 @@ export default function AlbumArtworkFields({
   return (
     <ArtworkEditor
       song={album.songs[0]}
+      actionsContainer={actionsContainer}
       artwork={{
         static: {
           path: getAlbumEditCoverPath(album, values),

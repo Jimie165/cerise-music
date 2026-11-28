@@ -11,7 +11,7 @@ import type { SongMetadata } from '@/types';
 interface SongArtworkFieldsProps {
   song: SongMetadata;
   readOnly?: boolean;
-  actionsContainer?: HTMLElement | null;
+  actionsContainer: HTMLElement | null;
   values: ArtworkFieldValues;
   onChange: (values: ArtworkFieldValues) => void;
   onError: (message: string) => void;

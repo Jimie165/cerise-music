@@ -41,6 +41,9 @@ export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDia
   const [errors, setErrors] = useState<AlbumEditFormErrors>({});
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
+  const [artworkActionsContainer, setArtworkActionsContainer] = useState<HTMLDivElement | null>(
+    null,
+  );
 
   const triggerLibraryUpdate = useLibraryStore((state) => state.triggerLibraryUpdate);
   const triggerPlaylistUpdate = useLibraryStore((state) => state.triggerPlaylistUpdate);
@@ -218,6 +221,7 @@ export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDia
       tabLayoutId="edit-album-tab-underline"
       scrollContent={activeTab === 'details'}
       message={message}
+      footerStart={activeTab === 'artwork' ? <div ref={setArtworkActionsContainer} /> : undefined}
     >
       {activeTab === 'details' ? (
         <AlbumInfoFields
@@ -231,6 +235,7 @@ export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDia
       ) : (
         <AlbumArtworkFields
           album={album}
+          actionsContainer={artworkActionsContainer}
           values={resolvedValues}
           onChange={handleArtworkChange}
           onError={setMessage}
