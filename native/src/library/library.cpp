@@ -860,11 +860,18 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
                         {"peak", rows[0].at("peak")},
                         {"measured", true},
                         {"stamp", stamp}};
-        // Until measured, a track is assumed to be as loud as the rest of the listener's music,
-        // its own outdated measurements (any version of an online source) excluded.
+        // Until measured, a track is assumed as loud as the rest of the library. Each online
+        // source counts once, by its last-written version (highest rowid), and the track's own
+        // source not at all; rtrim cuts a key back to its last '@'.
         const auto typical =
-            query("SELECT avg(lufs) AS lufs FROM loudness WHERE lufs IS NOT NULL AND key<>?1 AND "
-                  "(?2='' OR substr(key,1,length(?2))<>?2)",
+            query("SELECT sum(total)/sum(n) AS lufs FROM ("
+                  "SELECT sum(lufs) AS total,count(*) AS n FROM loudness WHERE lufs IS NOT NULL "
+                  "AND key<>?1 AND (key NOT LIKE 'online://%' OR instr(key,'@')=0) "
+                  "UNION ALL SELECT sum(lufs),count(*) FROM (SELECT lufs,rowid AS written,"
+                  "rtrim(key,replace(key,'@','')) AS source,max(rowid) OVER (PARTITION BY "
+                  "rtrim(key,replace(key,'@',''))) AS latest FROM loudness WHERE lufs IS NOT NULL "
+                  "AND key<>?1 AND key LIKE 'online://%' AND instr(key,'@')>0) "
+                  "WHERE written=latest AND source<>?2)",
                   {key, loudnessSource(key)})[0]
                 .at("lufs");
         return typical.is_null()
@@ -878,13 +885,10 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         const auto stamp = a.at("stamp").get<std::string>();
         if (stamp != loudnessStamp(key))
             return false;
-        query("INSERT INTO loudness(key,lufs,peak,stamp) VALUES(?,?,?,?) ON CONFLICT(key) DO "
-              "UPDATE SET lufs=excluded.lufs,peak=excluded.peak,stamp=excluded.stamp",
+        // Replacing gives a rewritten row a new rowid, so rowid order is write order.
+        query("INSERT OR REPLACE INTO loudness(key,lufs,peak,stamp) VALUES(?,?,?,?)",
               {key, a.at("lufs"), a.at("peak"), stamp});
-        // Only the current version of an online source may shape the typical level.
-        if (const auto source = loudnessSource(key); !source.empty())
-            query("DELETE FROM loudness WHERE substr(key,1,length(?1))=?1 AND key<>?2",
-                  {source, key});
+        // Other versions are kept; only the last written shapes the typical level.
         return true;
     }
     // Called by the background loudness thread on its own schedule, apart from picking songs:
@@ -901,8 +905,10 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         return nullptr;
     }
     if (method == "loudness.pending") {
+        // Online songs are measured from their prefetched download.
         auto rows = query("SELECT s.path FROM songs s LEFT JOIN loudness l ON l.key=s.path WHERE "
-                          "s.status='active' AND l.key IS NULL ORDER BY s.id LIMIT 16");
+                          "s.status='active' AND l.key IS NULL AND s.path NOT LIKE 'online://%' "
+                          "ORDER BY s.id LIMIT 16");
         for (auto& row : rows)
             row["stamp"] = loudnessStamp(row.at("path").get<std::string>());
         return rows;

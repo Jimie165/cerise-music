@@ -13,6 +13,20 @@ const REFRESH_STATUS = [401, 403, 404, 410];
 const PREFETCH_MAX_AGE = 5 * 60 * 1000;
 const digest = (head: Buffer) => createHash('sha256').update(head).digest('hex').slice(0, 16);
 
+/** Rejects as soon as `signal` aborts, leaving the work behind `promise` running. */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  const reason = () =>
+    signal.reason instanceof Error
+      ? signal.reason
+      : new DOMException('This operation was aborted', 'AbortError');
+  if (signal.aborted) return Promise.reject(reason());
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(reason());
+    signal.addEventListener('abort', abort, { once: true });
+    void promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
 /** Reads exactly one range; a body running past it stops there, whatever its headers said. */
 async function readRange(body: ReadableStream<Uint8Array>, expected: number): Promise<Buffer> {
   const parts: Uint8Array[] = [];
@@ -53,7 +67,11 @@ export class AudioStream {
   private detachLoadCancellation: (() => void) | undefined;
   private cacheKey = '';
   private cachedFile: string | null = null;
-  private materializing: Promise<string> | null = null;
+  private materializing: {
+    promise: Promise<string>;
+    controller: AbortController;
+    callers: number;
+  } | null = null;
   private validator: string | undefined;
   private headDigest = '';
   private readonly cache: AudioFileCache | undefined;
@@ -101,38 +119,70 @@ export class AudioStream {
     }
     return this;
   }
-  /** Low-priority full-file preparation shares all in-flight ranges with playback. */
+  /**
+   * Low-priority full-file preparation shares all in-flight ranges with playback. Callers share
+   * one download, which stops once all of them give up or the stream closes.
+   */
   async materialize(signal: AbortSignal): Promise<string> {
     if (!this.cache) throw new Error('音频磁盘缓存未配置');
     signal.throwIfAborted();
     if (this.cachedFile) return this.cachedFile;
-    this.materializing ??= this.cache
-      .store(
-        this.cacheKey,
-        this.size,
-        CHUNK_SIZE,
-        async (index) => {
-          // Playback's outstanding HTTP reads win; never add a competing bulk request.
-          while ([...this.pending.values()].some((entry) => !entry.foreground)) {
-            await Promise.allSettled([...this.pending.values()].map((entry) => entry.promise));
-            signal.throwIfAborted();
+    if (!this.materializing) {
+      const controller = new AbortController();
+      const stop = AbortSignal.any([controller.signal, this.controller.signal]);
+      const promise = this.cache
+        .store(
+          this.cacheKey,
+          this.size,
+          CHUNK_SIZE,
+          async (index) => {
+            // Playback's outstanding HTTP reads win; never add a competing bulk request. Waits end
+            // on cancel, as the cache writes one file at a time.
+            while ([...this.pending.values()].some((entry) => !entry.foreground)) {
+              await untilAborted(
+                Promise.allSettled([...this.pending.values()].map((entry) => entry.promise)),
+                stop,
+              );
+            }
+            const range = this.chunk(index);
+            const entry = this.pending.get(index);
+            try {
+              return await untilAborted(range, stop);
+            } catch (error) {
+              // Releases the range: kept if playback reads into it, else cancelled for a retry.
+              if (stop.aborted && entry && this.pending.get(index) === entry) {
+                entry.foreground = false;
+                this.cancelUnusedReadAhead();
+              }
+              throw error;
+            }
+          },
+          stop,
+        )
+        .then((file) => {
+          if (this.controller.signal.aborted) {
+            this.cache!.release(file);
+            this.controller.signal.throwIfAborted();
           }
-          return this.chunk(index);
-        },
-        AbortSignal.any([signal, this.controller.signal]),
-      )
-      .then((file) => {
-        if (this.controller.signal.aborted) {
-          this.cache!.release(file);
-          this.controller.signal.throwIfAborted();
-        }
-        this.cachedFile = file;
-        return file;
-      })
-      .finally(() => {
-        this.materializing = null;
-      });
-    return this.materializing;
+          this.cachedFile = file;
+          return file;
+        })
+        .finally(() => {
+          if (this.materializing?.promise === promise) this.materializing = null;
+        });
+      this.materializing = { promise, controller, callers: 0 };
+    }
+    const shared = this.materializing;
+    shared.callers++;
+    try {
+      return await untilAborted(shared.promise, signal);
+    } finally {
+      // The last caller giving up stops the download.
+      if (--shared.callers === 0 && signal.aborted) {
+        if (this.materializing === shared) this.materializing = null;
+        shared.controller.abort();
+      }
+    }
   }
   close(): void {
     this.adopt();

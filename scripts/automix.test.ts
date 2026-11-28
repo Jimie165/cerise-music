@@ -669,6 +669,173 @@ await test('compressed cache publishes complete files only, validates identity a
     false,
   );
 });
+await test('a shared download goes on for its callers and stops once they all give up', async (t) => {
+  const { createServer } = await import('node:http');
+  const { once } = await import('node:events');
+  const { AudioStream } = await import('@main/online/stream.js');
+  const directory = await mkdtemp(resolve('build/automix-materialize-test-'));
+  const bytes = Buffer.alloc(3 * 512 * 1024 + 10, 7);
+  let requests = 0;
+  const platform = createServer((request, response) => {
+    requests++;
+    const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? '')!;
+    const last = Math.min(Number(end), bytes.length - 1);
+    // Slow enough that a caller can give up mid-download.
+    setTimeout(() => {
+      response.writeHead(206, {
+        'Content-Range': `bytes ${start}-${last}/${bytes.length}`,
+        'Content-Length': String(last - Number(start) + 1),
+      });
+      response.end(bytes.subarray(Number(start), last + 1));
+    }, 100);
+  });
+  platform.listen(0, '127.0.0.1');
+  await once(platform, 'listening');
+  const origin = `http://127.0.0.1:${(platform.address() as { port: number }).port}`;
+  const cache = new AudioFileCache(directory);
+  const open = (name: string) => {
+    const spec = { url: `${origin}/${name}.flac`, referer: '', quality: 'high' };
+    return new AudioStream(spec, () => Promise.resolve(spec), undefined, cache).open();
+  };
+  const shared = await open('shared');
+  const abandoned = await open('abandoned');
+  t.after(async () => {
+    shared.close();
+    abandoned.close();
+    platform.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  // One caller giving up leaves the other's download going.
+  const first = new AbortController();
+  const leaving = shared.materialize(first.signal);
+  const staying = shared.materialize(new AbortController().signal);
+  first.abort();
+  await assert.rejects(leaving);
+  assert.equal((await readFile(await staying)).length, bytes.length);
+  // The only caller giving up stops the download.
+  const only = new AbortController();
+  const stopped = abandoned.materialize(only.signal);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  only.abort();
+  await assert.rejects(stopped);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const settled = requests;
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(requests, settled, 'the abandoned download kept requesting ranges');
+  assert.equal(
+    (await readdir(directory)).filter((name) => name.endsWith('.audio')).length,
+    1,
+    'only the completed download is cached',
+  );
+});
+
+await test('a cancelled download does not hold up the next file the cache writes', async (t) => {
+  const { createServer } = await import('node:http');
+  const { once } = await import('node:events');
+  const { AudioStream } = await import('@main/online/stream.js');
+  const directory = await mkdtemp(resolve('build/automix-stalled-test-'));
+  const bytes = Buffer.alloc(2 * 512 * 1024 + 10, 7);
+  const held: (() => void)[] = [];
+  const platform = createServer((request, response) => {
+    const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? '')!;
+    const last = Math.min(Number(end), bytes.length - 1);
+    const send = () => {
+      response.writeHead(206, {
+        'Content-Range': `bytes ${start}-${last}/${bytes.length}`,
+        'Content-Length': String(last - Number(start) + 1),
+      });
+      response.end(bytes.subarray(Number(start), last + 1));
+    };
+    // The stalled file answers its first range (opening it) and holds every later one.
+    if (request.url === '/stalled.flac' && Number(start) > 0) held.push(send);
+    else send();
+  });
+  platform.listen(0, '127.0.0.1');
+  await once(platform, 'listening');
+  const origin = `http://127.0.0.1:${(platform.address() as { port: number }).port}`;
+  const cache = new AudioFileCache(directory);
+  const open = (name: string) => {
+    const spec = { url: `${origin}/${name}.flac`, referer: '', quality: 'high' };
+    return new AudioStream(spec, () => Promise.resolve(spec), undefined, cache).open();
+  };
+  const stalled = await open('stalled');
+  const next = await open('next');
+  t.after(async () => {
+    for (const send of held) send();
+    stalled.close();
+    next.close();
+    platform.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const caller = new AbortController();
+  const abandoned = stalled.materialize(caller.signal);
+  while (held.length === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+  caller.abort();
+  await assert.rejects(abandoned);
+  // Its range is still held, yet the next file is written right away.
+  const written = await Promise.race([
+    next.materialize(new AbortController().signal),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
+  ]);
+  assert.ok(written, 'the next file waited behind the cancelled download');
+  assert.equal((await readFile(written)).length, bytes.length);
+});
+
+await test('retrying a cancelled download requests its ranges afresh', async (t) => {
+  const { createServer } = await import('node:http');
+  const { once } = await import('node:events');
+  const { AudioStream } = await import('@main/online/stream.js');
+  const directory = await mkdtemp(resolve('build/automix-retry-test-'));
+  const bytes = Buffer.alloc(2 * 512 * 1024 + 10, 7);
+  const held: (() => void)[] = [];
+  const asked = new Map<number, number>();
+  const platform = createServer((request, response) => {
+    const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? '')!;
+    const last = Math.min(Number(end), bytes.length - 1);
+    const send = () => {
+      if (response.destroyed) return;
+      response.writeHead(206, {
+        'Content-Range': `bytes ${start}-${last}/${bytes.length}`,
+        'Content-Length': String(last - Number(start) + 1),
+      });
+      response.end(bytes.subarray(Number(start), last + 1));
+    };
+    const times = (asked.get(Number(start)) ?? 0) + 1;
+    asked.set(Number(start), times);
+    // The second range is held the first time it is asked for, and answered after that.
+    if (Number(start) === 512 * 1024 && times === 1) held.push(send);
+    else send();
+  });
+  platform.listen(0, '127.0.0.1');
+  await once(platform, 'listening');
+  const origin = `http://127.0.0.1:${(platform.address() as { port: number }).port}`;
+  const spec = { url: `${origin}/retry.flac`, referer: '', quality: 'high' };
+  const stream = await new AudioStream(
+    spec,
+    () => Promise.resolve(spec),
+    undefined,
+    new AudioFileCache(directory),
+  ).open();
+  t.after(async () => {
+    for (const send of held) send();
+    stream.close();
+    platform.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const caller = new AbortController();
+  const abandoned = stream.materialize(caller.signal);
+  while (held.length === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+  caller.abort();
+  await assert.rejects(abandoned);
+  // The held range is no longer waited for: the retry asks for it again and finishes.
+  const written = await Promise.race([
+    stream.materialize(new AbortController().signal),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
+  ]);
+  assert.ok(written, 'the retry waited for the cancelled request');
+  assert.equal((await readFile(written)).length, bytes.length);
+});
+
 await test('failed analysis leaves the pair sequential and the next pair is still planned', async (t) => {
   let warned: (() => void) | undefined;
   const warning = new Promise<void>((resolve) => {

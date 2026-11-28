@@ -72,11 +72,14 @@ class Player {
         std::string loudnessKey, loudnessStamp;
         // The stored level, looked up with the track; its policy waits for the decoded format.
         std::optional<Loudness> stored;
+        // Published by a reader that decoded the whole track from its start (measuredReady).
+        std::optional<Loudness> measured;
         std::atomic<float> balanceGain{1};
+        // A gain measured while queued; the callback locks it at the first frame.
+        static constexpr float gainOpen = -1, gainLocked = -2;
+        std::atomic<float> arrivingGain{gainOpen};
         float pcmBalance = 1, spatialBalance = 1;
         bool loudnessMeasured = false;
-        // Published by a reader that decoded the whole track from its start.
-        std::optional<Loudness> measured;
         std::atomic_bool measuredReady{false};
     };
     std::unique_ptr<Deck> current_ = std::make_unique<Deck>(), next_, retiring_;
@@ -216,6 +219,9 @@ class Player {
             queued_.store(next_.get());
     }
     bool advanced() const { return audible_.load() != current_.get(); }
+    // A measurement stored after its track was queued: applied if none of it has been heard.
+    void takeMeasurement(const std::string& key, const std::string& stamp,
+                         const Loudness& loudness);
     bool spatialTransitionActive() const { return spatialTail_ || pcmTail_.load(); }
     void endTransition(std::string_view reason = "completed") {
         if (reason == "app_exit")

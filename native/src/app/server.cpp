@@ -11,6 +11,7 @@
 #include <expected>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <print>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -94,6 +95,10 @@ int serve(int argc, char* argv[]) {
         std::condition_variable_any ready;
         std::deque<Json> items;
         std::map<std::string, Json> unsaved;
+        // Online songs downloaded ahead of playback; each request is answered when its job ends.
+        std::deque<Request> online;
+        // Measurements the loudness thread stored, for the audio thread to offer the queued track.
+        std::deque<Json> landed;
     } loudnessWrites;
     Library libraryRepository(data, emit);
     Library scanRepository(data, emit);
@@ -499,6 +504,15 @@ int serve(int argc, char* argv[]) {
                         reply(*request, std::unexpected(Error("DECODE", error.what())));
                     }
                 }
+                std::deque<Json> landed;
+                {
+                    const std::lock_guard lock(loudnessWrites.mutex);
+                    landed.swap(loudnessWrites.landed);
+                }
+                for (const auto& item : landed)
+                    player.takeMeasurement(
+                        item.at("key").get<std::string>(), item.at("stamp").get<std::string>(),
+                        {item.at("lufs").get<double>(), item.at("peak").get<double>()});
                 const auto outcome = player.tick();
                 syncHistory();
                 settleTail();
@@ -552,11 +566,39 @@ int serve(int argc, char* argv[]) {
         // Waits, but wakes early for a measurement to save.
         const auto rest = [&](std::chrono::seconds duration) {
             std::unique_lock lock(loudnessWrites.mutex);
-            loudnessWrites.ready.wait_for(lock, stop, duration,
-                                          [&] { return !loudnessWrites.items.empty(); });
+            loudnessWrites.ready.wait_for(lock, stop, duration, [&] {
+                return !loudnessWrites.items.empty() || !loudnessWrites.online.empty();
+            });
         };
         try {
-            Library repository(data, emit);
+            // Answers every job still waiting: dropped while balance is off, or at shutdown.
+            const auto dropOnline = [&] {
+                std::deque<Request> dropped;
+                {
+                    const std::lock_guard lock(loudnessWrites.mutex);
+                    dropped.swap(loudnessWrites.online);
+                }
+                for (const auto& request : dropped)
+                    reply(request, nullptr);
+            };
+            // Keeps retrying: only this thread answers measurement requests.
+            std::optional<Library> opened;
+            while (!opened && !stop.stop_requested()) {
+                try {
+                    opened.emplace(data, emit);
+                } catch (const std::exception& error) {
+                    std::println(stderr, "[audio-balance] {}", error.what());
+                    // A second, or less when stopping.
+                    std::unique_lock lock(loudnessWrites.mutex);
+                    loudnessWrites.ready.wait_for(lock, stop, std::chrono::seconds(1),
+                                                  [] { return false; });
+                }
+            }
+            if (!opened) {
+                dropOnline();
+                return;
+            }
+            auto& repository = *opened;
             const auto save = [&] {
                 for (;;) {
                     Json item;
@@ -583,55 +625,114 @@ int serve(int argc, char* argv[]) {
                         loudnessWrites.unsaved.erase(unsaved);
                 }
             };
+            const auto takeOnline = [&] {
+                const std::lock_guard lock(loudnessWrites.mutex);
+                std::optional<Request> request;
+                if (!loudnessWrites.online.empty()) {
+                    request = std::move(loudnessWrites.online.front());
+                    loudnessWrites.online.pop_front();
+                }
+                return request;
+            };
+            const auto onlineWaiting = [&] {
+                const std::lock_guard lock(loudnessWrites.mutex);
+                return !loudnessWrites.online.empty();
+            };
+            // Stores a measurement and offers it to the queued track.
+            const auto store = [&](const Json& item) {
+                if (!repository.dispatch("loudness.set", item, stopping).get<bool>() ||
+                    item.at("lufs").is_null())
+                    return;
+                const std::lock_guard lock(loudnessWrites.mutex);
+                loudnessWrites.landed.push_back(item);
+            };
+            const auto measureOnline = [&](const Json& item) {
+                const auto key = item.at("key").get<std::string>();
+                const auto file = item.at("path").get<std::string>();
+                // Playback may have measured the song since it was handed over.
+                const auto stored = repository.dispatch("loudness.get", {{"key", key}}, stopping);
+                if (stored.value("measured", false))
+                    return;
+                std::optional<Loudness> measured;
+                try {
+                    measured = measureLoudness(file, stop);
+                } catch (const std::exception& error) {
+                    // Not recorded, so a later prefetch retries.
+                    std::println(stderr, "[audio-balance] {}: {}", key, error.what());
+                    return;
+                }
+                if (!stop.stop_requested())
+                    store({{"key", key},
+                           {"stamp", stored.at("stamp")},
+                           {"lufs", measured ? Json(measured->lufs) : Json()},
+                           {"peak", measured ? Json(measured->peak) : Json()}});
+            };
             std::chrono::steady_clock::time_point cleaned{};
             while (!stop.stop_requested()) {
-                save();
-                if (!volumeBalance.load()) {
-                    // The next time balance is turned on starts with a cleanup.
-                    cleaned = {};
-                    rest(std::chrono::seconds(1));
-                    continue;
-                }
-                // Checking every local measurement against its file is kept apart from picking
-                // songs, so a large first analysis does not repeat it for each batch.
-                if (const auto now = std::chrono::steady_clock::now();
-                    cleaned == std::chrono::steady_clock::time_point{} ||
-                    now - cleaned >= std::chrono::minutes(10)) {
-                    repository.dispatch("loudness.cleanup", {}, stopping);
-                    cleaned = now;
-                }
-                const auto pending = repository.dispatch("loudness.pending", {}, stopping);
-                if (pending.empty()) {
-                    // New songs arrive with library scans; there is no need to look often.
-                    rest(std::chrono::seconds(30));
-                    continue;
-                }
-                for (const auto& row : pending) {
-                    if (stop.stop_requested() || !volumeBalance.load())
-                        break;
+                // A failed database call ends only this round; its result is measured again later.
+                try {
                     save();
-                    const auto file = row.at("path").get<std::string>();
-                    Json lufs = nullptr, peak = nullptr;
-                    try {
-                        if (const auto measured = measureLoudness(file, stop)) {
-                            lufs = measured->lufs;
-                            peak = measured->peak;
-                        }
-                    } catch (const std::exception& error) {
-                        std::println(stderr, "[audio-balance] {}: {}", file, error.what());
+                    if (!volumeBalance.load()) {
+                        // The next time balance is turned on starts with a cleanup.
+                        cleaned = {};
+                        dropOnline();
+                        rest(std::chrono::seconds(1));
+                        continue;
                     }
-                    // A file that cannot be measured is recorded too, so it is not retried.
-                    if (!stop.stop_requested())
-                        repository.dispatch("loudness.set",
-                                            {{"key", file},
-                                             {"stamp", row.at("stamp")},
-                                             {"lufs", lufs},
-                                             {"peak", peak}},
-                                            stopping);
+                    if (const auto request = takeOnline()) {
+                        try {
+                            measureOnline(request->args);
+                        } catch (const std::exception& error) {
+                            reply(*request, std::unexpected(Error("DATABASE", error.what())));
+                            throw;
+                        }
+                        reply(*request, nullptr);
+                        continue;
+                    }
+                    // Checking every local measurement against its file is kept apart from picking
+                    // songs, so a large first analysis does not repeat it for each batch.
+                    if (const auto now = std::chrono::steady_clock::now();
+                        cleaned == std::chrono::steady_clock::time_point{} ||
+                        now - cleaned >= std::chrono::minutes(10)) {
+                        repository.dispatch("loudness.cleanup", {}, stopping);
+                        cleaned = now;
+                    }
+                    const auto pending = repository.dispatch("loudness.pending", {}, stopping);
+                    if (pending.empty()) {
+                        // New songs arrive with library scans; there is no need to look often.
+                        rest(std::chrono::seconds(30));
+                        continue;
+                    }
+                    for (const auto& row : pending) {
+                        // An online song comes next: it is about to be played.
+                        if (stop.stop_requested() || !volumeBalance.load() || onlineWaiting())
+                            break;
+                        save();
+                        const auto file = row.at("path").get<std::string>();
+                        Json lufs = nullptr, peak = nullptr;
+                        try {
+                            if (const auto measured = measureLoudness(file, stop)) {
+                                lufs = measured->lufs;
+                                peak = measured->peak;
+                            }
+                        } catch (const std::exception& error) {
+                            std::println(stderr, "[audio-balance] {}: {}", file, error.what());
+                        }
+                        // A file that cannot be measured is recorded too, so it is not retried.
+                        if (!stop.stop_requested())
+                            store({{"key", file},
+                                   {"stamp", row.at("stamp")},
+                                   {"lufs", lufs},
+                                   {"peak", peak}});
+                    }
+                } catch (const std::exception& error) {
+                    std::println(stderr, "[audio-balance] {}", error.what());
+                    rest(std::chrono::seconds(1));
                 }
             }
             // Stopped only after the audio thread: its last measurements are saved too.
             save();
+            dropOnline();
         } catch (const std::exception& error) {
             std::println(stderr, "[audio-balance] {}", error.what());
         }
@@ -672,6 +773,16 @@ int serve(int argc, char* argv[]) {
                 if (request.method == "audio.setVolumeBalance")
                     volumeBalance.store(request.args.at("enabled").get<bool>());
                 audioQueue.push(std::move(request));
+            } else if (request.method == "loudness.measure") {
+                // Answered by the loudness thread once the job ends.
+                static_cast<void>(request.args.at("path").get<std::string>());
+                if (!request.args.at("key").get<std::string>().starts_with("online://"))
+                    throw Error("INVALID_INPUT", "Only online songs are measured on request");
+                {
+                    const std::lock_guard lock(loudnessWrites.mutex);
+                    loudnessWrites.online.push_back(std::move(request));
+                }
+                loudnessWrites.ready.notify_one();
             } else if (request.method == "library.scanLibrary" ||
                        request.method == "library.refreshLibrary" ||
                        request.method == "library.addFolder")

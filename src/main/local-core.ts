@@ -41,6 +41,11 @@ export class LocalCore {
     this.nullAudio = nullAudio;
   }
 
+  /** Whether volume balance is on, as last set; restored with the other settings on restart. */
+  get volumeBalance(): boolean {
+    return this.audioSettings.get('audio.setVolumeBalance')?.['enabled'] === true;
+  }
+
   private start(): Core {
     if (this.failure) throw this.failure;
     if (this.stopping) throw new Error('Local core is shutting down');
@@ -139,8 +144,11 @@ export class LocalCore {
     }
     const id = ++this.nextId;
     return new Promise((resolve, reject) => {
+      // A measurement is answered when done, behind any others queued before it.
       const timeout =
-        method.startsWith('library.') || method.startsWith('file.') ? 30 * 60_000 : 30_000;
+        method.startsWith('library.') || method.startsWith('file.') || method === 'loudness.measure'
+          ? 30 * 60_000
+          : 30_000;
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`Native operation timed out: ${method}`));

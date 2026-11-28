@@ -219,8 +219,24 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
             const auto step = player.rampStep_ / 20;
             return value + std::clamp(target - value, -step, step);
         };
+        // A track's level is settled at its first frame, adopting a gain that arrived in time.
+        const auto unheard = [](Deck& d) {
+            if (d.listened_.load(std::memory_order_relaxed) != 0 ||
+                d.pendingFrames.load(std::memory_order_relaxed) != 0)
+                return false;
+            if (const auto arrived = d.arrivingGain.exchange(Deck::gainLocked); arrived >= 0)
+                d.balanceGain.store(arrived);
+            return true;
+        };
+        // Only a deck mixing frames now is starting.
+        const bool deckStarts = oldCount && unheard(*deck);
+        const bool followingStarts = newCount && unheard(*following);
         const auto deckBalance = player.balanceTarget(*deck);
         const auto followingBalance = newCount ? player.balanceTarget(*following) : 1;
+        if (deckStarts)
+            deck->pcmBalance = deckBalance;
+        if (followingStarts)
+            following->pcmBalance = followingBalance;
         for (ma_uint32 i = 0; i < available; ++i) {
             if (smartMixing) {
                 deck->bandWet = approach(deck->bandWet, 1.0F);
@@ -1173,6 +1189,26 @@ void Player::saveMeasuredLoudness() {
         if (measured && saveLoudness)
             saveLoudness(deck->loudnessKey, deck->loudnessStamp, *measured);
     }
+}
+void Player::takeMeasurement(const std::string& key, const std::string& stamp,
+                             const Loudness& loudness) {
+    // A playing track keeps its level; the queued one takes a late measurement if unheard.
+    if (!next_ || next_->loudnessMeasured || next_->loudnessKey != key ||
+        next_->loudnessStamp != stamp)
+        return;
+    const auto gain = balanceGain(loudness);
+    if (spatialNext_) {
+        // Native Atmos starts on this thread, so its level is set here.
+        next_->balanceGain.store(gain);
+        next_->spatialBalance = std::min(1.0F, balanceTarget(*next_));
+    } else {
+        // The callback adopts it at the first frame, unless the track has already started.
+        auto open = Deck::gainOpen;
+        if (!next_->arrivingGain.compare_exchange_strong(open, gain))
+            return;
+    }
+    next_->stored = loudness;
+    next_->loudnessMeasured = true;
 }
 void Player::spatialGains() {
     const auto angle = static_cast<float>(spatialFadeProgress_) * std::numbers::pi_v<float> / 2;

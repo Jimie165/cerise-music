@@ -98,7 +98,9 @@ export type InternalLocalMethod =
   | 'audio.setMixPlan'
   | 'audio.captureStart'
   | 'audio.captureRead'
-  | 'audio.testOutput';
+  | 'audio.testOutput'
+  | 'loudness.get'
+  | 'loudness.measure';
 
 export type PlaybackTrigger =
   | 'select'

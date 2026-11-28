@@ -181,10 +181,50 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   const identity = (track: OnlineTrack) => `online://${track.provider}/${track.id}`;
   // Loudness belongs to what is actually heard: the source track, the platform file and its
   // content version, so a file replaced under the same name is measured again.
-  const loudnessKey = (url: string) => {
-    const stream = streams.stream(url)!;
+  const streamLoudnessKey = (stream: AudioStream) =>
     // The version is encoded, so the last '@' always separates it (an ETag may contain one).
-    return `${identity(streamSources.get(stream)!)}#${stream.file}@${encodeURIComponent(stream.version)}`;
+    `${identity(streamSources.get(stream)!)}#${stream.file}@${encodeURIComponent(stream.version)}`;
+  const loudnessKey = (url: string) => streamLoudnessKey(streams.stream(url)!);
+  // Prefetched songs are measured from their cached file, which playback then reads; a result
+  // ready in time applies to the first play. Native Atmos is never measured. Turning volume
+  // balance off cancels the download, unless AutoMix still needs it.
+  let measurement = new AbortController();
+  const measureOne = async (stream: AudioStream) => {
+    if (!core.volumeBalance || dolbyCandidates.has(stream)) return;
+    const { signal } = measurement;
+    const key = streamLoudnessKey(stream);
+    const stored = (await core.invoke('loudness.get', { key })) as { measured?: boolean };
+    if (stored.measured) return;
+    // Closing the stream also aborts the download.
+    const file = await stream.materialize(signal);
+    // Pinned until the core is done: the stream may close first.
+    audioCache.pin(file);
+    try {
+      await core.invoke('loudness.measure', { key, path: file });
+    } finally {
+      audioCache.release(file);
+    }
+  };
+  // One song at a time, so measuring holds at most one cached file; a newer prefetch replaces
+  // any still waiting.
+  let measuring = false;
+  let waiting: AudioStream | null = null;
+  const measureAhead = async (stream: AudioStream) => {
+    waiting = stream;
+    if (measuring) return;
+    measuring = true;
+    try {
+      while (waiting) {
+        const next: AudioStream = waiting;
+        waiting = null;
+        await measureOne(next).catch((error: unknown) => {
+          if (!(error instanceof DOMException && error.name === 'AbortError'))
+            console.error('Failed to measure the prefetched song', error);
+        });
+      }
+    } finally {
+      measuring = false;
+    }
   };
   const openStream = async (
     track: OnlineTrack,
@@ -374,7 +414,9 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       });
       if (revision !== prefetchRevision) return false;
       try {
-        return await core.invoke('audio.prepare', { path: streams.register(stream) });
+        const prepared = await core.invoke('audio.prepare', { path: streams.register(stream) });
+        void measureAhead(stream);
+        return prepared;
       } catch (error) {
         if (revision === prefetchRevision) prefetched.clear();
         throw error;
@@ -654,6 +696,10 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
         () => undefined,
       );
       return reload;
+    }
+    if (method === 'audio.setVolumeBalance' && args['enabled'] !== true) {
+      measurement.abort();
+      measurement = new AbortController();
     }
     return core.invoke(method as LocalMethod, args);
   });

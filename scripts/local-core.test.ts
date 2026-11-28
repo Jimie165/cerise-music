@@ -2815,6 +2815,278 @@ await test('volume balance keys loudness by the source actually played', async (
   assert.ok(measured > 0.035 && measured < 0.05, `measured source peak ${measured}`);
 });
 
+await test('a measurement that cannot be stored does not stop later ones', async (t) => {
+  const file = join(root, 'volume-balance-busy.wav');
+  ffmpeg([
+    '-f',
+    'lavfi',
+    '-i',
+    'aevalsrc=0.1*sin(2*PI*1000*t)|0.1*sin(2*PI*1000*t):s=48000:d=1',
+    '-c:a',
+    'pcm_f32le',
+    '-y',
+    file,
+  ]);
+  const directory = join(root, 'volume-balance-busy');
+  const core = new LocalCore(executable, directory, () => {}, true);
+  t.after(() => core.close());
+  const call = <T>(method: string, args: Record<string, unknown> = {}) =>
+    core.invoke(method as LocalMethod, args) as Promise<T>;
+  await call('audio.setVolumeBalance', { enabled: true });
+  // One measurement answered shows the loudness thread has opened the library.
+  await call('loudness.measure', { key: 'online://qq/ready#M800ready.mp3@1', path: file });
+  const { DatabaseSync } = await import('node:sqlite');
+  const database = new DatabaseSync(join(directory, 'library.sqlite3'), { timeout: 5000 });
+  database.exec('BEGIN IMMEDIATE');
+  const unlock = () => {
+    if (database.isOpen) {
+      database.exec('ROLLBACK');
+      database.close();
+    }
+  };
+  t.after(unlock);
+  // Held past the library's 5 s busy timeout: this measurement cannot be stored, and says so.
+  const first = assert.rejects(
+    call('loudness.measure', { key: 'online://qq/first#M800first.mp3@1', path: file }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 6500));
+  unlock();
+  await first;
+  const key = 'online://qq/second#M800second.mp3@1';
+  await call('loudness.measure', { key, path: file });
+  assert.equal((await call<{ measured?: boolean }>('loudness.get', { key })).measured, true);
+});
+
+await test('a prefetched online file is measured ahead of playback', async (t) => {
+  const file = join(root, 'volume-balance-prefetch.wav');
+  ffmpeg([
+    '-f',
+    'lavfi',
+    '-i',
+    'aevalsrc=0.1*sin(2*PI*1000*t)|0.1*sin(2*PI*1000*t):s=48000:d=3',
+    '-c:a',
+    'pcm_f32le',
+    '-y',
+    file,
+  ]);
+  const core = new LocalCore(executable, join(root, 'volume-balance-prefetch'), () => {}, true);
+  t.after(() => core.close());
+  const call = (method: string, args: Record<string, unknown> = {}) =>
+    core.invoke(method as LocalMethod, args);
+  type Level = { lufs?: number; measured?: boolean };
+  const key = 'online://qq/next#M800next.mp3@1';
+  await assert.rejects(call('loudness.measure', { key: file, path: file }));
+  // With balance off, the job is answered without measuring.
+  await call('audio.setVolumeBalance', { enabled: false });
+  await call('loudness.measure', { key, path: file });
+  assert.notEqual(((await call('loudness.get', { key })) as Level).measured, true);
+  // Otherwise it is answered once measured: until then the caller keeps the file.
+  await call('audio.setVolumeBalance', { enabled: true });
+  await call('loudness.measure', { key, path: file });
+  const level = (await call('loudness.get', { key })) as Level;
+  assert.equal(level.measured, true);
+  // A 1 kHz tone at 0.1 in both channels measures about -20 LUFS.
+  assert.ok(Math.abs(level.lufs! + 20) < 1, `measured ${level.lufs} LUFS`);
+});
+
+await test('a queued track takes a measurement that finishes before it starts', async (t) => {
+  const tone = (name: string, amplitude: number, seconds: number) => {
+    const file = join(root, name);
+    ffmpeg([
+      '-f',
+      'lavfi',
+      '-i',
+      `aevalsrc=${amplitude}*sin(2*PI*1000*t)|${amplitude}*sin(2*PI*1000*t):s=48000:d=${seconds}`,
+      '-c:a',
+      'pcm_f32le',
+      '-y',
+      file,
+    ]);
+    return file;
+  };
+  const current = tone('volume-balance-queued-current.wav', 0.1, 1);
+  const next = tone('volume-balance-queued-next.wav', 0.4, 3);
+  const events: string[] = [];
+  const player = new LocalCore(
+    executable,
+    join(root, 'volume-balance-queued'),
+    (name) => events.push(name),
+    true,
+  );
+  t.after(() => player.close());
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    player.invoke(method, args) as Promise<T>;
+  const key = 'online://qq/queued#M800queued.mp3@1';
+  await call('audio.captureStart');
+  await call('audio.setVolumeBalance', { enabled: true });
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.load', { path: current, session });
+  const deadline = Date.now() + 3000;
+  while (!(await call<boolean>('audio.prepare', { path: next }))) {
+    assert.ok(Date.now() < deadline);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  // Queued unmeasured, as a prefetched online song is before its download is measured.
+  assert.equal(
+    await call('audio.queueNext', {
+      path: next,
+      session,
+      token: 'queued',
+      loudness_key: key,
+    }),
+    true,
+  );
+  // The download is measured in the background meanwhile; the queued track then takes it.
+  // Answered once stored, so the measurement is in the database by now.
+  await call('loudness.measure', { key, path: next });
+  assert.equal((await call<{ measured?: boolean }>('loudness.get', { key })).measured, true);
+  // The audio thread hands stored measurements to the queued track on its next pass (every
+  // 10-30 ms).
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await call('audio.captureRead');
+  await call('audio.resume', { session });
+  const advanced = Date.now() + 4000;
+  while (!events.includes('audio:advanced')) {
+    assert.ok(Date.now() < advanced, 'the queued track did not start');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  // Everything since resuming, its first frames included: no louder start that glides down.
+  const samples = await call<number[]>('audio.captureRead');
+  const peak = samples.reduce((value, sample) => Math.max(value, Math.abs(sample)), 0);
+  // Measured at about -8 LUFS (0.1 measures -20), brought to -16 LUFS: 0.4 * 10^(-8 / 20).
+  assert.ok(peak > 0.14 && peak < 0.18, `queued track peak ${peak}`);
+});
+
+await test('every version of an online source keeps its measurement, in any finishing order', async (t) => {
+  const tone = (name: string, seconds: number) => {
+    const file = join(root, name);
+    ffmpeg([
+      '-f',
+      'lavfi',
+      '-i',
+      `aevalsrc=0.1*sin(2*PI*1000*t)|0.1*sin(2*PI*1000*t):s=48000:d=${seconds}`,
+      '-c:a',
+      'pcm_f32le',
+      '-y',
+      file,
+    ]);
+    return file;
+  };
+  const slow = readFileSync(tone('volume-balance-order-slow.wav', 1));
+  const old = tone('volume-balance-order-old.wav', 1);
+  const played = tone('volume-balance-order-new.wav', 1);
+  // Keeps the loudness thread busy while both results arrive.
+  const platform = createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Length': String(slow.length) });
+    response.write(slow.subarray(0, 4096));
+    setTimeout(() => response.end(slow.subarray(4096)), 3500);
+  });
+  platform.listen(0, '127.0.0.1');
+  await once(platform, 'listening');
+  t.after(() => platform.close());
+  const { port } = platform.address() as { port: number };
+  const core = new LocalCore(executable, join(root, 'volume-balance-order'), () => {}, true);
+  t.after(() => core.close());
+  const call = <T>(method: string, args: Record<string, unknown> = {}) =>
+    core.invoke(method as LocalMethod, args) as Promise<T>;
+  const source = 'online://qq/song#M800song.mp3@';
+  await call('audio.setVolumeBalance', { enabled: true });
+  // Jobs are answered when done, so these wait behind the slow one without holding up the test.
+  const slowJob = call('loudness.measure', {
+    key: 'online://qq/slow#M800slow.mp3@1',
+    path: `http://127.0.0.1:${port}/slow-stream`,
+  });
+  // The prefetched old version is handed over, then the replaced file is played through.
+  const oldJob = call('loudness.measure', { key: `${source}old`, path: old });
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.play', {
+    path: played,
+    session,
+    identity: 'online://qq/song',
+    loudness_key: `${source}new`,
+  });
+  const { DatabaseSync } = await import('node:sqlite');
+  const versions = (prefix = source) => {
+    const database = new DatabaseSync(join(root, 'volume-balance-order', 'library.sqlite3'), {
+      readOnly: true,
+    });
+    try {
+      return (
+        database
+          .prepare('SELECT key FROM loudness WHERE key LIKE ? ORDER BY key')
+          .all(`${prefix}%`) as {
+          key: string;
+        }[]
+      ).map((row) => row.key);
+    } finally {
+      database.close();
+    }
+  };
+  await Promise.all([slowJob, oldJob]);
+  // The old version's job finished after the played one was stored; both are kept.
+  assert.deepEqual(versions(), [`${source}new`, `${source}old`]);
+
+  // The other way round: the old version starts playing, then the new one is prefetched and
+  // measured first. The old playback finishing later leaves it in place.
+  const other = 'online://qq/other#M800other.mp3@';
+  const replay = await call<number>('audio.beginLoad');
+  await call('audio.play', {
+    path: played,
+    session: replay,
+    identity: 'online://qq/other',
+    loudness_key: `${other}old`,
+  });
+  await call('loudness.measure', { key: `${other}new`, path: old });
+  assert.deepEqual(versions(other), [`${other}new`]);
+  // The old playback has finished and been measured by now.
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  assert.deepEqual(versions(other), [`${other}new`, `${other}old`]);
+
+  // A version already measured (here by an earlier run) survives another version measured later.
+  const cached = 'online://qq/cached#M800cached.mp3@';
+  await call('loudness.set', { key: `${cached}new`, stamp: '', lufs: -9, peak: 0.5 });
+  const busy = 'online://qq/busy#M800busy.mp3@1';
+  await Promise.all([
+    call('loudness.measure', { key: busy, path: `http://127.0.0.1:${port}/slow-stream` }),
+    call('loudness.measure', { key: `${cached}old`, path: old }),
+  ]);
+  assert.deepEqual(versions(cached), [`${cached}new`, `${cached}old`]);
+});
+
+await test('online library songs are not measured as files', async (t) => {
+  const directory = join(root, 'volume-balance-online-library');
+  const { DatabaseSync } = await import('node:sqlite');
+  const rows = () => {
+    const database = new DatabaseSync(join(directory, 'library.sqlite3'), { readOnly: true });
+    try {
+      return (
+        database.prepare('SELECT key FROM loudness ORDER BY key').all() as { key: string }[]
+      ).map((row) => row.key);
+    } finally {
+      database.close();
+    }
+  };
+  const core = new LocalCore(executable, directory, () => {}, true);
+  t.after(() => core.close());
+  const call = (method: string, args: Record<string, unknown> = {}) =>
+    core.invoke(method as LocalMethod, args);
+  await call('library.registerOnline', {
+    song: {
+      title: 'Online',
+      artist: 'Artist',
+      album: 'Album',
+      duration: 10,
+      path: 'online://qq/libraryMid',
+      online: { provider: 'qq', id: 'libraryMid' },
+    },
+  });
+  await call('audio.setVolumeBalance', { enabled: true });
+  // The background thread has had its chance to pick the online song up.
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.deepEqual(rows(), []);
+});
+
 await test('loudness measured from replaced content is not saved', async (t) => {
   const file = join(root, 'volume-balance-replaced.wav');
   const write = (seconds: number) =>
@@ -2906,6 +3178,14 @@ await test('only the current version of an online source shapes the typical leve
   const typical = (await call('loudness.get', { key: 'online://qq/new#F000new.flac@1' })) as Level;
   assert.equal(typical.measured, false);
   assert.equal(typical.lufs, -17);
+  // Measured again, the old version is the latest write of its source and counts instead.
+  await call('loudness.set', { key: version('old@shard'), stamp: '', lufs: -10, peak: 0.4 });
+  const rewritten = (await call('loudness.get', {
+    key: 'online://qq/new#F000new.flac@1',
+  })) as Level;
+  assert.equal(rewritten.lufs, -15);
+  // Each version still answers for itself.
+  assert.equal(((await call('loudness.get', { key: version('new@shard') })) as Level).lufs, -14);
 });
 
 await test('a local file unavailable while measured is measured again once it is back', async (t) => {
