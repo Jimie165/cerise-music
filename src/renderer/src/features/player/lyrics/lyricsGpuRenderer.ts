@@ -15,7 +15,7 @@ import type { MountedLyricsRow } from '@/features/player/lyrics/useAnimatedLyric
 
 const ROW_ATTRIBUTE = 'data-lyrics-gpu';
 // Longest DOM transition a released row can still be running: karaoke brightness (450 ms),
-// background vocals (200 ms delay + 400 ms) and plain-text lines (500 ms after their stagger).
+// background vocals (60 ms delay + 650 ms) and plain-text lines (500 ms after their stagger).
 const LIVE_HOLD_MS = 900;
 // A mutated or resized row is rasterized only once its own transitions have settled.
 const SETTLE_MS = 600;

@@ -119,20 +119,14 @@ function LyricsLineItem({
   // Neighbours keep KaraokeText so the next line can fade in and the previous one fade out.
   const staticKaraoke = staticInactiveKaraoke && !isActive && !isKaraokeActive && !isSeekExiting;
   // 背景和声只在主句激活时显示，未激活完全不可见。
-  // 行保持完整高度（内容常驻），由面板的 visualShifts 在未激活时上移后续行补偿，
-  // 与间奏三点同一机制：出现时撑开距离 + 淡入，消失时淡出 + 后续行顶上来。
-  // CSS transition 的 delay 属于目标状态：delay 放在 active 类上=淡入延后，
-  // inactive 类无 delay=淡出立即开始。淡入延迟 200ms 等撑开空隙基本腾出再出现，
-  // 淡出 400ms 保持明显过渡，缓解与下一行的重合。
-  const bgTextActive = 'transition-opacity duration-[320ms] ease-in-out delay-[200ms] opacity-100';
-  const bgTextInactive = 'transition-opacity duration-[400ms] ease-in-out opacity-0';
-  // 背景和声行：简单淡入淡出 + 从小变大（对齐间奏三点入场：
-  // scale 从 0.8 放大 + 淡入同步 + origin-left，出现过程即逐渐变大）。
-  // 独立 scale 层避免与 animator 的 scale 层（data-animated-lyrics-scale）冲突。
-  // 过渡节奏与文字透明度一致：active 类 delay 200ms（等撑开空隙腾出再放大淡入），
-  // inactive 无 delay（缩小淡出立即开始）。
-  const bgScaleActive = 'transition-transform duration-[320ms] ease-in-out delay-[200ms] scale-100';
-  const bgScaleInactive = 'transition-transform duration-[400ms] ease-in-out scale-80';
+  // 内容常驻、未激活时由 visualShifts 上移后续行；active 延迟 60ms 进入（650ms 0.89→1），inactive 立即在 300ms 内缩小淡出。
+  const bgTextActive =
+    'transition-opacity duration-[650ms] ease-[cubic-bezier(0.61,1,0.88,1)] delay-[60ms] opacity-100';
+  const bgTextInactive = 'transition-opacity duration-[300ms] ease-out opacity-0';
+  // 独立 scale 层，避免与 animator 的 data-animated-lyrics-scale 冲突。
+  const bgScaleActive =
+    'transition-transform duration-[650ms] ease-[cubic-bezier(0.61,1,0.88,1)] delay-[60ms] scale-100';
+  const bgScaleInactive = 'transition-transform duration-[300ms] ease-out scale-89';
   const handleClick = () => {
     if (line.start_time_ms === null) return;
     // 点击反馈独占内层 transform，不覆盖滚动或激活缩放；快速连点重播而不叠加。
