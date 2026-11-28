@@ -11,6 +11,8 @@ interface OverflowMarqueeProps {
   startDelaySec?: number;
   resetToken?: string | number;
   behavior?: 'loop' | 'hover-once' | 'auto-then-hover';
+  /** 左侧渐隐区伸出容器左边缘的宽度（CSS 长度），需不超过与左侧相邻元素的间距。 */
+  leadingFade?: string;
 }
 
 export default function OverflowMarquee({
@@ -22,6 +24,8 @@ export default function OverflowMarquee({
   startDelaySec = 2,
   resetToken,
   behavior = 'auto-then-hover',
+  // 约半个字宽：足够让一个字形平滑淡出，又不会让文字明显越过左侧对齐线。
+  leadingFade = '0.6em',
 }: OverflowMarqueeProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
@@ -154,18 +158,14 @@ export default function OverflowMarquee({
       } as CSSProperties)
     : undefined;
 
-  const containerMaskStyle: CSSProperties | undefined = metrics.overflow
-    ? {
-        maskImage:
-          phase === 'animating' || behavior === 'loop'
-            ? 'linear-gradient(to right, transparent 0, black 12px, black calc(100% - 18px), transparent 100%)'
-            : 'linear-gradient(to right, black 0, black calc(100% - 18px), transparent 100%)',
-        WebkitMaskImage:
-          phase === 'animating' || behavior === 'loop'
-            ? 'linear-gradient(to right, transparent 0, black 12px, black calc(100% - 18px), transparent 100%)'
-            : 'linear-gradient(to right, black 0, black calc(100% - 18px), transparent 100%)',
-      }
-    : undefined;
+  // 左侧渐隐区伸出到对齐线之外：静止时文字仍与周围内容左对齐，滚动时文字越过对齐线后才渐隐，
+  // 遮罩位置固定不随滚动状态切换。
+  const fadeMask = `linear-gradient(to right, transparent 0, black ${leadingFade}, black calc(100% - 18px), transparent 100%)`;
+  const containerMaskStyle: CSSProperties = {
+    marginLeft: `calc(-1 * ${leadingFade})`,
+    paddingLeft: leadingFade,
+    ...(metrics.overflow && { maskImage: fadeMask, WebkitMaskImage: fadeMask }),
+  };
 
   const shouldAnimate = metrics.overflow && (behavior === 'loop' || phase === 'animating');
   const shouldShowDuplicate = metrics.overflow && (behavior === 'loop' || phase === 'animating');
@@ -195,7 +195,7 @@ export default function OverflowMarquee({
       onMouseLeave={stopHoverAnimation}
     >
       {/* 上下内边距给下行字形和悬停下划线留出裁剪/遮罩空间，负外边距抵消其布局高度。 */}
-      <div className="relative -my-[0.15em] overflow-hidden py-[0.15em]" style={containerMaskStyle}>
+      <div className="relative my-[-0.15em] overflow-hidden py-[0.15em]" style={containerMaskStyle}>
         <div
           ref={measureRef}
           aria-hidden="true"

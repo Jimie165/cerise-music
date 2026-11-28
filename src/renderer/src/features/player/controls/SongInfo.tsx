@@ -57,6 +57,7 @@ export default function SongInfo({
           <div className="flex w-full min-w-0 items-center gap-1 text-[13px] font-semibold leading-4 text-on-surface">
             <OverflowMarquee
               className="shrink"
+              leadingFade="6px"
               resetToken={`title-${metadata?.path || metadata?.title || 'empty'}`}
             >
               <span className="whitespace-nowrap">{metadata?.title || '未播放音乐'}</span>
@@ -66,6 +67,7 @@ export default function SongInfo({
           <OverflowMarquee
             className="w-full text-[12px] leading-3.75 font-medium text-on-surface-variant"
             contentClassName="flex w-max items-center whitespace-nowrap"
+            leadingFade="6px"
             resetToken={`meta-${metadata?.path || metadata?.artist || 'empty'}-${metadata?.album || ''}`}
           >
             {metadata?.online?.artists?.length ? (

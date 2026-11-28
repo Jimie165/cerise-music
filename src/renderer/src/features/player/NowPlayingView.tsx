@@ -62,7 +62,7 @@ export default function NowPlayingView({
   // 歌词按钮保持选中时，切到无歌词歌曲只隐藏面板，切回有歌词歌曲后自动展开。
   const isLyricsPanelOpen = isLyricsOpen && lyricsStatus !== 'empty' && lyricsStatus !== 'error';
   const isNarrowPanelLayout = isNarrowLayout && (isQueueOpen || isLyricsPanelOpen);
-  const coverScale = isPlaying ? 1 : 0.73;
+  const coverScale = isPlaying ? 1 : isNarrowLayout ? 0.85 : 0.73;
   // Load on first open, then reuse the paused renderer instead of recreating WebGL on every open.
   const [resourcesMounted, setResourcesMounted] = useState(false);
   if (isOpen && !resourcesMounted) setResourcesMounted(true);
