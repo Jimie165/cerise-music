@@ -144,41 +144,49 @@ export default function OnlinePlaylistDetail({
     setReload((value) => value + 1);
   };
 
-  const play = async (
+  const context = {
+    type: snapshot ? 'online-music' : 'online_playlist',
+    name: playlist?.name ?? target.name,
+    id: `${provider}/${target.id}`,
+  };
+  const playTrack = async (
     index: number,
     queue: SongMetadata[],
     options?: { restartIfCurrent?: boolean },
-    /** The header buttons play the whole playlist, which is what recent playback records. */
-    whole?: 'play' | 'shuffle',
   ) => {
     if (!playlist || playing) return;
-    setPlaying(true);
     try {
-      const complete = await playlistTracks(provider, playlist, snapshot).all;
-      if (!complete.length) throw new Error('歌单中暂无歌曲');
-      const context = {
-        type: snapshot ? 'online-music' : 'online_playlist',
-        name: playlist.name,
-        id: `${provider}/${playlist.id}`,
-      };
-      const recentItem =
-        whole && !snapshot
-          ? onlinePlaylistItem(provider, { ...playlist, count: complete.length })
-          : undefined;
-      if (whole) {
-        await (whole === 'shuffle' ? shufflePlay : playList)({
-          songs: complete.map(onlineTrackMetadata),
-          options: { recentItem },
-          context,
-        });
-        return;
-      }
-      const selection = playlistQueueFromSelection(queue, index, complete);
+      const selection = playlistQueueFromSelection(queue, index, tracks);
       await playSong({
         song: selection.songs[selection.startIndex],
         playlist: selection.songs,
         index: selection.startIndex,
         options: { restartIfCurrent: true, ...options },
+        context,
+        ...(!snapshot &&
+          (prefetching || error) && {
+            loadQueue: async () =>
+              (await loadOnlinePlaylistTracks(provider, playlist).all).map(onlineTrackMetadata),
+          }),
+      });
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+
+  const play = async (mode: 'play' | 'shuffle') => {
+    if (!playlist || playing) return;
+    setPlaying(true);
+    try {
+      const complete = await playlistTracks(provider, playlist, snapshot).all;
+      if (!complete.length) throw new Error('歌单中暂无歌曲');
+      await (mode === 'shuffle' ? shufflePlay : playList)({
+        songs: complete.map(onlineTrackMetadata),
+        options: {
+          recentItem: snapshot
+            ? undefined
+            : onlinePlaylistItem(provider, { ...playlist, count: complete.length }),
+        },
         context,
       });
     } catch (err) {
@@ -255,7 +263,7 @@ export default function OnlinePlaylistDetail({
                 type="button"
                 disabled={!tracks.length || playing || loading}
                 aria-busy={playing}
-                onClick={() => void play(0, [], undefined, 'play')}
+                onClick={() => void play('play')}
                 className="flex items-center gap-2 px-6 py-2.5 bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary rounded-full hover:bg-primary/90 base-theme:dark:hover:bg-primary-container/80 transition-all font-medium shadow-xs hover:shadow-sm active:scale-95 disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none"
               >
                 {playing ? <LoadingRing className="size-6" /> : <IoPlay className="text-2xl" />}
@@ -264,7 +272,7 @@ export default function OnlinePlaylistDetail({
               <button
                 type="button"
                 disabled={!tracks.length || playing || loading}
-                onClick={() => void play(0, [], undefined, 'shuffle')}
+                onClick={() => void play('shuffle')}
                 className="flex items-center gap-2 btn-blur text-primary base-theme:bg-secondary-container base-theme:text-on-secondary-container base-theme:hover:bg-secondary-container/80 px-6 py-2.5 rounded-full font-medium transition-all hover:bg-surface-container-highest disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none"
               >
                 <IoShuffle className="text-xl" />
@@ -326,7 +334,7 @@ export default function OnlinePlaylistDetail({
             footerSpacerClassName="h-0"
             sortControl={{ value: { key: 'manual', order: 'asc' }, onChange: () => {} }}
             onPlay={(song, index, options, orderedSongs) => {
-              if (song.path) void play(index, orderedSongs, options);
+              if (song.path) void playTrack(index, orderedSongs, options);
             }}
           />
         )}

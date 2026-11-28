@@ -18,6 +18,7 @@ import {
 } from '@/hooks/menu/menuActions';
 import { filterMenuGroupsByContext } from '@/hooks/menu/useMultiSelectMenuItems';
 import { buildSongMenuGroups } from '@/hooks/menu/songMenuFactory';
+import { playRecentOnlineArtist } from '@/features/online-music/playRecentOnlineArtist';
 import {
   handlePropertiesAction,
   handleShowAlbumAction,
@@ -121,6 +122,10 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     isSingle && firstItem && 'lastPlayed' in firstItem && firstItem.type !== 'file'
       ? firstItem
       : undefined;
+  const recentOnlineArtist =
+    recentCollection?.type === 'artist' && recentCollection.id.startsWith('online-artist://')
+      ? recentCollection
+      : undefined;
 
   const isAllDisliked = useLibraryStore((state) => {
     // Library songs (including recent-playback entries) and online tracks can be marked; a loose
@@ -138,6 +143,10 @@ export function useSongOperations(options: UseSongOperationsOptions) {
   const handlePlay = useCallback(async () => {
     if (onPlay) {
       onPlay();
+      return;
+    }
+    if (recentOnlineArtist) {
+      await playRecentOnlineArtist(recentOnlineArtist);
       return;
     }
 
@@ -172,11 +181,16 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     isSingle,
     firstType,
     recentCollection,
+    recentOnlineArtist,
   ]);
 
   const handleShufflePlay = useCallback(async () => {
     if (onShuffle) {
       onShuffle();
+      return;
+    }
+    if (recentOnlineArtist) {
+      await playRecentOnlineArtist(recentOnlineArtist, true);
       return;
     }
     const songs = await resolveSongsFromItems(items);
@@ -187,7 +201,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       options: { recentItem: recentCollection && { ...recentCollection, lastPlayed: Date.now() } },
       context: playlistSource(),
     });
-  }, [items, onShuffle, shufflePlay, playlistSource, recentCollection]);
+  }, [items, onShuffle, shufflePlay, playlistSource, recentCollection, recentOnlineArtist]);
 
   const handleAddToQueue = useCallback(async () => {
     if (onAddToQueue) {

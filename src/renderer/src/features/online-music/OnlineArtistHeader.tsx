@@ -37,11 +37,13 @@ function BlurredArtwork({
 export default function OnlineArtistHeader({
   artist,
   playable,
+  busy,
   onPlay,
   onInfo,
 }: {
   artist: OnlineArtistDetail;
   playable: boolean;
+  busy: boolean;
   onPlay: () => void;
   onInfo: () => void;
 }) {
@@ -65,7 +67,8 @@ export default function OnlineArtistHeader({
           type="button"
           aria-label={`播放 ${artist.name}`}
           className="online-artist-play"
-          disabled={!playable}
+          aria-busy={busy}
+          disabled={!playable || busy}
           onClick={onPlay}
         >
           <IoPlay />

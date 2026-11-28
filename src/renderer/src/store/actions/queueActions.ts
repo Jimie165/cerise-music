@@ -16,6 +16,15 @@ export function withoutQueueMetadata(song: SongMetadata): SongMetadata {
   return metadata;
 }
 
+export function shuffledSongs(songs: SongMetadata[]): SongMetadata[] {
+  const shuffled = [...songs];
+  for (let index = shuffled.length - 1; index > 0; index--) {
+    const randomIndex = Math.floor(Math.random() * (index + 1));
+    [shuffled[index], shuffled[randomIndex]] = [shuffled[randomIndex], shuffled[index]];
+  }
+  return shuffled;
+}
+
 export function toggleShuffleListFn(
   state: QueueStateSlice,
   enable: boolean,
@@ -26,11 +35,7 @@ export function toggleShuffleListFn(
   if (enable) {
     if (!originalPlaylist || originalPlaylist.length === 0) return null;
 
-    const shuffled = [...originalPlaylist];
-    for (let index = shuffled.length - 1; index > 0; index--) {
-      const randomIndex = Math.floor(Math.random() * (index + 1));
-      [shuffled[index], shuffled[randomIndex]] = [shuffled[randomIndex], shuffled[index]];
-    }
+    const shuffled = shuffledSongs(originalPlaylist);
 
     if (currentSong) {
       const currentIdx = shuffled.findIndex((song) => song.path === currentSong.path);

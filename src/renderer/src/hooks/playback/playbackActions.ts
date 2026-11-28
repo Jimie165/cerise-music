@@ -3,6 +3,7 @@ import { usePlayerStore } from '@/store/usePlayerStore';
 import {
   getManualNextIndexFn,
   getPreviousIndexFn,
+  shuffledSongs,
   withoutQueueMetadata,
 } from '@/store/actions/queueActions';
 import { audioService } from '@/services/audioService';
@@ -36,6 +37,7 @@ interface PlaySongParams {
   playlist?: SongMetadata[];
   options?: PlayOptions;
   context?: QueueContext;
+  loadQueue?: (isCurrent: () => boolean) => Promise<SongMetadata[]>;
 }
 
 interface PlayListParams {
@@ -60,6 +62,14 @@ interface PlayQueueParams {
 }
 
 type PlayerState = ReturnType<typeof usePlayerStore.getState>;
+
+let pendingQueueRefill: { context: QueueContext; promise: Promise<void> } | undefined;
+
+function queueRefillAtEnd() {
+  const { playlist, currentSongIndex, queueContext } = useLibraryStore.getState();
+  if (currentSongIndex === playlist.length - 1 && pendingQueueRefill?.context === queueContext)
+    return pendingQueueRefill.promise;
+}
 
 function recentSong(song: SongMetadata, path: string): RecentItem {
   if (song.online) return onlineTrackItem(song.online);
@@ -262,9 +272,52 @@ async function playSongInternal(
 }
 
 async function playSong(params: PlaySongParams) {
+  const { loadQueue, playlist } = params;
+  // Each refill belongs to one playback selection, including repeated selections from the same source.
+  const context = loadQueue && params.context ? { ...params.context } : params.context;
   await runPlaybackTransition(async (transitionId) => {
-    await playSongInternal({ ...params, song: withoutQueueMetadata(params.song) }, transitionId);
+    await playSongInternal(
+      { ...params, ...(context && { context }), song: withoutQueueMetadata(params.song) },
+      transitionId,
+    );
   }, !isSameSong(usePlayerStore.getState().metadata, params.song));
+  if (!loadQueue || !context || !playlist) return;
+  const isCurrent = () => useLibraryStore.getState().queueContext === context;
+  if (!isCurrent()) return;
+  const refill = async () => {
+    const complete = await loadQueue(isCurrent);
+    if (!isCurrent()) return;
+    const loaded = new Map<string, number>();
+    for (const { path } of playlist) {
+      if (path) loaded.set(path, (loaded.get(path) ?? 0) + 1);
+    }
+    const additions = complete.filter((song) => {
+      if (!song.path) return false;
+      const count = loaded.get(song.path) ?? 0;
+      if (!count) return true;
+      loaded.set(song.path, count - 1);
+      return false;
+    });
+    if (!additions.length) return;
+    const state = useLibraryStore.getState();
+    useLibraryStore.setState({
+      playlist: [
+        ...state.playlist,
+        ...(usePlayerStore.getState().isShuffling ? shuffledSongs(additions) : additions),
+      ],
+      originalPlaylist: [...state.originalPlaylist, ...additions],
+    });
+  };
+  const request = refill();
+  const pending = { context, promise: request.catch(() => {}) };
+  pendingQueueRefill = pending;
+  try {
+    await request;
+  } catch (error) {
+    if (isCurrent()) throw error;
+  } finally {
+    if (pendingQueueRefill === pending) pendingQueueRefill = undefined;
+  }
 }
 
 async function shufflePlay({ songs, options, context, recordSelectedSong }: ShufflePlayParams) {
@@ -415,6 +468,16 @@ async function setVolume(volume: number) {
 async function playNext() {
   usePlayerStore.setState({ pendingQueuePlayback: null });
   await runPlaybackTransition(async (transitionId) => {
+    const refill = queueRefillAtEnd();
+    if (refill) {
+      const { queueContext } = useLibraryStore.getState();
+      await refill;
+      if (
+        !isActiveTransition(transitionId) ||
+        useLibraryStore.getState().queueContext !== queueContext
+      )
+        return;
+    }
     const { playlist, currentSongIndex } = useLibraryStore.getState();
     if (playlist.length === 0) return;
 
@@ -476,6 +539,17 @@ async function handlePlaybackEnded() {
       usePlayerStore.getState().playbackSessionId === endedSessionId;
     try {
       const queue = useLibraryStore.getState();
+      const refill = usePlayerStore.getState().repeatMode !== 'one' && queueRefillAtEnd();
+      if (refill) {
+        const wasPlaying = usePlayerStore.getState().isPlaying;
+        await refill;
+        if (
+          !isEndedSession() ||
+          useLibraryStore.getState().queueContext !== queue.queueContext ||
+          (wasPlaying && !usePlayerStore.getState().isPlaying)
+        )
+          return;
+      }
       if (
         queue.queueContext?.radio &&
         !queue.queueContext.radio.disabled &&

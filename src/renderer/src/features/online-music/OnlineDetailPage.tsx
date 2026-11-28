@@ -8,8 +8,9 @@ import HorizontalShelf from '@/components/common/HorizontalShelf';
 import LoadingRing from '@/components/common/LoadingRing';
 import SongListView from '@/features/library/components/SongListView';
 import AlbumDetailHeader from '@/features/library/components/AlbumDetailHeader';
-import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
+import { usePlaybackActions, type PlayOptions } from '@/hooks/playback/usePlaybackActions';
 import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
+import { useNavigationStore } from '@/store/useNavigationStore';
 import { sortAlbumSongs } from '@/utils/songSort';
 import { artistRecentItem } from '@/utils/recentCollections';
 import type {
@@ -18,6 +19,7 @@ import type {
   OnlineArtistDetail,
 } from '@/features/online-music/types';
 import {
+  fetchAllArtistSongs,
   onlineMusicService,
   onlineTrackMetadata,
 } from '@/features/online-music/onlineMusicService';
@@ -76,8 +78,12 @@ export default function OnlineDetailPage({
   const [loadingAlbums, setLoadingAlbums] = useState(kind === 'artist' && section !== 'songs');
   const albumEndRef = useRef<HTMLDivElement>(null);
   const [songPage, setSongPage] = useState(1);
-  const [songsMore, setSongsMore] = useState(artistSnapshot?.songs_has_more ?? false);
+  const [songPagination, setSongPagination] = useState({
+    page: 1,
+    has_more: artistSnapshot?.songs_has_more ?? false,
+  });
   const [loadingSongs, setLoadingSongs] = useState(false);
+  const [playingArtist, setPlayingArtist] = useState(false);
   const [songsError, setSongsError] = useState('');
   const [songRetry, setSongRetry] = useState(0);
   const songRequestPending = useRef(false);
@@ -120,7 +126,7 @@ export default function OnlineDetailPage({
           const result = await onlineMusicService.artist(target.provider, target.id);
           if (!disposed) {
             setArtist(result);
-            setSongsMore(result.songs_has_more);
+            setSongPagination({ page: 1, has_more: result.songs_has_more });
           }
         }
       } catch (error) {
@@ -183,7 +189,7 @@ export default function OnlineDetailPage({
               }
             : previous,
         );
-        setSongsMore(result.has_more);
+        setSongPagination({ page: songPage, has_more: result.has_more });
       })
       .catch((error) => {
         if (!disposed) setSongsError(message(error));
@@ -228,7 +234,7 @@ export default function OnlineDetailPage({
     if (
       !active ||
       loading ||
-      !songsMore ||
+      !songPagination.has_more ||
       loadingSongs ||
       songsError ||
       songRequestPending.current
@@ -244,22 +250,62 @@ export default function OnlineDetailPage({
     name: album?.album.name ?? artist?.name ?? target.name,
     id: `${target.provider}/${target.id}`,
   };
-  const playTrack = (index: number) => {
-    if (!metadata[index]) return;
+  const playArtistTrack = (index: number, options?: PlayOptions) => {
+    const song = metadata[index];
+    if (!artist || !song || playingArtist) return;
     void playSong({
-      song: metadata[index],
+      song,
       index,
       playlist: metadata,
-      options: { restartIfCurrent: true },
+      options: { restartIfCurrent: true, ...options },
       context,
+      ...(songPagination.has_more && {
+        loadQueue: async (isCurrent) => {
+          const tracks = await fetchAllArtistSongs(
+            target.provider,
+            target.id,
+            { items: artist.songs, ...songPagination },
+            isCurrent,
+          );
+          return tracks.map(onlineTrackMetadata);
+        },
+      }),
     }).catch((error) => toast.error(message(error)));
   };
-  const playAll = (shuffle = false) => {
-    const recentItem = artist && artistRecentItem(artist.name, metadata, artist.cover, target);
+  const playArtist = async () => {
+    if (!artist || playingArtist) return;
+    const { activeOverlay } = useNavigationStore.getState();
+    const isCurrent = () => useNavigationStore.getState().activeOverlay === activeOverlay;
+    setPlayingArtist(true);
+    const notification = songPagination.has_more
+      ? toast.loading('正在读取艺人全部歌曲…')
+      : undefined;
+    try {
+      const tracks = await fetchAllArtistSongs(
+        target.provider,
+        target.id,
+        { items: artist.songs, ...songPagination },
+        isCurrent,
+      );
+      if (!isCurrent()) return;
+      const songs = tracks.map(onlineTrackMetadata);
+      if (!songs.length) throw new Error('艺人暂无可播放歌曲');
+      await playList({
+        songs,
+        context,
+        options: { recentItem: artistRecentItem(artist.name, songs, artist.cover, target) },
+      });
+    } catch (error) {
+      if (isCurrent()) toast.error(message(error));
+    } finally {
+      if (notification) toast.dismiss(notification);
+      setPlayingArtist(false);
+    }
+  };
+  const playAlbum = (shuffle = false) => {
     void (shuffle ? shufflePlay : playList)({
       songs: metadata,
       context,
-      options: { recentItem: recentItem ?? undefined },
     }).catch((error) => toast.error(message(error)));
   };
   const albumCard = (item: OnlineAlbum) => (
@@ -357,7 +403,7 @@ export default function OnlineDetailPage({
                   type="button"
                   className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-5 rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
                   disabled={!metadata.length}
-                  onClick={() => playAll()}
+                  onClick={() => playAlbum()}
                 >
                   <IoPlay className="text-[18px]" />
                   播放
@@ -366,7 +412,7 @@ export default function OnlineDetailPage({
                   type="button"
                   className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-4 whitespace-nowrap rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
                   disabled={!metadata.length}
-                  onClick={() => playAll(true)}
+                  onClick={() => playAlbum(true)}
                 >
                   <IoShuffle className="text-[16px]" />
                   随机播放
@@ -463,11 +509,9 @@ export default function OnlineDetailPage({
                       name={artist.name}
                       title="歌曲排行"
                       songs={metadata}
-                      onPlay={(song, index, options, songs) => {
-                        void playSong({ song, index, playlist: songs, options, context }).catch(
-                          (error) => toast.error(message(error)),
-                        );
-                      }}
+                      onPlay={(song, _index, options) =>
+                        playArtistTrack(metadata.indexOf(song), options)
+                      }
                       context="artist_detail"
                       hideArtist
                       onEndReached={loadMoreSongs}
@@ -514,8 +558,9 @@ export default function OnlineDetailPage({
               <>
                 <OnlineArtistHeader
                   artist={artist}
-                  playable={!!metadata.length}
-                  onPlay={() => playAll()}
+                  playable={!!metadata.length || songPagination.has_more}
+                  busy={playingArtist}
+                  onPlay={() => void playArtist()}
                   onInfo={() => setBioOpen(true)}
                 />
                 <div
@@ -562,7 +607,7 @@ export default function OnlineDetailPage({
                           <SectionChevron />
                         </button>
                       </h2>
-                      <SongShelf songs={topSongs} onPlay={playTrack} />
+                      <SongShelf songs={topSongs} onPlay={playArtistTrack} />
                     </section>
                   )}
                 </div>

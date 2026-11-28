@@ -6,6 +6,7 @@ import type {
   OnlineAccount,
   OnlineAudioDetails,
   OnlineLogin,
+  OnlinePage,
   OnlinePlaylist,
   OnlineQuality,
   OnlineTrack,
@@ -196,6 +197,27 @@ export async function fetchAllPlaylistTracks(
   if (!isCurrent()) throw new Error('歌单读取已取消');
   return tracks;
 }
+
+export async function fetchAllArtistSongs(
+  provider: MusicProvider,
+  id: string,
+  loaded?: OnlinePage<OnlineTrack> & { page: number },
+  isCurrent: () => boolean = () => true,
+): Promise<OnlineTrack[]> {
+  const tracks = new Map<string, OnlineTrack>();
+  let page = loaded?.page ?? 1;
+  let result = loaded ?? (await onlineMusicService.artistSongs(provider, id, page));
+  while (isCurrent()) {
+    for (const track of result.items) {
+      if (!tracks.has(track.id)) tracks.set(track.id, track);
+    }
+    if (!result.has_more) return [...tracks.values()];
+    if (!result.items.length) throw new Error('艺人歌曲读取不完整，请重试');
+    result = await onlineMusicService.artistSongs(provider, id, ++page);
+  }
+  throw new Error('艺人歌曲读取已取消');
+}
+
 export function playlistQueueFromSelection(
   loaded: SongMetadata[],
   index: number,

@@ -6,6 +6,7 @@ import type * as AudioModule from '@main/online/audio.js';
 import type { Json } from '@main/online/http.js';
 import type * as CatalogModule from '@main/online/catalog.js';
 import type {
+  MusicProvider,
   OnlinePage,
   OnlineTrack,
   OnlinePlaylist,
@@ -3641,6 +3642,67 @@ await test('artwork within the limit keeps its original bytes and failed resizin
       retryable: true,
     },
   );
+});
+await test('artist playback continues from the loaded page and keeps the complete song order', async (t) => {
+  const renderer = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier.startsWith('@/'))
+        return next(
+          pathToFileURL(resolve('src/renderer/src', specifier.slice(2) + '.ts')).href,
+          context,
+        );
+      return next(specifier, context);
+    },
+  });
+  t.after(() => renderer.deregister());
+  const { fetchAllArtistSongs, onlineMusicService } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/online-music/onlineMusicService.ts')).href
+  )) as {
+    fetchAllArtistSongs: (
+      provider: MusicProvider,
+      id: string,
+      loaded: OnlinePage<OnlineTrack> & { page: number },
+    ) => Promise<OnlineTrack[]>;
+    onlineMusicService: {
+      artistSongs: (
+        provider: MusicProvider,
+        id: string,
+        page: number,
+      ) => Promise<OnlinePage<OnlineTrack>>;
+    };
+  };
+  const credentials = { cookie: '', user_id: '', nickname: '', device_id: 'test' };
+  const pages: number[] = [];
+  let fail = false;
+  t.mock.method(globalThis, 'fetch', (address: string) => {
+    assert.equal(new URL(address).pathname, '/eapi/v1/artist/songs');
+    const page = pages.at(-1);
+    if (page === 3 && fail) throw new Error('page 3 failed');
+    const songs = (page === 2 ? [2, 3] : [4]).map((id) => ({ id, name: `Song ${id}` }));
+    return reply({ code: 200, more: page === 2, songs });
+  });
+  t.mock.method(
+    onlineMusicService,
+    'artistSongs',
+    (provider: MusicProvider, id: string, page: number) => {
+      pages.push(page);
+      return catalogModule.catalog('artistSongs', provider, id, page, credentials);
+    },
+  );
+  const loaded = {
+    items: [1, 2].map((id) => catalogModule.track('netease', { id, name: `Song ${id}` })),
+    has_more: true,
+    page: 1,
+  };
+  const songs = await fetchAllArtistSongs('netease', '42', loaded);
+  assert.deepEqual(
+    songs.map((song) => song.id),
+    ['1', '2', '3', '4'],
+  );
+  assert.deepEqual(pages, [2, 3]);
+
+  fail = true;
+  await assert.rejects(fetchAllArtistSongs('netease', '42', loaded), /page 3 failed/);
 });
 await test('playlist pages load in bounded parallel batches without partial results', async () => {
   let active = 0;

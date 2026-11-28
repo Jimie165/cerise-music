@@ -59,10 +59,17 @@ interface Actions {
   playList: (params: {
     songs: Song[];
     startIndex?: number;
+    shuffle?: boolean;
     context?: NonNullable<Library['queueContext']>;
     options?: { recentItem?: RecentItem };
   }) => Promise<void>;
-  playSong: (params: { song: Song; index: number; playlist: Song[] }) => Promise<void>;
+  playSong: (params: {
+    song: Song;
+    index: number;
+    playlist: Song[];
+    context?: NonNullable<Library['queueContext']>;
+    loadQueue?: (isCurrent: () => boolean) => Promise<Song[]>;
+  }) => Promise<void>;
   shufflePlay: (params: {
     songs: Song[];
     context?: NonNullable<Library['queueContext']>;
@@ -178,6 +185,16 @@ const { useLibraryStore } = (await load('store/useLibraryStore.ts')) as {
 };
 const { resolveSongsFromItems } = (await load('utils/musicItemUtils.ts')) as {
   resolveSongsFromItems: (items: RecentItem[]) => Promise<Song[]>;
+};
+const { playRecentOnlineArtist } = (await load(
+  'features/online-music/playRecentOnlineArtist.ts',
+)) as {
+  playRecentOnlineArtist: (item: RecentItem, shuffle?: boolean) => Promise<void>;
+};
+const { onlineMusicService } = (await load('features/online-music/onlineMusicService.ts')) as {
+  onlineMusicService: {
+    artistSongs: (provider: string, id: string, page: number) => Promise<unknown>;
+  };
 };
 const { artistRecentItem, getRecentOnlineAlbum, playlistSnapshotItem } = (await load(
   'utils/recentCollections.ts',
@@ -470,6 +487,94 @@ await test('starting a saved playlist clears manual queue flags without mutating
   await actions.playNext();
   assert.equal(player().metadata?.path, queued[1]?.path);
   assert.deepEqual(useLibraryStore.getState().queueContext, context);
+});
+
+await test('recent online artist shuffle uses every page instead of the saved preview', async (t) => {
+  const pages: number[] = [];
+  t.mock.method(onlineMusicService, 'artistSongs', (provider: string, id: string, page: number) => {
+    assert.equal(provider, 'qq');
+    assert.equal(id, 'artist42');
+    pages.push(page);
+    return Promise.resolve({
+      items: [{ ...song(`online-${page}`), provider, id: String(page), cover: '' }],
+      has_more: page === 1,
+    });
+  });
+  const plays: Parameters<Actions['playList']>[0][] = [];
+  t.mock.method(actions, 'playList', (params: Parameters<Actions['playList']>[0]) => {
+    plays.push(params);
+    return Promise.resolve();
+  });
+  await playRecentOnlineArtist(
+    { id: 'online-artist://qq/artist42', type: 'artist', title: 'Artist', songs: [a] },
+    true,
+  );
+  assert.deepEqual(pages, [1, 2]);
+  assert.equal(plays.length, 1);
+  const [play] = plays;
+  assert.equal(play?.shuffle, true);
+  assert.deepEqual(
+    play.songs.map(({ path }) => path),
+    ['online://qq/1', 'online://qq/2'],
+  );
+  assert.deepEqual(play.options?.recentItem?.songs, play.songs);
+  assert.deepEqual(play.context, { type: 'online_artist', id: 'qq/artist42', name: 'Artist' });
+});
+
+await test('a paginated song selection plays immediately and continues when its queue is filled', async () => {
+  await start([a]);
+  const context = { type: 'online_playlist', name: 'Paged playlist', id: 'qq/42' };
+  const started = Promise.withResolvers<void>();
+  const remaining = Promise.withResolvers<Song[]>();
+  const play = actions.playSong({
+    song: b,
+    index: 1,
+    playlist: [a, b],
+    context,
+    loadQueue: () => {
+      started.resolve();
+      return remaining.promise;
+    },
+  });
+  await started.promise;
+  assert.equal(current().path, b.path);
+  assert.equal(current().status, 'playing');
+  assert.deepEqual(useLibraryStore.getState().playlist, [a, b]);
+
+  const ended = actions.handlePlaybackEnded();
+  remaining.resolve([a, b, c, b]);
+  await Promise.all([play, ended]);
+  const queue = useLibraryStore.getState();
+  assert.deepEqual(queue.originalPlaylist, [a, b, c, b]);
+  assert.deepEqual(queue.playlist, [a, b, c, b]);
+  assert.deepEqual(queue.queueContext, context);
+  assert.equal(queue.currentSongIndex, 2);
+  assert.equal(current().path, c.path);
+});
+
+await test('a new selection from the same online collection discards the previous refill', async () => {
+  await start([a]);
+  const context = { type: 'online_artist', name: 'Paged artist', id: 'qq/42' };
+  const started = Promise.withResolvers<() => boolean>();
+  const remaining = Promise.withResolvers<Song[]>();
+  const play = actions.playSong({
+    song: b,
+    index: 0,
+    playlist: [b],
+    context,
+    loadQueue: (isCurrent) => {
+      started.resolve(isCurrent);
+      return remaining.promise;
+    },
+  });
+  const isCurrent = await started.promise;
+  assert.equal(isCurrent(), true);
+  await actions.playSong({ song: c, index: 0, playlist: [c], context });
+  assert.equal(isCurrent(), false);
+  remaining.resolve([b, a]);
+  await play;
+  assert.deepEqual(useLibraryStore.getState().playlist, [c]);
+  assert.equal(current().path, c.path);
 });
 
 await test('radio waits for an in-flight refill at the end and continues into its new songs', async (t) => {

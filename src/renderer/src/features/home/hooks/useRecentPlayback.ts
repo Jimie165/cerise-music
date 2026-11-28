@@ -10,6 +10,7 @@ import { useSelectionStore } from '@/store/useSelectionStore';
 import { getSelectedPath } from '@/utils/dialogSelection';
 import { songMatchesAlbum } from '@/features/library/utils/grouping';
 import { onlineTrackMetadata } from '@/features/online-music/onlineMusicService';
+import { playRecentOnlineArtist } from '@/features/online-music/playRecentOnlineArtist';
 import {
   isOnlineDetailTarget,
   openOnlineDetail,
@@ -207,6 +208,10 @@ export function useRecentPlayback() {
   };
 
   const playItem = async (item: RecentItem) => {
+    if (item.type === 'artist' && item.id.startsWith('online-artist://')) {
+      await playRecentOnlineArtist(item);
+      return;
+    }
     const onlineAlbum = getRecentOnlineAlbum(item);
     const playListHelper = async (songs: SongMetadata[]) => {
       if (songs.length === 0) return;
@@ -235,16 +240,7 @@ export function useRecentPlayback() {
       } else if (item.type === 'album') {
         context = { type: 'album_detail', name: item.title, id: item.title };
       } else if (item.type === 'artist') {
-        if (item.id.startsWith('online-artist://')) {
-          const url = new URL(item.id);
-          context = {
-            type: 'online_artist',
-            name: item.title,
-            id: `${url.hostname}/${decodeURIComponent(url.pathname.slice(1))}`,
-          };
-        } else {
-          context = { type: 'artist_detail', name: item.title, id: item.title };
-        }
+        context = { type: 'artist_detail', name: item.title, id: item.title };
       }
       await playList({
         songs,

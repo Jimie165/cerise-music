@@ -704,8 +704,15 @@ export async function catalog(
   }
   if (method === 'artistSongs') {
     if (p === 'netease') {
-      const v = page === 1 ? await ne('/api/artist/top/song', { id: value }) : null;
-      return { items: tracks(f(v, 'songs')), has_more: false };
+      const v = await ne('/api/v1/artist/songs', {
+        id: value,
+        private_cloud: true,
+        work_type: 1,
+        order: 'hot',
+        offset,
+        limit: 30,
+      });
+      return { items: tracks(f(v, 'songs')), has_more: f(v, 'more') === true };
     }
     if (p === 'qq') {
       const v = await qq('musichall.song_list_server', 'GetSingerSongList', {
