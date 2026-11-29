@@ -396,16 +396,22 @@ export default function NowPlayingQueue({
       >
         {source?.radio ? (
           <>
-            <span className="min-w-0 flex-1 truncate" title={source.radio.error}>
-              {source.name}
-              {source.radio.disabled
-                ? ''
-                : source.radio.loading
-                  ? ' · 正在续歌…'
-                  : source.radio.error
-                    ? ' · 续歌失败'
-                    : ' · 电台播放中'}
-            </span>
+            <CustomTooltip
+              text={source.radio.error ?? ''}
+              disabled={!source.radio.error}
+              className="block min-w-0 flex-1"
+            >
+              <span className="block truncate">
+                {source.name}
+                {source.radio.disabled
+                  ? ''
+                  : source.radio.loading
+                    ? ' · 正在续歌…'
+                    : source.radio.error
+                      ? ' · 续歌失败'
+                      : ' · 电台播放中'}
+              </span>
+            </CustomTooltip>
             {source.radio.error && (
               <button
                 type="button"

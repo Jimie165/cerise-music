@@ -17,7 +17,6 @@ export default function ContentBackButton({ left, onBack }: { left: number; onBa
     <button
       type="button"
       aria-label="返回"
-      title="返回"
       data-tauri-drag-region="false"
       data-glass-tone={appearance}
       onClick={onBack}

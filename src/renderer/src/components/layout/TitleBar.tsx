@@ -33,6 +33,7 @@ export default function TitleBar() {
 
   const buttonClass =
     'flex h-8 w-8 items-center justify-center rounded-full text-on-surface transition-colors focus-visible:outline-2 focus-visible:outline-primary';
+  const resizeLabel = isMaximized ? '还原' : '最大化';
   return (
     <div
       data-glass-tone={appearance}
@@ -42,7 +43,6 @@ export default function TitleBar() {
       <button
         type="button"
         aria-label="最小化"
-        title="最小化"
         className={`${buttonClass} hover:bg-on-surface/10`}
         onClick={() => {
           void systemService.minimize().catch(console.error);
@@ -52,8 +52,7 @@ export default function TitleBar() {
       </button>
       <button
         type="button"
-        aria-label={isMaximized ? '还原' : '最大化'}
-        title={isMaximized ? '还原' : '最大化'}
+        aria-label={resizeLabel}
         className={`${buttonClass} hover:bg-on-surface/10`}
         onClick={() => {
           void systemService.toggleMaximize().catch(console.error);
@@ -68,7 +67,6 @@ export default function TitleBar() {
       <button
         type="button"
         aria-label="关闭窗口"
-        title="关闭窗口"
         className={`${buttonClass} hover:bg-red-500 hover:text-white`}
         onClick={() => {
           void systemService.close().catch(console.error);

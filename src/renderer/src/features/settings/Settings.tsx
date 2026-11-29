@@ -1,4 +1,5 @@
 import { viewMotion } from '@/utils/viewTransition';
+import { useRef } from 'react';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { IconType } from 'react-icons';
@@ -13,7 +14,9 @@ import {
 import clsx from 'clsx';
 
 import PageContainer from '@/components/layout/PageContainer';
+import CustomTooltip from '@/components/common/CustomTooltip';
 import { ContentBackground } from '@/components/layout/ContentSurface';
+import { useMainContentWidth } from '@/hooks/useMainContentWidth';
 import AboutSection from '@/features/settings/components/AboutSection';
 import AppearanceSection from '@/features/settings/components/AppearanceSection';
 import AudioOutputSection from '@/features/settings/components/AudioOutputSection';
@@ -26,6 +29,9 @@ import MusicFoldersSection from '@/features/settings/components/MusicFoldersSect
 import PersonalizationSection from '@/features/settings/components/PersonalizationSection';
 
 type SettingsTab = 'general' | 'appearance' | 'files' | 'personalization' | 'online' | 'about';
+
+const WIDE_TABS_WIDTH = 560;
+const TAB_BREAKPOINTS = [WIDE_TABS_WIDTH];
 
 const TABS: { id: SettingsTab; label: string; icon: IconType }[] = [
   { id: 'general', label: '通用', icon: IoOptionsOutline },
@@ -42,6 +48,8 @@ export default function Settings() {
   );
   const setActiveTab = useNavigationStore((state) => state.setTab);
   const activeTab = TABS.find((tab) => tab.id === currentTab)?.id ?? 'general';
+  const tabsContainer = useRef<HTMLDivElement>(null);
+  const showTabLabels = useMainContentWidth(TAB_BREAKPOINTS, tabsContainer) >= WIDE_TABS_WIDTH;
 
   return (
     <PageContainer title="设置">
@@ -50,48 +58,58 @@ export default function Settings() {
         <div className="absolute inset-0 bg-surface-container dark:bg-transparent" />
       </ContentBackground>
       <div className="w-full">
-        <div className="@container/settings-tabs mb-7 flex justify-center">
+        <div ref={tabsContainer} className="mb-7 flex justify-center">
           <div
             role="tablist"
             aria-label="设置分类"
-            className="inline-flex max-w-full items-center gap-1.5 overflow-x-auto scrollbar-hidden rounded-full p-1 bg-black/5 @min-[35rem]/settings-tabs:gap-1 dark:bg-white/8"
+            className={clsx(
+              'inline-flex max-w-full items-center overflow-x-auto scrollbar-hidden rounded-full p-1 bg-black/5 dark:bg-white/8',
+              showTabLabels ? 'gap-1' : 'gap-1.5',
+            )}
           >
             {TABS.map((tab) => {
               const Icon = tab.icon;
               const selected = tab.id === activeTab;
               return (
-                <button
+                <CustomTooltip
                   key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  aria-label={tab.label}
-                  title={tab.label}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={clsx(
-                    'relative flex h-8 w-11 shrink-0 items-center justify-center gap-1.5 rounded-full text-[13px] transition-colors select-none @min-[35rem]/settings-tabs:w-auto @min-[35rem]/settings-tabs:px-4',
-                    selected
-                      ? 'text-on-surface font-semibold'
-                      : 'text-on-surface-variant font-medium hover:text-on-surface',
-                  )}
+                  text={tab.label}
+                  disabled={showTabLabels}
+                  className="shrink-0"
                 >
-                  {selected && (
-                    <motion.span
-                      layoutId="settings-tab-indicator"
-                      className="absolute inset-0 rounded-full bg-background dark:bg-surface-container-highest shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3)] border border-black/4 dark:border-white/8"
-                      transition={{ type: 'spring', duration: 0.3, bounce: 0.15 }}
-                    />
-                  )}
-                  <Icon
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    aria-label={tab.label}
+                    onClick={() => setActiveTab(tab.id)}
                     className={clsx(
-                      'relative z-10 shrink-0 text-[22px] @min-[35rem]/settings-tabs:text-[17px]',
-                      selected ? 'text-primary' : 'text-on-surface-variant',
+                      'relative flex h-8 items-center justify-center gap-1.5 rounded-full text-[13px] transition-colors select-none',
+                      showTabLabels ? 'px-4' : 'w-11',
+                      selected
+                        ? 'text-on-surface font-semibold'
+                        : 'text-on-surface-variant font-medium hover:text-on-surface',
                     )}
-                  />
-                  <span className="relative z-10 hidden whitespace-nowrap @min-[35rem]/settings-tabs:inline">
-                    {tab.label}
-                  </span>
-                </button>
+                  >
+                    {selected && (
+                      <motion.span
+                        layoutId="settings-tab-indicator"
+                        className="absolute inset-0 rounded-full bg-background dark:bg-surface-container-highest shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3)] border border-black/4 dark:border-white/8"
+                        transition={{ type: 'spring', duration: 0.3, bounce: 0.15 }}
+                      />
+                    )}
+                    <Icon
+                      className={clsx(
+                        'relative z-10 shrink-0',
+                        showTabLabels ? 'text-[17px]' : 'text-[22px]',
+                        selected ? 'text-primary' : 'text-on-surface-variant',
+                      )}
+                    />
+                    {showTabLabels && (
+                      <span className="relative z-10 whitespace-nowrap">{tab.label}</span>
+                    )}
+                  </button>
+                </CustomTooltip>
               );
             })}
           </div>

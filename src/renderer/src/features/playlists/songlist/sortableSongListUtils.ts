@@ -14,22 +14,6 @@ export function formatDuration(sec: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-export function getGridTemplateColumns(
-  shouldHideAlbum: boolean,
-  shouldHideArtist = false,
-  showSource = false,
-): string {
-  // With the source layout the title shares its row with the artist line below it, so it needs
-  // no more room than the album column.
-  let cols = showSource ? '24px minmax(0,3fr)' : '24px minmax(0,4fr)';
-  if (!shouldHideArtist) cols += ' minmax(0,3fr)';
-  // Rows are separate grids, so fixed columns need fixed widths; keep them just wide enough for
-  // their content (the source's longest platform name, a duration) so the text columns get the rest.
-  if (!shouldHideAlbum) cols += showSource ? ' 72px' : ' minmax(0,3fr)';
-  cols += ' 48px 40px';
-  return cols;
-}
-
 export function createRestrictToViewportModifier(viewport: HTMLElement | null): Modifier {
   return ({ transform, draggingNodeRect }) => {
     if (!draggingNodeRect || !viewport) return transform;

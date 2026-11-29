@@ -164,7 +164,7 @@ function SongListRowImpl({
             onPlay={() => onPlay(song, index, { restartIfCurrent: true })}
           />
         )}
-        <div className="min-w-0 pr-4">
+        <div className={clsx('min-w-0 flex-1', (!hideArtist || !effectiveHideAlbum) && 'pe-2')}>
           <span className="block truncate font-medium text-on-surface">{song.title}</span>
           {showArtistUnderTitle && song.artist && (
             <div className="truncate text-[12px] leading-4 text-on-surface-variant">
@@ -196,6 +196,7 @@ function SongListRowImpl({
           role="presentation"
           className={clsx(
             'truncate text-on-surface transition-colors',
+            !effectiveHideAlbum && 'pe-2',
             !hasOnlineArtistLinks && artistLinked && 'hover:text-primary cursor-pointer',
           )}
           onClick={(e) => {
@@ -254,7 +255,7 @@ function SongListRowImpl({
 
       <div
         className={clsx(
-          'text-right pr-2 text-[12px] font-variant-numeric transition-colors group-hover:text-on-surface',
+          'ps-2 text-start text-[12px] tabular-nums transition-colors group-hover:text-on-surface',
           selected ? 'text-on-surface' : 'text-on-surface-variant',
         )}
       >

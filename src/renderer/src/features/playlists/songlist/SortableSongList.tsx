@@ -42,7 +42,6 @@ import {
   buildReorderedSongs,
   createRestrictToViewportModifier,
   formatDuration,
-  getGridTemplateColumns,
   getSongId,
 } from '@/features/playlists/songlist/sortableSongListUtils';
 import { useMainContentWidth } from '@/hooks/useMainContentWidth';
@@ -51,22 +50,18 @@ import ScrollHeaderBackdrop from '@/components/common/ScrollHeaderBackdrop';
 import { useViewportOverscan } from '@/hooks/useViewportOverscan';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import {
+  getSongListGridColumns,
+  HIDE_ALBUM_BREAKPOINT,
+  HIDE_ARTIST_BREAKPOINT,
+  SONG_LIST_BREAKPOINTS,
+} from '@/utils/songListLayout';
 
 export type SortKey = 'manual' | 'title' | 'artist' | 'album' | 'duration';
 export type SortOrder = 'asc' | 'desc';
 
-const HIDE_ALBUM_BREAKPOINT = 900;
-const HIDE_ARTIST_BREAKPOINT = 650;
-const SONG_LIST_BREAKPOINTS = [HIDE_ARTIST_BREAKPOINT, HIDE_ALBUM_BREAKPOINT];
-
-const renderHeaderCell = (label: ReactNode, className?: string, alignRight = false) => (
-  <div
-    className={clsx(
-      'flex items-center gap-1 select-none transition-colors',
-      alignRight ? 'justify-end' : '',
-      className,
-    )}
-  >
+const renderHeaderCell = (label: ReactNode, className?: string) => (
+  <div className={clsx('flex items-center gap-1 select-none transition-colors', className)}>
     {label}
   </div>
 );
@@ -149,12 +144,12 @@ export default function SortableSongList({
   playlistId,
   context = 'playlist', // Default to playlist
 }: SortableSongListProps & { playlistId?: number; context?: MusicMenuContext }) {
-  const mainContentWidth = useMainContentWidth(SONG_LIST_BREAKPOINTS);
   const listRef = useRef<HTMLDivElement>(null);
+  const listWidth = useMainContentWidth(SONG_LIST_BREAKPOINTS, listRef);
   const scrollParent = useScrollViewport(true, listRef);
   const overscan = useViewportOverscan(scrollParent);
-  const shouldHideAlbum = mainContentWidth < HIDE_ALBUM_BREAKPOINT;
-  const shouldHideArtist = mainContentWidth < HIDE_ARTIST_BREAKPOINT;
+  const shouldHideAlbum = listWidth < HIDE_ALBUM_BREAKPOINT;
+  const shouldHideArtist = listWidth < HIDE_ARTIST_BREAKPOINT;
   // Song sources only matter once online songs can be in a playlist.
   const sourceColumn = useThemeStore((state) => state.playlistSourceColumn);
   const onlineEnabled = useOnlineMusicSettings((state) => state.enabled);
@@ -306,7 +301,12 @@ export default function SortableSongList({
   };
 
   const gridStyle = {
-    gridTemplateColumns: getGridTemplateColumns(shouldHideAlbum, shouldHideArtist, showSource),
+    gridTemplateColumns: getSongListGridColumns({
+      hideAlbum: shouldHideAlbum,
+      hideArtist: shouldHideArtist,
+      showFavorite: true,
+      showSource,
+    }),
   };
 
   // Filter valid items for SortableContext using SORTED songs
@@ -381,7 +381,7 @@ export default function SortableSongList({
         {renderHeaderCell('标题')}
         {!shouldHideArtist && renderHeaderCell(showSource ? '专辑' : '艺人')}
         {!shouldHideAlbum && renderHeaderCell(showSource ? '来源' : '专辑')}
-        {renderHeaderCell(<IoTimeOutline className="text-base inline" />, 'pr-2', true)}
+        {renderHeaderCell(<IoTimeOutline className="text-base inline" />, 'ps-2')}
         <div></div>
       </div>
 

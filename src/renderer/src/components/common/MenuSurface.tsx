@@ -1,6 +1,7 @@
 import { forwardRef } from 'react';
 import type { ComponentPropsWithoutRef } from 'react';
 import { MenuItem } from '@headlessui/react';
+import { IoCheckmark } from 'react-icons/io5';
 import type { MenuItemData } from '@/hooks/menu/useSongOperations';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 import { useThemeStore } from '@/store/useThemeStore';
@@ -12,6 +13,25 @@ export const dropdownItemClassName =
   'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm text-on-surface transition-colors hover:bg-menu-hover data-focus:bg-menu-hover aria-pressed:bg-menu-highlight';
 export const dropdownTriggerClassName =
   'flex size-8 items-center justify-center rounded-full transition-[background-color,color,scale,box-shadow] duration-200 active:scale-95 motion-reduce:transition-none';
+
+export function MenuCheckmark({
+  checked,
+  className = '',
+  icon: Icon = IoCheckmark,
+}: {
+  checked: boolean;
+  className?: string;
+  icon?: MenuItemData['icon'];
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`flex h-[1em] w-3 shrink-0 items-center justify-center ${checked ? '' : 'invisible'} ${className}`}
+    >
+      <Icon className="size-[1em] shrink-0 [&_path]:stroke-44" />
+    </span>
+  );
+}
 
 /** Liquid glass backing for a menu panel; the panel must be positioned and `isolate`. */
 export function MenuGlass({
@@ -68,6 +88,7 @@ export function MenuEntries({
     <div key={index}>
       {index > 0 && <div className={`my-1 h-px ${apple ? 'bg-white/10' : 'bg-on-surface/10'}`} />}
       {group.map((item) => {
+        const checkable = item.checked !== undefined;
         const button = (
           <button
             type="button"
@@ -79,14 +100,18 @@ export function MenuEntries({
               item.onClick();
               if (!item.keepOpen) onClose();
             }}
-            className={`group flex w-full items-center gap-3 rounded-lg py-2 px-3 text-left transition-colors enabled:hover:bg-menu-hover data-focus:bg-menu-hover disabled:opacity-30 disabled:cursor-default ${apple ? 'font-medium' : ''} ${item.variant === 'danger' ? (apple ? 'text-red-400' : 'text-red-600 dark:text-red-400') : ''}`}
+            className={`group flex w-full items-center gap-3 rounded-lg py-2 pe-3 text-left transition-colors enabled:hover:bg-menu-hover data-focus:bg-menu-hover disabled:opacity-30 disabled:cursor-default ${checkable ? 'ps-1.5' : 'ps-3'} ${apple ? 'font-medium' : ''} ${item.variant === 'danger' ? (apple ? 'text-red-400' : 'text-red-600 dark:text-red-400') : ''}`}
           >
-            <div className="flex flex-1 items-center gap-3">
-              {item.icon && (
-                <item.icon
-                  aria-hidden="true"
-                  className={`shrink-0 text-lg ${item.checked === false ? 'invisible' : apple ? '' : 'opacity-70'}`}
-                />
+            <div className={`flex flex-1 items-center ${checkable ? 'gap-1' : 'gap-3'}`}>
+              {checkable ? (
+                <MenuCheckmark checked={item.checked === true} icon={item.icon} />
+              ) : (
+                item.icon && (
+                  <item.icon
+                    aria-hidden="true"
+                    className={`shrink-0 text-lg ${apple ? '' : 'opacity-70'}`}
+                  />
+                )
               )}
               <span>{item.label}</span>
             </div>

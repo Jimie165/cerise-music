@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
-import { IoCheckmark, IoChevronUp, IoChevronDown, IoSwapVertical } from 'react-icons/io5';
+import { IoChevronUp, IoChevronDown, IoSwapVertical } from 'react-icons/io5';
 import clsx from 'clsx';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import MenuDismiss from '@/components/common/MenuDismiss';
@@ -9,6 +9,7 @@ import {
   dropdownItemClassName,
   dropdownPanelClassName,
   dropdownTriggerClassName,
+  MenuCheckmark,
   MenuGlass,
 } from '@/components/common/MenuSurface';
 
@@ -31,7 +32,6 @@ export default function SortMenu<T extends string>({
   const [suppressTooltip, setSuppressTooltip] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const itemClassName = dropdownItemClassName;
 
   return (
     <Menu
@@ -94,15 +94,12 @@ export default function SortMenu<T extends string>({
                       onChange(option.value);
                     }
                   }}
-                  className={itemClassName}
+                  className={clsx(dropdownItemClassName, 'ps-1.5')}
                 >
-                  <span
-                    aria-hidden="true"
-                    className="flex size-4 shrink-0 items-center justify-center"
-                  >
-                    {value === option.value && <IoCheckmark className="text-lg" />}
+                  <span className="flex flex-1 items-center gap-1 text-left">
+                    <MenuCheckmark checked={value === option.value} />
+                    <span>{option.label}</span>
                   </span>
-                  <span className="flex-1 text-left">{option.label}</span>
                   {value === option.value &&
                     order &&
                     option.directional !== false &&

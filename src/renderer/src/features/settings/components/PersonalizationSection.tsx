@@ -8,6 +8,7 @@ import {
   SettingsSwitch,
 } from '@/features/settings/components/SettingsControls';
 import CoverImage from '@/components/common/CoverImage';
+import CustomTooltip from '@/components/common/CustomTooltip';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { historyService, type SongListeningStats } from '@/services/historyService';
@@ -196,12 +197,14 @@ function StatsRow({ song, rank, onPlay }: { song: StatsSong; rank: number; onPla
           {song.artist} · {detail}
         </p>
       </div>
-      <span
-        className="shrink-0 text-[13px] font-semibold text-on-surface tabular-nums"
-        title={`共收听 ${stats.listen_count} 次，完整播放 ${stats.completed_count} 次`}
+      <CustomTooltip
+        text={`共收听 ${stats.listen_count} 次，完整播放 ${stats.completed_count} 次`}
+        className="shrink-0"
       >
-        {stats.play_count} 次
-      </span>
+        <span className="text-[13px] font-semibold text-on-surface tabular-nums">
+          {stats.play_count} 次
+        </span>
+      </CustomTooltip>
       <SmartMusicContextMenu
         items={song}
         context="other"

@@ -243,7 +243,10 @@ export default function CustomTooltip({
               top: coords.top,
               left: coords.left,
               width: 'max-content',
-              maxWidth: 'min(30rem, calc(100vw - 24px))',
+              maxWidth:
+                placement === 'right'
+                  ? `min(30rem, calc(100vw - ${coords.left + VIEWPORT_MARGIN}px))`
+                  : 'min(30rem, calc(100vw - 24px))',
               overflowWrap: 'anywhere',
             }}
           >

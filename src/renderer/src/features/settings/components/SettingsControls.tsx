@@ -9,9 +9,9 @@ import {
   useVelocity,
   type MotionValue,
 } from 'framer-motion';
-import { IoCheckmark, IoChevronDown } from 'react-icons/io5';
+import { IoChevronDown } from 'react-icons/io5';
 import clsx from 'clsx';
-import { MenuGlass } from '@/components/common/MenuSurface';
+import { MenuCheckmark, MenuGlass } from '@/components/common/MenuSurface';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 
 /** macOS 分组表单：标题 + 圆角分组 + 可选脚注。 */
@@ -561,14 +561,9 @@ export function SettingsPopup<T extends string>({
             <ListboxOption
               key={option.value}
               value={option.value}
-              className="group flex cursor-default items-start gap-2 rounded-md px-2 py-1.5 text-[13px] text-on-surface data-selected:bg-secondary-container/50 data-focus:bg-secondary-container data-focus:text-on-secondary-container"
+              className="group flex cursor-default items-start gap-1 rounded-md py-1.5 ps-1.5 pe-2 text-[13px] text-on-surface data-selected:bg-secondary-container/50 data-focus:bg-secondary-container data-focus:text-on-secondary-container"
             >
-              <IoCheckmark
-                className={clsx(
-                  'mt-0.5 shrink-0 text-sm',
-                  option.value === value ? 'opacity-100' : 'opacity-0',
-                )}
-              />
+              <MenuCheckmark checked={option.value === value} className="mt-0.5" />
               <span className="min-w-0">
                 <span className="block">{option.label}</span>
                 {option.description && (

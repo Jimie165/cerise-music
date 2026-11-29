@@ -1,6 +1,6 @@
 import { useShallow } from 'zustand/react/shallow';
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { IoCaretUp, IoCaretDown, IoTimeOutline } from 'react-icons/io5';
+import { IoTimeOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 import { Virtuoso } from 'react-virtuoso';
 import type { SongMetadata } from '@/types';
@@ -15,6 +15,12 @@ import ScrollHeaderBackdrop from '@/components/common/ScrollHeaderBackdrop';
 import { useViewportOverscan } from '@/hooks/useViewportOverscan';
 
 import { getMusicItemId } from '@/utils/musicItemUtils';
+import {
+  getSongListGridColumns,
+  HIDE_ALBUM_BREAKPOINT,
+  HIDE_ARTIST_BREAKPOINT,
+  SONG_LIST_BREAKPOINTS,
+} from '@/utils/songListLayout';
 import { sortSongs, sortAlbumSongs } from '@/utils/songSort';
 import type { SortKey } from '@/utils/songSort';
 import {
@@ -30,9 +36,6 @@ const formatDuration = (sec: number) => {
   return `${m}:${s.toString().padStart(2, '0')}`;
 };
 
-const HIDE_ALBUM_BREAKPOINT = 900;
-const HIDE_ARTIST_BREAKPOINT = 650;
-const SONG_LIST_BREAKPOINTS = [HIDE_ARTIST_BREAKPOINT, HIDE_ALBUM_BREAKPOINT];
 const NO_COLUMN_BREAKPOINTS: readonly number[] = [];
 const ARTIST_COLUMN_BREAKPOINTS = [HIDE_ARTIST_BREAKPOINT];
 const ALBUM_COLUMN_BREAKPOINTS = [HIDE_ALBUM_BREAKPOINT];
@@ -100,8 +103,8 @@ export default function SongListView({
 
   // Header Blur / Context specific class - kept from original if any logic existed, seemingly generic sticky
 
-  // Responsive: auto-hide album column based on the main content area width.
-  const mainContentWidth = useMainContentWidth(
+  const listRef = useRef<HTMLDivElement>(null);
+  const listWidth = useMainContentWidth(
     hideAlbum
       ? hideArtist
         ? NO_COLUMN_BREAKPOINTS
@@ -109,12 +112,11 @@ export default function SongListView({
       : hideArtist
         ? ALBUM_COLUMN_BREAKPOINTS
         : SONG_LIST_BREAKPOINTS,
+    listRef,
   );
-  const shouldHideAlbum = mainContentWidth < HIDE_ALBUM_BREAKPOINT;
-  const shouldHideArtist = mainContentWidth < HIDE_ARTIST_BREAKPOINT;
 
-  const effectiveHideAlbum = hideAlbum || shouldHideAlbum;
-  const effectiveHideArtist = hideArtist || shouldHideArtist;
+  const effectiveHideAlbum = hideAlbum || listWidth < HIDE_ALBUM_BREAKPOINT;
+  const effectiveHideArtist = hideArtist || listWidth < HIDE_ARTIST_BREAKPOINT;
 
   const [internalSorting, setInternalSorting] = useState(readSongListSorting);
   const sorting = sortControl?.value ?? internalSorting;
@@ -244,10 +246,14 @@ export default function SongListView({
 
   const renderSortIcon = (colKey: SortKey) => {
     if (sortKey !== colKey) return null;
-    return sortOrder === 'asc' ? (
-      <IoCaretUp className="inline text-lg -ml-1" />
-    ) : (
-      <IoCaretDown className="inline text-lg -ml-1" />
+    return (
+      <span
+        aria-hidden="true"
+        className={clsx(
+          'h-1.5 w-3 shrink-0 bg-current [clip-path:polygon(50%_0,100%_100%,0_100%)]',
+          sortOrder === 'desc' && 'rotate-180',
+        )}
+      />
     );
   };
 
@@ -309,21 +315,18 @@ export default function SongListView({
     [isSelectionMode, toggleSelection, toggleSelectionMode],
   );
 
-  const getGridCols = () => {
-    let cols = `${showFavoriteColumn ? '24px ' : ''}minmax(0,4fr)`;
-    if (!effectiveHideArtist) cols += ' minmax(0,3fr)';
-    if (!effectiveHideAlbum) cols += ' minmax(0,3fr)';
-    cols += ' 100px 40px';
-    return cols;
-  };
-  const gridTemplateColumns = getGridCols();
+  const gridTemplateColumns = getSongListGridColumns({
+    hideAlbum: effectiveHideAlbum,
+    hideArtist: effectiveHideArtist,
+    showFavorite: showFavoriteColumn,
+    showCover: !hideCover,
+  });
   const gridStyle = useMemo(() => ({ gridTemplateColumns }), [gridTemplateColumns]);
   const handleSelectSong = useCallback(
     (song: SongMetadata) => handleCheckboxClick(null, song),
     [handleCheckboxClick],
   );
 
-  const listRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const headerSentinelRef = useRef<HTMLDivElement>(null);
   const [isHeaderPinned, setIsHeaderPinned] = useState(false);
@@ -460,7 +463,7 @@ export default function SongListView({
         {renderHeaderCell(
           <IoTimeOutline className="text-base" />,
           'duration',
-          'justify-end pr-2',
+          'ps-2',
           !disableSort,
         )}
         <div></div>

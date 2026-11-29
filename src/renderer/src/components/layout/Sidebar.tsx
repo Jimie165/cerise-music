@@ -4,6 +4,7 @@ import { pageGlassTone } from '@/utils/liquidGlass';
 import type { ReactNode } from 'react';
 import clsx from 'clsx';
 import AppLogo from '@/components/common/AppLogo';
+import CustomTooltip from '@/components/common/CustomTooltip';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 import {
   IoAlbumsOutline,
@@ -60,30 +61,31 @@ interface SidebarEntryProps {
 
 function SidebarEntry({ icon, label, isActive, collapsed, onClick }: SidebarEntryProps) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={collapsed ? label : undefined}
-      className={clsx(
-        'group flex items-center w-full h-9 rounded-full transition-colors duration-150 select-none mb-1',
-        'overflow-hidden px-2 gap-2',
-        isActive
-          ? 'bg-on-surface/8 text-primary font-semibold'
-          : 'text-on-surface hover:bg-on-surface/5 font-normal',
-      )}
-    >
-      <span className="flex size-6 shrink-0 items-center justify-center [&_svg]:size-[20px]">
-        {icon}
-      </span>
-      <span
+    <CustomTooltip text={label} placement="right" disabled={!collapsed} className="mb-1">
+      <button
+        type="button"
+        onClick={onClick}
         className={clsx(
-          'truncate text-[14px] leading-[1.25] tracking-[-0.01em] motion-safe:transition-opacity motion-safe:duration-150',
-          collapsed && 'opacity-0',
+          'group flex items-center w-full h-9 rounded-full transition-colors duration-150 select-none',
+          'overflow-hidden px-2 gap-2',
+          isActive
+            ? 'bg-on-surface/8 text-primary font-semibold'
+            : 'text-on-surface hover:bg-on-surface/5 font-normal',
         )}
       >
-        {label}
-      </span>
-    </button>
+        <span className="flex size-6 shrink-0 items-center justify-center [&_svg]:size-5">
+          {icon}
+        </span>
+        <span
+          className={clsx(
+            'truncate text-[14px] leading-tight tracking-[-0.01em] motion-safe:transition-opacity motion-safe:duration-150',
+            collapsed && 'opacity-0',
+          )}
+        >
+          {label}
+        </span>
+      </button>
+    </CustomTooltip>
   );
 }
 
@@ -107,7 +109,7 @@ function SidebarSectionLabel({ collapsed, children }: { collapsed: boolean; chil
       <span
         aria-hidden="true"
         className={clsx(
-          'absolute inset-x-0 top-1/2 border-t border-black/[0.06] dark:border-white/[0.06] motion-safe:transition-opacity',
+          'absolute inset-x-0 top-1/2 border-t border-black/6 dark:border-white/6 motion-safe:transition-opacity',
           !collapsed && 'opacity-0',
         )}
       />
@@ -174,7 +176,7 @@ export default function Sidebar({
     }
   };
 
-  const layoutWidth = isOverlay || collapsedTarget ? 'w-[64px]' : 'w-[200px]';
+  const layoutWidth = isOverlay || collapsedTarget ? 'w-[64px]' : 'w-50';
 
   return (
     <div
@@ -188,14 +190,14 @@ export default function Sidebar({
       {/* Content scrolling past the sidebar's left edge stays frosted like the sidebar itself. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-1.5 -bottom-1.5 -left-1.5 w-[30px] backdrop-blur-[10px]"
+        className="pointer-events-none absolute -top-1.5 -bottom-1.5 -left-1.5 w-7.5 backdrop-blur-[10px]"
       />
       <aside
         data-glass-tone={appearance}
         aria-label="主导航侧栏"
         className={clsx(
-          'relative isolate flex flex-col h-full overflow-hidden rounded-[24px] transition-[width] duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
-          isOverlay && !collapsedTarget ? 'w-[200px]' : 'w-full',
+          'relative isolate flex flex-col h-full overflow-hidden rounded-3xl transition-[width] duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
+          isOverlay && !collapsedTarget ? 'w-50' : 'w-full',
         )}
       >
         <LiquidGlassSurface lens={false} blur={10} tone={pageGlassTone(appearance)} />
@@ -204,7 +206,7 @@ export default function Sidebar({
           data-tauri-drag-region
           className={clsx(
             'flex items-center shrink-0',
-            isOverlay && !collapsed && 'w-[200px]',
+            isOverlay && !collapsed && 'w-50',
             collapsed
               ? 'justify-center px-2 pt-3 pb-2 flex-col gap-1.5'
               : 'justify-between h-12 mt-1 pl-3 pr-3',
@@ -237,7 +239,7 @@ export default function Sidebar({
                     onClick={onToggle}
                     aria-label="收起侧边栏"
                     disabled={collapsedTarget}
-                    className="flex size-7 items-center justify-center rounded-full text-on-surface/70 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] hover:text-on-surface disabled:opacity-0 motion-safe:transition-[background-color,color,opacity] motion-safe:duration-150"
+                    className="flex size-7 items-center justify-center rounded-full text-on-surface/70 hover:bg-black/6 dark:hover:bg-white/8 hover:text-on-surface disabled:opacity-0 motion-safe:transition-[background-color,color,opacity] motion-safe:duration-150"
                   >
                     <IoMenu className="text-[18px]" />
                   </button>
@@ -250,7 +252,7 @@ export default function Sidebar({
                 type="button"
                 onClick={onToggle}
                 aria-label="展开侧边栏"
-                className="group grid size-8 place-items-center rounded-[8px] text-on-surface/80 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors"
+                className="group grid size-8 place-items-center rounded-lg text-on-surface/80 hover:bg-black/6 dark:hover:bg-white/8 transition-colors"
               >
                 <AppLogo
                   alt=""
@@ -366,7 +368,7 @@ export default function Sidebar({
         </div>
 
         {/* Bottom Settings */}
-        <div className="shrink-0 border-t border-black/[0.06] dark:border-white/[0.06] px-3 py-2">
+        <div className="shrink-0 border-t border-black/6 dark:border-white/6 px-3 py-2">
           <SidebarEntry
             icon={<IoSettingsOutline />}
             label="设置"

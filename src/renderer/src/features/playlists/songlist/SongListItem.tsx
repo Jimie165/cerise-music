@@ -170,6 +170,7 @@ export const SongListItem = memo(
       <div
         className={clsx(
           'truncate transition-colors',
+          !hideAlbum && 'pe-2',
           selected ? 'text-on-surface' : 'text-on-surface-variant',
         )}
       >
@@ -181,6 +182,7 @@ export const SongListItem = memo(
       <div
         className={clsx(
           'truncate transition-colors',
+          showSource && !hideAlbum && 'pe-2',
           selected ? 'text-on-surface' : 'text-on-surface-variant',
         )}
       >
@@ -302,7 +304,7 @@ export const SongListItem = memo(
               }
             />
           </div>
-          <div className="min-w-0 pr-4">
+          <div className={clsx('min-w-0 flex-1', (!hideArtist || !hideAlbum) && 'pe-2')}>
             <span className="block font-medium truncate text-on-surface">{song.title}</span>
             {showSource && song.artist && (
               <div className="truncate text-[12px] leading-4 text-on-surface-variant">
@@ -318,7 +320,7 @@ export const SongListItem = memo(
 
         <div
           className={clsx(
-            'text-right pr-2 text-[13px] font-variant-numeric transition-colors group-hover:text-on-surface',
+            'ps-2 text-start text-[13px] tabular-nums transition-colors group-hover:text-on-surface',
             selected ? 'text-on-surface' : 'text-on-surface-variant',
           )}
         >

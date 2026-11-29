@@ -553,13 +553,17 @@ export default function PlaylistDetail({
               </h1>
 
               {updatedAt && updatedLabel ? (
-                <time
-                  dateTime={updatedAt}
-                  title={new Date(updatedAt).toLocaleString('zh-CN')}
-                  className="mt-1.5 text-[13px] leading-4.5 font-semibold text-on-surface-variant"
+                <CustomTooltip
+                  text={new Date(updatedAt).toLocaleString('zh-CN')}
+                  className="mt-1.5"
                 >
-                  {updatedLabel}
-                </time>
+                  <time
+                    dateTime={updatedAt}
+                    className="text-[13px] leading-4.5 font-semibold text-on-surface-variant"
+                  >
+                    {updatedLabel}
+                  </time>
+                </CustomTooltip>
               ) : null}
 
               {displayDesc && (

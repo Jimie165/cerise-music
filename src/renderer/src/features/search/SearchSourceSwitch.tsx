@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import { IoCheckmark } from 'react-icons/io5';
+import CustomTooltip from '@/components/common/CustomTooltip';
 import MenuDismiss from '@/components/common/MenuDismiss';
 import {
   dropdownItemClassName,
@@ -46,17 +47,18 @@ export function PlatformMenu({
       {({ open, close }) => (
         <>
           <MenuDismiss open={open} menuRef={menuRef} triggerRef={triggerRef} onClose={close} />
-          <MenuButton
-            ref={triggerRef}
-            aria-label={`${label}：${current?.name ?? ''}`}
-            title={current?.name}
-            className={clsx(
-              'grid size-8 place-items-center rounded-full text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary',
-              open && 'bg-primary/10',
-            )}
-          >
-            <MusicPlatformIcon provider={provider} className="size-7" />
-          </MenuButton>
+          <CustomTooltip text={current?.name ?? ''} disabled={open || !current} placement="bottom">
+            <MenuButton
+              ref={triggerRef}
+              aria-label={`${label}：${current?.name ?? ''}`}
+              className={clsx(
+                'grid size-8 place-items-center rounded-full text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary',
+                open && 'bg-primary/10',
+              )}
+            >
+              <MusicPlatformIcon provider={provider} className="size-7" />
+            </MenuButton>
+          </CustomTooltip>
           <MenuItems
             ref={menuRef}
             modal={false}
