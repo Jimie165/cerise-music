@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import type { TrackAnalysis } from '@main/automix/planner.js';
 
 export const MODEL_HASHES = {
-  'beat_this.onnx': '1337dc6c21257ed6b803418efc320df42b5d8eb296ef16648ef60457cd4b9e55',
+  'beat_this.onnx': 'bf9885805ce12990bdbf85ebf334eda13ee6323d19b38ea7625897c6611a03bf',
   'mel-filterbank.bin': '1ee975d96f44ccf2c3bfe37825c1c1f0b089f5703c7a12a84b1f0a3bce004533',
-  'UVR-MDX-NET-Voc_FT.onnx': '534b2070fcc7df514b13ef660dc8cbb328679c2374d04354a5c42bb14ecce111',
+  'UVR-MDX-NET-Voc_FT.onnx': '1f902f374ddd851582ff116487dfc3dc7187f0e919aa71bdc8071e9daac7ec53',
 } as const;
 async function hash(file: string, signal: AbortSignal): Promise<string> {
   const digest = createHash('sha256');
