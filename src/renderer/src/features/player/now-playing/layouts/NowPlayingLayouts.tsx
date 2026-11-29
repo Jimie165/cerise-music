@@ -290,6 +290,11 @@ export function NowPlayingNarrowLayout({
             // 封面达到最大尺寸后剩余的高度（0–68px），用于等量压缩控件与标题间距；耗尽后才缩小封面。
             // 245px / 68px 为最小 / 可压缩部分的控件与标题高度。
             '--np-fit': `clamp(0px, 100cqh - ${NARROW_COVER_MAX_CQW}cqw - 245px, 68px)`,
+            // 进度条按住时粗细（常态 6px）与外扩，与标准布局同比例；滑块根节点保持 16px，不改动控件间距。
+            '--np-progress-active-height': '14px',
+            '--np-progress-drop': '4px',
+            // 轨道宽 NARROW_COVER_MAX_CQW cqw，两侧时间随 1.05 倍缩放外扩其 2.5%。
+            '--np-progress-grow': `calc(${NARROW_COVER_MAX_CQW}cqw * 0.025)`,
           } as CSSProperties
         }
       >

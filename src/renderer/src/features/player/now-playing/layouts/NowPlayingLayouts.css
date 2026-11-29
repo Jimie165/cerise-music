@@ -98,19 +98,16 @@
 /* 轨道和透明的 range 同步横向缩放，保持可见轨道与定位范围一致。
    带 plus-lighter 的滑块根节点保持直接与背景混合。
    常驻合成层：缩放动画起止时不再在合成与非合成绘制间切换，避免小数宽度下两端跳动一像素。 */
-.now-playing-standard-layout .np-progress input[type='range'] {
+.np-progress input[type='range'] {
   transition: scale 450ms var(--np-progress-spring);
 }
 
-.now-playing-standard-layout
-  .np-progress
-  .playback-progress-interactive:is(:hover, :active)
-  input[type='range'] {
+.np-progress .playback-progress-interactive:is(:hover, :active) input[type='range'] {
   scale: 1.05 1;
   transition: scale 200ms ease-out;
 }
 
-.now-playing-standard-layout .np-progress .music-slider-track {
+.np-progress .music-slider-track {
   will-change: scale;
   transition:
     --np-progress-inset 450ms var(--np-progress-spring),
@@ -118,10 +115,7 @@
     height 200ms ease-out;
 }
 
-.now-playing-standard-layout
-  .np-progress
-  .playback-progress-interactive:is(:hover, :active)
-  .music-slider-track {
+.np-progress .playback-progress-interactive:is(:hover, :active) .music-slider-track {
   scale: 1.05 1;
   --np-progress-inset: 0px;
   transition:
@@ -184,18 +178,16 @@
     translate 200ms ease-out;
 }
 
-/* 标准布局：各元素随进度条加粗下移（逐个位移，各自保留与背景的 plus-lighter 混合）；
+/* 各元素随进度条加粗下移（逐个位移，各自保留与背景的 plus-lighter 混合）；
    两侧时间再随两端横向外扩。 */
-.now-playing-standard-layout .np-progress-shift {
+.np-progress-shift {
   transition:
     opacity 500ms ease-out,
     filter 500ms ease-out,
     translate 450ms var(--np-progress-spring);
 }
 
-.now-playing-standard-layout
-  .np-progress:has(.playback-progress-interactive:is(:hover, :active))
-  .np-progress-shift {
+.np-progress:has(.playback-progress-interactive:is(:hover, :active)) .np-progress-shift {
   translate: 0 var(--np-progress-drop);
   transition:
     opacity 500ms ease-out,
@@ -203,14 +195,10 @@
     translate 200ms ease-out;
 }
 
-.now-playing-standard-layout
-  .np-progress:has(.playback-progress-interactive:is(:hover, :active))
-  .np-progress-time-start {
+.np-progress:has(.playback-progress-interactive:is(:hover, :active)) .np-progress-time-start {
   translate: calc(-1 * var(--np-progress-grow)) var(--np-progress-drop);
 }
 
-.now-playing-standard-layout
-  .np-progress:has(.playback-progress-interactive:is(:hover, :active))
-  .np-progress-time-end {
+.np-progress:has(.playback-progress-interactive:is(:hover, :active)) .np-progress-time-end {
   translate: var(--np-progress-grow) var(--np-progress-drop);
 }

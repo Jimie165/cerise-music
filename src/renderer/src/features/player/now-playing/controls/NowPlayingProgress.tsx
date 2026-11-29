@@ -52,16 +52,13 @@ export default function NowPlayingProgress({
             ? isNarrow
               ? 'h-[3px]'
               : 'h-[clamp(2px,0.5vmin,4px)]'
-            : isNarrow
-              ? 'h-[6px]'
-              : 'h-(--np-progress-active-height) np-progress-track-clip'
+            : 'h-(--np-progress-active-height) np-progress-track-clip'
         }
-        // 悬停或按住：加粗（标准布局约为常态的 2.4 倍，见 NowPlayingLayouts.css）。
-        hoverHeightClass={isNarrow ? 'group-hover:h-[8px]' : ''}
-        activeHeightClass={isNarrow ? 'group-active:h-[10px]' : ''}
+        // 悬停或按住：加粗约为常态的 2.4 倍并横向外扩，见 NowPlayingLayouts.css。
+        hoverHeightClass=""
+        activeHeightClass=""
         // 整条进度条以 plus-lighter 叠加背景；已播放部分合成后约 44% 白，保留背景色调，悬停时变为纯白。
         fillColor="bg-white/30"
-        // 标准布局下按住时的横向外扩与回弹动画见 NowPlayingLayouts.css。
         className="mix-blend-plus-lighter"
       />
       {/* 各元素自身混合并各自位移（见 NowPlayingLayouts.css）。行上不能有位移或混合：
