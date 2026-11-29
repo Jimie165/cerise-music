@@ -1,18 +1,38 @@
 export class OverlayScrollbarScroll {
   private frame: number | null = null;
   private motion: { element: HTMLElement; target: number; lastTime: number } | null = null;
+  private readonly axis: 'top' | 'left';
+  private readonly onSettled?: () => void;
+
+  constructor(axis: 'top' | 'left' = 'top', onSettled?: () => void) {
+    this.axis = axis;
+    this.onSettled = onSettled;
+  }
+
+  private position(element: HTMLElement) {
+    return this.axis === 'left' ? element.scrollLeft : element.scrollTop;
+  }
+
+  private max(element: HTMLElement) {
+    return this.axis === 'left'
+      ? element.scrollWidth - element.clientWidth
+      : element.scrollHeight - element.clientHeight;
+  }
 
   cancel() {
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     this.frame = null;
-    this.motion = null;
+    if (this.motion) {
+      this.motion = null;
+      this.onSettled?.();
+    }
   }
 
   moveBy(element: HTMLElement, delta: number) {
     if (!Number.isFinite(delta) || delta === 0) return;
     this.moveTo(
       element,
-      (this.motion?.element === element ? this.motion.target : element.scrollTop) + delta,
+      (this.motion?.element === element ? this.motion.target : this.position(element)) + delta,
     );
   }
 
@@ -20,12 +40,9 @@ export class OverlayScrollbarScroll {
     if (!Number.isFinite(target)) return;
     if (this.motion?.element !== element) {
       this.cancel();
-      this.motion = { element, target: element.scrollTop, lastTime: performance.now() };
+      this.motion = { element, target: this.position(element), lastTime: performance.now() };
     }
-    this.motion.target = Math.max(
-      0,
-      Math.min(Math.max(0, element.scrollHeight - element.clientHeight), target),
-    );
+    this.motion.target = Math.max(0, Math.min(this.max(element), target));
     if (this.frame === null) this.frame = requestAnimationFrame(this.tick);
   }
 
@@ -35,9 +52,10 @@ export class OverlayScrollbarScroll {
     if (!motion) return;
     const deltaMs = Math.min(64, Math.max(0, now - motion.lastTime));
     motion.lastTime = now;
-    const max = Math.max(0, motion.element.scrollHeight - motion.element.clientHeight);
+    const max = Math.max(0, this.max(motion.element));
     motion.target = Math.min(max, motion.target);
-    const remaining = motion.target - motion.element.scrollTop;
+    const position = this.position(motion.element);
+    const remaining = motion.target - position;
     const finished = Math.abs(remaining) <= 0.5;
     const step =
       Math.sign(remaining) *
@@ -46,10 +64,10 @@ export class OverlayScrollbarScroll {
         Math.max(1, Math.abs(remaining) * (1 - Math.exp(-deltaMs / 70))),
       );
     motion.element.scrollTo({
-      top: finished ? motion.target : motion.element.scrollTop + step,
+      [this.axis]: finished ? motion.target : position + step,
       behavior: 'instant',
     });
-    if (finished) this.motion = null;
+    if (finished) this.cancel();
     else this.frame = requestAnimationFrame(this.tick);
   };
 }

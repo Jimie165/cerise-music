@@ -1,12 +1,17 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import ShelfArrow from '@/components/common/ShelfArrow';
+import { OverlayScrollbarScroll } from '@/components/common/overlayScrollbarScroll';
 import { shelfContextMenus } from '@/hooks/menu/shelfContextMenus';
 import '@/components/common/HorizontalShelf.css';
 import '@/components/common/ShelfItems.css';
 
 // The arrows never go closer than this to the sidebar or to the window/queue edge.
 const ARROW_EDGE = 6;
+
+function shelfScrollBehavior(): ScrollBehavior {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+}
 
 // Measure all dirty shelves before writing CSS variables for any of them.
 const pendingReads = new Set<() => () => void>();
@@ -37,6 +42,7 @@ export default function HorizontalShelf({
   alignToCover = false,
 }: HorizontalShelfProps) {
   const viewport = useRef<HTMLDivElement>(null);
+  const cancelShelfWheel = useRef<(() => void) | null>(null);
   const scheduleEdges = useRef<(() => void) | null>(null);
   const [edges, setEdges] = useState({ previous: false, next: false });
   useLayoutEffect(() => {
@@ -45,6 +51,13 @@ export default function HorizontalShelf({
     if (!element || !shelf) return;
     const scrollViewport = shelf.closest<HTMLElement>('[data-scroll-viewport]');
     const layoutParent = shelf.parentElement;
+    let wheelTarget: number | null = null;
+    const wheelScroll = new OverlayScrollbarScroll('left', () => {
+      wheelTarget = null;
+      element.removeAttribute('data-shelf-wheel-scrolling');
+    });
+    const cancelWheel = () => wheelScroll.cancel();
+    cancelShelfWheel.current = cancelWheel;
     let geometryDirty = true;
     const measure = () => {
       const { scrollLeft, clientWidth, scrollWidth } = element;
@@ -89,6 +102,7 @@ export default function HorizontalShelf({
       };
     };
     const scheduleGeometry = () => {
+      cancelWheel();
       geometryDirty = true;
       scheduleShelfRead(measure);
     };
@@ -116,7 +130,45 @@ export default function HorizontalShelf({
     updateItems();
     const items = new MutationObserver(updateItems);
     items.observe(element, { childList: true });
+    const onWheel = (event: WheelEvent) => {
+      const delta = event.deltaY || event.deltaX;
+      if (!event.shiftKey || event.ctrlKey || !delta) {
+        cancelWheel();
+        return;
+      }
+      if (event.defaultPrevented || !event.cancelable) return;
+      const item = element.firstElementChild;
+      const max = element.scrollWidth - element.clientWidth;
+      if (!item || max <= 0) return;
+      const gap = parseFloat(getComputedStyle(element).columnGap);
+      const stride = item.getBoundingClientRect().width + gap;
+      if (!(stride > 0)) return;
+
+      event.preventDefault();
+      const position = wheelTarget ?? element.scrollLeft;
+      // The end of the shelf can be a partial step. Move to the adjacent snap point.
+      const column =
+        delta > 0
+          ? Math.floor((position + 0.5) / stride) + 1
+          : Math.ceil((position - 0.5) / stride) - 1;
+      const target = Math.max(0, Math.min(max, column * stride));
+      if (target === position) return;
+      if (shelfScrollBehavior() === 'instant') {
+        cancelWheel();
+        element.scrollTo({ left: target, behavior: 'instant' });
+        return;
+      }
+      wheelTarget = target;
+      element.setAttribute('data-shelf-wheel-scrolling', '');
+      wheelScroll.moveTo(element, target);
+    };
+    element.addEventListener('wheel', onWheel, { passive: false });
+    element.addEventListener('pointerdown', cancelWheel);
     return () => {
+      element.removeEventListener('wheel', onWheel);
+      element.removeEventListener('pointerdown', cancelWheel);
+      cancelWheel();
+      cancelShelfWheel.current = null;
       observer.disconnect();
       items.disconnect();
       pendingReads.delete(measure);
@@ -136,11 +188,10 @@ export default function HorizontalShelf({
     const gap = parseFloat(style.columnGap);
     const stride = item.getBoundingClientRect().width + gap;
     const columns = Math.max(1, Math.floor((contentWidth + gap + 1) / stride));
+    cancelShelfWheel.current?.();
     element.scrollBy({
       left: direction * columns * stride,
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        ? 'instant'
-        : 'smooth',
+      behavior: shelfScrollBehavior(),
     });
   };
 

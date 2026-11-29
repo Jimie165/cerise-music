@@ -21,6 +21,9 @@
 .horizontal-shelf-viewport::-webkit-scrollbar {
   display: none;
 }
+.horizontal-shelf-viewport[data-shelf-wheel-scrolling] {
+  scroll-snap-type: none;
+}
 .horizontal-shelf-viewport > * {
   min-width: 0;
   scroll-snap-align: start;
