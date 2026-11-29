@@ -28,18 +28,18 @@ export function NowPlayingNarrowHeader({
 
   return (
     <div className="flex items-center gap-[clamp(0.125rem,0.3vmin,0.25rem)] min-w-0 [--np-metadata-action-size:clamp(1.625rem,4.18vmin,2.475rem)]">
-      <div className="flex flex-col min-w-0 flex-1">
+      <div className="flex flex-col min-w-0 flex-1 text-[calc(clamp(0.875rem,2.32vw,1.1875rem)*8/7)]">
         <OverflowMarquee
           resetToken={`narrow-title-${marqueeResetToken}-${metadata?.path || metadata?.title || 'empty'}`}
           behavior="auto-then-hover"
-          className="text-[clamp(1.0625rem,2.4vh,1.25rem)] font-bold text-white leading-tight"
+          className="font-bold text-white leading-tight"
         >
           <h1 className="whitespace-nowrap">{metadata?.title || '未播放音乐'}</h1>
         </OverflowMarquee>
         <OverflowMarquee
           resetToken={`narrow-meta-${marqueeResetToken}-${metadata?.path || metadata?.artist || 'empty'}`}
           behavior="auto-then-hover"
-          className="mt-1 text-[clamp(0.875rem,2vh,1.0625rem)] font-medium leading-tight text-white opacity-45 mix-blend-plus-lighter"
+          className="mt-1 text-[calc(1em*13/15)] font-medium leading-tight text-white opacity-45 mix-blend-plus-lighter"
           contentClassName="flex w-max items-center gap-1 whitespace-nowrap"
         >
           <span
@@ -100,7 +100,7 @@ export function NowPlayingNarrowHeader({
           aria-pressed={favorite}
           disabled={!metadata || (typeof metadata.id !== 'number' && !metadata.online)}
           className={clsx(
-            'size-[var(--np-metadata-action-size)] shrink-0 rounded-full flex items-center justify-center text-white',
+            'size-(--np-metadata-action-size) shrink-0 rounded-full flex items-center justify-center text-white',
             metadata && (typeof metadata.id === 'number' || Boolean(metadata.online))
               ? 'group/favorite cursor-pointer'
               : 'opacity-30 cursor-default',
