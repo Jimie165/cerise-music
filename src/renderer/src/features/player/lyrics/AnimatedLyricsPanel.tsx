@@ -51,18 +51,16 @@ import AnimatedLyricsLayoutItem from '@/features/player/lyrics/AnimatedLyricsLay
 import InterludeItem from '@/features/player/lyrics/InterludeItem';
 import LyricsLineItem from '@/features/player/lyrics/LyricsLineItem';
 import type { LyricsPanelProps } from '@/features/player/lyrics/types';
+import {
+  narrowControlsClipPath,
+  useNarrowControlsMaskRef,
+  narrowLyricsMaskImage,
+} from '@/features/player/now-playing/shared/panelMask';
 import { createAnimatedLyricsTimeline } from '@/features/player/lyrics/animatedLyricsTimeline';
 import {
   LyricsGpuRenderer,
   type LyricsGpuContext,
 } from '@/features/player/lyrics/lyricsGpuRenderer';
-
-const narrowScrollMaskStyle = {
-  maskImage:
-    'linear-gradient(to bottom, transparent 0px, black clamp(1rem, calc(4vh - 0.25rem), 2rem), black calc(100% - 24px), transparent 100%)',
-  WebkitMaskImage:
-    'linear-gradient(to bottom, transparent 0px, black clamp(1rem, calc(4vh - 0.25rem), 2rem), black calc(100% - 24px), transparent 100%)',
-};
 
 function AnimatedLyricsPanel({
   isOpen,
@@ -74,9 +72,6 @@ function AnimatedLyricsPanel({
   variant = 'side',
   narrowControlsVisible = true,
 }: LyricsPanelProps) {
-  const narrowMaskImage = narrowControlsVisible
-    ? 'linear-gradient(to bottom, transparent 0px, black clamp(1rem, calc(4vh - 0.25rem), 2rem), black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
-    : narrowScrollMaskStyle.maskImage;
   const isPlaying = usePlayerStore(selectPlaybackAdvancing);
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
   const lyricFloatMode = useThemeStore((state) => state.lyricFloatMode);
@@ -190,6 +185,7 @@ function AnimatedLyricsPanel({
     observeItem,
     scrollAreaRef,
   } = useAnimatedLyricsMeasurements(displayItems);
+  const scrollAreaRefWithMask = useNarrowControlsMaskRef(scrollAreaRef);
   const interludeMetrics = measurements.interludeMetrics;
 
   const activeItem = displayItems[activeDisplayIndex];
@@ -611,7 +607,7 @@ function AnimatedLyricsPanel({
           style={lyricLineBlendEnabled ? undefined : { contain: 'strict' }}
         >
           <motion.div
-            ref={scrollAreaRef}
+            ref={scrollAreaRefWithMask}
             className={clsx(
               'relative mt-0 overflow-hidden touch-none',
               !lyricLineBlendEnabled && 'z-10',
@@ -620,11 +616,9 @@ function AnimatedLyricsPanel({
             style={
               variant === 'narrow'
                 ? {
-                    maskImage: narrowMaskImage,
-                    WebkitMaskImage: narrowMaskImage,
-                    clipPath: narrowControlsVisible
-                      ? 'inset(0 0 min(var(--np-controls-clip), 100%) 0)'
-                      : 'inset(0)',
+                    maskImage: narrowLyricsMaskImage,
+                    WebkitMaskImage: narrowLyricsMaskImage,
+                    clipPath: narrowControlsClipPath,
                   }
                 : undefined
             }

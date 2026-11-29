@@ -30,14 +30,12 @@ import {
 import { performanceLyricsTimingStrategy } from '@/features/player/lyrics/timingStrategy';
 import { PerformanceLyricsScroll } from '@/features/player/lyrics/performanceLyricsScroll';
 import type { DisplayItem, LyricsPanelProps } from '@/features/player/lyrics/types';
+import {
+  narrowControlsClipPath,
+  useNarrowControlsMaskRef,
+  narrowLyricsMaskImage,
+} from '@/features/player/now-playing/shared/panelMask';
 import { usePrecisePlaybackTime } from '@/features/player/lyrics/usePrecisePlaybackTime';
-
-const narrowScrollMaskStyle = {
-  maskImage:
-    'linear-gradient(to bottom, transparent 0px, black clamp(1rem, calc(4vh - 0.25rem), 2rem), black calc(100% - 24px), transparent 100%)',
-  WebkitMaskImage:
-    'linear-gradient(to bottom, transparent 0px, black clamp(1rem, calc(4vh - 0.25rem), 2rem), black calc(100% - 24px), transparent 100%)',
-};
 
 const NARROW_LYRICS_FOCUS_ALPHA = 0.15;
 const NARROW_LYRICS_END_STOP_OFFSET = 56;
@@ -52,9 +50,6 @@ export default function LyricsPanel({
   variant,
   narrowControlsVisible = true,
 }: LyricsPanelProps) {
-  const narrowMaskImage = narrowControlsVisible
-    ? 'linear-gradient(to bottom, transparent 0px, black clamp(1rem, calc(4vh - 0.25rem), 2rem), black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
-    : narrowScrollMaskStyle.maskImage;
   const isPlaying = usePlayerStore(selectPlaybackAdvancing);
   const lines = useMemo(() => lyricsDocument?.lines ?? [], [lyricsDocument]);
   const hasTimestamps = (lyricsDocument?.timing_mode ?? 'none') !== 'none';
@@ -74,6 +69,7 @@ export default function LyricsPanel({
   const userScrollingRef = useRef(false);
   const totalListHeightRef = useRef<number | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+  const scrollAreaRefWithMask = useNarrowControlsMaskRef(scrollAreaRef);
   const [topSpacerHeight, setTopSpacerHeight] = useState(0);
   const [bottomSpacerHeight, setBottomSpacerHeight] = useState(0);
   const viewportSizeRef = useRef<{ width: number; height: number } | null>(null);
@@ -535,16 +531,14 @@ export default function LyricsPanel({
   return (
     <div className="relative h-full w-full rounded-[22px] overflow-hidden">
       <div
-        ref={scrollAreaRef}
+        ref={scrollAreaRefWithMask}
         className={clsx('relative z-10 mt-0', 'h-full')}
         style={
           variant === 'narrow'
             ? {
-                maskImage: narrowMaskImage,
-                WebkitMaskImage: narrowMaskImage,
-                clipPath: narrowControlsVisible
-                  ? 'inset(0 0 min(var(--np-controls-clip), 100%) 0)'
-                  : 'inset(0)',
+                maskImage: narrowLyricsMaskImage,
+                WebkitMaskImage: narrowLyricsMaskImage,
+                clipPath: narrowControlsClipPath,
               }
             : undefined
         }

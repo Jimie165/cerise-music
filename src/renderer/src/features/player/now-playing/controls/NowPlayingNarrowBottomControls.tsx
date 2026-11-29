@@ -36,12 +36,14 @@ export function NowPlayingNarrowBottomControls({
   | 'repeatMode'
 >) {
   return (
-    <div
-      data-glass-fade-item
-      className="flex flex-col gap-[calc(0.75rem+var(--np-fit)*0.176)] [--np-play-button-size:min(3.5rem,calc(2.75rem+var(--np-fit)*0.294))]"
-    >
-      {/* z-30 makes this its own blend group, so the group itself must blend with the background. */}
-      <div className="relative z-30 mix-blend-plus-lighter">
+    <div className="flex flex-col gap-[calc(0.75rem+var(--np-fit)*0.176)] [--np-play-button-size:min(3.5rem,calc(2.75rem+var(--np-fit)*0.294))]">
+      {/* Fade each control at its own blend boundary so it can still blend with the player backdrop. */}
+      {/* 隐藏时下沉：进度条 60px、播放按钮 48px（底部按钮行 36px 见布局）。translate 放在自带混合的
+          元素上，不改变它们与背景的混合关系。 */}
+      <div
+        data-glass-fade-item
+        className="relative z-30 translate-y-[calc(var(--np-controls-shift,0)*60px)] mix-blend-plus-lighter"
+      >
         <NowPlayingProgress
           metadata={metadata}
           onChange={handleSeekChange}
@@ -51,11 +53,11 @@ export function NowPlayingNarrowBottomControls({
         />
       </div>
 
-      <div className="flex items-center justify-between w-full">
+      <div className="flex items-center justify-between w-full [&>button]:opacity-(--glass-fade) [&>button]:translate-y-[calc(var(--np-controls-shift,0)*48px)]">
         <button
           onClick={toggleShuffle}
           className={clsx(
-            'relative z-30 size-(--np-play-button-size) shrink-0 flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            'relative z-30 size-(--np-play-button-size) shrink-0 flex items-center justify-center rounded-lg text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
           )}
         >
           <NowPlayingToggleIcon selected={isShuffling} icon="shuffle" />
@@ -86,7 +88,7 @@ export function NowPlayingNarrowBottomControls({
         <button
           onClick={toggleRepeat}
           className={clsx(
-            'z-30 size-(--np-play-button-size) shrink-0 flex items-center justify-center rounded-lg transition-opacity relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            'z-30 size-(--np-play-button-size) shrink-0 flex items-center justify-center rounded-lg relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
           )}
         >
           <NowPlayingToggleIcon

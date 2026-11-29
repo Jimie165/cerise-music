@@ -8,6 +8,11 @@ import {
   toggleRadioPlayback,
 } from '@/features/online-music/radioPlaybackRuntime';
 import QueueSourceLabel from '@/features/player/queue/QueueSourceLabel';
+import {
+  narrowControlsClipPath,
+  useNarrowControlsMaskRef,
+  narrowQueueMaskImage,
+} from '@/features/player/now-playing/shared/panelMask';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
@@ -132,6 +137,7 @@ export default function NowPlayingQueue({
   }, [isOpen]);
   const isContent = variant === 'content';
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerRefWithMask = useNarrowControlsMaskRef(scrollContainerRef);
   const virtuosoRef = useRef<VirtuosoHandle | null>(null);
   const lastScrollTopRef = useRef(0);
   const lastScrollRequestRef = useRef<{
@@ -697,7 +703,7 @@ export default function NowPlayingQueue({
           {pinnedHeaderSlot}
           <div className="relative flex-1 min-h-0">
             <div
-              ref={scrollContainerRef}
+              ref={scrollContainerRefWithMask}
               data-queue-viewport
               data-queue-blend-frame
               data-queue-variant={variant}
@@ -735,25 +741,11 @@ export default function NowPlayingQueue({
                       ? 'var(--np-controls-fade)'
                       : '2rem',
                 // 渐变遮罩不影响命中测试，裁掉完全透明的区域以阻止隐藏行交互。
-                clipPath:
-                  variant === 'narrow'
-                    ? narrowControlsVisible
-                      ? 'inset(0 0 min(var(--np-controls-clip), 100%) 0)'
-                      : 'inset(0)'
-                    : undefined,
-                maskImage:
-                  variant === 'narrow'
-                    ? narrowControlsVisible
-                      ? 'linear-gradient(to bottom, black 0%, black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
-                      : 'linear-gradient(to bottom, black 0%, black calc(100% - 1.5rem), transparent 100%)'
-                    : undefined,
-                WebkitMaskImage:
-                  variant === 'narrow'
-                    ? narrowControlsVisible
-                      ? 'linear-gradient(to bottom, black 0%, black calc(100% - var(--np-controls-fade)), transparent calc(100% - var(--np-controls-clip)))'
-                      : 'linear-gradient(to bottom, black 0%, black calc(100% - 1.5rem), transparent 100%)'
-                    : undefined,
-                transition: 'mask-image 0.3s ease-out, -webkit-mask-image 0.3s ease-out',
+                ...(variant === 'narrow' && {
+                  clipPath: narrowControlsClipPath,
+                  maskImage: narrowQueueMaskImage,
+                  WebkitMaskImage: narrowQueueMaskImage,
+                }),
               }}
             >
               {queueContent}

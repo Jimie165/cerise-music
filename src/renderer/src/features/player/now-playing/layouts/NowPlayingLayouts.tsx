@@ -1,6 +1,14 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from 'react';
 import clsx from 'clsx';
-import { motion } from 'framer-motion';
+import { animate, motion, useMotionValue, type MotionStyle, type Transition } from 'framer-motion';
 import type { CoverArtwork } from '@/features/player/now-playing/hooks/useCoverBackground';
 import { useVideoCover } from '@/features/player/now-playing/hooks/useVideoCover';
 import type { SongMetadata, LyricsDocument } from '@/types';
@@ -17,6 +25,10 @@ import NowPlayingQueuePanel from '@/features/player/now-playing/panels/NowPlayin
 import NowPlayingPanelToggles from '@/features/player/now-playing/toolbar/NowPlayingPanelToggles';
 import NowPlayingLyricsPanel from '@/features/player/now-playing/panels/NowPlayingLyricsPanel';
 import type { SidePanel } from '@/features/player/now-playing/shared/types';
+import {
+  NarrowControlsMotionContext,
+  type NarrowControlsMotion,
+} from '@/features/player/now-playing/shared/panelMask';
 import '@/features/player/now-playing/layouts/NowPlayingLayouts.css';
 
 const NARROW_COMPACT_COVER_SIZE = 64;
@@ -25,6 +37,14 @@ const NARROW_PROGRESS_INSET = 0.044;
 const NARROW_COVER_MAX_CQW = (1 - 2 * NARROW_PROGRESS_INSET) * 100;
 const NARROW_GUTTER = 'clamp(1rem, 5vw, 2rem)';
 const NARROW_PROGRESS_EDGE = `calc(${NARROW_GUTTER} + (100% - 2 * ${NARROW_GUTTER}) * ${NARROW_PROGRESS_INSET})`;
+const narrowControlsReveal = {
+  shift: { duration: 0.4, ease: [0.2, 0.73, 0.38, 1] },
+  fade: { duration: 0.36, ease: [0.22, 0.61, 0.36, 1] },
+} satisfies Record<keyof NarrowControlsMotion, Transition>;
+const narrowControlsHide = {
+  shift: { duration: 0.2, ease: [0.3, 0.24, 0.65, 0.92] },
+  fade: { duration: 0.2, ease: [0.22, 0.61, 0.36, 1] },
+} satisfies Record<keyof NarrowControlsMotion, Transition>;
 
 interface BaseLayoutProps {
   metadata: SongMetadata | null;
@@ -164,6 +184,23 @@ export function NowPlayingNarrowLayout({
     return () => observer.disconnect();
   }, [narrowControlsRef]);
 
+  // 控件位移与淡入用同一组动画值驱动控件和面板底部遮罩。
+  const controlsShift = useMotionValue(narrowControlsVisible ? 0 : 1);
+  const controlsFade = useMotionValue(narrowControlsVisible ? 1 : 0);
+  const controlsMotion = useMemo(
+    () => ({ shift: controlsShift, fade: controlsFade }),
+    [controlsShift, controlsFade],
+  );
+  useEffect(() => {
+    const transition = narrowControlsVisible ? narrowControlsReveal : narrowControlsHide;
+    const shift = animate(controlsShift, narrowControlsVisible ? 0 : 1, transition.shift);
+    const fade = animate(controlsFade, narrowControlsVisible ? 1 : 0, transition.fade);
+    return () => {
+      shift.stop();
+      fade.stop();
+    };
+  }, [narrowControlsVisible, controlsShift, controlsFade]);
+
   // 窗口竖长时封面可展开为沉浸式，用竖版视频；展开面板后紧凑封面只显示静态图，不必换源。
   const immersiveCover = coverArea !== undefined && coverArea.layoutHeight > coverArea.layoutWidth;
   // 首次测量前不请求，避免先按方形下载一次。
@@ -214,31 +251,34 @@ export function NowPlayingNarrowLayout({
           right: NARROW_PROGRESS_EDGE,
         }}
       >
-        <NowPlayingQueuePanel
-          variant="narrow"
-          isQueueOpen={isQueueOpen}
-          queueMounted={queueMounted}
-          panelFlipTarget={panelFlipTarget}
-          isPanelFlipping={isPanelFlipping}
-          onClose={onClose}
-          queueScrollToTopSignal={queueScrollToTopSignal}
-          onUserScrollDirection={handleNarrowPanelScroll}
-          narrowControlsVisible={narrowControlsVisible}
-        />
+        {/* 面板底部遮罩与控件共用同一组动画值，遮罩由控件的出现和消失带出。 */}
+        <NarrowControlsMotionContext value={controlsMotion}>
+          <NowPlayingQueuePanel
+            variant="narrow"
+            isQueueOpen={isQueueOpen}
+            queueMounted={queueMounted}
+            panelFlipTarget={panelFlipTarget}
+            isPanelFlipping={isPanelFlipping}
+            onClose={onClose}
+            queueScrollToTopSignal={queueScrollToTopSignal}
+            onUserScrollDirection={handleNarrowPanelScroll}
+            narrowControlsVisible={narrowControlsVisible}
+          />
 
-        <NowPlayingLyricsPanel
-          variant="narrow"
-          isLyricsOpen={isLyricsOpen}
-          lyricsMounted={lyricsMounted}
-          panelFlipTarget={panelFlipTarget}
-          isPanelFlipping={isPanelFlipping}
-          lyricsDocument={lyricsDocument}
-          lyricsPath={lyricsPath}
-          lyricsStatus={lyricsStatus}
-          onSeek={seek}
-          onUserScrollDirection={handleNarrowPanelScroll}
-          narrowControlsVisible={narrowControlsVisible}
-        />
+          <NowPlayingLyricsPanel
+            variant="narrow"
+            isLyricsOpen={isLyricsOpen}
+            lyricsMounted={lyricsMounted}
+            panelFlipTarget={panelFlipTarget}
+            isPanelFlipping={isPanelFlipping}
+            lyricsDocument={lyricsDocument}
+            lyricsPath={lyricsPath}
+            lyricsStatus={lyricsStatus}
+            onSeek={seek}
+            onUserScrollDirection={handleNarrowPanelScroll}
+            narrowControlsVisible={narrowControlsVisible}
+          />
+        </NarrowControlsMotionContext>
       </div>
 
       <div
@@ -310,50 +350,56 @@ export function NowPlayingNarrowLayout({
           </motion.div>
         </div>
 
-        <motion.div
-          ref={narrowControlsRef}
-          className="relative shrink-0 flex flex-col px-[4.4cqw] gap-[calc(0.5rem+var(--np-fit)*0.118)]"
-          onPointerEnter={handleNarrowControlsPointerEnter}
-          onPointerMove={handleNarrowControlsPointerMove}
-          onPointerLeave={handleNarrowControlsPointerLeave}
-          // 用 --glass-fade 逐层淡化而非整体 opacity，否则胶囊的玻璃在过渡中会失去背景变黑。
-          data-glass-fade-group
-          initial={false}
-          animate={{
-            '--glass-fade': narrowControlsVisible ? 1 : 0,
-            y: narrowControlsVisible ? 0 : 28,
-            pointerEvents: narrowControlsVisible ? 'auto' : 'none',
-          }}
-          transition={{ duration: 0.22, ease: 'easeOut' }}
-        >
-          {/* 覆盖控件间的空隙，阻止点击穿透；单独分层以保留控件与背景的混合。 */}
-          <div aria-hidden="true" className="absolute inset-0 z-20" />
-          <NowPlayingNarrowBottomControls
-            metadata={metadata}
-            handleSeekChange={handleSeekChange}
-            handleSeekStart={handleSeekStart}
-            handleSeekEnd={handleSeekEnd}
-            isShuffling={isShuffling}
-            toggleShuffle={toggleShuffle}
-            playPrev={playPrev}
-            togglePlay={togglePlay}
-            isPlaying={isPlaying}
-            playNext={playNext}
-            toggleRepeat={toggleRepeat}
-            repeatMode={repeatMode}
-          />
-          <div className="relative z-30 flex items-center justify-end mt-2">
-            <NowPlayingPanelToggles
-              className="relative"
-              isLyricsOpen={isLyricsSelected}
-              isQueueOpen={isQueueOpen}
-              hasLyrics={(lyricsStatus !== 'empty' && lyricsStatus !== 'error') || isLyricsSelected}
-              lyricsDocument={lyricsDocument}
-              onToggleLyrics={handleToggleLyrics}
-              onToggleQueue={handleToggleQueue}
+        <div ref={narrowControlsRef} className="relative shrink-0">
+          <motion.div
+            className="relative flex flex-col px-[4.4cqw] gap-[calc(0.5rem+var(--np-fit)*0.118)]"
+            onPointerEnter={handleNarrowControlsPointerEnter}
+            onPointerMove={handleNarrowControlsPointerMove}
+            onPointerLeave={handleNarrowControlsPointerLeave}
+            // 用 --glass-fade 逐层淡化而非整体 opacity，否则胶囊的玻璃在过渡中会失去背景变黑。
+            data-glass-fade-group
+            // --np-controls-shift：0 显示、1 隐藏，各行按它分别下沉，越靠上的行位移越大，出现和消失时
+            // 行间距随之张合。位移放在各行自带混合的元素上用 translate 完成：整组 transform 会把加亮混合
+            // 隔在新的堆叠上下文中；而用 top 移动只能按整像素落位，减速尾段各行逐像素错开跳动。
+            style={
+              {
+                '--glass-fade': controlsMotion.fade,
+                '--np-controls-shift': controlsMotion.shift,
+                pointerEvents: narrowControlsVisible ? 'auto' : 'none',
+              } as MotionStyle
+            }
+          >
+            {/* 覆盖控件间的空隙，阻止点击穿透；单独分层以保留控件与背景的混合。 */}
+            <div aria-hidden="true" className="absolute inset-0 z-20" />
+            <NowPlayingNarrowBottomControls
+              metadata={metadata}
+              handleSeekChange={handleSeekChange}
+              handleSeekStart={handleSeekStart}
+              handleSeekEnd={handleSeekEnd}
+              isShuffling={isShuffling}
+              toggleShuffle={toggleShuffle}
+              playPrev={playPrev}
+              togglePlay={togglePlay}
+              isPlaying={isPlaying}
+              playNext={playNext}
+              toggleRepeat={toggleRepeat}
+              repeatMode={repeatMode}
             />
-          </div>
-        </motion.div>
+            <div className="relative z-30 flex items-center justify-end mt-2 translate-y-[calc(var(--np-controls-shift,0)*36px)]">
+              <NowPlayingPanelToggles
+                className="relative"
+                isLyricsOpen={isLyricsSelected}
+                isQueueOpen={isQueueOpen}
+                hasLyrics={
+                  (lyricsStatus !== 'empty' && lyricsStatus !== 'error') || isLyricsSelected
+                }
+                lyricsDocument={lyricsDocument}
+                onToggleLyrics={handleToggleLyrics}
+                onToggleQueue={handleToggleQueue}
+              />
+            </div>
+          </motion.div>
+        </div>
       </div>
     </div>
   );

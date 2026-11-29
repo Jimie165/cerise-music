@@ -139,6 +139,20 @@
   initial-value: 0px;
 }
 
+/* 竖屏面板底部遮罩跟随控件的淡入进度与位移，由 useNarrowControlsMaskRef 写在遮罩元素自身上；
+   不继承，避免逐帧更新时整个歌词子树重算样式。 */
+@property --np-controls-reveal {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --np-controls-lift {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
 .np-progress-track-clip {
   --np-progress-inset: var(--np-progress-drop);
   clip-path: inset(
