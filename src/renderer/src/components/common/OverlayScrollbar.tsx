@@ -11,11 +11,8 @@ interface OverlayScrollbarProps {
   enabled?: boolean;
   /** `immersive`: white thumb over the now-playing artwork; `content`: follows the page theme. */
   appearance?: 'immersive' | 'content';
-  /**
-   * Take over wheel scrolling with eased motion. Off for ordinary pages, where native wheel
-   * scrolling must keep working for nested and horizontal scrollers; the bar then only follows.
-   */
-  smoothWheel?: boolean;
+  /** `discrete` smooths wheel steps and leaves precision and horizontal input to Chromium. */
+  smoothWheel?: boolean | 'discrete';
   viewportRef: RefObject<HTMLElement | null>;
   style?: CSSProperties;
   onUserScroll?: (delta: number) => void;
@@ -27,6 +24,33 @@ interface OverlayScrollbarProps {
     onScrollTo: (offset: number, behavior: ScrollBehavior) => void;
     onWheel: (delta: number) => void;
   };
+}
+
+function isDiscreteWheel(event: WheelEvent) {
+  // Chromium also reports notched mice in pixels. Small or fractional pixel deltas
+  // are usually precision input and should keep their native momentum.
+  return event.deltaMode !== 0 || (Number.isInteger(event.deltaY) && Math.abs(event.deltaY) >= 40);
+}
+
+function canScrollVertically(element: HTMLElement, delta: number) {
+  return delta < 0
+    ? element.scrollTop > 0
+    : element.scrollTop < element.scrollHeight - element.clientHeight - 1;
+}
+
+function belongsToNestedScroller(event: WheelEvent, viewport: HTMLElement) {
+  for (const target of event.composedPath()) {
+    if (target === viewport) break;
+    if (!(target instanceof HTMLElement) || target.scrollHeight <= target.clientHeight) continue;
+    const style = getComputedStyle(target);
+    if (
+      /^(auto|scroll|overlay)$/.test(style.overflowY) &&
+      (canScrollVertically(target, event.deltaY) || style.overscrollBehaviorY !== 'auto')
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export default function OverlayScrollbar({
@@ -104,12 +128,43 @@ export default function OverlayScrollbar({
     const bar = barRef.current;
     if (!viewport || !bar) return;
     const onWheel = (event: WheelEvent) => {
+      if (event.defaultPrevented) return;
+      if (
+        !event.cancelable ||
+        event.ctrlKey ||
+        !event.deltaY ||
+        (smoothWheel === 'discrete' &&
+          (event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)))
+      ) {
+        wheelScroll.cancel();
+        return;
+      }
+      const overBar = event.currentTarget === bar;
+      const useEasing =
+        smoothWheel && !reducedMotion && (smoothWheel !== 'discrete' || isDiscreteWheel(event));
+      if (
+        !overBar &&
+        (!useEasing ||
+          (smoothWheel === 'discrete' &&
+            (belongsToNestedScroller(event, viewport) ||
+              !canScrollVertically(viewport, event.deltaY))))
+      ) {
+        wheelScroll.cancel();
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       const delta = getWheelDelta(event.deltaY, event.deltaMode, viewport.clientHeight);
-      if (!smoothWheel) {
+      if (!useEasing) {
         // The bar overlays the viewport, so wheel input over it must be forwarded by hand.
-        viewport.scrollBy({ top: delta, behavior: 'instant' });
+        wheelScroll.cancel();
+        const source = sourceRef.current;
+        if (source.virtual) source.virtual.onScrollTo(metrics().offset + delta, 'instant');
+        else {
+          source.onUserScroll?.(delta);
+          viewport.scrollBy({ top: delta, behavior: 'instant' });
+        }
+        show();
         return;
       }
       const source = sourceRef.current;
@@ -135,12 +190,13 @@ export default function OverlayScrollbar({
       for (const child of viewport.firstElementChild.children) observer.observe(child);
     }
     const cancelWheelScroll = () => wheelScroll.cancel();
-    // Without wheel takeover any scroll is the user's (or navigation's), so reveal the bar for it.
     const onScroll = () => {
       update();
-      if (!smoothWheel) show();
+      if (smoothWheel !== true) show();
     };
     viewport.addEventListener('pointerdown', cancelWheelScroll);
+    viewport.addEventListener('keydown', cancelWheelScroll);
+    viewport.addEventListener('touchstart', cancelWheelScroll, { passive: true });
     viewport.addEventListener('scroll', onScroll, { passive: true });
     if (smoothWheel) viewport.addEventListener('wheel', onWheel, { passive: false });
     viewport.addEventListener('touchmove', show, { passive: true });
@@ -151,6 +207,8 @@ export default function OverlayScrollbar({
       heightsRef.current = null;
       wheelScroll.cancel();
       viewport.removeEventListener('pointerdown', cancelWheelScroll);
+      viewport.removeEventListener('keydown', cancelWheelScroll);
+      viewport.removeEventListener('touchstart', cancelWheelScroll);
       viewport.removeEventListener('scroll', onScroll);
       viewport.removeEventListener('wheel', onWheel);
       viewport.removeEventListener('touchmove', show);
@@ -158,7 +216,7 @@ export default function OverlayScrollbar({
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       dragRef.current = null;
     };
-  }, [show, update, viewportRef, wheelScroll, smoothWheel]);
+  }, [metrics, reducedMotion, show, update, viewportRef, wheelScroll, smoothWheel]);
   const finishDrag = () => {
     dragRef.current = null;
     barRef.current?.removeAttribute('data-dragging');

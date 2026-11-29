@@ -750,18 +750,22 @@ export default function NowPlayingQueue({
             >
               {queueContent}
             </div>
-            {variant === 'narrow' && (
-              <OverlayScrollbar
-                viewportRef={scrollContainerRef}
-                onUserScroll={(delta) =>
-                  onUserScrollDirection?.(delta > 0 ? 'down' : 'up', Math.abs(delta))
-                }
-                style={{
-                  bottom: narrowControlsVisible ? 'var(--np-controls-fade)' : '1.5rem',
-                  transition: 'bottom 300ms ease-out, opacity 250ms ease',
-                }}
-              />
-            )}
+            <OverlayScrollbar
+              viewportRef={scrollContainerRef}
+              enabled={variant === 'narrow'}
+              smoothWheel="discrete"
+              onUserScroll={(delta) =>
+                onUserScrollDirection?.(delta > 0 ? 'down' : 'up', Math.abs(delta))
+              }
+              style={
+                variant === 'narrow'
+                  ? {
+                      bottom: narrowControlsVisible ? 'var(--np-controls-fade)' : '1.5rem',
+                      transition: 'bottom 300ms ease-out, opacity 250ms ease',
+                    }
+                  : undefined
+              }
+            />
           </div>
         </>
       )}

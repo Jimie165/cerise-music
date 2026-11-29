@@ -84,7 +84,7 @@ export default function ArtistSplitView({
         className={clsx(
           isNarrow
             ? 'w-full'
-            : 'sticky top-[84px] h-[calc(100vh-84px)] w-[clamp(200px,26%,264px)] shrink-0 border-r border-black/[0.08] dark:border-white/[0.08]',
+            : 'sticky top-21 h-[calc(100vh-84px)] w-[clamp(200px,26%,264px)] shrink-0 border-r border-black/8 dark:border-white/8',
         )}
       >
         <nav
@@ -112,16 +112,16 @@ export default function ArtistSplitView({
                   setContextMenu({ x: e.clientX, y: e.clientY, artist });
                 }}
                 className={clsx(
-                  'flex w-full items-center gap-3 rounded-[6px] pl-2 text-left transition-colors',
-                  isNarrow ? 'h-16' : 'h-[52px]',
+                  'flex w-full items-center gap-3 rounded-md pl-2 text-left transition-colors',
+                  isNarrow ? 'h-16' : 'h-13',
                   isActive
-                    ? 'bg-black/[0.07] dark:bg-white/[0.09]'
-                    : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.05]',
+                    ? 'bg-black/[0.07] dark:bg-white/9'
+                    : 'hover:bg-black/[0.035] dark:hover:bg-white/5',
                 )}
               >
                 <span
                   className={clsx(
-                    'shrink-0 overflow-hidden rounded-full bg-surface-container ring-1 ring-black/[0.06] dark:ring-white/[0.08]',
+                    'shrink-0 overflow-hidden rounded-full bg-surface-container ring-1 ring-black/6 dark:ring-white/8',
                     isNarrow ? 'size-12' : 'size-10',
                   )}
                 >
@@ -137,7 +137,7 @@ export default function ArtistSplitView({
                   className={clsx(
                     'flex h-full min-w-0 flex-1 items-center pr-2 text-on-surface',
                     isNarrow ? 'text-[15px]' : 'text-[13px]',
-                    !isActive && 'border-b border-black/[0.06] dark:border-white/[0.06]',
+                    !isActive && 'border-b border-black/6 dark:border-white/6',
                   )}
                 >
                   <span className="truncate">{artist.name}</span>
@@ -147,7 +147,7 @@ export default function ArtistSplitView({
           })}
         </nav>
         {!isNarrow && (
-          <OverlayScrollbar viewportRef={listRef} appearance="content" smoothWheel={false} />
+          <OverlayScrollbar viewportRef={listRef} appearance="content" smoothWheel="discrete" />
         )}
       </div>
 
@@ -157,7 +157,7 @@ export default function ArtistSplitView({
             <button
               type="button"
               onClick={() => onOpenArtist(selected)}
-              className="-my-[0.15em] min-w-0 truncate py-[0.15em] text-left text-[26px] leading-[30px] font-bold tracking-[-0.02em] text-on-surface hover:underline"
+              className="my-[-0.15em] min-w-0 truncate py-[0.15em] text-left text-[26px] leading-7.5 font-bold tracking-[-0.02em] text-on-surface hover:underline"
             >
               {selected.name}
             </button>

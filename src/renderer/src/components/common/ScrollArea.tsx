@@ -148,7 +148,7 @@ export default function ScrollArea({
       <OverlayScrollbar
         viewportRef={viewportRef}
         appearance="content"
-        smoothWheel={false}
+        smoothWheel="discrete"
         // The content queue panel overlays the right edge; keep the bar beside it.
         style={{ top: topOffset, right: 'var(--queue-inset, 0px)', zIndex: 50 }}
       />
