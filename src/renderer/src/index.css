@@ -132,6 +132,12 @@
   initial-value: 0;
 }
 
+@property --player-track-inset {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
 :root {
   --md-sys-color-primary: #d60017;
   --app-shell-gradient-color: var(--md-sys-color-primary);
@@ -298,6 +304,9 @@ body {
   .content-player-shell {
     --player-fill: #000;
     --player-track: rgba(0, 0, 0, 0.075);
+    /* 音量药丸沿用 Apple Music 网页版的半透明底色 + 60px 模糊。浅色玻璃在白底上呈纯白，比 Apple 的
+       浅灰播放栏更亮，底色取叠在白底上恰为 Apple 实测药丸色 rgb(245, 245, 247) 的值。 */
+    --player-pill: rgba(238, 238, 242, 0.6);
     --player-cover-ring: rgba(0, 0, 0, 0.05);
     /* Snappy in, slow critically damped out. */
     --spring-bar-in: linear(
@@ -413,6 +422,7 @@ body {
   .dark .content-player-shell {
     --player-fill: #fff;
     --player-track: rgba(255, 255, 255, 0.12);
+    --player-pill: rgba(40, 40, 40, 0.6);
     --player-cover-ring: rgba(255, 255, 255, 0.1);
   }
 
@@ -426,6 +436,7 @@ body {
     --color-primary: var(--player-primary-light);
     --player-fill: #000;
     --player-track: rgba(0, 0, 0, 0.075);
+    --player-pill: rgba(238, 238, 242, 0.6);
     --player-cover-ring: rgba(0, 0, 0, 0.05);
   }
 
@@ -438,6 +449,7 @@ body {
     --color-primary: var(--player-primary-dark);
     --player-fill: #fff;
     --player-track: rgba(255, 255, 255, 0.12);
+    --player-pill: rgba(40, 40, 40, 0.6);
     --player-cover-ring: rgba(255, 255, 255, 0.1);
   }
 
@@ -470,6 +482,12 @@ body {
     }
   }
 
+  /* 播放栏居中后可能落在小数像素上。带缩放动画的元素常驻合成层：动画起止时不再在合成与
+     非合成绘制间切换，结束后不再按像素网格重新取整而横向跳动。 */
+  .content-player-shell :is(button, .player-song-info) {
+    will-change: transform;
+  }
+
   .content-player-shell:has(.player-progress:hover, .player-progress[data-dragging])
     .player-song-info {
     opacity: 0.5;
@@ -482,12 +500,16 @@ body {
     transition-delay: 30ms;
   }
 
-  .player-progress[data-dragging] span {
-    opacity: 1;
+  /* 播放栏进度条与音量条的轨道均为 8px 高，用 clip-path 上下裁出可见粗细。过渡的是注册属性而非
+     clip-path 本身：clip-path 动画由合成器绘制，期间轨道位于小数像素的合成层上，结束交还主线程
+     重新按像素网格绘制时会跳动。 */
+  .player-track-clip {
+    clip-path: inset(var(--player-track-inset) 0 round calc(4px - var(--player-track-inset)));
+    transition-property: --player-track-inset;
   }
 
-  .player-progress[data-dragging] .player-progress-bar {
-    translate: 0 -6px;
+  .player-progress[data-dragging] span {
+    opacity: 1;
   }
 
   .content-queue-shell {
@@ -1593,6 +1615,24 @@ body:has(> [data-cursor-menu-backdrop]) {
 
 .playback-progress-loading-fill {
   opacity: 0;
+}
+
+/* The visible playback rail runs edge to edge. A native thumb with width shortens
+   the input's value track by half that width at each end. */
+.playback-progress-interactive input[type='range'] {
+  appearance: none;
+}
+
+.playback-progress-interactive input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 0;
+  height: 1px;
+}
+
+.playback-progress-interactive input[type='range']::-moz-range-thumb {
+  width: 0;
+  height: 1px;
+  border: 0;
 }
 
 .playback-progress-interactive:hover .playback-progress-loading {

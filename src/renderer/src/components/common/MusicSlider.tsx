@@ -123,10 +123,8 @@ export default function MusicSlider({
         {...pointerDrag}
         onChange={(e) => onChange(Number(e.target.value))}
         className={clsx(
-          'absolute inset-0 w-full h-full opacity-0 z-10 appearance-none touch-none',
+          'absolute inset-0 w-full h-full opacity-0 z-10 touch-none',
           disabled ? 'cursor-not-allowed' : 'cursor-pointer',
-          '[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4',
-          '[&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:border-0',
         )}
       />
     </div>

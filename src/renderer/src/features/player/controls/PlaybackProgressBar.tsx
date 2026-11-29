@@ -34,6 +34,9 @@ export function PlaybackProgressBar({
 }: PlaybackProgressBarProps) {
   const pointerDrag = useRangePointerDrag(handleSeekStart, handleSeekEnd);
   const loading = usePlaybackLoadingVisible();
+  const springIn = 'duration-240 ease-(--spring-bar-in)';
+  const springOut =
+    'duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in)';
   return (
     <div
       className={clsx(
@@ -43,21 +46,44 @@ export function PlaybackProgressBar({
       data-dragging={isDragging || undefined}
     >
       <div className="playback-progress-interactive group relative flex h-5 flex-1 items-center">
-        <span className="pointer-events-none absolute bottom-full left-0 mb-2 text-[13px] font-semibold tabular-nums leading-none text-on-surface opacity-0 transition-opacity duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in) group-hover:opacity-100">
+        {/* 悬停上移、按住时向两端拉伸 1%，两侧时间随两端外移。位移用 top/left/right 而非 transform：
+            每帧按像素重绘，不经合成层缩放取样，动画中与结束时都同样清晰，结束时不会跳动。 */}
+        <span
+          className={clsx(
+            'player-progress-time-start pointer-events-none absolute bottom-full mb-px text-[11px] font-semibold tabular-nums leading-none text-on-surface transition-[opacity,left]',
+            isDragging
+              ? `left-[-1%] opacity-100 ${springIn}`
+              : `left-0 opacity-0 group-hover:opacity-100 ${springOut}`,
+          )}
+        >
           {formatTime(displayCurrentTime)}
         </span>
-        <span className="pointer-events-none absolute bottom-full right-0 mb-2 text-[13px] font-semibold tabular-nums leading-none text-on-surface opacity-0 transition-opacity duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in) group-hover:opacity-100">
+        <span
+          className={clsx(
+            'player-progress-time-end pointer-events-none absolute bottom-full mb-px text-[11px] font-semibold tabular-nums leading-none text-on-surface transition-[opacity,right]',
+            isDragging
+              ? `right-[-1%] opacity-100 ${springIn}`
+              : `right-0 opacity-0 group-hover:opacity-100 ${springOut}`,
+          )}
+        >
           -{formatTime(remainingTime)}
         </span>
-        <div className="player-progress-bar absolute inset-x-0 top-1/2 transition-transform duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in) group-hover:-translate-y-1.5">
-          {/* 轨道固定 8px 高，静止时用 clip-path 只露出中间 2px。clip-path 可按小数像素平滑过渡
-              且不触发布局；改 height 只能整像素跳变并逐帧重排，悬停变粗会抽帧。 */}
+        <div
+          className={clsx(
+            'player-progress-bar absolute transition-[top,left,right]',
+            isDragging
+              ? `inset-x-[-1%] top-[calc(50%-5px)] ${springIn}`
+              : `inset-x-0 top-1/2 group-hover:top-[calc(50%-5px)] ${springOut}`,
+          )}
+        >
+          {/* 轨道固定 8px 高，用 clip-path 露出中间部分：静止 2px、悬停 6px、按住 7px。clip-path
+              可按小数像素平滑过渡且不触发布局；改 height 只能整像素跳变并逐帧重排，悬停变粗会抽帧。 */}
           <div
             className={clsx(
-              'pointer-events-none absolute inset-x-0 top-0 h-2 -translate-y-1/2 overflow-hidden rounded-full bg-(--player-track) transition-[clip-path] duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in)',
+              'player-track-clip pointer-events-none absolute inset-x-0 top-0 h-2 -translate-y-1/2 overflow-hidden rounded-full bg-(--player-track) duration-650 ease-(--spring-bar-out) group-hover:duration-240 group-hover:ease-(--spring-bar-in)',
               isDragging
-                ? '[clip-path:inset(0_round_4px)]'
-                : '[clip-path:inset(3px_0_round_1px)] group-hover:[clip-path:inset(0_round_4px)]',
+                ? '[--player-track-inset:0.5px]'
+                : '[--player-track-inset:3px] group-hover:[--player-track-inset:1px]',
             )}
           >
             {loading && <PlaybackLoadingIndicator className="text-(--player-fill)" />}
@@ -80,7 +106,12 @@ export function PlaybackProgressBar({
             {...pointerDrag}
             onChange={handleSeekChange}
             aria-label="播放进度"
-            className="absolute inset-0 z-20 w-full h-full opacity-0 cursor-pointer touch-none disabled:cursor-default"
+            className={clsx(
+              'absolute inset-y-0 z-20 cursor-pointer touch-none opacity-0 transition-[left,right] disabled:cursor-default',
+              isDragging
+                ? `inset-x-[-1%] ${springIn}`
+                : 'inset-x-0 duration-650 ease-(--spring-bar-out)',
+            )}
           />
         )}
       </div>

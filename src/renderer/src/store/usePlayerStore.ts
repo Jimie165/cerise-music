@@ -176,7 +176,6 @@ export const usePlayerStore = create<PlayerState>()(
             isSeeking: metadata ? false : state.isSeeking,
             playbackPath: snapshot.path,
             mediaKind: snapshot.status === 'idle' ? null : 'audio',
-            volume: Math.round(Math.max(0, Math.min(1, snapshot.volume)) * 100),
             playbackRevision:
               snapshot.session_id !== 0 && snapshot.session_id !== state.playbackSessionId
                 ? state.playbackRevision + 1
