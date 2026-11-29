@@ -471,10 +471,11 @@ export default function LyricsPanel({
       return;
     }
     if (isUserScrolling) return;
+    // 进入或离开间奏：滚动与间奏开合位移同时发生，需同曲线。
     const interludeHandoff =
-      displayItems[activeDisplayIndex]?.type === 'line' &&
-      displayItems[activeDisplayIndex - 1]?.type === 'interlude' &&
-      lastAutoScrollIndexRef.current === activeDisplayIndex - 1;
+      lastAutoScrollIndexRef.current === activeDisplayIndex - 1 &&
+      (displayItems[activeDisplayIndex]?.type === 'interlude' ||
+        displayItems[activeDisplayIndex - 1]?.type === 'interlude');
     // 强制退场时先保留间奏位置，等三点收起再滚向歌词的最终焦点。
     if (exitingInterludeIndex === activeDisplayIndex - 1) return;
     const offset = getAutoScrollOffset(activeDisplayIndex);
