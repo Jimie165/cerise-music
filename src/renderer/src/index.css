@@ -75,10 +75,6 @@
   --font-sans:
     -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', 'Noto Sans SC',
     'Microsoft YaHei', system-ui, sans-serif;
-  /* Large lyric text: Windows 11's Display cut is tighter at large sizes than plain Segoe UI. */
-  --font-display:
-    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI',
-    'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
 
   --color-primary: var(--md-sys-color-primary);
   --color-on-primary: var(--md-sys-color-on-primary);
