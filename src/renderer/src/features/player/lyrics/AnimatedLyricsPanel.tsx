@@ -24,6 +24,7 @@ import {
 import { useAnimatedLyricsAnimator } from '@/features/player/lyrics/useAnimatedLyricsAnimator';
 import { usePrecisePlaybackTime } from '@/features/player/lyrics/usePrecisePlaybackTime';
 import {
+  interludeFocusOffsetRatio,
   interludeGapOpenDurationMs,
   interludeNextLineFocusLeadMs,
   lineSeekSyncToleranceMs,
@@ -62,8 +63,6 @@ const narrowScrollMaskStyle = {
   WebkitMaskImage:
     'linear-gradient(to bottom, transparent 0px, black clamp(1rem, calc(4vh - 0.25rem), 2rem), black calc(100% - 24px), transparent 100%)',
 };
-
-const INTERLUDE_FOCUS_OFFSET_RATIO = 0.9;
 
 function AnimatedLyricsPanel({
   isOpen,
@@ -257,7 +256,7 @@ function AnimatedLyricsPanel({
     activeDisplayIndex,
     activeFocusOffset:
       activeItem?.type === 'interlude'
-        ? -interludeMetrics.focusOffset * INTERLUDE_FOCUS_OFFSET_RATIO
+        ? -interludeMetrics.focusOffset * interludeFocusOffsetRatio
         : 0,
     displayItems,
     includeActiveWindow: shouldAutoFollow,

@@ -1,3 +1,7 @@
+import { interludeGapOpenDurationMs } from '@/features/player/lyrics/constants';
+
+const smoothstep = (progress: number) => progress * progress * (3 - 2 * progress);
+
 // 同一目标的虚拟列表测量修正不得重新启动缓动，否则长距离滚动会反复减速。
 export class PerformanceLyricsScroll {
   private frame: number | null = null;
@@ -16,7 +20,13 @@ export class PerformanceLyricsScroll {
     this.motion = null;
   }
 
-  move(element: HTMLElement, index: number, target: number, smooth: boolean) {
+  move(
+    element: HTMLElement,
+    index: number,
+    target: number,
+    smooth: boolean,
+    interludeHandoff: boolean,
+  ) {
     target = Math.max(
       0,
       Math.min(target, Math.max(0, element.scrollHeight - element.clientHeight)),
@@ -36,7 +46,9 @@ export class PerformanceLyricsScroll {
       target,
       start: performance.now(),
       progress: 0,
-      duration: Math.min(450, 360 + Math.abs(target - element.scrollTop) * 0.12),
+      duration: interludeHandoff
+        ? interludeGapOpenDurationMs
+        : Math.min(450, 360 + Math.abs(target - element.scrollTop) * 0.12),
     };
     this.frame = requestAnimationFrame(this.tick);
   }
@@ -46,7 +58,7 @@ export class PerformanceLyricsScroll {
     const motion = this.motion;
     if (!motion) return;
     const t = Math.min(1, Math.max(0, (now - motion.start) / motion.duration));
-    const progress = t * t * (3 - 2 * t);
+    const progress = smoothstep(t);
     // 从实际位置推进剩余距离，吸收列表的高度修正，不跳回旧起点。
     const fraction = (progress - motion.progress) / (1 - motion.progress);
     motion.element.scrollTo({

@@ -208,7 +208,7 @@ export default function InterludeItem({
       className="px-[clamp(1.2rem,2.2vw,2rem)] flex items-center overflow-hidden"
       aria-hidden={!isActive && !forceExiting}
       style={{
-        height: 'clamp(2.5rem,6vmin,4rem)',
+        height: 'clamp(2.8rem,6.8vmin,4.5rem)',
       }}
     >
       <motion.span
@@ -228,7 +228,7 @@ export default function InterludeItem({
             so the spacing stays proportional at every window size. */}
         <span
           ref={dotsContainerRef}
-          className="flex items-center gap-[0.18em] origin-center text-[length:var(--np-lyric-font-size,clamp(1.76rem,4.73vmin,3.26rem))]"
+          className="flex items-center gap-[0.18em] origin-center text-(length:--np-lyric-font-size,clamp(1.76rem,4.73vmin,3.26rem))"
         >
           {dotIndexes.map((dotIndex) => (
             <span

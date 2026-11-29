@@ -5,6 +5,7 @@ import KaraokeText from '@/features/player/lyrics/KaraokeText';
 import StaticKaraokeText from '@/features/player/lyrics/StaticKaraokeText';
 import LyricsAnnotation from '@/features/player/lyrics/LyricsAnnotation';
 import KaraokeWordReflow from '@/features/player/lyrics/KaraokeWordReflow';
+import { interludeGapEase } from '@/features/player/lyrics/constants';
 import { useThemeStore } from '@/store/useThemeStore';
 
 const performanceLyricsFadeDurationMs = 450;
@@ -461,7 +462,7 @@ function LyricsLineItem({
       style={{
         ...renderingIsolationStyle,
         transform: 'translateY(' + interludeShift + 'px)',
-        transition: 'transform ' + interludeShiftDurationMs + 'ms cubic-bezier(0.25, 1, 0.5, 1)',
+        transition: `transform ${interludeShiftDurationMs}ms cubic-bezier(${interludeGapEase.join(', ')})`,
       }}
       className={className}
     >

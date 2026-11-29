@@ -6,6 +6,8 @@ import { usePlayerStore } from '@/store/usePlayerStore';
 import { selectPlaybackAdvancing } from '@/features/player/runtime/selectPlaybackAdvancing';
 import {
   interludeExitCollapseDelayMs,
+  interludeFocusOffsetRatio,
+  interludeGapEase,
   interludeGapOpenDurationMs,
   interludeNextLineFocusLeadMs,
   manualResumeFollowDelayMs,
@@ -15,6 +17,7 @@ import {
 import InterludeItem from '@/features/player/lyrics/InterludeItem';
 import {
   getInterludeFocusOffsetPx,
+  getInterludeNeighborShiftPx,
   getInterludeRowHeightPx,
 } from '@/features/player/lyrics/layoutMetrics';
 import LyricsLineItem from '@/features/player/lyrics/LyricsLineItem';
@@ -78,6 +81,7 @@ export default function LyricsPanel({
   const [recenterVersion, setRecenterVersion] = useState(0);
   const firstScrollDoneRef = useRef(false);
   const lastAutoScrollIndexRef = useRef<number | null>(null);
+  const lastAutoScrollOffsetRef = useRef<number | null>(null);
   const preferSmoothAutoScrollRef = useRef(false);
   const pausedScrollRef = useRef(false);
   const interludeExitTimeoutRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
@@ -288,6 +292,8 @@ export default function LyricsPanel({
   const visualInterludeShifts = useMemo(() => {
     const shifts = new Array<number>(displayItems.length);
     const rowHeight = getInterludeRowHeightPx();
+    const neighborShift = getInterludeNeighborShiftPx();
+    const openInterludeIndices: number[] = [];
     let shift = 0;
 
     displayItems.forEach((item, displayIndex) => {
@@ -297,7 +303,8 @@ export default function LyricsPanel({
         const isOpen =
           displayIndex === exitingInterludeIndex ||
           (renderCurrentMs >= item.startMs && renderCurrentMs < closeAtMs);
-        if (!isOpen) shift -= rowHeight;
+        if (isOpen) openInterludeIndices.push(displayIndex);
+        else shift -= rowHeight;
         return;
       }
       if (item.type === 'line' && item.line.role === 'background') {
@@ -306,6 +313,13 @@ export default function LyricsPanel({
       }
     });
 
+    // 与动画模式一致：打开的间奏两侧各多推开 neighborShift。
+    openInterludeIndices.forEach((interludeIndex) => {
+      for (let displayIndex = 0; displayIndex < shifts.length; displayIndex++) {
+        if (displayIndex < interludeIndex) shifts[displayIndex] -= neighborShift;
+        else if (displayIndex > interludeIndex) shifts[displayIndex] += neighborShift;
+      }
+    });
     return shifts;
   }, [activeIndices, backgroundHeights, displayItems, exitingInterludeIndex, renderCurrentMs]);
   const getVisualInterludeShift = useCallback(
@@ -435,7 +449,8 @@ export default function LyricsPanel({
     (displayIndex: number) => {
       const item = displayItems[displayIndex];
       const visualShift = getVisualInterludeShift(displayIndex);
-      const interludeFocusOffset = item?.type === 'interlude' ? getInterludeFocusOffsetPx() : 0;
+      const interludeFocusOffset =
+        item?.type === 'interlude' ? -getInterludeFocusOffsetPx() * interludeFocusOffsetRatio : 0;
 
       const baseOffset = Math.round(visualShift + interludeFocusOffset);
       if (viewportSizeRef.current) {
@@ -456,21 +471,18 @@ export default function LyricsPanel({
       return;
     }
     if (isUserScrolling) return;
-    if (lastAutoScrollIndexRef.current === activeDisplayIndex) return;
-
-    const previousAutoScrollIndex = lastAutoScrollIndexRef.current;
-    const previousAutoScrollItem =
-      previousAutoScrollIndex === null ? null : displayItems[previousAutoScrollIndex];
-    const activeDisplayItem = displayItems[activeDisplayIndex];
-    const isPostInterludeLineTransition =
-      previousAutoScrollItem?.type === 'interlude' &&
-      activeDisplayItem?.type === 'line' &&
-      previousAutoScrollIndex !== null &&
-      activeDisplayIndex === previousAutoScrollIndex + 1;
-
-    if (isPostInterludeLineTransition) {
-      lastAutoScrollIndexRef.current = activeDisplayIndex;
-      preferSmoothAutoScrollRef.current = false;
+    const interludeHandoff =
+      displayItems[activeDisplayIndex]?.type === 'line' &&
+      displayItems[activeDisplayIndex - 1]?.type === 'interlude' &&
+      lastAutoScrollIndexRef.current === activeDisplayIndex - 1;
+    // 强制退场时先保留间奏位置，等三点收起再滚向歌词的最终焦点。
+    if (exitingInterludeIndex === activeDisplayIndex - 1) return;
+    const offset = getAutoScrollOffset(activeDisplayIndex);
+    // 间奏退场收起后，焦点行索引可能不变，但可见位置会随偏移改变。
+    if (
+      lastAutoScrollIndexRef.current === activeDisplayIndex &&
+      lastAutoScrollOffsetRef.current === offset
+    ) {
       return;
     }
 
@@ -489,15 +501,16 @@ export default function LyricsPanel({
           autoScroll.move(
             scroller,
             activeDisplayIndex,
-            (itemTop + itemBottom - (viewportBottom - viewportTop)) / 2 +
-              getAutoScrollOffset(activeDisplayIndex),
+            (itemTop + itemBottom - (viewportBottom - viewportTop)) / 2 + offset,
             firstScrollDoneRef.current || preferSmoothAutoScrollRef.current,
+            interludeHandoff,
           );
           return null;
         },
       });
       firstScrollDoneRef.current = true;
       lastAutoScrollIndexRef.current = activeDisplayIndex;
+      lastAutoScrollOffsetRef.current = offset;
       preferSmoothAutoScrollRef.current = false;
     };
 
@@ -507,6 +520,7 @@ export default function LyricsPanel({
     activeDisplayIndex,
     autoScroll,
     displayItems,
+    exitingInterludeIndex,
     getAutoScrollOffset,
     isOpen,
     hasTimestamps,
@@ -584,7 +598,7 @@ export default function LyricsPanel({
                   <div
                     style={{
                       transform: `translateY(${interludeShift}px)`,
-                      transition: `transform ${interludeGapOpenDurationMs}ms cubic-bezier(0.25, 1, 0.5, 1)`,
+                      transition: `transform ${interludeGapOpenDurationMs}ms cubic-bezier(${interludeGapEase.join(', ')})`,
                       willChange: 'transform',
                     }}
                   >
