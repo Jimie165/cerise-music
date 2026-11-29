@@ -710,9 +710,7 @@ export default function NowPlayingQueue({
               data-controls-visible={narrowControlsVisible}
               className={clsx(
                 'h-full min-h-0 overflow-y-auto overflow-x-hidden relative z-10 block',
-                variant === 'narrow'
-                  ? 'scrollbar-hidden pr-3'
-                  : 'immersive-scrollbar queue-immersive-scrollbar',
+                variant === 'narrow' ? 'scrollbar-hidden pr-3' : 'scrollbar-hidden pr-2.5',
                 variant === 'narrow' ? (narrowControlsVisible ? 'pb-24' : 'pb-8') : 'pb-24',
               )}
               onWheel={
@@ -752,7 +750,6 @@ export default function NowPlayingQueue({
             </div>
             <OverlayScrollbar
               viewportRef={scrollContainerRef}
-              enabled={variant === 'narrow'}
               smoothWheel="discrete"
               onUserScroll={(delta) =>
                 onUserScrollDirection?.(delta > 0 ? 'down' : 'up', Math.abs(delta))
@@ -763,7 +760,7 @@ export default function NowPlayingQueue({
                       bottom: narrowControlsVisible ? 'var(--np-controls-fade)' : '1.5rem',
                       transition: 'bottom 300ms ease-out, opacity 250ms ease',
                     }
-                  : undefined
+                  : { bottom: 96 }
               }
             />
           </div>

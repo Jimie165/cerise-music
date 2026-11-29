@@ -303,7 +303,7 @@ function App() {
                 style={{ zIndex: 1 }}
                 className="absolute inset-0 min-w-0 overflow-hidden bg-background"
               >
-                <ScrollArea className="h-full" topOffset={32} navigationScrollKey={scrollKey}>
+                <ScrollArea className="h-full" topOffset={48} navigationScrollKey={scrollKey}>
                   <div className="relative">
                     <DetailScrollHeader className="-mb-8" />
                     <div className="pt-6 min-h-full transition-colors duration-300">

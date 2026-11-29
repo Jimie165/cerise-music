@@ -6,6 +6,7 @@ import {
   getWheelDelta,
 } from '@/components/common/overlayScrollbarGeometry';
 import { OverlayScrollbarScroll } from '@/components/common/overlayScrollbarScroll';
+import { blendOverlayScrollbar } from '@/components/common/overlayScrollbarBlend';
 
 interface OverlayScrollbarProps {
   enabled?: boolean;
@@ -127,6 +128,9 @@ export default function OverlayScrollbar({
     const viewport = viewportRef.current;
     const bar = barRef.current;
     if (!viewport || !bar) return;
+    const thumb = thumbRef.current;
+    const clearBlend =
+      appearance === 'immersive' && thumb ? blendOverlayScrollbar(bar, thumb, viewport) : undefined;
     const onWheel = (event: WheelEvent) => {
       if (event.defaultPrevented) return;
       if (
@@ -203,6 +207,7 @@ export default function OverlayScrollbar({
     bar.addEventListener('wheel', onWheel, { passive: false });
     update();
     return () => {
+      clearBlend?.();
       observer.disconnect();
       heightsRef.current = null;
       wheelScroll.cancel();
@@ -216,7 +221,7 @@ export default function OverlayScrollbar({
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       dragRef.current = null;
     };
-  }, [metrics, reducedMotion, show, update, viewportRef, wheelScroll, smoothWheel]);
+  }, [appearance, metrics, reducedMotion, show, update, viewportRef, wheelScroll, smoothWheel]);
   const finishDrag = () => {
     dragRef.current = null;
     barRef.current?.removeAttribute('data-dragging');

@@ -31,6 +31,11 @@
   visibility: hidden;
 }
 
+[data-scroll-viewport]:has([data-compact-page-header]) + .overlay-scrollbar {
+  /* The sticky header starts at 2.5rem and is 2.75rem tall. */
+  --compact-header-bottom: 5.25rem;
+}
+
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant base-theme (&:not(:where([data-artwork-theme], [data-artwork-theme] *)));
 
@@ -646,7 +651,8 @@ body {
 
   .overlay-scrollbar[data-scrolling],
   .overlay-scrollbar:hover,
-  .overlay-scrollbar[data-dragging] {
+  .overlay-scrollbar[data-dragging],
+  [data-queue-variant='side']:is(:hover, :focus-within) + .overlay-scrollbar {
     opacity: 1;
   }
 
@@ -664,6 +670,26 @@ body {
   .overlay-scrollbar:hover .overlay-scrollbar-thumb,
   .overlay-scrollbar[data-dragging] .overlay-scrollbar-thumb {
     width: 7px;
+  }
+
+  .overlay-scrollbar[data-appearance='immersive'],
+  .overlay-scrollbar-blend-thumb {
+    mix-blend-mode: plus-lighter;
+  }
+
+  .overlay-scrollbar[data-blended-thumb] .overlay-scrollbar-thumb {
+    background-color: transparent;
+  }
+
+  .overlay-scrollbar-blend-thumb {
+    position: absolute;
+    z-index: 30;
+    pointer-events: none;
+    opacity: 0;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.32);
+    mask-repeat: no-repeat;
+    mask-composite: intersect;
   }
 
   /* App pages: same bar, but a plain theme-coloured thumb instead of white blended over artwork. */
@@ -711,45 +737,6 @@ body {
   .scrollbar-hidden {
     -ms-overflow-style: none;
     scrollbar-width: none;
-  }
-
-  .immersive-scrollbar {
-    scrollbar-gutter: stable;
-    scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
-  }
-  .immersive-scrollbar:hover,
-  .immersive-scrollbar:active,
-  .immersive-scrollbar:focus-within {
-    scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
-  }
-  .immersive-scrollbar::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-  }
-  .immersive-scrollbar::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  .immersive-scrollbar.queue-immersive-scrollbar {
-    scrollbar-width: auto;
-    scrollbar-color: auto;
-  }
-  .queue-immersive-scrollbar[data-queue-variant='side']::-webkit-scrollbar-track {
-    margin-bottom: var(--queue-mask-start, 96px);
-  }
-  .immersive-scrollbar::-webkit-scrollbar-corner {
-    background: transparent;
-  }
-  .immersive-scrollbar::-webkit-scrollbar-thumb {
-    background-color: rgba(255, 255, 255, 0);
-    border-radius: 9999px;
-    border: 3px solid transparent;
-    background-clip: content-box;
-  }
-  .immersive-scrollbar:hover::-webkit-scrollbar-thumb,
-  .immersive-scrollbar:active::-webkit-scrollbar-thumb,
-  .immersive-scrollbar:focus-within::-webkit-scrollbar-thumb {
-    background-color: rgba(255, 255, 255, 0.32);
   }
 
   .lyrics-editor-scrollbar {

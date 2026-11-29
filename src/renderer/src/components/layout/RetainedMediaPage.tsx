@@ -54,7 +54,7 @@ export default function RetainedMediaPage({
       <Activity mode={suspended || (!active && exited) ? 'hidden' : 'visible'}>
         <ScrollArea
           className="h-full"
-          topOffset={32}
+          topOffset={48}
           navigationScrollKey={retainedScrollKey}
           navigationActive={active}
         >

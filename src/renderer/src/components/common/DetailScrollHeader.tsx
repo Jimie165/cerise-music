@@ -20,7 +20,7 @@ export default function DetailScrollHeader({ className }: { className?: string }
         {/* Opacity sits on the backdrop itself: a faded parent would isolate it from the blur. */}
         <ScrollHeaderBackdrop
           className={clsx(
-            'bg-surface/60 dark:bg-surface/35 border-b border-outline-variant/10 transition-opacity duration-300',
+            'min-h-12 bg-surface/60 dark:bg-surface/35 border-b border-outline-variant/10 transition-opacity duration-300',
             isScrolled ? 'opacity-100' : 'opacity-0',
           )}
         />
