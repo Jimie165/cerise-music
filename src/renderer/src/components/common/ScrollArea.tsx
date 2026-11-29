@@ -151,7 +151,7 @@ export default function ScrollArea({
         smoothWheel="discrete"
         // The content queue panel overlays the right edge; keep the bar beside it.
         style={{
-          top: `max(${topOffset}px, var(--compact-header-bottom, 0px))`,
+          top: `max(${topOffset}px, var(--compact-header-bottom, 0px), var(--shared-song-header-bottom, 0px))`,
           right: 'var(--queue-inset, 0px)',
           zIndex: 50,
         }}

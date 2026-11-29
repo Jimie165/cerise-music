@@ -233,7 +233,6 @@ export default function Library() {
                 onOpenArtist={handleOpenArtistByName}
                 onOpenAlbum={handleOpenAlbumByName}
                 footerSpacerClassName="h-0"
-                headerTopClassName="top-[84px]"
               />
             </motion.div>
           )}

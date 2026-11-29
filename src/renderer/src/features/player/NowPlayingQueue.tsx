@@ -758,7 +758,6 @@ export default function NowPlayingQueue({
                 variant === 'narrow'
                   ? {
                       bottom: narrowControlsVisible ? 'var(--np-controls-fade)' : '1.5rem',
-                      transition: 'bottom 300ms ease-out, opacity 250ms ease',
                     }
                   : { bottom: 96 }
               }

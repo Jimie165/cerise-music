@@ -107,7 +107,6 @@ export default function PlainLyricsPanel({
             ? {
                 top: viewportTop,
                 bottom: narrowControlsVisible ? 'var(--np-controls-fade)' : '1.5rem',
-                transition: 'bottom 300ms ease-out, opacity 250ms ease',
               }
             : { top: scrollbarTop }
         }

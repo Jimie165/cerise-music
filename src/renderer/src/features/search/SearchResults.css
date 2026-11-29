@@ -65,7 +65,7 @@
     padding-block: 6px;
   }
   .search-page [data-compact-page-header] > div:nth-child(2),
-  .search-page [data-compact-page-header] > div:last-child:empty {
+  .search-page [data-compact-page-header] > [data-compact-page-actions]:empty {
     display: none;
   }
   .search-page .search-input {
@@ -74,7 +74,7 @@
     justify-self: center;
     width: min(360px, 100%);
   }
-  .search-page [data-compact-page-header] > div:last-child {
+  .search-page [data-compact-page-header] > [data-compact-page-actions] {
     grid-column: 1;
     grid-row: 2;
     justify-content: center;

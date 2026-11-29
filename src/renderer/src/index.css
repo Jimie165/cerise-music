@@ -31,9 +31,28 @@
   visibility: hidden;
 }
 
+[data-scroll-viewport]:has([data-compact-page-header]),
 [data-scroll-viewport]:has([data-compact-page-header]) + .overlay-scrollbar {
   /* The sticky header starts at 2.5rem and is 2.75rem tall. */
   --compact-header-bottom: 5.25rem;
+}
+
+.song-list-sticky-header {
+  top: var(--compact-header-bottom, 3rem);
+}
+
+.local-song-header-backdrop {
+  visibility: hidden;
+}
+
+[data-local-song-header] .local-song-header-backdrop {
+  visibility: visible;
+}
+
+[data-shared-song-header] > .page-scroll-header-backdrop {
+  height: var(--shared-song-header-bottom);
+  border-bottom-color: transparent;
+  opacity: 1;
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -646,7 +665,16 @@ body {
     bottom: 0;
     width: 12px;
     opacity: 0;
-    transition: opacity 250ms ease;
+    transition:
+      top 300ms ease-out,
+      bottom 300ms ease-out,
+      opacity 250ms ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .overlay-scrollbar {
+      transition: opacity 250ms ease;
+    }
   }
 
   .overlay-scrollbar[data-scrolling],

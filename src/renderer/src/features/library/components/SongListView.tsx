@@ -11,7 +11,7 @@ import type { MusicMenuContext } from '@/hooks/menu/useSongOperations';
 import { SongListRow } from '@/features/library/components/SongListRow';
 import { useMainContentWidth } from '@/hooks/useMainContentWidth';
 import { useScrollViewport } from '@/hooks/useScrollViewport';
-import ScrollHeaderBackdrop from '@/components/common/ScrollHeaderBackdrop';
+import StickySongListHeader from '@/components/common/StickySongListHeader';
 import { useViewportOverscan } from '@/hooks/useViewportOverscan';
 
 import { getMusicItemId } from '@/utils/musicItemUtils';
@@ -70,7 +70,6 @@ interface SongListViewProps {
   footerSpacerClassName?: string;
   sortControl?: { value: SongListSorting; onChange: (value: SongListSorting) => void };
   onEndReached?: () => void;
-  headerTopClassName?: string;
   /** Online-only lists hide the favorite column unless asked for. */
   showFavorites?: boolean;
 }
@@ -92,14 +91,12 @@ export default function SongListView({
   footerSpacerClassName = 'h-12',
   sortControl,
   onEndReached,
-  headerTopClassName = 'top-10',
   showFavorites,
 }: SongListViewProps) {
   const gridGapClass = 'gap-2';
   const showFavoriteColumn = showFavorites ?? songs.some((song) => !song.online);
   const headerPaddingClass = showFavoriteColumn ? 'pr-2' : 'px-2';
   const rowPaddingClass = headerPaddingClass;
-  const headerTopClass = headerTopClassName;
 
   // Header Blur / Context specific class - kept from original if any logic existed, seemingly generic sticky
 
@@ -327,34 +324,8 @@ export default function SongListView({
     [handleCheckboxClick],
   );
 
-  const headerRef = useRef<HTMLDivElement>(null);
-  const headerSentinelRef = useRef<HTMLDivElement>(null);
-  const [isHeaderPinned, setIsHeaderPinned] = useState(false);
   const scrollParent = useScrollViewport(true, listRef);
   const overscan = useViewportOverscan(scrollParent);
-
-  useEffect(() => {
-    const header = headerRef.current;
-    const sentinel = headerSentinelRef.current;
-    if (!header || !sentinel || !scrollParent) return;
-    const top = parseFloat(window.getComputedStyle(header).top) || 0;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        const rootRect = scrollParent.getBoundingClientRect();
-        if (rootRect.width <= 0 || rootRect.height <= 0 || entry.boundingClientRect.height <= 0)
-          return;
-        setIsHeaderPinned(
-          !entry.isIntersecting &&
-            entry.boundingClientRect.bottom <= (entry.rootBounds?.top ?? rootRect.top + top),
-        );
-      },
-      { root: scrollParent, rootMargin: `${-top}px 0px 0px 0px`, threshold: 0 },
-    );
-    observer.observe(sentinel);
-    return () => {
-      observer.disconnect();
-    };
-  }, [scrollParent, headerTopClass]);
 
   const hasMultipleDiscs =
     context === 'album_detail' &&
@@ -431,31 +402,18 @@ export default function SongListView({
         showFavoriteColumn ? '-ml-8 w-[calc(100%+40px)]' : '-ml-2 w-[calc(100%+16px)]',
       )}
     >
-      <div
-        ref={headerSentinelRef}
-        aria-hidden="true"
-        className="pointer-events-none h-px -mb-px w-full"
-      />
-      {/* Header (Sticky) via CSS outside Virtuoso */}
-      <div
-        ref={headerRef}
+      <StickySongListHeader
+        scrollParent={scrollParent}
         style={gridStyle}
         className={clsx(
-          'sticky z-45 grid pt-2 pb-3 after:absolute after:bottom-0 after:right-2 after:border-b after:border-on-surface/10 after:pointer-events-none',
+          'relative grid select-none pt-2 pb-3 after:absolute after:bottom-0 after:right-2 after:border-b after:border-on-surface/10 after:pointer-events-none',
           showFavoriteColumn ? 'after:left-8' : 'after:left-2',
-          headerTopClass,
           gridGapClass,
           headerPaddingClass,
           'text-[13px] text-on-surface-variant font-medium',
           hasMultipleDiscs && 'hidden',
         )}
       >
-        <ScrollHeaderBackdrop
-          className={clsx(
-            'bg-surface/60 dark:bg-surface/35 transition-opacity duration-150 motion-reduce:transition-none',
-            isHeaderPinned ? 'opacity-100' : 'opacity-0',
-          )}
-        />
         {showFavoriteColumn && <div />}
         {renderHeaderCell('标题', 'title', 'pl-0', !disableSort)}
         {!effectiveHideArtist && renderHeaderCell('艺人', 'artist', undefined, !disableSort)}
@@ -467,7 +425,7 @@ export default function SongListView({
           !disableSort,
         )}
         <div></div>
-      </div>
+      </StickySongListHeader>
 
       {/* List Content */}
       {virtualize ? (

@@ -46,7 +46,7 @@ import {
 } from '@/features/playlists/songlist/sortableSongListUtils';
 import { useMainContentWidth } from '@/hooks/useMainContentWidth';
 import { useScrollViewport } from '@/hooks/useScrollViewport';
-import ScrollHeaderBackdrop from '@/components/common/ScrollHeaderBackdrop';
+import StickySongListHeader from '@/components/common/StickySongListHeader';
 import { useViewportOverscan } from '@/hooks/useViewportOverscan';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
@@ -370,11 +370,11 @@ export default function SortableSongList({
 
   return (
     <div ref={listRef} className="-ml-8 w-[calc(100%+40px)] relative select-none">
-      <div
+      <StickySongListHeader
+        scrollParent={scrollParent}
         style={gridStyle}
-        className="sticky top-10 z-45 grid gap-2 pr-2 pt-2 pb-3 text-[13px] text-on-surface-variant font-medium after:absolute after:bottom-0 after:left-8 after:right-2 after:border-b after:border-on-surface/10 after:pointer-events-none"
+        className="relative grid select-none gap-2 pr-2 pt-2 pb-3 text-[13px] text-on-surface-variant font-medium after:absolute after:bottom-0 after:left-8 after:right-2 after:border-b after:border-on-surface/10 after:pointer-events-none"
       >
-        <ScrollHeaderBackdrop />
         {/* Removed Index Header */}
         <div></div>
         {/* Favorite */}
@@ -383,7 +383,7 @@ export default function SortableSongList({
         {!shouldHideAlbum && renderHeaderCell(showSource ? '来源' : '专辑')}
         {renderHeaderCell(<IoTimeOutline className="text-base inline" />, 'ps-2')}
         <div></div>
-      </div>
+      </StickySongListHeader>
 
       <DndContext
         sensors={sensors}

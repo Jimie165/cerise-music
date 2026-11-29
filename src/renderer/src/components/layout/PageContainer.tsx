@@ -53,7 +53,7 @@ export default function PageContainer({
             >
               <ScrollHeaderBackdrop
                 className={clsx(
-                  '-top-10 bg-surface/60 transition-opacity duration-300 dark:bg-surface/35',
+                  'page-scroll-header-backdrop -top-10 bg-surface/60 transition-opacity duration-300 dark:bg-surface/35',
                   isScrolled ? 'opacity-100' : 'opacity-0',
                 )}
               />
@@ -64,14 +64,19 @@ export default function PageContainer({
                     {title}
                   </h1>
                 ))}
-              <div className="col-start-3 flex items-center justify-end gap-1">{actions}</div>
+              <div
+                data-compact-page-actions
+                className="col-start-3 flex items-center justify-end gap-1"
+              >
+                {actions}
+              </div>
             </div>
           </>
         ) : (
           <div
             className={clsx(
               'grid grid-cols-[1fr_auto] items-end pt-4 pb-2 mb-5 shrink-0 z-10',
-              headerDivider && 'border-b border-black/[0.1] dark:border-white/[0.1]',
+              headerDivider && 'border-b border-black/10 dark:border-white/10',
             )}
           >
             {title && (
