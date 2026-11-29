@@ -178,13 +178,15 @@ export default function ExtraControls({
         if (!event.currentTarget.contains(event.relatedTarget)) setVolumeOpen(false);
       }}
     >
-      {/* 药丸包住音量条与音量按钮，从按钮一侧横向展开：收起时左缘移到半宽处（展开宽度的一半）。
+      {/* 药丸包住音量条与音量按钮，从按钮一侧弹簧展开：收起时左缘移到半宽处（展开宽度的一半）。
           展开用 left 而非 transform 缩放：每帧按像素重绘，动画中与结束时同样清晰，结束时不会跳动。 */}
       <div
         aria-hidden="true"
         className={clsx(
-          'pointer-events-none absolute -inset-y-1.5 -right-1 rounded-full bg-(--player-pill) backdrop-blur-[60px] backdrop-saturate-200 transition-[opacity,left] duration-250',
-          volumeOpen ? '-left-2.5' : 'left-[calc(50%-3px)] opacity-0',
+          'pointer-events-none absolute -inset-y-1.5 -right-1 rounded-full bg-(--player-pill) backdrop-blur-[60px] backdrop-saturate-200',
+          volumeOpen
+            ? '-left-2.5 [transition:opacity_150ms_ease-out,left_300ms_var(--spring-bar-in)]'
+            : 'left-[calc(50%-3px)] opacity-0 [transition:opacity_150ms_ease-out,left_250ms_ease-out]',
         )}
       />
       {/* 音量条与左侧按钮叠在同一格内，宽度取这些按钮所占的宽度；按钮不足时仅在展开期间撑开，

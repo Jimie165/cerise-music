@@ -51,8 +51,11 @@ export default function VolumeSlider({
     <div
       inert={!open}
       className={clsx(
-        'relative h-7 w-full transition-opacity duration-250 will-change-[opacity]',
-        !open && 'pointer-events-none opacity-0',
+        // 随药丸从音量按钮一侧弹出：宽度由一半弹簧展开，轨道与填充按百分比随之伸展。
+        'relative h-7 justify-self-end will-change-[opacity]',
+        open
+          ? 'w-full [transition:opacity_150ms_ease-out,width_300ms_var(--spring-bar-in)]'
+          : 'pointer-events-none w-1/2 opacity-0 [transition:opacity_150ms_ease-out,width_250ms_ease-out]',
       )}
     >
       {/* 按住拖动时轨道加粗并向两端各拉伸 2.5%；透明 range 在同一层内同步拉伸，指针下的取值与填充端点一致。
