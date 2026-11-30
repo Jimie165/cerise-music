@@ -7,7 +7,7 @@ interface OnlineMusicSettings {
   autoSwitchSource: boolean;
   preferDolbyAtmos: boolean;
   /** Legacy preference, retained for profiles that have not saved appearance settings yet. */
-  videoCovers: boolean;
+  videoCovers?: boolean;
   setPreferDolbyAtmos: (enabled: boolean) => void;
   setAutoSwitchSource: (enabled: boolean) => void;
   provider: MusicProvider;
@@ -26,7 +26,6 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
       enabled: true,
       autoSwitchSource: false,
       preferDolbyAtmos: false,
-      videoCovers: false,
       setPreferDolbyAtmos: (preferDolbyAtmos) => set({ preferDolbyAtmos }),
       setAutoSwitchSource: (autoSwitchSource) => set({ autoSwitchSource }),
       provider: 'netease',

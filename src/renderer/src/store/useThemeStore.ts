@@ -65,22 +65,22 @@ export const useThemeStore = create<ThemeState>()(
       sourceColor: PRESET_COLORS[0].value,
       isCustomColor: false,
       isDark: false,
-      playerEffectMode: 'performance',
+      playerEffectMode: 'animation',
       lyricFloatMode: 'word',
-      fullScreenMode: 'performance',
-      reactiveBackgroundEnabled: false,
-      videoCoversEnabled: false,
+      fullScreenMode: 'animation',
+      reactiveBackgroundEnabled: true,
+      videoCoversEnabled: true,
       setVideoCoversEnabled: (videoCoversEnabled) => set({ videoCoversEnabled }),
-      lyricLineBlendEnabled: false,
+      lyricLineBlendEnabled: true,
       lyricKerningEnabled: true,
       gpuLyricsEnabled: false,
       lyricsScrollbarEnabled: true,
       lyricsTranslationVisible: true,
       lyricsTranslationLanguage: 'auto',
       lyricsRomanizationVisible: false,
-      artworkBackgroundEnabled: false,
-      moreTransitionsEnabled: false,
-      backgroundPlaybackSync: false,
+      artworkBackgroundEnabled: true,
+      moreTransitionsEnabled: true,
+      backgroundPlaybackSync: true,
       keepScrollPosition: true,
       playlistSourceColumn: false,
 
@@ -192,9 +192,14 @@ export const useThemeStore = create<ThemeState>()(
       merge: (persisted, current) => {
         const persistedState = persisted as Partial<ThemeState> | undefined;
         const legacyMode = persistedState?.fullScreenMode as unknown;
-        const persistedMode = persistedState?.playerEffectMode as unknown;
+        const persistedMode = persistedState?.playerEffectMode;
+        const migratedMode = legacyMode === 'immersive' ? 'animation' : legacyMode;
         const playerEffectMode =
-          persistedMode === 'animation' || legacyMode === 'immersive' ? 'animation' : 'performance';
+          persistedMode === 'animation' || persistedMode === 'performance'
+            ? persistedMode
+            : migratedMode === 'animation' || migratedMode === 'performance'
+              ? migratedMode
+              : current.playerEffectMode;
 
         return {
           ...current,
@@ -202,18 +207,25 @@ export const useThemeStore = create<ThemeState>()(
           playerEffectMode,
           lyricFloatMode: persistedState?.lyricFloatMode === 'character' ? 'character' : 'word',
           fullScreenMode: playerEffectMode,
-          reactiveBackgroundEnabled: persistedState?.reactiveBackgroundEnabled === true,
+          reactiveBackgroundEnabled:
+            persistedState?.reactiveBackgroundEnabled ?? current.reactiveBackgroundEnabled,
           videoCoversEnabled:
-            persistedState?.videoCoversEnabled ?? useOnlineMusicSettings.getState().videoCovers,
-          lyricLineBlendEnabled: persistedState?.lyricLineBlendEnabled === true,
+            persistedState?.videoCoversEnabled ??
+            useOnlineMusicSettings.getState().videoCovers ??
+            current.videoCoversEnabled,
+          lyricLineBlendEnabled:
+            persistedState?.lyricLineBlendEnabled ?? current.lyricLineBlendEnabled,
           lyricKerningEnabled: persistedState?.lyricKerningEnabled !== false,
           gpuLyricsEnabled: persistedState?.gpuLyricsEnabled === true,
           lyricsScrollbarEnabled: persistedState?.lyricsScrollbarEnabled !== false,
           lyricsTranslationVisible: persistedState?.lyricsTranslationVisible !== false,
           lyricsRomanizationVisible: persistedState?.lyricsRomanizationVisible === true,
-          artworkBackgroundEnabled: persistedState?.artworkBackgroundEnabled === true,
-          moreTransitionsEnabled: persistedState?.moreTransitionsEnabled === true,
-          backgroundPlaybackSync: persistedState?.backgroundPlaybackSync === true,
+          artworkBackgroundEnabled:
+            persistedState?.artworkBackgroundEnabled ?? current.artworkBackgroundEnabled,
+          moreTransitionsEnabled:
+            persistedState?.moreTransitionsEnabled ?? current.moreTransitionsEnabled,
+          backgroundPlaybackSync:
+            persistedState?.backgroundPlaybackSync ?? current.backgroundPlaybackSync,
           keepScrollPosition: persistedState?.keepScrollPosition !== false,
           playlistSourceColumn: persistedState?.playlistSourceColumn === true,
         };
