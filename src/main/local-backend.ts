@@ -77,9 +77,10 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
           token: string;
           session_id: number;
           previous_session: number;
+          position: number;
           metadata?: Record<string, unknown> | null;
         };
-        mixer.advance(event.session_id, event.token);
+        mixer.advance(event.session_id, event.token, event.position);
         releaseRetiring();
         retiringStream = currentStream;
         const advanced = queuedStream;
@@ -122,10 +123,12 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   const mixSource = (identity: string, duration: number, input: string): MixSource => ({
     identity,
     duration,
-    file: async (signal) => {
+    file: async (signal, ready) => {
       signal.throwIfAborted();
       const stream = streams.stream(input);
       if (!stream) return realpath(input);
+      // A file already on disk can be looked up in the analysis cache at once.
+      if (!stream.materializedFile) await ready;
       const file = await stream.materialize(signal);
       // AutoMix already has the complete audio, including what the transition will skip.
       if (!signal.aborted) void measureOne(stream, file);
@@ -616,10 +619,16 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
         core.invoke(method, args),
       );
       if (method !== 'audio.stop') {
-        const snapshot = result as { session_id: number; path: string; duration: number | null };
+        const snapshot = result as {
+          session_id: number;
+          path: string;
+          duration: number | null;
+          position: number;
+        };
         mixer.setCurrent(
           snapshot.session_id,
           mixSource(snapshot.path, snapshot.duration ?? 0, String(args['path'])),
+          snapshot.position,
         );
       }
       return result;
@@ -846,7 +855,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     }
     releaseCurrent();
     currentStream = { identity: key, url, source };
-    mixer.setCurrent(Number(session), mixSource(key, source.duration, url));
+    mixer.setCurrent(Number(session), mixSource(key, source.duration, url), position);
     void cover
       .then(async (path) => {
         if (

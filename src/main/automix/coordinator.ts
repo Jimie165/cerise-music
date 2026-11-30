@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { AutoMixMode } from '@shared/automix.js';
 import type { MixAnalyzer } from '@main/automix/analyzer.js';
 import { planMix, planSpatialMix } from '@main/automix/planner.js';
@@ -6,8 +7,13 @@ import type { TrackAnalysis } from '@main/automix/planner.js';
 export interface MixSource {
   identity: string;
   duration: number;
-  file(signal: AbortSignal): Promise<string>;
+  /** The complete audio; a download not yet on disk waits for `ready`, when inference is due. */
+  file(signal: AbortSignal, ready: Promise<void>): Promise<string>;
 }
+/** Inference starts this far into a track, so tracks skipped early cost none. */
+const SETTLE_MS = 10_000;
+/** It starts no later than this before the end: both windows, plus a download, before the mix. */
+const LEAD_SECONDS = 90;
 type Invoke = (
   method: 'audio.snapshot' | 'audio.setMixPlan',
   args?: Record<string, unknown>,
@@ -25,12 +31,15 @@ export class MixCoordinator {
     this.mode = mode;
     this.schedule();
   }
-  private current: { session: number; source: MixSource } | null = null;
+  /** `since` is when position 0 played, on the performance clock. */
+  private current: { session: number; source: MixSource; since: number } | null = null;
   private next: { token: string; source: MixSource } | null = null;
   private analysis: {
     key: string;
     controller: AbortController;
     result: Promise<[TrackAnalysis, TrackAnalysis]>;
+    /** Ends the settle wait early. */
+    wake: () => void;
   } | null = null;
   private task = new AbortController();
   private pending: Promise<void> = Promise.resolve();
@@ -45,8 +54,8 @@ export class MixCoordinator {
     this.enabled = enabled;
     this.schedule();
   }
-  setCurrent(session: number, source: MixSource): void {
-    this.current = { session, source };
+  setCurrent(session: number, source: MixSource, position = 0): void {
+    this.current = { session, source, since: performance.now() - position * 1000 };
     this.next = null;
     this.schedule();
   }
@@ -56,8 +65,11 @@ export class MixCoordinator {
     this.next = source ? { token, source } : null;
     this.schedule();
   }
-  advance(session: number, token: string): void {
-    this.current = this.next?.token === token ? { session, source: this.next.source } : null;
+  advance(session: number, token: string, position: number): void {
+    this.current =
+      this.next?.token === token
+        ? { session, source: this.next.source, since: performance.now() - position * 1000 }
+        : null;
     this.next = null;
     this.schedule();
   }
@@ -66,8 +78,9 @@ export class MixCoordinator {
     this.analysis?.controller.abort();
     this.analysis = null;
   }
-  /** Re-plans after a seek; the pair's analysis keeps running. */
+  /** Re-plans after a seek; the pair's analysis keeps running, or starts now. */
   refresh(): void {
+    this.analysis?.wake();
     this.schedule();
   }
   async close(): Promise<void> {
@@ -75,7 +88,7 @@ export class MixCoordinator {
     await this.pending;
   }
   private analyze(
-    current: { source: MixSource },
+    current: { source: MixSource; since: number },
     next: { token: string; source: MixSource },
   ): Promise<[TrackAnalysis, TrackAnalysis]> {
     const key = JSON.stringify([current.source.identity, next.token, next.source.identity]);
@@ -83,27 +96,40 @@ export class MixCoordinator {
     this.analysis?.controller.abort();
     const controller = new AbortController(),
       { signal } = controller;
+    const settle = new AbortController();
+    const elapsed = performance.now() - current.since;
+    const wait = Math.min(
+      SETTLE_MS - elapsed,
+      (current.source.duration - LEAD_SECONDS) * 1000 - elapsed,
+    );
+    // Cached analyses skip it; an abort ends it too, and the analyzer then sees the signal.
+    const ready =
+      wait > 0
+        ? sleep(wait, undefined, { signal: AbortSignal.any([signal, settle.signal]) }).catch(
+            () => {},
+          )
+        : Promise.resolve();
     const result = (async (): Promise<[TrackAnalysis, TrackAnalysis]> => {
-      const aFile = await current.source.file(signal);
+      const aFile = await current.source.file(signal, ready);
       signal.throwIfAborted();
       // Prepare the next source while the current tail runs. Inference stays serial.
       const preparation = new AbortController();
       const preparing = AbortSignal.any([signal, preparation.signal]);
       const [a, bFile] = await Promise.all([
-        this.analyzer.analyze(aFile, current.source.duration, 'tail', preparing),
-        next.source.file(preparing),
+        this.analyzer.analyze(aFile, current.source.duration, 'tail', preparing, ready),
+        next.source.file(preparing, ready),
       ]).catch((error: unknown) => {
         preparation.abort();
         throw error;
       });
       signal.throwIfAborted();
-      return [a, await this.analyzer.analyze(bFile, next.source.duration, 'head', signal)];
+      return [a, await this.analyzer.analyze(bFile, next.source.duration, 'head', signal, ready)];
     })();
     // Each planning pass reports the failure; a later pass retries (e.g. a dropped download).
     result.catch(() => {
       if (this.analysis?.result === result) this.analysis = null;
     });
-    this.analysis = { key, controller, result };
+    this.analysis = { key, controller, result, wake: () => settle.abort() };
     return result;
   }
   private schedule(): void {

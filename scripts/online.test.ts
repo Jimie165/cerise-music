@@ -4038,6 +4038,7 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
     token: 'tail-a',
     session_id: 2,
     previous_session: 1,
+    position: 0,
     metadata: queuedMetadata,
   });
   const advancedEvent = forwarded.findLast((item) => item.name === 'audio:advanced')?.payload as {
@@ -4051,7 +4052,7 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   await prefetch(event, b, 'high', false);
   assert.equal(await invoke(event, 'audio.queueNext', { ...args(b, 'tail-b'), session: 2 }), true);
   const incoming = queuedPath();
-  emitCore('audio:advanced', { token: 'tail-b', session_id: 3, previous_session: 2 });
+  emitCore('audio:advanced', { token: 'tail-b', session_id: 3, previous_session: 2, position: 0 });
   assert.equal(await status(outgoing), 200, 'advancing must not close the fading track');
   emitCore('audio:retired', {});
   assert.equal(await status(outgoing), 404, 'retirement releases the outgoing stream');
@@ -4164,7 +4165,7 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
     'rapid toggles apply in order while preserving the position and active session',
   );
 
-  const mixCurrent: OnlineTrack = { ...b, provider: 'netease', id: 'mix-current' };
+  const mixCurrent: OnlineTrack = { ...b, provider: 'netease', id: 'mix-current', duration: 300 };
   const mixNext: OnlineTrack = { ...mixCurrent, provider: 'kugou', id: 'mix-next' };
   await invoke(event, 'audio.online', {
     track: mixCurrent,
@@ -4182,6 +4183,10 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
     );
   assert.equal(mixJobs().length, 0, 'ordinary prefetch uses available platform loudness');
   await invoke(event, 'audio.setAutoMix', { enabled: true, mode: 'standard' });
+  await new Promise((done) => setTimeout(done, 100));
+  assert.equal(mixJobs().length, 0, 'AutoMix downloads neither song before inference is due');
+  // Seeking towards the end ends the wait.
+  await invoke(event, 'audio.seek', { position: 240, session });
   await t.test(
     'AutoMix measures both complete files even if playback skips their ends',
     { timeout: 4000 },

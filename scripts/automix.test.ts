@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { registerHooks } from 'node:module';
-import { resolve } from 'node:path';
+import { registerHooks, syncBuiltinESMExports } from 'node:module';
+import fsPromises from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import type { MixPlan, TrackAnalysis } from '@main/automix/planner.js';
 registerHooks({
   resolve(specifier, context, next) {
@@ -16,6 +17,7 @@ registerHooks({
   },
 });
 const { planMix, planSpatialMix, quietBlend } = await import('@main/automix/planner.js');
+const { MixAnalyzer } = await import('@main/automix/analyzer.js');
 const { MixCoordinator } = await import('@main/automix/coordinator.js');
 const { bandGains } = await import('@main/automix/bands.js');
 const { AudioFileCache } = await import('@main/online/audio-cache.js');
@@ -877,6 +879,109 @@ await test('failed analysis leaves the pair sequential and the next pair is stil
   await installed;
   await coordinator.close();
   assert.deepEqual(calls, ['audio.snapshot', 'audio.setMixPlan']);
+});
+await test('a cancel during the cache read never holds the analysis queue for its wait', async (t) => {
+  const directory = await mkdtemp(resolve('build/automix-wait-test-'));
+  const audio = join(directory, 'audio.bin');
+  await writeFile(audio, 'audio');
+  const controller = new AbortController();
+  const original = fsPromises.readFile;
+  // The cancel lands while the cache lookup is in flight, before its miss is known.
+  fsPromises.readFile = ((...args: Parameters<typeof original>) => {
+    if (typeof args[0] === 'string' && args[0].endsWith('.json')) controller.abort();
+    return original(...args);
+  }) as typeof original;
+  syncBuiltinESMExports();
+  t.after(async () => {
+    fsPromises.readFile = original;
+    syncBuiltinESMExports();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const analyzer = new MixAnalyzer(process.execPath, directory, directory);
+  const analysis = analyzer.analyze(audio, 60, 'tail', controller.signal, new Promise(() => {}));
+  await assert.rejects(
+    Promise.race([
+      analysis,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('still waiting')), 1000)),
+    ]),
+    { name: 'AbortError' },
+  );
+});
+await test('analyzer requests recover after an invalid reply or worker exit', async (t) => {
+  const directory = await mkdtemp(resolve('build/automix-worker-test-'));
+  const script = join(directory, 'worker.cjs');
+  const result = analysis();
+  await writeFile(
+    script,
+    `const input = require('node:readline').createInterface({ input: process.stdin });
+let invalid = false;
+input.on('line', (line) => {
+  const { file } = JSON.parse(line);
+  if (file === 'oversized') {
+    process.stdout.write('x'.repeat(4 * 1024 * 1024 + 1));
+    return;
+  }
+  if (file === 'device-lost') {
+    process.stderr.write('DirectML device removed', () => process.exit(1));
+    return;
+  }
+  invalid ||= file === 'bad';
+  if (invalid) console.log('unexpected worker output');
+  else process.stdout.write(${JSON.stringify(JSON.stringify({ result }) + '\n')}, () => process.exit());
+});`,
+  );
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const analyzer = new MixAnalyzer(process.execPath, script, directory);
+  const signal = AbortSignal.timeout(5000);
+  await assert.rejects(analyzer['request']('bad', 0, 12, signal), /无法读取自动混音进程回包/);
+  await assert.rejects(analyzer['request']('oversized', 0, 12, signal), /自动混音进程回包过长/);
+  await assert.rejects(
+    analyzer['request']('device-lost', 0, 12, signal),
+    /DirectML device removed/,
+  );
+  assert.deepEqual(await analyzer['request']('good', 0, 12, signal), result);
+});
+
+await test('inference waits into a long track unless cached, restored late, advanced late or sought', async () => {
+  const analyzed: string[] = [];
+  const coordinator = new MixCoordinator(
+    {
+      // Files named cached-* stand for analyses already on disk.
+      analyze: async (file, _duration, _role, _signal, ready) => {
+        if (!file.startsWith('cached-')) await ready;
+        analyzed.push(file);
+        return analysis();
+      },
+    },
+    () => Promise.resolve(false),
+  );
+  const source = (identity: string) => ({
+    identity,
+    duration: 300,
+    file: () => Promise.resolve(identity),
+  });
+  const settle = () => new Promise<void>((done) => setTimeout(done, 20));
+  coordinator.setEnabled(true);
+  coordinator.setCurrent(1, source('A'));
+  coordinator.setNext('next', source('B'));
+  await settle();
+  assert.deepEqual(analyzed, []);
+  coordinator.refresh();
+  await settle();
+  assert.deepEqual(analyzed, ['A', 'B']);
+  coordinator.setCurrent(2, source('C'), 250);
+  coordinator.setNext('later', source('D'));
+  await settle();
+  assert.deepEqual(analyzed, ['A', 'B', 'C', 'D']);
+  coordinator.advance(3, 'later', 25);
+  coordinator.setNext('final', source('E'));
+  await settle();
+  assert.deepEqual(analyzed, ['A', 'B', 'C', 'D', 'D', 'E']);
+  coordinator.setCurrent(4, source('cached-F'));
+  coordinator.setNext('cached', source('cached-G'));
+  await settle();
+  assert.deepEqual(analyzed.slice(6), ['cached-F', 'cached-G']);
+  await coordinator.close();
 });
 await test('seek reuses analysis while next audio prepares', { timeout: 5000 }, async () => {
   const analyzed: string[] = [];

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
@@ -58,8 +59,19 @@ function validate(value: unknown): TrackAnalysis {
   return a;
 }
 
+/** An idle worker exits after this long; the next analysis loads the models again. */
+const IDLE_MS = 60_000;
+const MAX_REPLY_LENGTH = 4 * 1024 * 1024;
+interface Worker {
+  child: ChildProcessWithoutNullStreams;
+  reply: ((line: string) => void) | null;
+  fail: ((error: Error) => void) | null;
+  idle?: NodeJS.Timeout;
+}
+
 export class MixAnalyzer {
   private jobs = Promise.resolve();
+  private worker: Worker | null = null;
   private validatedModels: Promise<void> | null = null;
   private readonly executable: string;
   private readonly models: string;
@@ -69,11 +81,100 @@ export class MixAnalyzer {
     this.models = models;
     this.directory = directory;
   }
+  /** One request at a time, through `jobs`; the worker keeps its model sessions between them. */
+  private request(file: string, start: number, length: number, signal: AbortSignal) {
+    const worker = (this.worker ??= this.spawn());
+    clearTimeout(worker.idle);
+    return new Promise<TrackAnalysis>((resolve, reject) => {
+      // A worker being retired takes no further requests; the next one starts a fresh worker.
+      const retire = () => {
+        if (this.worker === worker) this.worker = null;
+      };
+      const abort = () => {
+        // The inference cannot be interrupted.
+        settle();
+        retire();
+        worker.child.kill();
+        reject(signal.reason as Error);
+      };
+      signal.addEventListener('abort', abort, { once: true });
+      const settle = () => {
+        signal.removeEventListener('abort', abort);
+        worker.reply = worker.fail = null;
+      };
+      worker.reply = (line) => {
+        settle();
+        try {
+          const reply = JSON.parse(line) as unknown;
+          if (!reply || typeof reply !== 'object') throw new Error('无效自动混音进程回包');
+          if ('error' in reply && typeof reply.error === 'string') {
+            reject(new Error(`音频分析失败：${reply.error}`));
+          } else if ('result' in reply) {
+            resolve(validate(reply.result));
+          } else {
+            throw new Error('无效自动混音进程回包');
+          }
+        } catch (error) {
+          retire();
+          worker.child.kill();
+          reject(new Error('无法读取自动混音进程回包', { cause: error }));
+          return;
+        }
+        worker.idle = setTimeout(() => {
+          retire();
+          worker.child.stdin.end();
+        }, IDLE_MS).unref();
+      };
+      worker.fail = (error) => {
+        settle();
+        reject(error);
+      };
+      worker.child.stdin.write(`${JSON.stringify({ file, start, seconds: length })}\n`);
+    });
+  }
+  private spawn(): Worker {
+    const child = spawn(this.executable, [this.models], { windowsHide: true });
+    const worker: Worker = { child, reply: null, fail: null };
+    let message = '';
+    let output = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      if (!worker.reply) return;
+      const end = chunk.indexOf('\n');
+      output += end === -1 ? chunk : chunk.slice(0, end);
+      if (output.length > MAX_REPLY_LENGTH) {
+        if (this.worker === worker) this.worker = null;
+        worker.fail?.(new Error('自动混音进程回包过长'));
+        child.kill();
+      } else if (end !== -1) {
+        const line = output;
+        output = '';
+        worker.reply(line);
+      }
+    });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      message = (message + chunk).slice(-4000);
+      if (chunk.trim()) console.warn('[automix]', chunk.trim());
+    });
+    // A failed write surfaces as the process exiting.
+    child.stdin.on('error', () => {});
+    let failure: Error | undefined;
+    child.on('error', (error) => {
+      failure = error;
+    });
+    child.on('close', (code) => {
+      if (this.worker === worker) this.worker = null;
+      clearTimeout(worker.idle);
+      worker.fail?.(failure ?? new Error(`音频分析进程退出：${message || code}`));
+    });
+    return worker;
+  }
+  /** `ready` holds back inference only; a cached result returns at once. */
   analyze(
     file: string,
     duration: number,
     role: 'head' | 'tail',
     signal: AbortSignal,
+    ready: Promise<void>,
   ): Promise<TrackAnalysis> {
     const task = this.jobs.then(async () => {
       signal.throwIfAborted();
@@ -92,6 +193,17 @@ export class MixAnalyzer {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
+      // A cancelled request leaves at once instead of holding the queue for the wait. An abort
+      // during the cache read has already fired, so it is checked before listening.
+      signal.throwIfAborted();
+      let leave!: () => void;
+      const aborted = new Promise<void>((resolve) => {
+        leave = resolve;
+      });
+      signal.addEventListener('abort', leave, { once: true });
+      await Promise.race([ready, aborted]).finally(() =>
+        signal.removeEventListener('abort', leave),
+      );
       signal.throwIfAborted();
       this.validatedModels ??= Promise.all(
         Object.entries(MODEL_HASHES).map(async ([name, expected]) => {
@@ -101,36 +213,11 @@ export class MixAnalyzer {
       ).then(() => {});
       await this.validatedModels;
       signal.throwIfAborted();
-      const output = await new Promise<string>((resolve, reject) => {
-        const child = spawn(this.executable, [file, this.models, String(start), String(length)], {
-          windowsHide: true,
-          signal,
-        });
-        let result = '',
-          message = '';
-        let failure: Error | undefined;
-        child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-          result += chunk;
-          if (result.length > 4 * 1024 * 1024) child.kill();
-        });
-        child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
-          message = (message + chunk).slice(-4000);
-        });
-        child.on('error', (error) => {
-          failure = error;
-        });
-        child.on('close', (code) => {
-          if (failure) return reject(failure);
-          if (code !== 0) return reject(new Error(`音频分析失败：${message || code}`));
-          if (message.trim()) console.warn('[automix]', message.trim());
-          resolve(result);
-        });
-      });
+      const analysis = await this.request(file, start, length, signal);
       signal.throwIfAborted();
       const after = await stat(file);
       if (after.size !== before.size || after.mtimeMs !== before.mtimeMs)
         throw new Error('分析期间音源发生变化');
-      const analysis = validate(JSON.parse(output));
       const temporary = `${cache}.${randomUUID()}.tmp`;
       await writeFile(temporary, JSON.stringify(analysis));
       await rename(temporary, cache);

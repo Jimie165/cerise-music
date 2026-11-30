@@ -3,15 +3,19 @@
 #include "core/ffmpeg.hpp"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <complex>
+#include <cstdio>
 #include <dml_provider_factory.h>
 #include <fstream>
+#include <iostream>
 #include <numbers>
 #include <onnxruntime_cxx_api.h>
 #include <onnxruntime_session_options_config_keys.h>
 #include <print>
 #include <ranges>
+#include <thread>
 #include <utility>
 #include <windows.h>
 
@@ -92,10 +96,25 @@ Ort::SessionOptions analysisOptions() {
     options.AddConfigEntry(kOrtSessionOptionsConfigAllowIntraOpSpinning, "0");
     return options;
 }
+struct Network {
+    Ort::Session session;
+    bool gpu;
+    // Each inference saturates the GPU; idling twice as long afterwards holds analysis near a
+    // third of it so rendering keeps its frame budget. The CPU path already runs below normal.
+    std::vector<Ort::Value> run(std::span<const char* const> inputs, Ort::Value& input,
+                                std::span<const char* const> outputs) {
+        const auto begin = std::chrono::steady_clock::now();
+        auto result = session.Run(Ort::RunOptions{nullptr}, inputs.data(), &input, inputs.size(),
+                                  outputs.data(), outputs.size());
+        if (gpu)
+            std::this_thread::sleep_for((std::chrono::steady_clock::now() - begin) * 2);
+        return result;
+    }
+};
 // Prefers the high-performance GPU through DirectML; the CPU serves machines without a usable
 // D3D12 device. Fixed batch/window sizes let DirectML compile static shapes.
-Ort::Session network(Ort::Env& environment, const fs::path& file,
-                     std::initializer_list<std::pair<const char*, std::int64_t>> fixed) {
+Network network(Ort::Env& environment, const fs::path& file,
+                std::initializer_list<std::pair<const char*, std::int64_t>> fixed) {
     try {
         auto options = analysisOptions();
         options.DisableMemPattern();
@@ -106,13 +125,38 @@ Ort::Session network(Ort::Env& environment, const fs::path& file,
             "DML", ORT_API_VERSION, static_cast<const void**>(static_cast<void*>(&dml))));
         OrtDmlDeviceOptions device{HighPerformance, Gpu};
         Ort::ThrowOnError(dml->SessionOptionsAppendExecutionProvider_DML2(options, &device));
-        return {environment, file.c_str(), options};
+        return {.session = {environment, file.c_str(), options}, .gpu = true};
     } catch (const Ort::Exception& error) {
         std::println(stderr, "DirectML unavailable for {}, using CPU: {}", utf8(file.filename()),
                      error.what());
     }
-    return {environment, file.c_str(), analysisOptions()};
+    return {.session = {environment, file.c_str(), analysisOptions()}, .gpu = false};
 }
+using MelWeights = std::array<std::vector<std::pair<std::size_t, float>>, 513>;
+MelWeights melWeights(const fs::path& models) {
+    std::vector<float> bank(513 * 128);
+    std::ifstream bankFile(models / "mel-filterbank.bin", std::ios::binary);
+    bankFile.read(static_cast<char*>(static_cast<void*>(bank.data())),
+                  static_cast<std::streamsize>(bank.size() * sizeof(float)));
+    if (!bankFile)
+        throw Error("ANALYSIS", "Cannot read mel filterbank");
+    MelWeights result;
+    for (std::size_t bin = 0; bin < result.size(); ++bin)
+        for (std::size_t band = 0; band < 128; ++band)
+            if (const auto weight = bank[bin * 128 + band]; weight != 0)
+                result[bin].emplace_back(band, weight);
+    return result;
+}
+// Loaded once per process: building the DirectML sessions costs seconds of CPU per model.
+struct Models {
+    Ort::Env environment{ORT_LOGGING_LEVEL_ERROR, "cerise-automix"};
+    MelWeights mel;
+    Network beat, vocal;
+    explicit Models(const fs::path& directory)
+        : mel(melWeights(directory)), beat(network(environment, directory / "beat_this.onnx",
+                                                   {{"windows", 1}, {"frames", 1500}})),
+          vocal(network(environment, directory / "UVR-MDX-NET-Voc_FT.onnx", {{"batch_size", 1}})) {}
+};
 Json events(const std::vector<float>& logits, double start) {
     Json result = Json::array();
     std::vector<std::size_t> group;
@@ -140,24 +184,14 @@ Json events(const std::vector<float>& logits, double start) {
     flush();
     return result;
 }
-Json analyze(const std::string& file, const fs::path& models, double start, double seconds) {
+Json analyze(const std::string& file, Models& models, double start, double seconds) {
     auto mono = samples(file, 22050, start, seconds);
     for (std::size_t i = 0; i < mono.size() / 2; ++i)
         mono[i] = (mono[i * 2] + mono[i * 2 + 1]) * 0.70710678F;
     mono.resize(mono.size() / 2);
     const double duration = static_cast<double>(mono.size()) / 22050;
     const auto frames = mono.size() / 441 + 1;
-    std::vector<float> bank(513 * 128);
-    std::ifstream bankFile(models / "mel-filterbank.bin", std::ios::binary);
-    bankFile.read(static_cast<char*>(static_cast<void*>(bank.data())),
-                  static_cast<std::streamsize>(bank.size() * sizeof(float)));
-    if (!bankFile)
-        throw Error("ANALYSIS", "Cannot read mel filterbank");
-    std::array<std::vector<std::pair<std::size_t, float>>, 513> melWeights;
-    for (std::size_t bin = 0; bin < melWeights.size(); ++bin)
-        for (std::size_t band = 0; band < 128; ++band)
-            if (const auto weight = bank[bin * 128 + band]; weight != 0)
-                melWeights[bin].emplace_back(band, weight);
+    const auto& melWeights = models.mel;
     std::vector<float> mel(frames * 128);
     Spectrum fft(1024);
     for (std::size_t i = 0; i < frames; ++i) {
@@ -172,13 +206,11 @@ Json analyze(const std::string& file, const fs::path& models, double start, doub
         for (std::size_t band = 0; band < 128; ++band)
             mel[i * 128 + band] = std::log1p(1000 * mel[i * 128 + band]);
     }
-    Ort::Env environment(ORT_LOGGING_LEVEL_ERROR, "cerise-automix");
     auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
     std::array<std::vector<float>, 2> logits{std::vector<float>(frames),
                                              std::vector<float>(frames)};
     {
-        auto model =
-            network(environment, models / "beat_this.onnx", {{"windows", 1}, {"frames", 1500}});
+        auto& model = models.beat;
         std::vector<float> chunk(1500 * 128);
         const std::array<int64_t, 3> shape{1, 1500, 128};
         const std::array<const char*, 1> inputs{"spect"};
@@ -191,8 +223,7 @@ Json analyze(const std::string& file, const fs::path& models, double start, doub
                             chunk.begin() + static_cast<std::ptrdiff_t>(i - first) * 128);
             auto tensor = Ort::Value::CreateTensor<float>(memory, chunk.data(), chunk.size(),
                                                           shape.data(), shape.size());
-            auto result =
-                model.Run(Ort::RunOptions{nullptr}, inputs.data(), &tensor, 1, outputs.data(), 2);
+            auto result = model.run(inputs, tensor, outputs);
             for (std::size_t row = 0; row < 2; ++row) {
                 if (result[row].GetTensorTypeAndShapeInfo().GetElementCount() != 1500)
                     throw Error("ANALYSIS", "Unexpected beat model output");
@@ -288,7 +319,7 @@ Json analyze(const std::string& file, const fs::path& models, double start, doub
     const auto count = stereo.size() / 2 / 1024 + 1;
     std::vector<double> vocals(count), mixture(count);
     {
-        auto model = network(environment, models / "UVR-MDX-NET-Voc_FT.onnx", {{"batch_size", 1}});
+        auto& model = models.vocal;
         Spectrum vocalFft(7680);
         std::vector<float> block(4 * 3072 * 256);
         float peak = 1e-9F;
@@ -315,8 +346,7 @@ Json analyze(const std::string& file, const fs::path& models, double start, doub
             }
             auto tensor = Ort::Value::CreateTensor<float>(memory, block.data(), block.size(),
                                                           shape.data(), shape.size());
-            auto result =
-                model.Run(Ort::RunOptions{nullptr}, inputs.data(), &tensor, 1, outputs.data(), 1);
+            auto result = model.run(inputs, tensor, outputs);
             if (result[0].GetTensorTypeAndShapeInfo().GetElementCount() != block.size())
                 throw Error("ANALYSIS", "Unexpected vocal model output");
             const auto* values = result[0].GetTensorData<float>();
@@ -371,8 +401,8 @@ Json analyze(const std::string& file, const fs::path& models, double start, doub
 } // namespace cerise
 
 auto wmain(int argc, wchar_t* argv[]) -> int try {
-    if (argc != 5)
-        throw std::runtime_error("Usage: cerise-analyze audio models start seconds");
+    if (argc != 2)
+        throw std::runtime_error("Usage: cerise-analyze models");
     // Yield CPU time to playback and foreground apps when they compete with analysis.
     if (!SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS))
         std::println(stderr, "Cannot lower analysis process priority: {}", GetLastError());
@@ -382,13 +412,30 @@ auto wmain(int argc, wchar_t* argv[]) -> int try {
         status != 0)
         std::println(stderr, "Cannot lower analysis GPU scheduling priority: {:#x}",
                      static_cast<unsigned long>(status));
-    const auto file = cerise::utf8(cerise::fs::path(argv[1]));
-    cerise::localFile(cerise::path(file));
-    const auto start = std::stod(argv[3]), seconds = std::stod(argv[4]);
-    if (!std::isfinite(start) || !std::isfinite(seconds) || start < 0 || seconds < 8 ||
-        seconds > 60)
-        throw std::runtime_error("Invalid analysis range");
-    std::println("{}", cerise::analyze(file, cerise::fs::path(argv[2]), start, seconds).dump());
+    cerise::Models models{cerise::fs::path(argv[1])};
+    // One request per stdin line, {"file", "start", "seconds"}; one reply per stdout line,
+    // {"result"} or {"error"}. The host closes stdin to end the process.
+    for (std::string line; std::getline(std::cin, line);) {
+        cerise::Json reply;
+        try {
+            const auto request = cerise::Json::parse(line);
+            const auto file = request.at("file").get<std::string>();
+            cerise::localFile(cerise::path(file));
+            const double start = request.at("start"), seconds = request.at("seconds");
+            if (!std::isfinite(start) || !std::isfinite(seconds) || start < 0 || seconds < 8 ||
+                seconds > 60)
+                throw std::runtime_error("Invalid analysis range");
+            reply = {{"result", cerise::analyze(file, models, start, seconds)}};
+        } catch (const Ort::Exception&) {
+            // A runtime failure may leave the DirectML device or session unusable. Exiting lets
+            // the host start with fresh sessions, including the CPU fallback if no GPU is usable.
+            throw;
+        } catch (const std::exception& error) {
+            reply = {{"error", error.what()}};
+        }
+        std::println("{}", reply.dump(-1, ' ', false, cerise::Json::error_handler_t::replace));
+        std::fflush(stdout);
+    }
     return 0;
 } catch (const std::exception& error) {
     std::println(stderr, "{}", error.what());

@@ -28,8 +28,8 @@ export default function GeneralSettingsSection() {
   return (
     <>
       <SettingsGroup title="播放">
-        <SettingsRow label="自动混音">
-          <SettingsSwitch label="自动混音" checked={autoMixEnabled} onChange={setAutoMixEnabled} />
+        <SettingsRow label="智能混音">
+          <SettingsSwitch label="智能混音" checked={autoMixEnabled} onChange={setAutoMixEnabled} />
         </SettingsRow>
         <AnimatePresence initial={false}>
           {autoMixEnabled && (
