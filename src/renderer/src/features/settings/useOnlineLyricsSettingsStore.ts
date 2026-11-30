@@ -5,6 +5,8 @@ import { orderedLyricsProviders } from '@/services/onlineLyricsService';
 interface OnlineLyricsSettings {
   autoFetchEnabled: boolean;
   setAutoFetchEnabled: (enabled: boolean) => void;
+  searchOnOpenEnabled: boolean;
+  setSearchOnOpenEnabled: (enabled: boolean) => void;
   providerOrder: string[];
   setProviderOrder: (order: string[]) => void;
 }
@@ -14,6 +16,8 @@ export const useOnlineLyricsSettingsStore = create<OnlineLyricsSettings>()(
     (set) => ({
       autoFetchEnabled: true,
       setAutoFetchEnabled: (autoFetchEnabled) => set({ autoFetchEnabled }),
+      searchOnOpenEnabled: false,
+      setSearchOnOpenEnabled: (searchOnOpenEnabled) => set({ searchOnOpenEnabled }),
       providerOrder: orderedLyricsProviders([]).map(([id]) => id),
       setProviderOrder: (order) =>
         set({ providerOrder: orderedLyricsProviders(order).map(([id]) => id) }),
@@ -23,6 +27,7 @@ export const useOnlineLyricsSettingsStore = create<OnlineLyricsSettings>()(
       partialize: (state) => ({
         providerOrder: state.providerOrder,
         autoFetchEnabled: state.autoFetchEnabled,
+        searchOnOpenEnabled: state.searchOnOpenEnabled,
       }),
     },
   ),

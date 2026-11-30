@@ -60,6 +60,10 @@ function SourceRow({ id, label, index }: { id: string; label: string; index: num
 export default function OnlineLyricsSection() {
   const autoFetchEnabled = useOnlineLyricsSettingsStore((state) => state.autoFetchEnabled);
   const setAutoFetchEnabled = useOnlineLyricsSettingsStore((state) => state.setAutoFetchEnabled);
+  const searchOnOpenEnabled = useOnlineLyricsSettingsStore((state) => state.searchOnOpenEnabled);
+  const setSearchOnOpenEnabled = useOnlineLyricsSettingsStore(
+    (state) => state.setSearchOnOpenEnabled,
+  );
   const order = useOnlineLyricsSettingsStore((state) => state.providerOrder);
   const setOrder = useOnlineLyricsSettingsStore((state) => state.setProviderOrder);
   const sources = orderedLyricsProviders(order);
@@ -76,15 +80,25 @@ export default function OnlineLyricsSection() {
   };
   return (
     <div className="space-y-7">
-      <SettingsGroup title="自动获取歌词">
+      <SettingsGroup title="在线歌词">
         <SettingsRow
-          label="无自定义歌词时自动获取歌词"
-          description="播放时自动查找并保存合适的歌词"
+          label="播放时自动获取歌词"
+          description="歌曲没有自定义歌词时，自动查找并保存合适的歌词"
         >
           <SettingsSwitch
-            label="无自定义歌词时自动获取歌词"
+            label="播放时自动获取歌词"
             checked={autoFetchEnabled}
             onChange={setAutoFetchEnabled}
+          />
+        </SettingsRow>
+        <SettingsRow
+          label="打开搜索时立即检索"
+          description="在歌曲编辑中打开歌词搜索时，立即检索并显示结果"
+        >
+          <SettingsSwitch
+            label="打开搜索时立即检索"
+            checked={searchOnOpenEnabled}
+            onChange={setSearchOnOpenEnabled}
           />
         </SettingsRow>
       </SettingsGroup>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { IoArrowBack, IoChevronForward, IoClose, IoSearch } from 'react-icons/io5';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
@@ -52,7 +52,7 @@ export default function OnlineLyricsSearch({
   const [busy, setBusy] = useState(false);
   const [searching, setSearching] = useState(false);
   const [searchQuery, setSearchQuery] = useState(originalQuery);
-  const [searchMessage, setSearchMessage] = useState('正在搜索…');
+  const [searchMessage, setSearchMessage] = useState('');
   const [message, setMessage] = useState('');
   const revision = useRef(0);
   const searchRevision = useRef(0);
@@ -160,17 +160,22 @@ export default function OnlineLyricsSearch({
     },
     [title, artist, originalQuery, providerOrder],
   );
+  const runInitialSearch = useEffectEvent(() => {
+    if (useOnlineLyricsSettingsStore.getState().searchOnOpenEnabled) {
+      void search(originalQuery, 'all');
+    }
+  });
   useEffect(() => {
     let active = true;
     // Defer one microtask so StrictMode's setup/cleanup probe does not send duplicate requests.
     void Promise.resolve().then(() => {
-      if (active) void search(originalQuery, 'all');
+      if (active) runInitialSearch();
     });
     return () => {
       active = false;
       cancelRequests();
     };
-  }, [search, originalQuery, cancelRequests]);
+  }, [cancelRequests]);
   const select = async (candidate: OnlineLyricsCandidate) => {
     resultScrollTop.current = resultList.current?.scrollTop ?? resultScrollTop.current;
     const id = ++revision.current;
