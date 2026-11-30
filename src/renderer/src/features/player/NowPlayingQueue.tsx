@@ -759,7 +759,7 @@ export default function NowPlayingQueue({
                   ? {
                       bottom: narrowControlsVisible ? 'var(--np-controls-fade)' : '1.5rem',
                     }
-                  : { bottom: 96 }
+                  : { bottom: '4rem' }
               }
             />
           </div>
