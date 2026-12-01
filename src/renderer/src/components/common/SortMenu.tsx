@@ -74,7 +74,7 @@ export default function SortMenu<T extends string>({
             modal={false}
             transition
             anchor="bottom end"
-            className={clsx('w-56', dropdownPanelClassName)}
+            className={clsx('w-44', dropdownPanelClassName)}
           >
             <MenuGlass />
             {options.map((option) => (

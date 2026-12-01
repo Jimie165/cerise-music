@@ -10,7 +10,7 @@ import { menuGlassTone, type GlassAppearance } from '@/utils/liquidGlass';
 export const dropdownPanelClassName =
   'glass-panel isolate z-9999 origin-top-right rounded-xl p-1 text-on-surface [--anchor-gap:8px] focus:outline-none';
 export const dropdownItemClassName =
-  'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm text-on-surface transition-colors hover:bg-menu-hover data-focus:bg-menu-hover aria-pressed:bg-menu-highlight';
+  'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-1.5 text-sm text-on-surface transition-colors hover:bg-menu-hover data-focus:bg-menu-hover aria-pressed:bg-menu-highlight';
 export const dropdownTriggerClassName =
   'flex size-8 items-center justify-center rounded-full transition-[background-color,color,scale,box-shadow] duration-200 active:scale-95 motion-reduce:transition-none';
 
@@ -62,7 +62,7 @@ export const MenuSurface = forwardRef<
     <div
       {...props}
       ref={ref}
-      className={`glass-panel menu-surface fixed isolate z-9999 w-56 rounded-xl p-1 text-sm focus:outline-none pointer-events-auto ${
+      className={`glass-panel menu-surface fixed isolate z-9999 w-48 rounded-xl p-1 text-sm focus:outline-none pointer-events-auto ${
         apple ? 'text-white' : 'text-on-surface'
       } ${className}`}
     >
@@ -100,16 +100,16 @@ export function MenuEntries({
               item.onClick();
               if (!item.keepOpen) onClose();
             }}
-            className={`group flex w-full items-center gap-3 rounded-lg py-2 pe-3 text-left transition-colors enabled:hover:bg-menu-hover data-focus:bg-menu-hover disabled:opacity-30 disabled:cursor-default ${checkable ? 'ps-1.5' : 'ps-3'} ${apple ? 'font-medium' : ''} ${item.variant === 'danger' ? (apple ? 'text-red-400' : 'text-red-600 dark:text-red-400') : ''}`}
+            className={`group flex w-full items-center gap-3 rounded-lg py-1.5 pe-3 text-left transition-colors enabled:hover:bg-menu-hover data-focus:bg-menu-hover disabled:opacity-30 disabled:cursor-default ${checkable ? 'ps-1.5' : 'ps-3'} ${apple ? 'font-medium' : ''} ${item.variant === 'danger' ? (apple ? 'text-red-400' : 'text-red-600 dark:text-red-400') : ''}`}
           >
-            <div className={`flex flex-1 items-center ${checkable ? 'gap-1' : 'gap-3'}`}>
+            <div className={`flex flex-1 items-center ${checkable ? 'gap-1' : 'gap-2.5'}`}>
               {checkable ? (
                 <MenuCheckmark checked={item.checked === true} icon={item.icon} />
               ) : (
                 item.icon && (
                   <item.icon
                     aria-hidden="true"
-                    className={`shrink-0 text-lg ${apple ? '' : 'opacity-70'}`}
+                    className={`shrink-0 text-base ${apple ? '' : 'opacity-70'}`}
                   />
                 )
               )}
