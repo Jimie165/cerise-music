@@ -36,19 +36,8 @@ export function parseLyricsWordsToChars(
   const { enabled = true, nextLineStartMs = null } = options;
 
   words.forEach((word, wordIndex) => {
-    const nextStart =
-      wordIndex + 1 < words.length
-        ? words[wordIndex + 1].start_time_ms
-        : (lineEndMs ?? word.start_time_ms + 600);
-
-    const hasExplicitEnd = word.end_time_ms !== undefined;
-    const calculatedDuration =
-      word.end_time_ms !== undefined
-        ? Math.max(80, word.end_time_ms - word.start_time_ms)
-        : Math.max(80, nextStart - word.start_time_ms);
-    const isLastWord = wordIndex + 1 === words.length;
-    const durationMs =
-      isLastWord && !hasExplicitEnd ? Math.min(800, calculatedDuration) : calculatedDuration;
+    const nextStart = getWordNextStartMs(words, wordIndex, lineEndMs);
+    const durationMs = getWordDurationMs(words, wordIndex, lineEndMs);
 
     const chars = Array.from(word.text);
     const nonSpaceChars = chars.filter((c) => !/\s/.test(c));
@@ -90,6 +79,86 @@ export function parseLyricsWordsToChars(
   });
 
   return enabled ? compressTightHandoffTail(result, lineEndMs, nextLineStartMs) : result;
+}
+
+const getWordNextStartMs = (words: LyricsWord[], wordIndex: number, lineEndMs: number | null) =>
+  wordIndex + 1 < words.length
+    ? words[wordIndex + 1].start_time_ms
+    : (lineEndMs ?? words[wordIndex].start_time_ms + 600);
+
+function getWordDurationMs(words: LyricsWord[], wordIndex: number, lineEndMs: number | null) {
+  const word = words[wordIndex];
+  const hasExplicitEnd = word.end_time_ms !== undefined;
+  const calculatedDuration = Math.max(
+    80,
+    (word.end_time_ms ?? getWordNextStartMs(words, wordIndex, lineEndMs)) - word.start_time_ms,
+  );
+  return wordIndex + 1 === words.length && !hasExplicitEnd
+    ? Math.min(800, calculatedDuration)
+    : calculatedDuration;
+}
+
+// Characters that begin a sung syllable. Small kana, the long-vowel mark, punctuation and Latin
+// letters do not, so they stay with the character before them.
+const cjkSyllablePattern = /^[\p{Unified_Ideograph}\p{Script=Hiragana}\p{Script=Katakana}]$/u;
+const smallKanaPattern = /^[ぁぃぅぇぉゃゅょゎゕゖァィゥェォャュョヮヵヶㇰ-ㇿ]$/u;
+const startsCjkSyllable = (char: string) =>
+  cjkSyllablePattern.test(char) && !smallKanaPattern.test(char);
+
+/** Pieces of a word that each start at one CJK syllable, or null when it holds fewer than two. */
+function splitCjkWord(word: LyricsWord, durationMs: number): LyricsWord[] | null {
+  const chars = Array.from(word.text);
+  const voicedCount = chars.filter((char) => !/\s/.test(char)).length;
+  // Each voiced character owns durationMs / voicedCount, exactly as parseLyricsWordsToChars gives it.
+  const pieces: Array<{ text: string; firstUnit: number; units: number }> = [];
+  let prefix = '';
+  let prefixUnits = 0;
+  let unit = 0;
+  for (const char of chars) {
+    const voiced = !/\s/.test(char);
+    if (startsCjkSyllable(char)) {
+      pieces.push({ text: prefix + char, firstUnit: unit - prefixUnits, units: prefixUnits + 1 });
+      prefix = '';
+      prefixUnits = 0;
+    } else if (pieces.length > 0) {
+      const last = pieces[pieces.length - 1];
+      last.text += char;
+      if (voiced) last.units++;
+    } else {
+      prefix += char;
+      if (voiced) prefixUnits++;
+    }
+    if (voiced) unit++;
+  }
+  if (pieces.length < 2) return null;
+  const romanization = word.romanization?.trim();
+  const syllables = romanization ? romanization.split(/\s+/) : null;
+  if (syllables && syllables.length !== pieces.length) return null;
+  const unitMs = durationMs / voicedCount;
+  return pieces.map((piece, index) => ({
+    text: piece.text,
+    start_time_ms: word.start_time_ms + piece.firstUnit * unitMs,
+    end_time_ms: word.start_time_ms + (piece.firstUnit + piece.units) * unitMs,
+    ...(syllables ? { romanization: syllables[index] } : {}),
+  }));
+}
+
+/**
+ * Every CJK character is a sung syllable of its own. Giving each one its own word lets it float
+ * when it is reached and judges its long-tone emphasis by its share of the syllable's time.
+ * Punctuation and Latin letters stay with the CJK character before them, and every character
+ * keeps its parsed share of time, so the fill head runs through the pieces as through the word.
+ * Word romanization is handed out only when it has one space-separated syllable per piece.
+ */
+export function splitCjkWordsByChar(words: LyricsWord[], lineEndMs: number | null): LyricsWord[] {
+  let changed = false;
+  const result = words.flatMap((word, wordIndex) => {
+    const pieces = splitCjkWord(word, getWordDurationMs(words, wordIndex, lineEndMs));
+    if (!pieces) return [word];
+    changed = true;
+    return pieces;
+  });
+  return changed ? result : words;
 }
 
 export function getTightHandoffVisualEndMs(

@@ -34,6 +34,9 @@ export default function AppearanceSection() {
   const lyricKerningEnabled = useThemeStore((state) => state.lyricKerningEnabled);
   const setLyricKerningEnabled = useThemeStore((state) => state.setLyricKerningEnabled);
 
+  const lyricCjkCharSplit = useThemeStore((state) => state.lyricCjkCharSplit);
+  const setLyricCjkCharSplit = useThemeStore((state) => state.setLyricCjkCharSplit);
+
   const gpuLyricsEnabled = useThemeStore((state) => state.gpuLyricsEnabled);
   const setGpuLyricsEnabled = useThemeStore((state) => state.setGpuLyricsEnabled);
 
@@ -149,6 +152,29 @@ export default function AppearanceSection() {
             ]}
           />
         </SettingsRow>
+        <AnimatePresence initial={false}>
+          {lyricFloatMode === 'word' && (
+            <motion.div
+              key="cjk-char-split"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.22, ease: 'easeInOut' }}
+              className="overflow-hidden"
+            >
+              <SettingsRow
+                label="CJK 歌词逐字拆分"
+                description="多字音节按单字依次上浮，并按每个字分到的时长判断长音强调"
+              >
+                <SettingsSwitch
+                  label="CJK 歌词逐字拆分"
+                  checked={lyricCjkCharSplit}
+                  onChange={setLyricCjkCharSplit}
+                />
+              </SettingsRow>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <SettingsRow
           label="歌词字距优化"
           description="优化逐字歌词中的字母间距，使文字排列更加自然"

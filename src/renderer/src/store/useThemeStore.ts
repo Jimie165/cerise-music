@@ -21,6 +21,8 @@ interface ThemeState {
   lyricLineBlendEnabled: boolean;
   /** Restore font kerning lost between per-character karaoke spans. */
   lyricKerningEnabled: boolean;
+  /** Split multi-character CJK syllables so each character floats and is judged as a long tone on its own share of the time. */
+  lyricCjkCharSplit: boolean;
   /** Animated lyrics draw settled rows through WebGL instead of blurred DOM layers. */
   gpuLyricsEnabled: boolean;
   lyricsScrollbarEnabled: boolean;
@@ -46,6 +48,7 @@ interface ThemeState {
   setLyricsRomanizationVisible: (visible: boolean) => void;
   setLyricLineBlendEnabled: (enabled: boolean) => void;
   setLyricKerningEnabled: (enabled: boolean) => void;
+  setLyricCjkCharSplit: (enabled: boolean) => void;
   setGpuLyricsEnabled: (enabled: boolean) => void;
   setArtworkBackgroundEnabled: (enabled: boolean) => void;
   setBackgroundPlaybackSync: (enabled: boolean) => void;
@@ -73,6 +76,7 @@ export const useThemeStore = create<ThemeState>()(
       setVideoCoversEnabled: (videoCoversEnabled) => set({ videoCoversEnabled }),
       lyricLineBlendEnabled: true,
       lyricKerningEnabled: true,
+      lyricCjkCharSplit: true,
       gpuLyricsEnabled: false,
       lyricsScrollbarEnabled: true,
       lyricsTranslationVisible: true,
@@ -107,6 +111,7 @@ export const useThemeStore = create<ThemeState>()(
       setLyricsRomanizationVisible: (visible) => set({ lyricsRomanizationVisible: visible }),
       setLyricLineBlendEnabled: (enabled) => set({ lyricLineBlendEnabled: enabled }),
       setLyricKerningEnabled: (enabled) => set({ lyricKerningEnabled: enabled }),
+      setLyricCjkCharSplit: (enabled) => set({ lyricCjkCharSplit: enabled }),
       setGpuLyricsEnabled: (enabled) => set({ gpuLyricsEnabled: enabled }),
       setArtworkBackgroundEnabled: (enabled) => set({ artworkBackgroundEnabled: enabled }),
       setBackgroundPlaybackSync: (enabled) => set({ backgroundPlaybackSync: enabled }),
@@ -178,6 +183,7 @@ export const useThemeStore = create<ThemeState>()(
         videoCoversEnabled: state.videoCoversEnabled,
         lyricLineBlendEnabled: state.lyricLineBlendEnabled,
         lyricKerningEnabled: state.lyricKerningEnabled,
+        lyricCjkCharSplit: state.lyricCjkCharSplit,
         gpuLyricsEnabled: state.gpuLyricsEnabled,
         lyricsScrollbarEnabled: state.lyricsScrollbarEnabled,
         lyricsTranslationVisible: state.lyricsTranslationVisible,
@@ -216,6 +222,7 @@ export const useThemeStore = create<ThemeState>()(
           lyricLineBlendEnabled:
             persistedState?.lyricLineBlendEnabled ?? current.lyricLineBlendEnabled,
           lyricKerningEnabled: persistedState?.lyricKerningEnabled !== false,
+          lyricCjkCharSplit: persistedState?.lyricCjkCharSplit !== false,
           gpuLyricsEnabled: persistedState?.gpuLyricsEnabled === true,
           lyricsScrollbarEnabled: persistedState?.lyricsScrollbarEnabled !== false,
           lyricsTranslationVisible: persistedState?.lyricsTranslationVisible !== false,

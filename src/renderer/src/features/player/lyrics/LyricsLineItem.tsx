@@ -1,11 +1,20 @@
 import clsx from 'clsx';
-import { memo, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from 'react';
 import type { LyricsLine } from '@/types';
 import KaraokeText from '@/features/player/lyrics/KaraokeText';
 import StaticKaraokeText from '@/features/player/lyrics/StaticKaraokeText';
 import LyricsAnnotation from '@/features/player/lyrics/LyricsAnnotation';
 import KaraokeWordReflow from '@/features/player/lyrics/KaraokeWordReflow';
 import { interludeGapEase } from '@/features/player/lyrics/constants';
+import { splitCjkWordsByChar } from '@/features/player/lyrics/lyricCharSplitting';
 import { useThemeStore } from '@/store/useThemeStore';
 
 const performanceLyricsFadeDurationMs = 450;
@@ -83,6 +92,9 @@ function LyricsLineItem({
   const translationVisible = useThemeStore((state) => state.lyricsTranslationVisible);
   const translationLanguage = useThemeStore((state) => state.lyricsTranslationLanguage);
   const romanizationVisible = useThemeStore((state) => state.lyricsRomanizationVisible);
+  const cjkCharSplit = useThemeStore(
+    (state) => state.lyricCjkCharSplit && state.lyricFloatMode === 'word',
+  );
   const rowRef = useRef<HTMLButtonElement | null>(null);
   const interactionRef = useRef<HTMLDivElement | null>(null);
   const pressAnimationRef = useRef<Animation | null>(null);
@@ -110,7 +122,10 @@ function LyricsLineItem({
     : inactiveOpacity /
       (!animatedMotion && !isBackground && line.words.length > 0 ? restingTextAlpha : 1);
   const canSeek = line.start_time_ms !== null;
-  const karaokeWords = line.words ?? [];
+  const karaokeWords = useMemo(
+    () => (cjkCharSplit ? splitCjkWordsByChar(line.words ?? [], lineEndMs) : (line.words ?? [])),
+    [cjkCharSplit, line.words, lineEndMs],
+  );
   const hasWordRomanization = karaokeWords.some((word) => word.romanization?.trim());
   const showWordRomanization = romanizationVisible && hasWordRomanization;
   const shouldRenderKaraoke =

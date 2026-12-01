@@ -42,7 +42,7 @@ const wordFillLiftDelayMs = 100;
 export const regularLiftMinDurationMs = 1000;
 const longToneThresholdMs = 1000;
 export const syllableLiftEm = 0.078;
-const wordEmphasisLiftEm = 0.03;
+const wordEmphasisLiftEm = 0.08;
 export const restingCharTransform = 'translateY(0em)';
 export const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const smoothstep = (value: number) => {
