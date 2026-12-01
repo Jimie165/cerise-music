@@ -118,7 +118,7 @@ window.runScenario = async () => {
   await frame();
   check(maskFill() >= 100, 'seeking forward fills the pronunciation word mask in character mode');
   const charLift = Array.from(document.querySelectorAll('.karaoke-bright-layer .karaoke-char-word-lift'));
-  check(charLift.length > 0 && charLift.every(char => char.style.transform.startsWith('translateY(-')), 'character mode floats each glyph');
+  check(charLift.length > 0 && charLift.every(char => char.style.transform.startsWith('translateY(calc(-')), 'character mode floats each glyph');
   check(document.querySelector('.karaoke-bright-layer .karaoke-word-motion').style.transform === 'translateY(0em)', 'character mode leaves the word container at rest');
   render(false, 2);
   check(pronunciation().map(node => node.textContent).join('/') === 'gyang/é', 'inactive rows keep aligned annotations');

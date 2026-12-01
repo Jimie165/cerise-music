@@ -7,6 +7,11 @@ export type KaraokeCharStyle = {
   glowAlpha: number;
 };
 
+export type LyricFloatLift = {
+  base: string;
+  maxSwellEm: number;
+};
+
 /** Timing and emphasis shared by every glyph of one sung word. */
 export type KaraokeWordMotion = {
   startMs: number;
@@ -50,13 +55,16 @@ export type WordMotionWindow = {
 
 const animationHeadstartMs = 100;
 const longToneThresholdMs = 1000;
-export const lyricFloatAmplitudesEm = {
-  low: 0.04,
-  medium: 0.078,
-  high: 0.12,
-} satisfies Record<LyricFloatAmplitude, number>;
-const syllableLiftEm = lyricFloatAmplitudesEm.medium;
-const wordEmphasisLiftEm = 0.08;
+// A fixed float distance looks the same at every window size; the em cap keeps small text from
+// jumping further than its size suits.
+export const lyricFloatLifts = {
+  low: { base: 'min(2.25px, 0.08em)', maxSwellEm: 0.18 },
+  medium: { base: 'min(4px, 0.09em)', maxSwellEm: 0.24 },
+  // Leave room for the scaled glyph inside the word mask's 0.5em padding.
+  high: { base: 'min(6px, 0.12em)', maxSwellEm: 0.3 },
+} satisfies Record<LyricFloatAmplitude, LyricFloatLift>;
+/** Extra lift of a per-word-group long tone at full emphasis, as a multiple of the base lift. */
+const wordEmphasisLift = 1.03;
 const swellMaxGlyphs = 7;
 // Stagger each glyph's rise and cap its speed. After the peak, the glyph settles at the base lift.
 const swellOnsetSpan = 0.36;
@@ -64,7 +72,7 @@ const swellLeadMs = 60;
 const swellRiseSpan = 2.49;
 const swellRiseExponent = 1.11;
 const swellMaxRise = 0.75;
-const swellFallMs = 690;
+const swellFallMs = 1000;
 const swellSpreadEm = 0.03;
 const swellBumpScale = 1.439;
 const swellBumpExponent = 0.91;
@@ -85,8 +93,10 @@ const criticalSpring = (x: number) => {
   if (x >= liftSettleSpring) return 1;
   return 1 - (1 + x) * Math.exp(-x);
 };
-const getLiftTransform = (progress: number, liftEm: number) =>
-  `translateY(${(-progress * liftEm).toFixed(6)}em)`;
+/** Upward offset of `units` base lifts, `lift` being the CSS length of one. */
+const liftOffset = (units: number, lift: string) => `calc(${(-units).toFixed(6)} * ${lift})`;
+const getLiftTransform = (progress: number, lift: string) =>
+  `translateY(${liftOffset(progress, lift)})`;
 const easeOutSine = (value: number) => Math.sin((clamp01(value) * Math.PI) / 2);
 const easeInOutSine = (value: number) => (1 - Math.cos(clamp01(value) * Math.PI)) / 2;
 const evaluateCubicBezier = (value: number, x1: number, y1: number, x2: number, y2: number) => {
@@ -216,16 +226,16 @@ export function prepareKaraokeCharRuntime(
 }
 
 /** The word container's transform; glyphs that own their float leave it at rest. */
-export function getWordTransform(word: KaraokeWordMotion, timeMs: number, liftEm: number) {
+export function getWordTransform(word: KaraokeWordMotion, timeMs: number, lift: string) {
   if (word.charOwnsLift) return restingCharTransform;
   // A single-glyph long tone keeps the container's slow lift under its emphasis.
   if (word.isLongTone) {
     const progress = (timeMs - word.startMs) / Math.max(1000, word.durationMs);
-    return `translateY(${(-easeOutSine(progress) * liftEm).toFixed(6)}em)`;
+    return getLiftTransform(easeOutSine(progress), lift);
   }
   return getLiftTransform(
     criticalSpring((timeMs - word.startMs + liftLeadMs) * liftSpringPerMs),
-    liftEm,
+    lift,
   );
 }
 
@@ -233,14 +243,14 @@ export function getKaraokeCharStyle(
   runtime: KaraokeCharRuntime,
   timeMs: number,
   glowDisabled: boolean,
-  liftEm: number,
+  { base: lift, maxSwellEm }: LyricFloatLift,
   output: KaraokeCharStyle,
 ): KaraokeCharStyle {
   const { word } = runtime;
   if (!word.isLongTone) {
     output.transform = getLiftTransform(
       criticalSpring((timeMs - runtime.item.time_ms + liftLeadMs) * liftSpringPerMs),
-      liftEm,
+      lift,
     );
     output.glowAlpha = 0;
     return output;
@@ -251,11 +261,11 @@ export function getKaraokeCharStyle(
       elapsedMs <= runtime.swellRiseMs
         ? easeInOutSine(elapsedMs / runtime.swellRiseMs)
         : 1 - easeInOutSine((elapsedMs - runtime.swellRiseMs) / swellFallMs);
-    const float =
-      elapsedMs <= runtime.swellRiseMs ? easeInOutSine(elapsedMs / runtime.swellRiseMs) : 1;
-    const lift = (float + pulse * runtime.swellBump) * liftEm;
+    const peakLift = `min(calc(${1 + runtime.swellBump} * ${lift}), ${maxSwellEm}em)`;
+    const returnWeight = elapsedMs <= runtime.swellRiseMs ? 0 : 1 - pulse;
+    const translateY = `calc(${(-returnWeight).toFixed(6)} * ${lift} - ${pulse.toFixed(6)} * ${peakLift})`;
     const spread = -pulse * swellSpreadEm * word.motionAmount * runtime.centerOffset;
-    output.transform = `translate(${spread.toFixed(4)}em, ${(-lift).toFixed(6)}em) scale(${(1 + pulse * word.scaleAmount).toFixed(4)})`;
+    output.transform = `translate(${spread.toFixed(4)}em, ${translateY}) scale(${(1 + pulse * word.scaleAmount).toFixed(4)})`;
     output.glowAlpha = glowDisabled ? 0 : pulse * word.glowToneAmount;
     return output;
   }
@@ -268,13 +278,12 @@ export function getKaraokeCharStyle(
   const translateX = -pulse * 0.03 * word.motionAmount * runtime.centerOffset;
   // Sustained words distribute the same lift across their glyphs. Moving the
   // container as well would double the lift and hide the travelling wave.
-  const lift =
+  const float =
     word.charCount > 1
-      ? easeOutSine((timeMs - word.startMs - runtime.liftDelayMs) / word.liftAttackMs) * liftEm
+      ? easeOutSine((timeMs - word.startMs - runtime.liftDelayMs) / word.liftAttackMs)
       : 0;
-  const translateY =
-    -lift - pulse * wordEmphasisLiftEm * (word.scaleAmount / 0.16) * (liftEm / syllableLiftEm);
-  output.transform = `translate3d(${translateX.toFixed(4)}em, ${translateY.toFixed(4)}em, 0) scale(${(1 + pulse * word.scaleAmount).toFixed(4)})`;
+  const lifts = float + pulse * wordEmphasisLift * (word.scaleAmount / 0.16);
+  output.transform = `translate3d(${translateX.toFixed(4)}em, ${liftOffset(lifts, lift)}, 0) scale(${(1 + pulse * word.scaleAmount).toFixed(4)})`;
   // 辉光与缩放共用强调节奏，避免逐字填色把长音的辉光峰值推迟。
   output.glowAlpha = glowDisabled ? 0 : pulse * word.glowToneAmount;
   return output;
