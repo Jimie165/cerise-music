@@ -18,6 +18,8 @@ export default function AppearanceSection() {
     setPlayerEffectMode,
     lyricFloatMode,
     setLyricFloatMode,
+    lyricFloatAmplitude,
+    setLyricFloatAmplitude,
     reactiveBackgroundEnabled,
     setReactiveBackgroundEnabled,
     lyricLineBlendEnabled,
@@ -141,6 +143,18 @@ export default function AppearanceSection() {
             </motion.div>
           )}
         </AnimatePresence>
+        <SettingsRow label="歌词上浮幅度">
+          <SettingsPopup
+            label="歌词上浮幅度"
+            value={lyricFloatAmplitude}
+            onChange={setLyricFloatAmplitude}
+            options={[
+              { value: 'low', label: '低' },
+              { value: 'medium', label: '中' },
+              { value: 'high', label: '高' },
+            ]}
+          />
+        </SettingsRow>
         <SettingsRow label="歌词上浮方式">
           <SettingsPopup
             label="歌词上浮方式"

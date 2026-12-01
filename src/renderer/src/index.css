@@ -1318,11 +1318,9 @@ body:has(> [data-cursor-menu-backdrop]) {
     scale 160ms cubic-bezier(0.4, 0, 1, 1);
 }
 
-/* Select dropdowns keep a plain fade and slide instead of growing out of their button. */
+/* The menu fades in place so the selected row stays aligned with the trigger. */
 .glass-panel.select-panel {
-  transition:
-    --glass-fade 150ms ease-out,
-    translate 150ms ease-out;
+  transition: --glass-fade 150ms ease-out;
 }
 
 .glass-panel.select-panel[data-closed] {

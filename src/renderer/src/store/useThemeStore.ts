@@ -6,6 +6,7 @@ import { generateThemeVariables, PRESET_COLORS } from '@/utils/themeColors';
 type ThemeMode = 'light' | 'dark' | 'system';
 export type PlayerEffectMode = 'performance' | 'animation';
 export type LyricFloatMode = 'character' | 'word';
+export type LyricFloatAmplitude = 'low' | 'medium' | 'high';
 
 interface ThemeState {
   themeMode: ThemeMode;
@@ -14,6 +15,7 @@ interface ThemeState {
   isDark: boolean;
   playerEffectMode: PlayerEffectMode;
   lyricFloatMode: LyricFloatMode;
+  lyricFloatAmplitude: LyricFloatAmplitude;
   fullScreenMode: PlayerEffectMode;
   reactiveBackgroundEnabled: boolean;
   videoCoversEnabled: boolean;
@@ -40,6 +42,7 @@ interface ThemeState {
   setThemeMode: (mode: ThemeMode) => void;
   setPlayerEffectMode: (mode: PlayerEffectMode) => void;
   setLyricFloatMode: (mode: LyricFloatMode) => void;
+  setLyricFloatAmplitude: (amplitude: LyricFloatAmplitude) => void;
   setFullScreenMode: (mode: PlayerEffectMode) => void;
   setReactiveBackgroundEnabled: (enabled: boolean) => void;
   setLyricsScrollbarEnabled: (enabled: boolean) => void;
@@ -70,6 +73,7 @@ export const useThemeStore = create<ThemeState>()(
       isDark: false,
       playerEffectMode: 'animation',
       lyricFloatMode: 'word',
+      lyricFloatAmplitude: 'medium',
       fullScreenMode: 'animation',
       reactiveBackgroundEnabled: true,
       videoCoversEnabled: true,
@@ -97,6 +101,7 @@ export const useThemeStore = create<ThemeState>()(
         set({ playerEffectMode: mode, fullScreenMode: mode });
       },
       setLyricFloatMode: (mode) => set({ lyricFloatMode: mode }),
+      setLyricFloatAmplitude: (amplitude) => set({ lyricFloatAmplitude: amplitude }),
 
       setFullScreenMode: (mode) => {
         set({ playerEffectMode: mode, fullScreenMode: mode });
@@ -178,6 +183,7 @@ export const useThemeStore = create<ThemeState>()(
         isCustomColor: state.isCustomColor,
         playerEffectMode: state.playerEffectMode,
         lyricFloatMode: state.lyricFloatMode,
+        lyricFloatAmplitude: state.lyricFloatAmplitude,
         fullScreenMode: state.fullScreenMode,
         reactiveBackgroundEnabled: state.reactiveBackgroundEnabled,
         videoCoversEnabled: state.videoCoversEnabled,
@@ -199,6 +205,7 @@ export const useThemeStore = create<ThemeState>()(
         const persistedState = persisted as Partial<ThemeState> | undefined;
         const legacyMode = persistedState?.fullScreenMode as unknown;
         const persistedMode = persistedState?.playerEffectMode;
+        const persistedAmplitude = persistedState?.lyricFloatAmplitude;
         const migratedMode = legacyMode === 'immersive' ? 'animation' : legacyMode;
         const playerEffectMode =
           persistedMode === 'animation' || persistedMode === 'performance'
@@ -212,6 +219,10 @@ export const useThemeStore = create<ThemeState>()(
           ...persistedState,
           playerEffectMode,
           lyricFloatMode: persistedState?.lyricFloatMode === 'character' ? 'character' : 'word',
+          lyricFloatAmplitude:
+            persistedAmplitude === 'low' || persistedAmplitude === 'high'
+              ? persistedAmplitude
+              : 'medium',
           fullScreenMode: playerEffectMode,
           reactiveBackgroundEnabled:
             persistedState?.reactiveBackgroundEnabled ?? current.reactiveBackgroundEnabled,

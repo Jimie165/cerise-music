@@ -9,7 +9,7 @@ import {
   useVelocity,
   type MotionValue,
 } from 'framer-motion';
-import { IoChevronDown } from 'react-icons/io5';
+import { LuChevronsUpDown } from 'react-icons/lu';
 import clsx from 'clsx';
 import { MenuCheckmark, MenuGlass } from '@/components/common/MenuSurface';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
@@ -520,7 +520,6 @@ export function SettingsSegmented<T extends string>({
   );
 }
 
-/** macOS 弹出式按钮（Pop-up Button）。 */
 export function SettingsPopup<T extends string>({
   label,
   value,
@@ -537,44 +536,71 @@ export function SettingsPopup<T extends string>({
   menuClassName?: string;
 }) {
   const selectedLabel = buttonLabel ?? options.find((option) => option.value === value)?.label;
+  // Longer lists scroll inside the glass panel so its surface stays fixed.
+  const alignSelection = options.length <= 7;
+  const items = options.map((option) => (
+    <ListboxOption
+      key={option.value}
+      value={option.value}
+      className="group relative flex cursor-default items-start gap-1 rounded-md px-1 py-1 text-[13px]/4 data-focus:bg-secondary-container data-focus:text-on-secondary-container"
+    >
+      <MenuCheckmark
+        checked={option.value === value}
+        className="mt-px text-primary group-data-focus:text-on-secondary-container"
+      />
+      <span className="min-w-0 wrap-break-word pr-1">
+        <span className="block">{option.label}</span>
+        {option.description && (
+          <span className="block text-[11px] text-on-surface-variant group-data-focus:text-on-secondary-container/80">
+            {option.description}
+          </span>
+        )}
+      </span>
+    </ListboxOption>
+  ));
 
   return (
     <Listbox value={value} onChange={onChange}>
       <ListboxButton
         aria-label={label}
-        className="settings-control flex max-w-64 items-center gap-1.5 rounded-md py-1 pl-2.5 pr-1.5 text-[13px] text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+        className="settings-control inline-flex min-w-16 max-w-64 items-center justify-between gap-2 rounded-md px-2 py-0.5 text-[13px]/5 text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
       >
         <span className="truncate">{selectedLabel}</span>
-        <IoChevronDown className="shrink-0 text-base text-on-surface-variant" />
+        <LuChevronsUpDown
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-on-surface-variant"
+        />
       </ListboxButton>
       <ListboxOptions
-        anchor="bottom end"
+        anchor={
+          alignSelection
+            ? { to: 'selection start', offset: '-0.75rem', padding: '0.5rem' }
+            : { to: 'bottom end', gap: '0.25rem', padding: '0.5rem' }
+        }
         transition
         className={clsx(
-          'glass-panel select-panel isolate min-w-(--button-width) rounded-xl p-1 [--anchor-gap:6px] focus:outline-none data-closed:-translate-y-1',
+          'glass-panel select-panel isolate w-max min-w-[calc(var(--button-width)+0.75rem)] max-w-[min(22rem,calc(100vw-1rem))] rounded-xl p-1 text-on-surface [--anchor-max-height:17.5rem] focus:outline-none',
+          !alignSelection && 'grid',
           menuClassName,
         )}
       >
         <MenuGlass />
-        <div className="max-h-70 overflow-y-auto">
-          {options.map((option) => (
-            <ListboxOption
-              key={option.value}
-              value={option.value}
-              className="group flex cursor-default items-start gap-1 rounded-md py-1.5 ps-1.5 pe-2 text-[13px] text-on-surface data-selected:bg-secondary-container/50 data-focus:bg-secondary-container data-focus:text-on-secondary-container"
-            >
-              <MenuCheckmark checked={option.value === value} className="mt-0.5" />
-              <span className="min-w-0">
-                <span className="block">{option.label}</span>
-                {option.description && (
-                  <span className="block text-[11px] text-on-surface-variant group-data-focus:text-on-secondary-container/80">
-                    {option.description}
-                  </span>
-                )}
-              </span>
-            </ListboxOption>
-          ))}
-        </div>
+        {alignSelection ? (
+          items
+        ) : (
+          <div
+            ref={(list) => {
+              const selected = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+              if (list && selected) {
+                list.scrollTop =
+                  selected.offsetTop - (list.clientHeight - selected.offsetHeight) / 2;
+              }
+            }}
+            className="relative max-h-70 min-h-0 overflow-y-auto"
+          >
+            {items}
+          </div>
+        )}
       </ListboxOptions>
     </Listbox>
   );

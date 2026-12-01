@@ -45,6 +45,7 @@ interface KaraokeAnimationOptions {
   glowDisabled: boolean;
   /** Every glyph floats on its own instead of with its word. */
   charLift: boolean;
+  liftEm: number;
   kerningEnabled: boolean;
   showWordRomanization: boolean;
 }
@@ -104,6 +105,7 @@ export function useKaraokeAnimation({
   playbackSyncKey,
   glowDisabled,
   charLift,
+  liftEm,
   kerningEnabled,
   showWordRomanization,
 }: KaraokeAnimationOptions) {
@@ -119,16 +121,21 @@ export function useKaraokeAnimation({
   const isFocusedRef = useRef(visualFocused);
   const isSeekExitingRef = useRef(isSeekExiting);
   const glowDisabledRef = useRef(glowDisabled);
+  const liftEmRef = useRef(liftEm);
 
   useInsertionEffect(() => {
-    if (glowDisabledRef.current !== glowDisabled && runtimeRef.current) {
+    if (
+      (glowDisabledRef.current !== glowDisabled || liftEmRef.current !== liftEm) &&
+      runtimeRef.current
+    ) {
       runtimeRef.current.needsVisualSync = true;
     }
     isActiveRef.current = isActive;
     isFocusedRef.current = visualFocused;
     isSeekExitingRef.current = isSeekExiting;
     glowDisabledRef.current = glowDisabled;
-  }, [glowDisabled, isActive, isSeekExiting, visualFocused]);
+    liftEmRef.current = liftEm;
+  }, [glowDisabled, isActive, isSeekExiting, liftEm, visualFocused]);
 
   useLayoutEffect(
     () => () => {
@@ -364,7 +371,8 @@ export function useKaraokeAnimation({
         evaluatedWordCount++;
         const motion = wordMotions[wordIndex];
         const style = runtimeState.scratchStyle;
-        style.transform = getWordTransform(motion, timeMs);
+        const liftEm = liftEmRef.current;
+        style.transform = getWordTransform(motion, timeMs, liftEm);
         updateCharStyles(group[0].flatIndex, style, true);
         if (!wordCharTransform[wordIndex]) return;
         group.forEach(({ flatIndex }) => {
@@ -372,7 +380,7 @@ export function useKaraokeAnimation({
           if (!charRuntime) return;
           updateCharStyles(
             flatIndex,
-            getKaraokeCharStyle(charRuntime, timeMs, glowDisabledRef.current, style),
+            getKaraokeCharStyle(charRuntime, timeMs, glowDisabledRef.current, liftEm, style),
           );
         });
       };
@@ -607,7 +615,7 @@ export function useKaraokeAnimation({
     const runtime = runtimeRef.current;
     if (!runtime || isSeekExiting) return;
     runtime.syncNow?.();
-  }, [glowDisabled, isActive, isPlaying, isSeekExiting, playbackSyncKey, preciseMsRef]);
+  }, [glowDisabled, isActive, isPlaying, isSeekExiting, liftEm, playbackSyncKey, preciseMsRef]);
 
   return {
     contentRef,

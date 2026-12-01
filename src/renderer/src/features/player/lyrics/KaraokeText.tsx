@@ -4,6 +4,7 @@ import type { LyricsWord } from '@/types';
 import { useThemeStore } from '@/store/useThemeStore';
 import type { IndexedCharItem } from '@/features/player/lyrics/karaokeLayout';
 import { cjkLayoutCharPattern } from '@/features/player/lyrics/karaokeLayout';
+import { lyricFloatAmplitudesEm } from '@/features/player/lyrics/karaokeMotion';
 import { useKaraokeAnimation } from '@/features/player/lyrics/useKaraokeAnimation';
 import KaraokeWordRomanization from '@/features/player/lyrics/KaraokeWordRomanization';
 
@@ -43,6 +44,7 @@ function KaraokeTextBase({
   fillAlpha = 1,
 }: KaraokeTextProps) {
   const lyricFloatMode = useThemeStore((state) => state.lyricFloatMode);
+  const liftEm = useThemeStore((state) => lyricFloatAmplitudesEm[state.lyricFloatAmplitude]);
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
   const kerningEnabled = useThemeStore((state) => state.lyricKerningEnabled);
   const visualFocused = isFocused && !isSeekExiting;
@@ -73,6 +75,7 @@ function KaraokeTextBase({
     playbackSyncKey,
     glowDisabled,
     charLift: lyricFloatMode === 'character',
+    liftEm,
     kerningEnabled,
     showWordRomanization,
   });

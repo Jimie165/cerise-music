@@ -23,6 +23,8 @@ export function useTheme() {
   const setPlayerEffectMode = useThemeStore((state) => state.setPlayerEffectMode);
   const lyricFloatMode = useThemeStore((state) => state.lyricFloatMode);
   const setLyricFloatMode = useThemeStore((state) => state.setLyricFloatMode);
+  const lyricFloatAmplitude = useThemeStore((state) => state.lyricFloatAmplitude);
+  const setLyricFloatAmplitude = useThemeStore((state) => state.setLyricFloatAmplitude);
   const fullScreenMode = useThemeStore((state) => state.fullScreenMode);
   const setFullScreenMode = useThemeStore((state) => state.setFullScreenMode);
   const reactiveBackgroundEnabled = useThemeStore((state) => state.reactiveBackgroundEnabled);
@@ -51,6 +53,8 @@ export function useTheme() {
     setPlayerEffectMode,
     lyricFloatMode,
     setLyricFloatMode,
+    lyricFloatAmplitude,
+    setLyricFloatAmplitude,
     fullScreenMode,
     setFullScreenMode,
     reactiveBackgroundEnabled,

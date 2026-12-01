@@ -1,5 +1,6 @@
 import type { FlatCharItem } from '@/features/player/lyrics/lyricCharSplitting';
 import { cjkLayoutCharPattern, type IndexedCharItem } from '@/features/player/lyrics/karaokeLayout';
+import type { LyricFloatAmplitude } from '@/store/useThemeStore';
 
 export type KaraokeCharStyle = {
   transform: string;
@@ -31,10 +32,11 @@ export type KaraokeWordMotion = {
 export type KaraokeCharRuntime = {
   item: FlatCharItem;
   word: KaraokeWordMotion;
-  /** Per-character long tone: when this glyph's swell starts, rises to its peak and settles. */
+  /** Onset and rise time of the glyph's long-tone emphasis. */
   swellStartMs: number;
   swellRiseMs: number;
-  swellFallMs: number;
+  /** Peak overshoot as a multiple of the base lift. */
+  swellBump: number;
   /** Per-word-group long tone: when this glyph's emphasis and lift begin after the word starts. */
   emphasisDelayMs: number;
   liftDelayMs: number;
@@ -48,29 +50,43 @@ export type WordMotionWindow = {
 
 const animationHeadstartMs = 100;
 const longToneThresholdMs = 1000;
-export const syllableLiftEm = 0.078;
+export const lyricFloatAmplitudesEm = {
+  low: 0.04,
+  medium: 0.078,
+  high: 0.12,
+} satisfies Record<LyricFloatAmplitude, number>;
+const syllableLiftEm = lyricFloatAmplitudesEm.medium;
 const wordEmphasisLiftEm = 0.08;
-// Stagger long-tone glyphs across the word. More glyphs shorten the rise.
+const swellMaxGlyphs = 7;
+// Stagger each glyph's rise and cap its speed. After the peak, the glyph settles at the base lift.
 const swellOnsetSpan = 0.36;
 const swellLeadMs = 60;
 const swellRiseSpan = 2.49;
 const swellRiseExponent = 1.11;
 const swellMaxRise = 0.75;
-const swellFallPerRise = 0.82;
-const swellLiftPerAmount = 2.16;
+const swellFallMs = 690;
+const swellSpreadEm = 0.03;
+const swellBumpScale = 1.439;
+const swellBumpExponent = 0.91;
+const swellBumpGlyphExponent = 0.645;
+const swellBoostRampMs = 550;
+const swellBoostAmount = 0.5;
+const swellMaxFloatsPerMs = 0.0033;
 // A critically damped spring starts ahead of the lyric and settles to within 0.1% by 2.2 s.
 const liftSpringPerMs = 0.0043;
 const liftLeadMs = animationHeadstartMs;
-const liftSettleMs = 2200;
+const liftSettleSpring = 9.46;
+const liftSettleMs = liftSettleSpring / liftSpringPerMs;
 const wordFillLiftDelayMs = 100;
 export const restingCharTransform = 'translateY(0em)';
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
-const liftSpring = (elapsedMs: number) => {
-  if (elapsedMs <= 0) return 0;
-  if (elapsedMs >= liftSettleMs) return 1;
-  const x = elapsedMs * liftSpringPerMs;
+const criticalSpring = (x: number) => {
+  if (x <= 0) return 0;
+  if (x >= liftSettleSpring) return 1;
   return 1 - (1 + x) * Math.exp(-x);
 };
+const getLiftTransform = (progress: number, liftEm: number) =>
+  `translateY(${(-progress * liftEm).toFixed(6)}em)`;
 const easeOutSine = (value: number) => Math.sin((clamp01(value) * Math.PI) / 2);
 const easeInOutSine = (value: number) => (1 - Math.cos(clamp01(value) * Math.PI)) / 2;
 const evaluateCubicBezier = (value: number, x1: number, y1: number, x2: number, y2: number) => {
@@ -106,12 +122,6 @@ const getEmphasisPulse = (elapsedMs: number, attackMs: number, releaseMs: number
   elapsedMs < attackMs
     ? evaluateCubicBezier(elapsedMs / attackMs, 0.2, 0.4, 0.58, 1)
     : 1 - evaluateCubicBezier((elapsedMs - attackMs) / releaseMs, 0.25, 0, 0.3, 1);
-const shouldEmphasize = (text: string, durationMs: number) => {
-  if (durationMs < 1000) return false;
-  if (cjkLayoutCharPattern.test(text)) return true;
-  const length = Array.from(text).length;
-  return length >= 2 && length <= 7;
-};
 
 export function prepareWordMotion(
   group: IndexedCharItem[],
@@ -125,15 +135,19 @@ export function prepareWordMotion(
     Math.max(...group.map(({ item }) => item.nextStart)) - first.time_ms,
   );
   const charCount = Math.max(1, first.activeCharCountInWord);
-  const isLongTone = charLift
-    ? shouldEmphasize(
-        group
-          .map(({ item }) => item.char)
-          .join('')
-          .trim(),
-        durationMs,
-      )
-    : durationMs > longToneThresholdMs;
+  const isCjk =
+    charLift &&
+    cjkLayoutCharPattern.test(
+      group
+        .map(({ item }) => item.char)
+        .join('')
+        .trim(),
+    );
+  const isLongTone = !charLift
+    ? durationMs > longToneThresholdMs
+    : isCjk
+      ? durationMs >= longToneThresholdMs
+      : charCount >= 2 && charCount <= swellMaxGlyphs && durationMs > longToneThresholdMs;
   const emphasisDurationMs = Math.max(1000, durationMs) * (isLastWord ? 1.2 : 1);
   const baseMotionAmount = Math.min(1.2, getDurationEmphasisAmount(emphasisDurationMs, 2000) * 0.6);
   // 同样时长下，字母越少的词每个字母鼓得越大。
@@ -179,57 +193,70 @@ export function prepareKaraokeCharRuntime(
   const { charCount, durationMs } = word;
   const charIndex = Math.max(0, item.activeCharIndexInWord);
   const position = (charIndex + 0.5) / charCount;
-  const riseMs =
-    durationMs * Math.min(swellMaxRise, swellRiseSpan / Math.pow(charCount, swellRiseExponent));
+  const sustainMs = Math.max(0, durationMs - longToneThresholdMs);
+  // Ease in the peak boost above the long-tone threshold, then keep it for longer notes.
+  const peakBoost = swellBoostAmount * easeInOutSine(sustainMs / swellBoostRampMs);
+  const swellBump =
+    (swellBumpScale * Math.pow(sustainMs / 1000, swellBumpExponent) + peakBoost) *
+    Math.pow(3 / Math.max(2, charCount), swellBumpGlyphExponent);
+  const riseMs = Math.max(
+    durationMs * Math.min(swellMaxRise, swellRiseSpan / Math.pow(charCount, swellRiseExponent)),
+    ((1 + swellBump) * Math.PI) / 2 / swellMaxFloatsPerMs,
+  );
   return {
     item,
     word,
     swellStartMs: word.startMs + durationMs * swellOnsetSpan * position - swellLeadMs,
     swellRiseMs: riseMs,
-    swellFallMs: riseMs * swellFallPerRise,
+    swellBump,
     emphasisDelayMs: charCount > 1 ? (word.emphasisDurationMs / 2.5 / charCount) * charIndex : 0,
     liftDelayMs: wordFillLiftDelayMs + (durationMs / 2.5 / charCount) * charIndex,
     centerOffset: charCount / 2 - charIndex,
   };
 }
 
-/** The ordinary float, for a word container or for one glyph starting at `startMs`. */
-export const getLiftTransform = (startMs: number, timeMs: number) =>
-  `translateY(${(-liftSpring(timeMs - startMs + liftLeadMs) * syllableLiftEm).toFixed(6)}em)`;
-
 /** The word container's transform; glyphs that own their float leave it at rest. */
-export function getWordTransform(word: KaraokeWordMotion, timeMs: number) {
+export function getWordTransform(word: KaraokeWordMotion, timeMs: number, liftEm: number) {
   if (word.charOwnsLift) return restingCharTransform;
   // A single-glyph long tone keeps the container's slow lift under its emphasis.
   if (word.isLongTone) {
     const progress = (timeMs - word.startMs) / Math.max(1000, word.durationMs);
-    return `translateY(${(-easeOutSine(progress) * syllableLiftEm).toFixed(6)}em)`;
+    return `translateY(${(-easeOutSine(progress) * liftEm).toFixed(6)}em)`;
   }
-  return getLiftTransform(word.startMs, timeMs);
+  return getLiftTransform(
+    criticalSpring((timeMs - word.startMs + liftLeadMs) * liftSpringPerMs),
+    liftEm,
+  );
 }
 
 export function getKaraokeCharStyle(
   runtime: KaraokeCharRuntime,
   timeMs: number,
   glowDisabled: boolean,
+  liftEm: number,
   output: KaraokeCharStyle,
 ): KaraokeCharStyle {
   const { word } = runtime;
   if (!word.isLongTone) {
-    output.transform = getLiftTransform(runtime.item.time_ms, timeMs);
+    output.transform = getLiftTransform(
+      criticalSpring((timeMs - runtime.item.time_ms + liftLeadMs) * liftSpringPerMs),
+      liftEm,
+    );
     output.glowAlpha = 0;
     return output;
   }
   if (word.charLift) {
     const elapsedMs = timeMs - runtime.swellStartMs;
-    const rise = easeInOutSine(elapsedMs / runtime.swellRiseMs);
-    const bump =
+    const pulse =
       elapsedMs <= runtime.swellRiseMs
-        ? rise
-        : 1 - easeInOutSine((elapsedMs - runtime.swellRiseMs) / runtime.swellFallMs);
-    const lift = (rise + bump * swellLiftPerAmount * word.motionAmount) * syllableLiftEm;
-    output.transform = `translateY(${(-lift).toFixed(6)}em) scale(${(1 + bump * word.scaleAmount).toFixed(4)})`;
-    output.glowAlpha = glowDisabled ? 0 : bump * word.glowToneAmount;
+        ? easeInOutSine(elapsedMs / runtime.swellRiseMs)
+        : 1 - easeInOutSine((elapsedMs - runtime.swellRiseMs) / swellFallMs);
+    const float =
+      elapsedMs <= runtime.swellRiseMs ? easeInOutSine(elapsedMs / runtime.swellRiseMs) : 1;
+    const lift = (float + pulse * runtime.swellBump) * liftEm;
+    const spread = -pulse * swellSpreadEm * word.motionAmount * runtime.centerOffset;
+    output.transform = `translate(${spread.toFixed(4)}em, ${(-lift).toFixed(6)}em) scale(${(1 + pulse * word.scaleAmount).toFixed(4)})`;
+    output.glowAlpha = glowDisabled ? 0 : pulse * word.glowToneAmount;
     return output;
   }
   // Per-word-group long tone: a staggered lift under one emphasis pulse per glyph.
@@ -243,10 +270,10 @@ export function getKaraokeCharStyle(
   // container as well would double the lift and hide the travelling wave.
   const lift =
     word.charCount > 1
-      ? easeOutSine((timeMs - word.startMs - runtime.liftDelayMs) / word.liftAttackMs) *
-        syllableLiftEm
+      ? easeOutSine((timeMs - word.startMs - runtime.liftDelayMs) / word.liftAttackMs) * liftEm
       : 0;
-  const translateY = -lift - pulse * wordEmphasisLiftEm * (word.scaleAmount / 0.16);
+  const translateY =
+    -lift - pulse * wordEmphasisLiftEm * (word.scaleAmount / 0.16) * (liftEm / syllableLiftEm);
   output.transform = `translate3d(${translateX.toFixed(4)}em, ${translateY.toFixed(4)}em, 0) scale(${(1 + pulse * word.scaleAmount).toFixed(4)})`;
   // 辉光与缩放共用强调节奏，避免逐字填色把长音的辉光峰值推迟。
   output.glowAlpha = glowDisabled ? 0 : pulse * word.glowToneAmount;
@@ -265,7 +292,7 @@ export function getWordMotionWindow(
       !word.isLongTone
         ? runtime.item.time_ms + liftSettleMs
         : word.charLift
-          ? runtime.swellStartMs + runtime.swellRiseMs + runtime.swellFallMs
+          ? runtime.swellStartMs + runtime.swellRiseMs + swellFallMs
           : word.startMs +
             Math.max(
               runtime.liftDelayMs + word.liftAttackMs,
