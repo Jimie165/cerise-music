@@ -937,7 +937,6 @@ body {
   display: inline-block;
   white-space: pre-wrap;
   transform-origin: center;
-  will-change: transform;
   transform: translateY(0em);
   transition: none;
   overflow: visible;
@@ -949,8 +948,10 @@ body {
   margin-inline-end: calc(var(--kk, 0em) - 0.1em);
 }
 
-.karaoke-char-long-tone,
-.karaoke-char-word-lift {
+/* Composite the moving bright copy for smooth subpixel motion. In character
+   mode the dark copy and resting rows can share their paint layers. */
+.karaoke-text-word-float:not(.karaoke-text-character-float) .karaoke-char-long-tone,
+.karaoke-text-character-float.karaoke-text-focused .karaoke-bright-layer .karaoke-char-word-lift {
   will-change: transform;
   backface-visibility: hidden;
 }
@@ -1183,6 +1184,10 @@ body:has(> [data-cursor-menu-backdrop]) {
 .karaoke-word-motion {
   transform: translateY(0em);
   transform-origin: center;
+}
+
+.karaoke-text-word-float:not(.karaoke-text-character-float) .karaoke-word-motion,
+.karaoke-text-character-float.karaoke-text-focused .karaoke-bright-layer .karaoke-word-motion {
   will-change: transform;
 }
 
@@ -1211,8 +1216,6 @@ body:has(> [data-cursor-menu-backdrop]) {
 
 .karaoke-text-word-float .karaoke-char:not(.karaoke-char-long-tone):not(.karaoke-char-word-lift) {
   transform: none;
-  will-change: auto;
-  backface-visibility: visible;
 }
 
 .karaoke-text-exiting .karaoke-word-motion {

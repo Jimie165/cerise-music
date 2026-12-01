@@ -142,6 +142,8 @@ function KaraokeTextBase({
       ref={contentRef}
       className={[
         'karaoke-text-word-float',
+        lyricFloatMode === 'character' ? 'karaoke-text-character-float' : '',
+        visualFocused ? 'karaoke-text-focused' : '',
         lyricLineBlendEnabled ? 'karaoke-text-background-blend' : '',
       ]
         .filter(Boolean)

@@ -301,29 +301,22 @@ export function useKaraokeAnimation({
     const updateCharStyles = (flatIndex: number, style: KaraokeCharStyle, motionOnly = false) => {
       const el = motionOnly ? wordRefs.current[flatIndex] : charElements[flatIndex];
       if (!el) return;
-      // 退出过渡期间，不再覆写 transform 和发光，交由 CSS transition 处理；
-      // 但保留 --kf 进度写入，确保未完成的刷白继续进行直到真正卸载。
       const transforms = motionOnly ? runtime.previousWordTransforms : runtime.previousTransforms;
+      if (runtime.forceVisualWrite || style.transform !== transforms[flatIndex]) {
+        el.style.transform = style.transform;
+        // Both brightness layers use the same evaluated motion, including long-tone staggering.
+        const dim = (motionOnly ? dimWordRefs : dimCharRefs).current[flatIndex];
+        if (dim) dim.style.transform = style.transform;
+        transforms[flatIndex] = style.transform;
+        if (debugWrites) debugWrites.transform += dim ? 2 : 1;
+      }
       if (
-        isFocusedRef.current &&
-        (motionOnly || wordCharTransform[flatChars[flatIndex].wordIndex])
+        !motionOnly &&
+        (runtime.forceVisualWrite || style.glowAlpha !== runtime.previousGlowAlphas[flatIndex])
       ) {
-        if (runtime.forceVisualWrite || style.transform !== transforms[flatIndex]) {
-          el.style.transform = style.transform;
-          // Both brightness layers use the same evaluated motion, including long-tone staggering.
-          const dim = (motionOnly ? dimWordRefs : dimCharRefs).current[flatIndex];
-          if (dim) dim.style.transform = style.transform;
-          transforms[flatIndex] = style.transform;
-          if (debugWrites) debugWrites.transform += dim ? 2 : 1;
-        }
-        if (
-          !motionOnly &&
-          (runtime.forceVisualWrite || style.glowAlpha !== runtime.previousGlowAlphas[flatIndex])
-        ) {
-          el.style.setProperty('--kg', String(style.glowAlpha));
-          runtime.previousGlowAlphas[flatIndex] = style.glowAlpha;
-          if (debugWrites) debugWrites.glow++;
-        }
+        el.style.setProperty('--kg', String(style.glowAlpha));
+        runtime.previousGlowAlphas[flatIndex] = style.glowAlpha;
+        if (debugWrites) debugWrites.glow++;
       }
     };
 
@@ -364,9 +357,11 @@ export function useKaraokeAnimation({
         markChanged(wordIndex);
       };
       const applyWord = (wordIndex: number) => {
-        evaluatedWordCount++;
+        // CSS owns motion and glow during exit. The fill above still follows playback.
+        if (!isFocusedRef.current) return;
         const group = wordGroups[wordIndex];
         if (!group?.length) return;
+        evaluatedWordCount++;
         const motion = wordMotions[wordIndex];
         const style = runtimeState.scratchStyle;
         style.transform = getWordTransform(motion, timeMs);
