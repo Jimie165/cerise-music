@@ -506,7 +506,7 @@ export default function NowPlayingQueue({
               'h-20 flex items-center justify-center',
               isContent
                 ? 'text-xs text-on-surface-variant'
-                : 'text-white/30 text-[clamp(0.75rem,1.5vw,0.875rem)] italic',
+                : 'text-white/30 text-[clamp(0.6875rem,1.2vw,0.75rem)] italic',
             )}
           >
             没有待播放的歌曲
@@ -674,7 +674,7 @@ export default function NowPlayingQueue({
             'font-bold',
             isContent
               ? 'border-b-2 border-primary py-2 text-base text-on-surface'
-              : 'text-[clamp(1rem,2vw,1.125rem)] text-white',
+              : 'text-[clamp(0.8125rem,1.4vw,0.9375rem)] text-white',
           )}
         >
           {isContent ? '队列' : '播放队列'}

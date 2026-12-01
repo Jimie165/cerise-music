@@ -55,6 +55,12 @@
 }
 
 .now-playing-standard-layout {
+  /* 封面单独放大，控制区的字号与按钮仍按 --np-control-base 缩放，宽度随封面对齐。 */
+  --np-cover-size: min(54vh, 28vw);
+  /* 侧栏歌词与队列共用宽度：减去面板与歌词行的左内边距后，文字起点落在窗口中线右侧 1.25rem。 */
+  --np-side-panel-width: calc(
+    50% - 1.25rem + clamp(1rem, 3vw, 2.25rem) + clamp(1.2rem, 2.2vw, 2rem)
+  );
   /* 进度条：常态与按住时的粗细、按住时向两侧外扩的距离。 */
   --np-progress-height: max(4px, calc(var(--np-control-base) * 0.018));
   --np-progress-active-height: max(8px, calc(var(--np-control-base) * 0.043));
@@ -62,7 +68,7 @@
   /* 按住时进度条下半部分增厚量，时间行等元素随之下移。 */
   --np-progress-drop: calc((var(--np-progress-active-height) - var(--np-progress-height)) / 2);
   --np-metadata-action-size: max(1.125rem, calc(var(--np-control-base) * 0.07));
-  --np-lyric-font-size: max(1.75rem, 4.8vh);
+  --np-lyric-font-size: max(1.75rem, 1.5vw + 2.1vh);
   --np-background-lyric-font-size: max(calc(var(--np-lyric-font-size) * 0.7), 10px);
   --np-annotation-font-size: max(calc(var(--np-lyric-font-size) * 0.5), 10px);
   --np-background-annotation-font-size: max(calc(var(--np-background-lyric-font-size) * 0.5), 10px);

@@ -71,7 +71,7 @@ export default function NowPlayingLyricsPanel({
       aria-busy={lyricsStatus === 'loading'}
       className={clsx(
         variant === 'side'
-          ? 'absolute top-(--np-top-capsule-bottom) bottom-[5%] right-0 w-[56%] flex flex-col overflow-hidden justify-center pl-[clamp(1rem,3vw,2.25rem)] pr-[clamp(1rem,3vw,2rem)]'
+          ? 'absolute top-(--np-top-capsule-bottom) bottom-[5%] right-0 w-(--np-side-panel-width) flex flex-col overflow-hidden justify-center pl-[clamp(1rem,3vw,2.25rem)] pr-[clamp(1rem,3vw,2rem)]'
           : // 抵消歌词行的左右内边距，使歌词栏与进度条等宽，悬停背景延伸到页边距中。
             'absolute inset-y-0 -left-[clamp(1.2rem,2.2vw,2rem)] -right-[clamp(1.7rem,3vw,2.9rem)] flex flex-col overflow-hidden',
         blendLyrics && variant === 'side' && 'isolate mix-blend-plus-lighter',

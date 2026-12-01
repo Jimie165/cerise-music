@@ -465,7 +465,7 @@ export function NowPlayingStandardLayout({
             : 'w-full px-[clamp(1rem,4vw,3rem)]',
         )}
       >
-        <div className="grid w-full h-full max-w-(--np-control-base) grid-rows-[minmax(0,var(--np-control-base))_auto] content-center justify-items-center gap-[calc(var(--np-control-base)*0.047)] mx-auto">
+        <div className="grid w-full h-full max-w-(--np-cover-size) grid-rows-[minmax(0,var(--np-cover-size))_auto] content-center justify-items-center gap-[calc(var(--np-control-base)*0.047)] mx-auto">
           <div className="min-h-0 flex items-center justify-center w-full h-full @container-size">
             <div ref={coverShellRef} className="relative size-[min(100cqw,100cqh)] shrink-0">
               <NowPlayingCover

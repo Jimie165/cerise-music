@@ -86,6 +86,8 @@ export const PlayerBackground = memo(
           </motion.div>
         )}
       </AnimatePresence>
+      {/* 深色模式压暗背景，前景内容不受影响。 */}
+      <div className="absolute inset-0 hidden bg-black/20 dark:block" />
     </div>
   ),
 );
