@@ -22,16 +22,11 @@ function StaticKaraokeText({
   hasWordRomanization: boolean;
   showWordRomanization: boolean;
 }) {
-  const wordFloat = useThemeStore((state) => state.lyricFloatMode === 'word');
   const kerningEnabled = useThemeStore((state) => state.lyricKerningEnabled);
-  const groupByWord = wordFloat || hasWordRomanization;
   const groups = useMemo(() => {
     const chars = parseLyricsWordsToChars(words, null, { enabled: false });
-    const layout = groupKaraokeLayout(chars);
-    return groupByWord
-      ? groupKaraokeWordLayout(groupKaraokeWords(chars), layout)
-      : layout.map((group) => [group]);
-  }, [words, groupByWord]);
+    return groupKaraokeWordLayout(groupKaraokeWords(chars), groupKaraokeLayout(chars));
+  }, [words]);
   const rootRef = useRef<HTMLSpanElement>(null);
 
   useLayoutEffect(() => {
@@ -47,8 +42,8 @@ function StaticKaraokeText({
         verticalAlign: hasWordRomanization ? 'top' : 'bottom',
         textAlign: hasWordRomanization ? 'start' : undefined,
         contain: cjkLayoutCharPattern.test(group[0].item.char) ? undefined : 'layout style',
-        padding: wordFloat ? '0.5em' : undefined,
-        margin: wordFloat ? '-0.5em' : undefined,
+        padding: '0.5em',
+        margin: '-0.5em',
       }}
     >
       {group.map(({ item, flatIndex }) => (
@@ -81,23 +76,19 @@ function StaticKaraokeText({
       ref={rootRef}
       style={{ display: 'block', fontKerning: 'none', fontVariantLigatures: 'none' }}
     >
-      {groups.map((group) =>
-        groupByWord ? (
-          <span
-            key={group[0][0].flatIndex}
-            data-lyrics-word-group={hasWordRomanization ? '' : undefined}
-            style={{
-              display: 'inline-block',
-              whiteSpace: 'nowrap',
-              verticalAlign: hasWordRomanization ? 'top' : 'bottom',
-            }}
-          >
-            {group.map(renderGroup)}
-          </span>
-        ) : (
-          renderGroup(group[0])
-        ),
-      )}
+      {groups.map((group) => (
+        <span
+          key={group[0][0].flatIndex}
+          data-lyrics-word-group={hasWordRomanization ? '' : undefined}
+          style={{
+            display: 'inline-block',
+            whiteSpace: 'nowrap',
+            verticalAlign: hasWordRomanization ? 'top' : 'bottom',
+          }}
+        >
+          {group.map(renderGroup)}
+        </span>
+      ))}
     </span>
   );
 }

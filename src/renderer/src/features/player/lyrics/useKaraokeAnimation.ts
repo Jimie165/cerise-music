@@ -14,16 +14,15 @@ import {
 } from '@/features/player/lyrics/karaokeLayout';
 import type { IndexedCharItem } from '@/features/player/lyrics/karaokeLayout';
 import {
-  regularLiftMinDurationMs,
-  syllableLiftEm,
   restingCharTransform,
-  clamp01,
   WORD_PHASE_FUTURE,
   WORD_PHASE_MOTION,
   WORD_PHASE_SETTLED,
   getWordMotionOrders,
+  prepareWordMotion,
   prepareKaraokeCharRuntime,
   getKaraokeCharStyle,
+  getWordTransform,
   getWordMotionWindow,
 } from '@/features/player/lyrics/karaokeMotion';
 import type {
@@ -44,9 +43,9 @@ interface KaraokeAnimationOptions {
   isPlaying?: boolean;
   playbackSyncKey?: number;
   glowDisabled: boolean;
-  wordFloat: boolean;
+  /** Every glyph floats on its own instead of with its word. */
+  charLift: boolean;
   kerningEnabled: boolean;
-  hasWordRomanization: boolean;
   showWordRomanization: boolean;
 }
 
@@ -104,14 +103,12 @@ export function useKaraokeAnimation({
   isPlaying,
   playbackSyncKey,
   glowDisabled,
-  wordFloat,
+  charLift,
   kerningEnabled,
-  hasWordRomanization,
   showWordRomanization,
 }: KaraokeAnimationOptions) {
   const wordRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const dimWordRefs = useRef<Array<HTMLSpanElement | null>>([]);
-  const romanizationRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const frameRegistry = useLyricsFrameTaskRegistry();
   const charRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const dimCharRefs = useRef<Array<HTMLSpanElement | null>>([]);
@@ -172,79 +169,44 @@ export function useKaraokeAnimation({
   );
 
   const wordGroups = useMemo(() => groupKaraokeWords(flatChars), [flatChars]);
-  const layoutGroups = useMemo(
-    () => (wordFloat ? wordGroups : groupKaraokeLayout(flatChars)),
-    [flatChars, wordFloat, wordGroups],
-  );
-
   const wordLayoutGroups = useMemo(
-    () =>
-      wordFloat || hasWordRomanization
-        ? groupKaraokeWordLayout(wordGroups, groupKaraokeLayout(flatChars))
-        : [],
-    [flatChars, wordFloat, hasWordRomanization, wordGroups],
-  );
-
-  const wordMotionWindows = useMemo(
-    () =>
-      wordGroups.map((group, wordIndex) => {
-        const window = getWordMotionWindow(group, wordIndex === wordGroups.length - 1, wordFloat);
-        if (wordFloat) {
-          const startMs = group[0].item.time_ms;
-          const endMs = Math.max(...group.map(({ item }) => item.nextStart));
-          // Keep ticking until the group lift reaches its final height.
-          window.endMs = Math.max(
-            window.endMs,
-            startMs + Math.max(regularLiftMinDurationMs, endMs - startMs),
-          );
-        }
-        return window;
-      }),
-    [wordGroups, wordFloat],
+    () => groupKaraokeWordLayout(wordGroups, groupKaraokeLayout(flatChars)),
+    [flatChars, wordGroups],
   );
 
   // All values that only depend on the parsed lyric item are prepared once
   // per line. The frame callback then evaluates only the time-dependent
-  // progress, avoiding repeated cubic/sqrt work and short-lived objects.
+  // progress, avoiding repeated trigonometry setup and short-lived objects.
+  const wordMotions = useMemo(
+    () =>
+      wordGroups.map((group, wordIndex) =>
+        prepareWordMotion(group, wordIndex === wordGroups.length - 1, charLift),
+      ),
+    [wordGroups, charLift],
+  );
   const charRuntimes = useMemo(() => {
     const runtimes: Array<KaraokeCharRuntime | undefined> = [];
     wordGroups.forEach((group, wordIndex) => {
-      const isLastWord = wordIndex === wordGroups.length - 1;
       group?.forEach(({ item, flatIndex }) => {
-        runtimes[flatIndex] = prepareKaraokeCharRuntime(item, isLastWord, wordFloat, group[0].item);
+        runtimes[flatIndex] = prepareKaraokeCharRuntime(item, wordMotions[wordIndex]);
       });
     });
     return runtimes;
-  }, [wordGroups, wordFloat]);
-
-  const wordRuntimes = useMemo(
+  }, [wordGroups, wordMotions]);
+  const wordMotionWindows = useMemo(
     () =>
-      wordGroups.map((group, wordIndex) => {
-        const first = group[0].item;
-        // Reuse the parsed timing, including any compressed handoff tail.
-        const endMs = Math.max(...group.map(({ item }) => item.nextStart));
-        return prepareKaraokeCharRuntime(
-          {
-            ...first,
-            time_ms: first.time_ms,
-            durationMs: Math.max(20, endMs - first.time_ms),
-            activeCharCountInWord: 1,
-            activeCharIndexInWord: 0,
-          },
-          wordIndex === wordGroups.length - 1,
-        );
-      }),
-    [wordGroups],
-  );
-
-  // 句尾压缩可能改变部分字符的长音判定，但同组必须共用上浮归属。
-  const wordCharacterLift = useMemo(
-    () =>
-      wordRuntimes.map(
-        (runtime, wordIndex) =>
-          runtime.isLongTone && wordGroups[wordIndex][0].item.activeCharCountInWord > 1,
+      wordGroups.map((group, wordIndex) =>
+        getWordMotionWindow(
+          wordMotions[wordIndex],
+          group.map(({ flatIndex }) => charRuntimes[flatIndex]),
+        ),
       ),
-    [wordRuntimes, wordGroups],
+    [wordGroups, wordMotions, charRuntimes],
+  );
+  // Words whose glyphs carry their own transform; the rest only move with their container.
+  const wordCharTransform = useMemo(
+    () => wordMotions.map((motion) => motion.charTransform),
+    [wordMotions],
   );
 
   useLayoutEffect(() => {
@@ -277,7 +239,6 @@ export function useKaraokeAnimation({
         changedWordIndices: [],
         scratchStyle: {
           transform: '',
-          fillStop: 0,
           glowAlpha: 0,
         },
         elements: [],
@@ -330,14 +291,7 @@ export function useKaraokeAnimation({
     let lineFill: ReturnType<typeof createLineFill> | null = null;
     const fillObserver = new ResizeObserver(() => {
       fillObserver.disconnect();
-      lineFill = createLineFill(
-        wordGroups,
-        charElements,
-        charRuntimes,
-        words,
-        lineEndMs,
-        wordFloat,
-      );
+      lineFill = createLineFill(wordGroups, charElements, words, lineEndMs);
       runtimeState.needsVisualSync = true;
       runtimeState.syncNow?.();
     });
@@ -352,10 +306,7 @@ export function useKaraokeAnimation({
       const transforms = motionOnly ? runtime.previousWordTransforms : runtime.previousTransforms;
       if (
         isFocusedRef.current &&
-        (!wordFloat ||
-          motionOnly ||
-          charRuntimes[flatIndex]?.isLongTone ||
-          wordCharacterLift[flatChars[flatIndex].wordIndex])
+        (motionOnly || wordCharTransform[flatChars[flatIndex].wordIndex])
       ) {
         if (runtime.forceVisualWrite || style.transform !== transforms[flatIndex]) {
           el.style.transform = style.transform;
@@ -374,8 +325,6 @@ export function useKaraokeAnimation({
           if (debugWrites) debugWrites.glow++;
         }
       }
-
-      if (!wordFloat) writeFillStop(el, flatIndex, style.fillStop);
     };
 
     const writeFillStop = (el: HTMLSpanElement, flatIndex: number, fillStop: number) => {
@@ -392,17 +341,15 @@ export function useKaraokeAnimation({
       changedWords.length = 0;
       let evaluatedWordCount = 0;
       lineFill?.update(timeMs);
-      if (wordFloat) {
-        // The line-wide gradient spills across word boundaries, so group fills
-        // change outside their own motion windows. Clamped values keep groups
-        // away from the head from being rewritten.
-        wordGroups.forEach((group, wordIndex) => {
-          const el = group?.length ? wordRefs.current[group[0].flatIndex] : null;
-          if (el) {
-            writeFillStop(el, group[0].flatIndex, lineFill?.getWordFillStop(wordIndex) ?? -100);
-          }
-        });
-      }
+      // The line-wide gradient spills across word boundaries, so group fills
+      // change outside their own motion windows. Clamped values keep groups
+      // away from the head from being rewritten.
+      wordGroups.forEach((group, wordIndex) => {
+        const el = group?.length ? wordRefs.current[group[0].flatIndex] : null;
+        if (el) {
+          writeFillStop(el, group[0].flatIndex, lineFill?.getWordFillStop(wordIndex) ?? -100);
+        }
+      });
 
       const markChanged = (wordIndex: number) => {
         if (runtimeState.wordPhaseChanges[wordIndex] !== 0) return;
@@ -419,46 +366,19 @@ export function useKaraokeAnimation({
       const applyWord = (wordIndex: number) => {
         evaluatedWordCount++;
         const group = wordGroups[wordIndex];
-        const pronunciation = romanizationRefs.current[wordIndex];
-        if (pronunciation && group?.length) {
-          const first = group[0].item;
-          const last = group[group.length - 1].item;
-          const progress = clamp01(
-            (timeMs - first.time_ms) / Math.max(1, last.nextStart - first.time_ms),
-          );
-          pronunciation.style.setProperty('--karaoke-roman-progress', String(progress));
-        }
-        if (wordFloat && group?.length) {
-          const word = wordRuntimes[wordIndex].item;
-          const progress = clamp01(
-            (timeMs - word.time_ms) / Math.max(regularLiftMinDurationMs, word.durationMs),
-          );
-          const style = runtimeState.scratchStyle;
-          // Long-tone glyphs own the staggered lift; ordinary words
-          // still move together in this shared container.
-          style.transform = wordCharacterLift[wordIndex]
-            ? restingCharTransform
-            : `translateY(${(-Math.sin((progress * Math.PI) / 2) * syllableLiftEm).toFixed(6)}em)`;
-          updateCharStyles(group[0].flatIndex, style, true);
-        }
-        group?.forEach(({ flatIndex }) => {
+        if (!group?.length) return;
+        const motion = wordMotions[wordIndex];
+        const style = runtimeState.scratchStyle;
+        style.transform = getWordTransform(motion, timeMs);
+        updateCharStyles(group[0].flatIndex, style, true);
+        if (!wordCharTransform[wordIndex]) return;
+        group.forEach(({ flatIndex }) => {
           const charRuntime = charRuntimes[flatIndex];
-          if (
-            !charRuntime ||
-            (wordFloat && !charRuntime.isLongTone && !wordCharacterLift[wordIndex])
-          )
-            return;
-          const fillStop = wordFloat ? 0 : (lineFill?.getFillStop(wordIndex, charRuntime) ?? -100);
-          const style = getKaraokeCharStyle(
-            charRuntime,
-            timeMs,
-            fillStop,
-            glowDisabledRef.current,
-            runtimeState.scratchStyle,
-            wordFloat,
+          if (!charRuntime) return;
+          updateCharStyles(
+            flatIndex,
+            getKaraokeCharStyle(charRuntime, timeMs, glowDisabledRef.current, style),
           );
-          style.fillStop = fillStop;
-          updateCharStyles(flatIndex, style);
         });
       };
 
@@ -591,9 +511,8 @@ export function useKaraokeAnimation({
     wordGroups,
     wordMotionWindows,
     charRuntimes,
-    wordFloat,
-    wordRuntimes,
-    wordCharacterLift,
+    wordMotions,
+    wordCharTransform,
     showWordRomanization,
     kerningEnabled,
   ]);
@@ -622,8 +541,6 @@ export function useKaraokeAnimation({
       if (frame !== null) cancelAnimationFrame(frame);
     };
   }, [
-    wordFloat,
-    wordRuntimes,
     charRuntimes,
     flatChars,
     frameRegistry,
@@ -637,31 +554,14 @@ export function useKaraokeAnimation({
   ]);
 
   useLayoutEffect(() => {
-    const motionElements = wordFloat
-      ? [
-          ...wordRefs.current,
-          ...charRefs.current.filter((_element, index) => {
-            const charRuntime = charRuntimes[index];
-            return (
-              charRuntime &&
-              (charRuntime.isLongTone || wordCharacterLift[charRuntime.item.wordIndex])
-            );
-          }),
-        ]
-      : charRefs.current;
-    const dimMotionElements = wordFloat
-      ? [
-          ...dimWordRefs.current,
-          ...dimCharRefs.current.filter((_element, index) => {
-            const charRuntime = charRuntimes[index];
-            return (
-              charRuntime &&
-              (charRuntime.isLongTone || wordCharacterLift[charRuntime.item.wordIndex])
-            );
-          }),
-        ]
-      : dimCharRefs.current;
-    const allMotionElements = [...motionElements, ...dimMotionElements];
+    const ownsLift = (_element: HTMLSpanElement | null, index: number) =>
+      wordCharTransform[flatChars[index].wordIndex];
+    const allMotionElements = [
+      ...wordRefs.current,
+      ...charRefs.current.filter(ownsLift),
+      ...dimWordRefs.current,
+      ...dimCharRefs.current.filter(ownsLift),
+    ];
     const wasFocused = wasFocusedRef.current;
     wasFocusedRef.current = visualFocused;
 
@@ -704,15 +604,7 @@ export function useKaraokeAnimation({
       el.style.transform = '';
       el.style.removeProperty('--kg');
     });
-  }, [
-    flatChars,
-    visualFocused,
-    preciseMsRef,
-    wordGroups.length,
-    wordFloat,
-    charRuntimes,
-    wordCharacterLift,
-  ]);
+  }, [flatChars, visualFocused, preciseMsRef, wordGroups.length, wordCharTransform]);
 
   // These events invalidate playback state, not the DOM runtime. In
   // particular a paused seek has no content frame to refresh the fill.
@@ -726,12 +618,10 @@ export function useKaraokeAnimation({
     contentRef,
     wordRefs,
     dimWordRefs,
-    romanizationRefs,
     charRefCallbacks,
     dimCharRefCallbacks,
-    layoutGroups,
     wordLayoutGroups,
     charRuntimes,
-    wordCharacterLift,
+    wordCharTransform,
   };
 }

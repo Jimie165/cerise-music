@@ -8,7 +8,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
 
-await test('AMLL pronunciation follows its lyric words and the pronunciation toggle', async (t) => {
+await test('Word pronunciation follows timed lyrics and the pronunciation toggle', async (t) => {
   mkdirSync(resolve('build'), { recursive: true });
   const buildDirectory = realpathSync(resolve('build'));
   const directory = mkdtempSync(join(buildDirectory, 'lyrics-dom-'));
@@ -58,7 +58,7 @@ window.runScenario = async () => {
   </>));
   const pronunciation = () => Array.from(document.querySelectorAll('.karaoke-word-romanization')).filter(node => node.textContent);
   const bright = () => document.querySelector('.karaoke-bright-layer .karaoke-word-romanization');
-  const progress = () => Number(bright().style.getPropertyValue('--karaoke-roman-progress'));
+  const maskFill = () => Number(bright().parentElement.style.getPropertyValue('--kf'));
   const toggle = visible => flushSync(() => useThemeStore.getState().setLyricsRomanizationVisible(visible));
   const transition = node => node.querySelector('.lyrics-annotation-transition');
   const opacity = node => Number(getComputedStyle(node).opacity);
@@ -107,15 +107,19 @@ window.runScenario = async () => {
   check(document.querySelector('[data-lyrics-annotation="translation"]').textContent === 'Voice and picture', 'translation remains visible');
   check(document.querySelector('[data-lyrics-annotation="romanization"]').textContent === 'tsuki', 'line-level pronunciation still renders');
 
+  // Character mode only changes who floats; pronunciation still rides the word mask.
   flushSync(() => useThemeStore.getState().setLyricFloatMode('character'));
   clock.current = 900;
   render(true, 1);
-  check(progress() === 0, 'seeking back clears pronunciation highlight');
-  check(getComputedStyle(bright()).color === 'rgba(255, 255, 255, 0.4)', 'character mode matches the unsung text brightness');
+  await frame();
+  check(maskFill() < 0, 'seeking back clears the pronunciation word mask');
   clock.current = 1800;
   render(true, 2);
-  check(progress() === 1, 'seeking forward fills pronunciation in character mode');
-  check(getComputedStyle(bright()).color === 'rgb(255, 255, 255)', 'completed pronunciation reaches full brightness');
+  await frame();
+  check(maskFill() >= 100, 'seeking forward fills the pronunciation word mask in character mode');
+  const charLift = Array.from(document.querySelectorAll('.karaoke-bright-layer .karaoke-char-word-lift'));
+  check(charLift.length > 0 && charLift.every(char => char.style.transform.startsWith('translateY(-')), 'character mode floats each glyph');
+  check(document.querySelector('.karaoke-bright-layer .karaoke-word-motion').style.transform === 'translateY(0em)', 'character mode leaves the word container at rest');
   render(false, 2);
   check(pronunciation().map(node => node.textContent).join('/') === 'gyang/é', 'inactive rows keep aligned annotations');
   const staticPronunciation = pronunciation()[0];
@@ -255,9 +259,13 @@ window.runScenario = async () => {
   await frame();
   const sungT = document.querySelector('.karaoke-bright-layer [data-c="T"]');
   check(sungT.style.getPropertyValue('--kk'), 'the paused syllable is kerned against the next one');
-  const solidEnd = Number(sungT.style.getPropertyValue('--kf')) - Number(sungT.style.getPropertyValue('--kfe'));
-  const glyphEnd = (1 - parseFloat(getComputedStyle(sungT).paddingRight) / sungT.offsetWidth) * 100;
-  check(solidEnd >= glyphEnd - 0.01, 'the sung syllable is fully lit up to its glyph edge (' + solidEnd + ' vs ' + glyphEnd + ')');
+  // The mask's solid part ends a quarter em before its head; past 100% it covers the glyph and the padding.
+  const sungWord = sungT.closest('.karaoke-word-motion');
+  const fontSize = parseFloat(getComputedStyle(sungWord).fontSize);
+  const contentWidth = sungWord.offsetWidth - fontSize;
+  const solidEnd = 0.5 * fontSize + contentWidth * Number(sungWord.style.getPropertyValue('--kf')) / 100 - 0.25 * fontSize;
+  const glyphEnd = sungT.getBoundingClientRect().right - parseFloat(getComputedStyle(sungT).paddingRight) - sungWord.getBoundingClientRect().left;
+  check(solidEnd >= glyphEnd - 0.5, 'the sung syllable is fully lit up to its glyph edge (' + solidEnd + ' vs ' + glyphEnd + ')');
   root.unmount();
   return 'lyrics-dom-ok';
 };`,

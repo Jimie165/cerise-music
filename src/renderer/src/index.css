@@ -968,22 +968,6 @@ body {
   padding: inherit;
   pointer-events: none;
   color: rgba(255, 255, 255, var(--kfa, 1));
-  -webkit-mask-image: linear-gradient(
-    to right,
-    black 0%,
-    black calc(var(--kf, 100) * 1% - var(--kfe, 13) * 1%),
-    rgba(0, 0, 0, var(--kfem, 0.6)) calc(var(--kf, 100) * 1%),
-    rgba(0, 0, 0, var(--kfd, 0)) calc(var(--kf, 100) * 1% + var(--kfe, 13) * 1%),
-    rgba(0, 0, 0, var(--kfd, 0)) 100%
-  );
-  mask-image: linear-gradient(
-    to right,
-    black 0%,
-    black calc(var(--kf, 100) * 1% - var(--kfe, 13) * 1%),
-    rgba(0, 0, 0, var(--kfem, 0.6)) calc(var(--kf, 100) * 1%),
-    rgba(0, 0, 0, var(--kfd, 0)) calc(var(--kf, 100) * 1% + var(--kfe, 13) * 1%),
-    rgba(0, 0, 0, var(--kfd, 0)) 100%
-  );
 }
 
 .karaoke-text-background-blend .karaoke-char {
@@ -1220,20 +1204,9 @@ body:has(> [data-cursor-menu-backdrop]) {
   padding-inline-end: 0.35em;
 }
 
+/* The word mask already controls the fill and the dim tail. */
 .karaoke-bright-layer .karaoke-word-romanization {
-  --karaoke-roman-fill: calc(var(--kb) + (1 - var(--kb)) * var(--kfa));
-  color: rgb(
-    255 255 255 /
-      calc(
-        var(--karaoke-roman-fill) *
-          (var(--kw-tail) + (1 - var(--kw-tail)) * var(--karaoke-roman-progress, 0))
-      )
-  );
-}
-
-/* In word-float mode the parent mask already controls the fill and the dim tail. */
-.karaoke-text-word-float .karaoke-bright-layer .karaoke-word-romanization {
-  color: rgb(255 255 255 / var(--karaoke-roman-fill));
+  color: rgb(255 255 255 / calc(var(--kb) + (1 - var(--kb)) * var(--kfa)));
 }
 
 .karaoke-text-word-float .karaoke-char:not(.karaoke-char-long-tone):not(.karaoke-char-word-lift) {
@@ -1270,11 +1243,6 @@ body:has(> [data-cursor-menu-backdrop]) {
       calc(var(--kw-head) + 0.1667em),
     rgba(0, 0, 0, var(--kw-tail, 1)) calc(var(--kw-head) + 0.25em)
   );
-}
-
-.karaoke-text-word-float .karaoke-char::before {
-  -webkit-mask-image: none;
-  mask-image: none;
 }
 
 .karaoke-brightness-layer {

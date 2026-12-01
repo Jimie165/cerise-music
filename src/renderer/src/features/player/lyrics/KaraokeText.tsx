@@ -43,7 +43,6 @@ function KaraokeTextBase({
   fillAlpha = 1,
 }: KaraokeTextProps) {
   const lyricFloatMode = useThemeStore((state) => state.lyricFloatMode);
-  const wordFloat = lyricFloatMode === 'word';
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
   const kerningEnabled = useThemeStore((state) => state.lyricKerningEnabled);
   const visualFocused = isFocused && !isSeekExiting;
@@ -56,13 +55,11 @@ function KaraokeTextBase({
     contentRef,
     wordRefs,
     dimWordRefs,
-    romanizationRefs,
     charRefCallbacks,
     dimCharRefCallbacks,
-    layoutGroups,
     wordLayoutGroups,
     charRuntimes,
-    wordCharacterLift,
+    wordCharTransform,
   } = useKaraokeAnimation({
     words,
     lineEndMs,
@@ -75,9 +72,8 @@ function KaraokeTextBase({
     isPlaying,
     playbackSyncKey,
     glowDisabled,
-    wordFloat,
+    charLift: lyricFloatMode === 'character',
     kerningEnabled,
-    hasWordRomanization,
     showWordRomanization,
   });
 
@@ -89,14 +85,10 @@ function KaraokeTextBase({
     return (
       <span
         key={`${lyricFloatMode}-${group[0].flatIndex}`}
-        ref={
-          wordFloat
-            ? (element) => {
-                (dim ? dimWordRefs : wordRefs).current[group[0].flatIndex] = element;
-              }
-            : undefined
-        }
-        className={wordFloat ? 'karaoke-word-motion' : undefined}
+        ref={(element) => {
+          (dim ? dimWordRefs : wordRefs).current[group[0].flatIndex] = element;
+        }}
+        className="karaoke-word-motion"
         style={{
           display: 'inline-block',
           whiteSpace: 'nowrap',
@@ -111,13 +103,7 @@ function KaraokeTextBase({
         {group.map(({ item: charItem, flatIndex }) => {
           const runtime = charRuntimes[flatIndex];
           if (!runtime) return null;
-          const { isLongTone, longToneAmount, glowToneAmount, fillEdgeWidth } = runtime;
-          const fillEdgeAlpha = fillAlpha >= 1 ? 0.72 + longToneAmount * 0.2 : fillAlpha;
-          const fillEdgeMaskAlpha = lyricLineBlendEnabled
-            ? Math.min(fillEdgeAlpha, fillLayerAlpha) / fillLayerAlpha
-            : fillAlpha > baseAlpha
-              ? (fillEdgeAlpha - baseAlpha) / (fillLayerAlpha * (1 - baseAlpha))
-              : 1;
+          const { isLongTone, glowToneAmount } = runtime.word;
 
           return (
             <span
@@ -126,16 +112,14 @@ function KaraokeTextBase({
               className={[
                 'karaoke-char',
                 isLongTone ? 'karaoke-char-long-tone' : '',
-                wordFloat && wordCharacterLift[charItem.wordIndex] ? 'karaoke-char-word-lift' : '',
+                wordCharTransform[charItem.wordIndex] ? 'karaoke-char-word-lift' : '',
               ]
                 .filter(Boolean)
                 .join(' ')}
               data-c={charItem.char}
               style={
                 {
-                  '--kfe': fillEdgeWidth,
-                  '--kfem': fillEdgeMaskAlpha,
-                  '--kgb': `${Math.min(0.3, glowToneAmount * (wordFloat ? 0.55 : 0.3))}em`,
+                  '--kgb': `${Math.min(0.3, glowToneAmount * 0.55)}em`,
                 } as React.CSSProperties
               }
             >
@@ -147,13 +131,6 @@ function KaraokeTextBase({
           <KaraokeWordRomanization
             text={words[wordIndex].romanization}
             visible={showWordRomanization}
-            elementRef={
-              dim || wordFloat || !showWordRomanization
-                ? undefined
-                : (element) => {
-                    romanizationRefs.current[wordIndex] = element;
-                  }
-            }
           />
         )}
       </span>
@@ -164,7 +141,7 @@ function KaraokeTextBase({
     <span
       ref={contentRef}
       className={[
-        wordFloat ? 'karaoke-text-word-float' : '',
+        'karaoke-text-word-float',
         lyricLineBlendEnabled ? 'karaoke-text-background-blend' : '',
       ]
         .filter(Boolean)
@@ -184,7 +161,6 @@ function KaraokeTextBase({
               opacity: dim ? (visualFocused ? 0 : 1) : visualFocused ? 1 : 0,
               '--kb': dim ? restingAlpha : baseAlpha,
               '--kfa': fillLayerAlpha,
-              '--kfd': dimMaskAlpha,
               '--kw-tail':
                 (baseAlpha + (1 - baseAlpha) * fillLayerAlpha * dimMaskAlpha) /
                 (baseAlpha + (1 - baseAlpha) * fillLayerAlpha),
@@ -192,21 +168,19 @@ function KaraokeTextBase({
             } as React.CSSProperties
           }
         >
-          {wordFloat || hasWordRomanization
-            ? wordLayoutGroups.map((groups) => (
-                <span
-                  key={groups[0][0].flatIndex}
-                  data-lyrics-word-group={hasWordRomanization ? '' : undefined}
-                  style={{
-                    display: 'inline-block',
-                    whiteSpace: 'nowrap',
-                    verticalAlign: hasWordRomanization ? 'top' : 'bottom',
-                  }}
-                >
-                  {groups.map((group) => renderGroup(group, dim))}
-                </span>
-              ))
-            : layoutGroups.map((group) => renderGroup(group, dim))}
+          {wordLayoutGroups.map((groups) => (
+            <span
+              key={groups[0][0].flatIndex}
+              data-lyrics-word-group={hasWordRomanization ? '' : undefined}
+              style={{
+                display: 'inline-block',
+                whiteSpace: 'nowrap',
+                verticalAlign: hasWordRomanization ? 'top' : 'bottom',
+              }}
+            >
+              {groups.map((group) => renderGroup(group, dim))}
+            </span>
+          ))}
         </span>
       ))}
     </span>
