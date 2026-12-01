@@ -76,6 +76,7 @@ export default function ScrollArea({
       if (missing <= 0 && Math.abs(viewport.scrollTop - top) < 1) stopRestoring();
     }
     function stopRestoring() {
+      if (!restoring) return;
       restoring = false;
       observer.disconnect();
       viewport?.removeAttribute('data-navigation-scroll-restoring');
@@ -148,7 +149,6 @@ export default function ScrollArea({
       <OverlayScrollbar
         viewportRef={viewportRef}
         appearance="content"
-        smoothWheel="discrete"
         // The content queue panel overlays the right edge; keep the bar beside it.
         style={{
           top: `max(${topOffset}px, var(--compact-header-bottom, 0px), var(--shared-song-header-bottom, 0px))`,

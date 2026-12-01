@@ -750,7 +750,6 @@ export default function NowPlayingQueue({
             </div>
             <OverlayScrollbar
               viewportRef={scrollContainerRef}
-              smoothWheel="discrete"
               onUserScroll={(delta) =>
                 onUserScrollDirection?.(delta > 0 ? 'down' : 'up', Math.abs(delta))
               }

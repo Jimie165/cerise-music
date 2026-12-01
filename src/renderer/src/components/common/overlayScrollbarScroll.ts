@@ -28,14 +28,6 @@ export class OverlayScrollbarScroll {
     }
   }
 
-  moveBy(element: HTMLElement, delta: number) {
-    if (!Number.isFinite(delta) || delta === 0) return;
-    this.moveTo(
-      element,
-      (this.motion?.element === element ? this.motion.target : this.position(element)) + delta,
-    );
-  }
-
   moveTo(element: HTMLElement, target: number) {
     if (!Number.isFinite(target)) return;
     if (this.motion?.element !== element) {

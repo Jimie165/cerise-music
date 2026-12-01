@@ -145,12 +145,7 @@ export default function LyricsPanel({
 
   const handleUserInteraction = (direction?: 'up' | 'down', delta?: number) => {
     autoScroll.cancel();
-    if (!userScrollingRef.current) {
-      userScrollingRef.current = true;
-      const scroller = scrollerRef.current;
-      // 直接停止浏览器的平滑滚动，Virtuoso.scrollTo 在目标等于当前位置时会提前返回。
-      scroller?.scrollTo({ top: scroller.scrollTop, behavior: 'instant' });
-    }
+    userScrollingRef.current = true;
     if (direction) onUserScrollDirection?.(direction, delta);
     setIsUserScrolling(true);
     lastAutoScrollIndexRef.current = null;
@@ -542,9 +537,11 @@ export default function LyricsPanel({
               }
             : undefined
         }
-        onWheel={(event) =>
-          handleUserInteraction(event.deltaY > 0 ? 'down' : 'up', Math.abs(event.deltaY))
-        }
+        onWheel={(event) => {
+          if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY))
+            return;
+          handleUserInteraction(event.deltaY > 0 ? 'down' : 'up', Math.abs(event.deltaY));
+        }}
         onTouchStart={(event) => {
           lastTouchYRef.current = event.touches[0]?.clientY ?? null;
         }}
@@ -660,6 +657,7 @@ export default function LyricsPanel({
       {hasLyrics && (
         <LyricsScrollbar
           viewportRef={scrollerRef}
+          revealOnScroll={false}
           style={
             variant === 'narrow'
               ? {

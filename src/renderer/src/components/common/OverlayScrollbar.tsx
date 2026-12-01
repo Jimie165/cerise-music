@@ -12,8 +12,8 @@ interface OverlayScrollbarProps {
   enabled?: boolean;
   /** `immersive`: white thumb over the now-playing artwork; `content`: follows the page theme. */
   appearance?: 'immersive' | 'content';
-  /** `discrete` smooths wheel steps and leaves precision and horizontal input to Chromium. */
-  smoothWheel?: boolean | 'discrete';
+  /** Reveal on DOM scroll events, including programmatic scrolling. */
+  revealOnScroll?: boolean;
   viewportRef: RefObject<HTMLElement | null>;
   style?: CSSProperties;
   onUserScroll?: (delta: number) => void;
@@ -27,31 +27,13 @@ interface OverlayScrollbarProps {
   };
 }
 
-function isDiscreteWheel(event: WheelEvent) {
-  // Chromium also reports notched mice in pixels. Small or fractional pixel deltas
-  // are usually precision input and should keep their native momentum.
-  return event.deltaMode !== 0 || (Number.isInteger(event.deltaY) && Math.abs(event.deltaY) >= 40);
-}
-
-function canScrollVertically(element: HTMLElement, delta: number) {
-  return delta < 0
-    ? element.scrollTop > 0
-    : element.scrollTop < element.scrollHeight - element.clientHeight - 1;
-}
-
-function belongsToNestedScroller(event: WheelEvent, viewport: HTMLElement) {
-  for (const target of event.composedPath()) {
-    if (target === viewport) break;
-    if (!(target instanceof HTMLElement) || target.scrollHeight <= target.clientHeight) continue;
-    const style = getComputedStyle(target);
-    if (
-      /^(auto|scroll|overlay)$/.test(style.overflowY) &&
-      (canScrollVertically(target, event.deltaY) || style.overscrollBehaviorY !== 'auto')
-    ) {
-      return true;
-    }
-  }
-  return false;
+function isVerticalWheel(event: WheelEvent) {
+  return (
+    !event.defaultPrevented &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    Math.abs(event.deltaY) > Math.abs(event.deltaX)
+  );
 }
 
 export default function OverlayScrollbar({
@@ -61,10 +43,11 @@ export default function OverlayScrollbar({
   onUserScroll,
   enabled = true,
   appearance = 'immersive',
-  smoothWheel = true,
+  revealOnScroll = true,
 }: OverlayScrollbarProps) {
   const reducedMotion = useReducedMotion();
-  const [wheelScroll] = useState(() => new OverlayScrollbarScroll());
+  const hasVirtualSource = virtual !== undefined;
+  const [trackScroll] = useState(() => new OverlayScrollbarScroll());
   const barRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLDivElement>(null);
   const sourceRef = useRef({ virtual, onUserScroll });
@@ -107,7 +90,7 @@ export default function OverlayScrollbar({
     );
   }, []);
   const scrollTo = (offset: number, behavior: ScrollBehavior = 'instant') => {
-    wheelScroll.cancel();
+    trackScroll.cancel();
     const source = sourceRef.current;
     const value = metrics();
     const target = Math.max(0, Math.min(value.max, offset));
@@ -115,7 +98,7 @@ export default function OverlayScrollbar({
     else if (viewportRef.current) {
       source.onUserScroll?.(target - value.offset);
       // 虚拟列表的向上测量补偿会打断原生 smooth，逐帧从实际位置继续推进。
-      if (behavior === 'smooth') wheelScroll.moveTo(viewportRef.current, target);
+      if (behavior === 'smooth') trackScroll.moveTo(viewportRef.current, target);
       else viewportRef.current.scrollTo({ top: target, behavior });
     }
     update();
@@ -132,52 +115,30 @@ export default function OverlayScrollbar({
     const clearBlend =
       appearance === 'immersive' && thumb ? blendOverlayScrollbar(bar, thumb, viewport) : undefined;
     const onWheel = (event: WheelEvent) => {
-      if (event.defaultPrevented) return;
-      if (
-        !event.cancelable ||
-        event.ctrlKey ||
-        !event.deltaY ||
-        (smoothWheel === 'discrete' &&
-          (event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)))
-      ) {
-        wheelScroll.cancel();
-        return;
-      }
-      const overBar = event.currentTarget === bar;
-      const useEasing =
-        smoothWheel && !reducedMotion && (smoothWheel !== 'discrete' || isDiscreteWheel(event));
-      if (
-        !overBar &&
-        (!useEasing ||
-          (smoothWheel === 'discrete' &&
-            (belongsToNestedScroller(event, viewport) ||
-              !canScrollVertically(viewport, event.deltaY))))
-      ) {
-        wheelScroll.cancel();
-        return;
-      }
+      if (!event.cancelable || !isVerticalWheel(event)) return;
       event.preventDefault();
       event.stopPropagation();
-      const delta = getWheelDelta(event.deltaY, event.deltaMode, viewport.clientHeight);
-      if (!useEasing) {
-        // The bar overlays the viewport, so wheel input over it must be forwarded by hand.
-        wheelScroll.cancel();
-        const source = sourceRef.current;
-        if (source.virtual) source.virtual.onScrollTo(metrics().offset + delta, 'instant');
-        else {
-          source.onUserScroll?.(delta);
-          viewport.scrollBy({ top: delta, behavior: 'instant' });
-        }
-        show();
-        return;
-      }
       const source = sourceRef.current;
-      if (source.virtual) source.virtual.onWheel(event.deltaY * (event.deltaMode === 0 ? 1 : 50));
-      else {
+      const deltaMode = event.deltaMode;
+      if (source.virtual) {
+        if (reducedMotion) {
+          const value = metrics();
+          const delta = getWheelDelta(event.deltaY, deltaMode, viewport.clientHeight);
+          source.virtual.onScrollTo(
+            Math.max(0, Math.min(value.max, value.offset + delta)),
+            'instant',
+          );
+        } else {
+          source.virtual.onWheel(event.deltaY * (deltaMode === 0 ? 1 : 50));
+        }
+        update();
+      } else {
+        // The bar overlays the viewport, so wheel input over it must be forwarded by hand.
+        trackScroll.cancel();
+        const delta = getWheelDelta(event.deltaY, deltaMode, viewport.clientHeight);
         source.onUserScroll?.(delta);
-        wheelScroll.moveBy(viewport, delta);
+        viewport.scrollBy({ top: delta, behavior: 'instant' });
       }
-      update();
       show();
     };
     // Fires on observe and after every size change, before paint, so the cache is never stale
@@ -193,16 +154,32 @@ export default function OverlayScrollbar({
       observer.observe(viewport.firstElementChild);
       for (const child of viewport.firstElementChild.children) observer.observe(child);
     }
-    const cancelWheelScroll = () => wheelScroll.cancel();
+    const cancelTrackScroll = () => trackScroll.cancel();
+    const onNativeWheel = (event: WheelEvent) => {
+      cancelTrackScroll();
+      if (!revealOnScroll && isVerticalWheel(event)) show();
+    };
+    const onViewportWheel = hasVirtualSource ? onWheel : onNativeWheel;
+    const onKeyDown = (event: KeyboardEvent) => {
+      cancelTrackScroll();
+      if (
+        !hasVirtualSource &&
+        !revealOnScroll &&
+        event.target === viewport &&
+        !event.defaultPrevented &&
+        ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)
+      )
+        show();
+    };
     const onScroll = () => {
       update();
-      if (smoothWheel !== true) show();
+      if (!hasVirtualSource && revealOnScroll) show();
     };
-    viewport.addEventListener('pointerdown', cancelWheelScroll);
-    viewport.addEventListener('keydown', cancelWheelScroll);
-    viewport.addEventListener('touchstart', cancelWheelScroll, { passive: true });
+    viewport.addEventListener('pointerdown', cancelTrackScroll);
+    viewport.addEventListener('keydown', onKeyDown);
+    viewport.addEventListener('touchstart', cancelTrackScroll, { passive: true });
     viewport.addEventListener('scroll', onScroll, { passive: true });
-    if (smoothWheel) viewport.addEventListener('wheel', onWheel, { passive: false });
+    viewport.addEventListener('wheel', onViewportWheel, { passive: !hasVirtualSource });
     viewport.addEventListener('touchmove', show, { passive: true });
     bar.addEventListener('wheel', onWheel, { passive: false });
     update();
@@ -210,18 +187,28 @@ export default function OverlayScrollbar({
       clearBlend?.();
       observer.disconnect();
       heightsRef.current = null;
-      wheelScroll.cancel();
-      viewport.removeEventListener('pointerdown', cancelWheelScroll);
-      viewport.removeEventListener('keydown', cancelWheelScroll);
-      viewport.removeEventListener('touchstart', cancelWheelScroll);
+      trackScroll.cancel();
+      viewport.removeEventListener('pointerdown', cancelTrackScroll);
+      viewport.removeEventListener('keydown', onKeyDown);
+      viewport.removeEventListener('touchstart', cancelTrackScroll);
       viewport.removeEventListener('scroll', onScroll);
-      viewport.removeEventListener('wheel', onWheel);
+      viewport.removeEventListener('wheel', onViewportWheel);
       viewport.removeEventListener('touchmove', show);
       bar.removeEventListener('wheel', onWheel);
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       dragRef.current = null;
     };
-  }, [appearance, metrics, reducedMotion, show, update, viewportRef, wheelScroll, smoothWheel]);
+  }, [
+    appearance,
+    hasVirtualSource,
+    metrics,
+    reducedMotion,
+    revealOnScroll,
+    show,
+    trackScroll,
+    update,
+    viewportRef,
+  ]);
   const finishDrag = () => {
     dragRef.current = null;
     barRef.current?.removeAttribute('data-dragging');

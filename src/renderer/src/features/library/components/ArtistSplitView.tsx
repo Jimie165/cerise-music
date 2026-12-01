@@ -146,9 +146,7 @@ export default function ArtistSplitView({
             );
           })}
         </nav>
-        {!isNarrow && (
-          <OverlayScrollbar viewportRef={listRef} appearance="content" smoothWheel="discrete" />
-        )}
+        {!isNarrow && <OverlayScrollbar viewportRef={listRef} appearance="content" />}
       </div>
 
       {!isNarrow && (

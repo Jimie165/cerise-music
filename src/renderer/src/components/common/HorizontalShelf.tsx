@@ -132,11 +132,8 @@ export default function HorizontalShelf({
     items.observe(element, { childList: true });
     const onWheel = (event: WheelEvent) => {
       const delta = event.deltaY || event.deltaX;
-      if (!event.shiftKey || event.ctrlKey || !delta) {
-        cancelWheel();
+      if (!event.shiftKey || event.ctrlKey || !delta || event.defaultPrevented || !event.cancelable)
         return;
-      }
-      if (event.defaultPrevented || !event.cancelable) return;
       const item = element.firstElementChild;
       const max = element.scrollWidth - element.clientWidth;
       if (!item || max <= 0) return;
@@ -162,11 +159,38 @@ export default function HorizontalShelf({
       element.setAttribute('data-shelf-wheel-scrolling', '');
       wheelScroll.moveTo(element, target);
     };
-    element.addEventListener('wheel', onWheel, { passive: false });
+    // Only Shift+wheel needs a blocking listener. Vertical wheel input can scroll the page
+    // on the compositor even while the pointer is over the shelf.
+    let interceptWheel = false;
+    const setWheelInterception = (intercept: boolean) => {
+      if (intercept === interceptWheel) return;
+      interceptWheel = intercept;
+      if (intercept) element.addEventListener('wheel', onWheel, { passive: false });
+      else element.removeEventListener('wheel', onWheel);
+    };
+    const syncWheelInterception = (event: KeyboardEvent | PointerEvent) => {
+      setWheelInterception(event.shiftKey && !event.ctrlKey);
+    };
+    const observeWheel = (event: WheelEvent) => {
+      const shiftScroll = event.shiftKey && !event.ctrlKey;
+      setWheelInterception(shiftScroll);
+      if (!shiftScroll) cancelWheel();
+    };
+    const releaseWheel = () => setWheelInterception(false);
+    window.addEventListener('keydown', syncWheelInterception, true);
+    window.addEventListener('keyup', syncWheelInterception, true);
+    window.addEventListener('blur', releaseWheel);
+    element.addEventListener('pointerenter', syncWheelInterception);
+    element.addEventListener('wheel', observeWheel, { passive: true });
     element.addEventListener('pointerdown', cancelWheel);
     return () => {
-      element.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', syncWheelInterception, true);
+      window.removeEventListener('keyup', syncWheelInterception, true);
+      window.removeEventListener('blur', releaseWheel);
+      element.removeEventListener('pointerenter', syncWheelInterception);
+      element.removeEventListener('wheel', observeWheel);
       element.removeEventListener('pointerdown', cancelWheel);
+      releaseWheel();
       cancelWheel();
       cancelShelfWheel.current = null;
       observer.disconnect();
