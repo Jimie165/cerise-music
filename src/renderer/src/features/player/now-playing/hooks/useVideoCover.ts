@@ -25,13 +25,16 @@ export function useVideoCover(
   const provider =
     videoCoversEnabled &&
     onlineEnabled &&
-    (track?.provider === 'netease' || track?.provider === 'qq')
+    (track?.provider === 'netease' || track?.provider === 'qq' || track?.provider === 'kugou')
       ? track.provider
       : null;
   const songId = provider === 'netease' ? track?.id : undefined;
-  const albumId = provider === 'qq' ? track?.album_id : undefined;
+  // QQ and Kugou dynamic covers belong to the album; only QQ has a portrait version.
+  const albumId = provider === 'qq' || provider === 'kugou' ? track?.album_id : undefined;
   const key =
-    localVideo || (songId && `netease:${songId}`) || (albumId && `qq:${albumId}:${shape}`);
+    localVideo ||
+    (songId && `netease:${songId}`) ||
+    (albumId && (provider === 'qq' ? `qq:${albumId}:${shape}` : `kugou:${albumId}`));
   const [result, setResult] = useState<{ key: string; src: string | null } | null>(null);
 
   useEffect(() => {

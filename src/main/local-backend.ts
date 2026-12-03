@@ -451,9 +451,9 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     'online:video-cover',
     (event, provider: unknown, songId: unknown, albumId: unknown, shape: unknown) => {
       sender(event);
-      if (provider !== 'qq' && provider !== 'netease') return null;
+      if (provider !== 'qq' && provider !== 'netease' && provider !== 'kugou') return null;
       if (shape !== 'square' && shape !== 'portrait') throw new Error('无效视频封面形状');
-      const id = provider === 'qq' ? albumId : songId;
+      const id = provider === 'netease' ? songId : albumId;
       const pattern = provider === 'qq' ? /^[A-Za-z0-9]{1,32}$/ : /^\d{1,20}$/;
       if (typeof id !== 'string' || !pattern.test(id)) return null;
       const key = `${provider}:${id}:${shape}`;

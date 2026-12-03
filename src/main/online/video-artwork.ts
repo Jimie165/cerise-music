@@ -8,6 +8,7 @@ import type { VideoCoverShape } from '@shared/online-api.js';
 
 const QQ = 'https://y.qq.com/';
 const NETEASE = 'https://music.163.com/';
+const KUGOU = 'https://www.kugou.com/';
 const MAX_VIDEO_BYTES = 12 * 1024 * 1024;
 const qqVideoQualities = [40, 30, 20, 10, 60];
 let neteaseGuest: Promise<string> | undefined;
@@ -94,9 +95,44 @@ async function qqVideo(
   );
 }
 
-async function downloadVideo(address: string, provider: 'netease' | 'qq'): Promise<Buffer | null> {
+// 酷狗的动态封面属于专辑且只有方形版；这个 CDN 接口固定按标准版签名。
+async function kugouVideo(albumId: string): Promise<string[]> {
+  const salt = 'OIlwieks28dk2k092lksi2UIkp';
+  const params: Record<string, string> = {
+    appid: '1005',
+    clientver: '20489',
+    data: JSON.stringify([{ album_id: Number(albumId) }]),
+    isCdn: '1',
+    query: 'audioPlay',
+  };
+  const signed = Object.keys(params)
+    .sort()
+    .map((key) => `${key}=${params[key]!}`)
+    .join('');
+  const signature = createHash('md5').update(`${salt}${signed}${salt}`).digest('hex');
+  const result = await json(
+    url('https://kmrcdn.service.kugou.com/v2/album/audio', { ...params, signature }),
+    {
+      headers: { dfid: '-', mid: '-', clienttime: String(Math.floor(Date.now() / 1000)) },
+    },
+  );
+  if (field(result, 'status') !== 1) throw new Error('酷狗视频封面查询失败');
+  const cover = field(list(field(result, 'data'))[0] ?? null, 'dycover');
+  return [field(cover, 'h264_url'), ...list(field(cover, 'h264_backup_url'))]
+    .map(str)
+    .filter(Boolean);
+}
+
+type VideoProvider = 'netease' | 'qq' | 'kugou';
+
+async function downloadVideo(address: string, provider: VideoProvider): Promise<Buffer | null> {
   const source = new URL(address);
-  const domains = provider === 'netease' ? ['126.net'] : ['tencentmusic.com', 'gtimg.cn', 'qq.com'];
+  const domains =
+    provider === 'netease'
+      ? ['126.net']
+      : provider === 'kugou'
+        ? ['tencentmusic.com', 'kugou.com']
+        : ['tencentmusic.com', 'gtimg.cn', 'qq.com'];
   if (
     !['http:', 'https:'].includes(source.protocol) ||
     source.username ||
@@ -107,7 +143,7 @@ async function downloadVideo(address: string, provider: 'netease' | 'qq'): Promi
     return null;
   source.protocol = 'https:';
   const response = await request(source.href, {
-    headers: { Referer: provider === 'netease' ? NETEASE : QQ },
+    headers: { Referer: provider === 'netease' ? NETEASE : provider === 'kugou' ? KUGOU : QQ },
     redirect: 'error',
   });
   if (!response.body) return null;
@@ -132,10 +168,10 @@ const exists = (path: string) =>
     () => false,
   );
 
-/** 网易云只有方形视频，shape 只对 QQ 音乐生效；QQ 专辑缺少方形版时退回竖版。 */
+/** 网易云和酷狗只有方形视频，shape 只对 QQ 音乐生效；QQ 专辑缺少方形版时退回竖版。 */
 export async function cacheVideoCover(
   data: string,
-  provider: 'netease' | 'qq',
+  provider: VideoProvider,
   id: string,
   shape: VideoCoverShape,
   credentials: () => Promise<Credentials>,
@@ -144,6 +180,7 @@ export async function cacheVideoCover(
     `cache/online-video-covers/${provider}-${id}${square ? '-square' : ''}.mp4`;
   const square = provider === 'qq' && shape === 'square';
   if (await exists(join(data, file(square)))) return file(square);
+  if (provider === 'kugou') return saveVideo(data, file(false), await kugouVideo(id), provider);
   const account = await credentials();
   if (provider === 'netease')
     return saveVideo(data, file(false), await neteaseVideo(id, account), provider);
@@ -161,7 +198,7 @@ async function saveVideo(
   data: string,
   path: string,
   urls: string[],
-  provider: 'netease' | 'qq',
+  provider: VideoProvider,
 ): Promise<string | null> {
   const target = join(data, path);
   for (const address of urls) {

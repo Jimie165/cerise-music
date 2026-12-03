@@ -110,6 +110,21 @@ await test('online video covers resolve platform media separately from image cov
         data: id === '42' ? { videoPlayUrl: 'http://dcover.music.126.net/ne.mp4' } : null,
       });
     }
+    if (endpoint.hostname === 'kmrcdn.service.kugou.com') {
+      const query = JSON.parse(endpoint.searchParams.get('data')!) as Json;
+      const album = http.str(http.field(http.list(query)[0] ?? null, 'album_id'));
+      calls.push(`kugou album ${album}`);
+      assert.equal(endpoint.searchParams.get('appid'), '1005');
+      assert.match(endpoint.searchParams.get('signature') ?? '', /^[a-f\d]{32}$/);
+      return reply({
+        status: 1,
+        data: [
+          album === '179652761'
+            ? { dycover: { h264_url: 'http://kgv.stream.tencentmusic.com/kg.mp4' } }
+            : { base: {} },
+        ],
+      });
+    }
     assert.equal(endpoint.protocol, 'https:');
     assert.equal(options.redirect, 'error');
     calls.push(endpoint.pathname);
@@ -121,6 +136,7 @@ await test('online video covers resolve platform media separately from image cov
     // 缺少方形版时退回竖版，并链接到方形路径供之后直接命中缓存。
     ['qq', 'Album02', 'square', 'qq-Album02.mp4', 'qq-Album02-square.mp4'],
     ['netease', '42', 'portrait', 'netease-42.mp4'],
+    ['kugou', '179652761', 'portrait', 'kugou-179652761.mp4'],
   ] as const) {
     const path = await cacheVideoCover(data, provider, id, shape, credentials);
     assert.equal(path, `cache/online-video-covers/${expected}`);
@@ -130,6 +146,7 @@ await test('online video covers resolve platform media separately from image cov
     assert.deepEqual(await readFile(join(data, again)), bytes);
   }
   assert.equal(await cacheVideoCover(data, 'netease', '43', 'square', credentials), null);
+  assert.equal(await cacheVideoCover(data, 'kugou', '217574107', 'square', credentials), null);
   assert.deepEqual(calls, [
     'qq album Album01',
     `qq video ["${vid}","${squareVid}"]`,
@@ -143,7 +160,10 @@ await test('online video covers resolve platform media separately from image cov
     'netease guest',
     'netease song',
     '/ne.mp4',
+    'kugou album 179652761',
+    '/kg.mp4',
     'netease song',
+    'kugou album 217574107',
   ]);
 });
 await test('personal recommendations normalize daily songs, FM and collections across all providers', async (t) => {
