@@ -597,7 +597,7 @@ function matched(
 /**
  * Modes differ in the vocal seconds a transition may leave out, make inaudible or overlap.
  * Conservative also mixes only where the analysis gives every reason to expect a clean result:
- * deck speed within `stretch`, a sweep's two beats within `tempoGap` of each other, the
+ * deck speed within `stretch`, a transition's two beats within `tempoGap` of each other, the
  * overlapping parts within `levelRatio` in level, at most `cut` s left out of A's tail or B's
  * opening, beats matched within `gridError` ms, and a sweep only between two steady beats that
  * leaves A at its end or a cadence. Only conservative refuses to pair a beat with half or double
@@ -684,8 +684,10 @@ function beatPeriod(track: TrackAnalysis, from: number, to: number): number | nu
   return gaps.length >= 8 ? gaps[gaps.length >> 1]! : null;
 }
 /**
- * Whether a sweep's two beats are within `gap` of each other in tempo, measured the same either
- * way and at any of `multiples`. Without a clear beat on either side there is nothing to clash.
+ * Whether a transition's two beats are within `gap` of each other in tempo, measured the same
+ * either way and at any of `multiples`, and each the same way within the tempo of its whole
+ * analysed part, since a short stretch can read half or double the beat the rest keeps. Without
+ * a clear beat on either side there is nothing to clash.
  */
 function tempoFits(
   a: TrackAnalysis,
@@ -697,10 +699,17 @@ function tempoFits(
   const pa = beatPeriod(a, plan.a_start, plan.clock_a.at(-1)![1]),
     pb = beatPeriod(b, plan.b_entry, plan.clock_b.at(-1)![1]);
   if (pa === null || pb === null) return true;
-  return multiples.some((multiple) => {
-    const ratio = pa / (pb * multiple);
-    return Math.max(Math.abs(ratio - 1), Math.abs(1 / ratio - 1)) <= gap + 1e-6;
-  });
+  const fits = (x: number, y: number | null) =>
+    y === null ||
+    multiples.some((multiple) => {
+      const ratio = x / (y * multiple);
+      return Math.max(Math.abs(ratio - 1), Math.abs(1 / ratio - 1)) <= gap + 1e-6;
+    });
+  return (
+    fits(pa, pb) &&
+    fits(pa, beatPeriod(a, a.start, a.end)) &&
+    fits(pb, beatPeriod(b, b.start, b.end))
+  );
 }
 function sourceAt(clock: MixPlan['clock_a'], time: number): number {
   const i = clock.findIndex(([t]) => t >= time);
@@ -844,11 +853,13 @@ function transition(
   position: number,
   mode: AutoMixMode,
 ): MixPlan | null {
+  const { tempoGap, tempoMultiples } = POLICIES[mode];
+  // A fitted grid can settle on half or double the beat, so check both kinds against the beats.
   const matched = exchange(a, b, position, mode);
-  if (matched) return matched;
+  if (matched && tempoFits(a, b, matched, tempoGap, tempoMultiples)) return matched;
   const filtered = sweep(a, b, position, mode);
   return filtered &&
-    tempoFits(a, b, filtered, POLICIES[mode].tempoGap, POLICIES[mode].tempoMultiples) &&
+    tempoFits(a, b, filtered, tempoGap, tempoMultiples) &&
     (!POLICIES[mode].steadySweep || steadySweep(a, b, filtered)) &&
     allows(a, b, filtered, mode)
     ? filtered
