@@ -161,7 +161,7 @@ export default function OnlineAlbumCard({
       >
         {album.name}
       </button>
-      <span className="detail-secondary">
+      <span className={showArtists ? 'detail-secondary album-card-artists' : 'detail-secondary'}>
         {showArtists ? <OnlineArtistLinks artists={album.artists} provider={provider} /> : date}
       </span>
     </article>

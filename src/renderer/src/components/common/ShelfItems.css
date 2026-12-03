@@ -91,6 +91,14 @@
   min-width: 0;
   text-align: left;
 }
+/* Compilations credit many artists; a long list must not stretch the whole shelf row. */
+.album-card-artists {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
 .album-card-name {
   display: block;
   width: 100%;
