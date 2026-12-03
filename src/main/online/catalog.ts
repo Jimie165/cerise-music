@@ -56,7 +56,9 @@ export function track(provider: MusicProvider, input: Json): OnlineTrack {
   const album = ne ? (f(v, 'al') ?? f(v, 'album')) : f(v, 'album');
   const artists =
     provider === 'kugou'
-      ? links(f(v, 'authors'), 'author_id', 'author_name')
+      ? f(v, 'authors') !== null
+        ? links(f(v, 'authors'), 'author_id', 'author_name')
+        : links(f(v, 'singerinfo'))
       : links(ne ? (f(v, 'ar') ?? f(v, 'artists')) : f(v, 'singer'), qq ? 'mid' : 'id');
   const albumId = ne
     ? str(f(album, 'id'))
@@ -74,13 +76,20 @@ export function track(provider: MusicProvider, input: Json): OnlineTrack {
   );
   let artist =
     artists.map((x) => x.name).join(' / ') ||
-    first(v, 'singername', 'SingerName', 'singer_name') ||
+    first(v, 'singername', 'SingerName', 'singer_name', 'author_name') ||
     list(f(v, 'authors'))
       .map((x) => first(x, 'author_name', 'name'))
       .join(' / ');
-  if (!artist && title.includes(' - ')) {
+  // Kugou playlist entries carry the title only as the file name "artists - title.ext".
+  const named =
+    !title && provider === 'kugou'
+      ? str(f(v, 'name')).replace(/\.(?:mp3|flac|m4a|aac|ogg|wav|ape|wma)$/i, '')
+      : '';
+  if (named) title = named;
+  if ((!artist || named) && title.includes(' - ')) {
     const parts = title.split(' - ');
-    artist = parts.shift()!;
+    const prefix = parts.shift()!;
+    artist ||= prefix;
     title = parts.join(' - ');
   }
   return {
@@ -93,7 +102,7 @@ export function track(provider: MusicProvider, input: Json): OnlineTrack {
         : first(v, 'hash', 'Hash', 'FileHash', 'filehash'),
     media_id: qq
       ? str(f(v, 'file', 'media_mid')) || first(v, 'strMediaMid', 'media_mid')
-      : first(v, 'album_audio_id', 'audio_id'),
+      : first(v, 'album_audio_id', 'mixsongid', 'add_mixsongid', 'audio_id'),
     album_id: albumId,
     artists,
     title,
@@ -105,12 +114,12 @@ export function track(provider: MusicProvider, input: Json): OnlineTrack {
     album:
       ne || qq
         ? str(f(album, 'name')) || str(f(v, 'albumname'))
-        : first(v, 'album_name', 'AlbumName', 'albumname'),
+        : first(v, 'album_name', 'AlbumName', 'albumname') || str(f(v, 'albuminfo', 'name')),
     duration: ne
       ? num(v, 'dt', 'duration') / 1000
       : qq
         ? num(v, 'interval')
-        : num(v, 'duration', 'Duration') || num(v, 'timelen', 'time_length', 'timelength') / 1000,
+        : num(v, 'duration', 'Duration', 'time_length') || num(v, 'timelen', 'timelength') / 1000,
     cover: ne
       ? str(f(album, 'picUrl'))
       : qq

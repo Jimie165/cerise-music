@@ -4340,3 +4340,30 @@ await test('a late refusal of an already renewed address retries on the current 
   assert.deepEqual(await late, bytes.subarray(2 * range));
   assert.equal(refreshes, 1);
 });
+await test('Kugou playlist entries map title, artists, album and mix song id', async () => {
+  const { track } = await import('@main/online/catalog.js');
+  const value = track('kugou', {
+    hash: 'A6049AAB184A305CAA906C6BBB8E8233',
+    name: '周杰伦 - 反方向的钟.mp3',
+    audio_id: 158966,
+    mixsongid: 64531905,
+    album_id: '978031',
+    albuminfo: { name: 'Jay', id: 978031 },
+    singerinfo: [{ name: '周杰伦', id: 3520 }],
+    timelen: 258142,
+  });
+  assert.equal(value.title, '反方向的钟');
+  assert.equal(value.artist, '周杰伦');
+  assert.deepEqual(value.artists, [{ id: '3520', name: '周杰伦' }]);
+  assert.equal(value.album, 'Jay');
+  assert.equal(value.media_id, '64531905');
+  // Artist page songs name the artist only in author_name.
+  const artistSong = track('kugou', {
+    hash: '1F7E7659B9FFF4FB6F71562A61BBC25F',
+    audio_name: '发如雪',
+    author_name: '周杰伦',
+    album_name: '十一月的萧邦',
+  });
+  assert.equal(artistSong.title, '发如雪');
+  assert.equal(artistSong.artist, '周杰伦');
+});
