@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { catalog, neRequest, qqRequest, track } from '@main/online/catalog.js';
 import { cookie, field as f, str } from '@main/online/http.js';
 import type { Json } from '@main/online/http.js';
-import { kugou, kugouClient } from '@main/online/platforms.js';
+import { kugou, kugouClient, kugouRsa } from '@main/online/platforms.js';
 import type { Credentials } from '@main/online/platforms.js';
 import { radioStations } from '@shared/music-catalog.js';
 import { homeRecommendations } from '@main/online/homeRecommendations.js';
@@ -200,18 +200,20 @@ export async function recommendations(
       });
     } else {
       const v = await kg(
-        '/v4/follow_newlist',
-        'relationuser.service.kugou.com',
-        {},
+        '/v4/follow_list',
+        'relationuser.kugou.com',
+        { plat: '1' },
         {
           merge: 2,
           need_iden_type: 1,
-          ext_params: '',
-          userid: Number(credentials.user_id),
+          ext_params: 'k_pic,jumptype,singerid,score',
+          userid: credentials.user_id,
           type: 0,
           id_type: 0,
-          p: 1,
-          token: cookie(credentials.cookie, 'token'),
+          p: kugouRsa({
+            clienttime: Math.floor(Date.now() / 1000),
+            token: cookie(credentials.cookie, 'token'),
+          }).toUpperCase(),
         },
       );
       artists = arrayAt(v, ['data', 'lists'])
@@ -341,12 +343,8 @@ export async function recommendations(
     return songs(
       provider,
       arrayAt(
-        await kg(
-          '/everyday_song_recommend',
-          'everydayrec.service.kugou.com',
-          { platform: 'ios' },
-          {},
-        ),
+        // The concept client rejects a JSON body here (200103).
+        await kg('/everyday_song_recommend', 'everydayrec.service.kugou.com', { platform: 'ios' }),
         ['data', 'song_list'],
         ['data', 'songlist'],
         ['data', 'songs'],
