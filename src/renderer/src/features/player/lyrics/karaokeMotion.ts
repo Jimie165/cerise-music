@@ -80,9 +80,8 @@ const swellBumpGlyphExponent = 0.645;
 const swellBoostRampMs = 550;
 const swellBoostAmount = 0.5;
 const swellMaxFloatsPerMs = 0.0033;
-// A critically damped spring starts ahead of the lyric and settles to within 0.1% by 2.2 s.
+// A critically damped spring starts with the glyph's fill, and settles to within 0.1% by 2.2 s.
 const liftSpringPerMs = 0.0043;
-const liftLeadMs = animationHeadstartMs;
 const liftSettleSpring = 9.46;
 const liftSettleMs = liftSettleSpring / liftSpringPerMs;
 const wordFillLiftDelayMs = 100;
@@ -233,10 +232,7 @@ export function getWordTransform(word: KaraokeWordMotion, timeMs: number, lift: 
     const progress = (timeMs - word.startMs) / Math.max(1000, word.durationMs);
     return getLiftTransform(easeOutSine(progress), lift);
   }
-  return getLiftTransform(
-    criticalSpring((timeMs - word.startMs + liftLeadMs) * liftSpringPerMs),
-    lift,
-  );
+  return getLiftTransform(criticalSpring((timeMs - word.startMs) * liftSpringPerMs), lift);
 }
 
 export function getKaraokeCharStyle(
@@ -249,7 +245,7 @@ export function getKaraokeCharStyle(
   const { word } = runtime;
   if (!word.isLongTone) {
     output.transform = getLiftTransform(
-      criticalSpring((timeMs - runtime.item.time_ms + liftLeadMs) * liftSpringPerMs),
+      criticalSpring((timeMs - runtime.item.time_ms) * liftSpringPerMs),
       lift,
     );
     output.glowAlpha = 0;
