@@ -185,7 +185,7 @@ function SongRow({
         className={clsx(
           'p-1 -mr-2',
           isContent &&
-            'opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity',
+            'opacity-0 group-hover:opacity-100 has-focus-visible:opacity-100 transition-opacity',
         )}
         onPointerDown={(event) => event.stopPropagation()}
         onTouchStart={(event) => event.stopPropagation()}
@@ -206,6 +206,7 @@ function SongRow({
 const MemoSongRow = React.memo(SongRow);
 
 export interface SortableQueueItemProps {
+  id: string;
   song: SongMetadata;
   index: number;
   isActive?: boolean;
@@ -219,6 +220,7 @@ export interface SortableQueueItemProps {
  * 播放队列可拖拽行项，封装 dnd-kit 与行 UI。
  */
 function SortableQueueItemImpl({
+  id,
   song,
   index,
   isActive,
@@ -228,7 +230,7 @@ function SortableQueueItemImpl({
   appearance,
 }: SortableQueueItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: `${index}-${song.id || song.path}`,
+    id,
   });
 
   const style = {
@@ -258,6 +260,7 @@ function SortableQueueItemImpl({
 
 export const SortableQueueItem = React.memo(SortableQueueItemImpl, (prev, next) => {
   return (
+    prev.id === next.id &&
     prev.index === next.index &&
     prev.song === next.song &&
     prev.isActive === next.isActive &&

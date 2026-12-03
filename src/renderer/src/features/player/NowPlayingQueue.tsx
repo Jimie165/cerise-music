@@ -16,6 +16,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
+import { useReducedMotion } from 'framer-motion';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import {
   DndContext,
@@ -49,9 +50,12 @@ import {
   navigateFromQueueContext,
 } from '@/features/player/utils/queueContextNavigation';
 import { QueueRowMenu, SortableQueueItem } from '@/features/player/queue/SortableQueueItem';
+import QueueRowTransition, {
+  QUEUE_ENTER_WINDOW_MS,
+  QUEUE_EXIT_MS,
+} from '@/features/player/queue/QueueRowTransition';
 import {
   type QueueEntry,
-  getQueueItemId,
   splitQueueEntries,
   VIRTUOSO_OVERSCAN,
 } from '@/features/player/queue/queueHelpers';
@@ -92,7 +96,7 @@ function CurrentQueueRow({
             {song.artist}
           </div>
         </div>
-        <div className="p-1 -mr-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+        <div className="p-1 -mr-2 opacity-0 group-hover:opacity-100 has-focus-visible:opacity-100 transition-opacity">
           <QueueRowMenu
             song={song}
             appearance="content"
@@ -207,9 +211,90 @@ export default function NowPlayingQueue({
     [playlist, currentSongIndex],
   );
 
-  const queueSortableItems = useMemo(() => queueList.map(getQueueItemId), [queueList]);
-  const nextFromSortableItems = useMemo(() => nextFromList.map(getQueueItemId), [nextFromList]);
   const allQueueEntries = useMemo(() => [...queueList, ...nextFromList], [queueList, nextFromList]);
+  const allQueueEntriesRef = useRef(allQueueEntries);
+  useLayoutEffect(() => {
+    allQueueEntriesRef.current = allQueueEntries;
+  }, [allQueueEntries]);
+
+  const reduceMotion = useReducedMotion();
+  // 新加入队列的项及加入时间，用于播放进入动画。
+  const [enterTimes, setEnterTimes] = useState<ReadonlyMap<string, number>>(() => new Map());
+  // 正在播放退出动画、动画结束后才从队列中删除的项。
+  const [exitingIds, setExitingIds] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(
+    () =>
+      useLibraryStore.subscribe((state, previous) => {
+        if (state.playlist === previous.playlist) return;
+        const before = splitQueueEntries(previous.playlist, previous.currentSongIndex);
+        const after = splitQueueEntries(state.playlist, state.currentSongIndex);
+        const afterIds = new Set([...after.queueList, ...after.nextFromList].map(({ id }) => id));
+        // 退出中的项若已因播放推进等原因离开列表，不再等待它的动画。
+        setExitingIds((current) => {
+          const remaining = new Set([...current].filter((id) => afterIds.has(id)));
+          return remaining.size === current.size ? current : remaining;
+        });
+        // 只在列表变长时识别新项：歌曲信息更新会替换对象，但不应被当作新加入。
+        if (
+          reduceMotion ||
+          previous.playlist.length === 0 ||
+          state.playlist.length <= previous.playlist.length
+        ) {
+          return;
+        }
+        const beforeIds = new Set(
+          [...before.queueList, ...before.nextFromList].map(({ id }) => id),
+        );
+        const added = after.queueList.filter(({ id }) => !beforeIds.has(id));
+        if (added.length === 0) return;
+        const now = performance.now();
+        setEnterTimes((current) => {
+          const next = new Map(
+            [...current].filter(([, time]) => now - time < QUEUE_ENTER_WINDOW_MS),
+          );
+          for (const { id } of added) next.set(id, now);
+          if (before.queueList.length === 0) next.set('user-header', now);
+          return next;
+        });
+      }),
+    [reduceMotion],
+  );
+  const finishExit = useCallback(
+    (id: string) => {
+      setExitingIds((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+      const entry = allQueueEntriesRef.current.find((candidate) => candidate.id === id);
+      if (entry) removeQueueItem(entry.originalIndex);
+    },
+    [removeQueueItem],
+  );
+  // 清空队列：手动加入的项一起播放退出动画，结束后再清空。
+  const [clearingQueue, setClearingQueue] = useState(false);
+  const clearQueue = useCallback(() => {
+    const clear = () => {
+      setClearingQueue(false);
+      clearUserQueue();
+      // 清空后列表变短，保留原滚动位置会停在后续歌曲中间。
+      scrollContainerRef.current?.scrollTo({ top: 0 });
+    };
+    if (reduceMotion) {
+      clear();
+      return;
+    }
+    setClearingQueue(true);
+    // 按动画时长定时清空：屏幕外未渲染的行没有动画回调可等。
+    window.setTimeout(clear, QUEUE_EXIT_MS);
+  }, [clearUserQueue, reduceMotion]);
+  const isEntryExiting = useCallback(
+    (entry: QueueEntry) =>
+      exitingIds.has(entry.id) || (clearingQueue && Boolean(entry.song.is_queue_item)),
+    [exitingIds, clearingQueue],
+  );
+  const userQueueExiting =
+    queueList.length > 0 && (clearingQueue || queueList.every((entry) => exitingIds.has(entry.id)));
   const hasContextSection = nextFromList.length > 0 || Boolean(queueContext?.radio);
   // 分区标题固定在列表上方：首个分区的标题不进入列表，滚过后续分区的标题后切换为它。
   const sections = useMemo(() => {
@@ -231,7 +316,7 @@ export default function NowPlayingQueue({
     if (sections.includes('current') && currentSong) {
       items.push({
         kind: 'current',
-        entry: { song: currentSong, originalIndex: currentSongIndex },
+        entry: { id: 'current', song: currentSong, originalIndex: currentSongIndex },
       });
     }
     if (sections.includes('user')) {
@@ -265,7 +350,11 @@ export default function NowPlayingQueue({
     );
     // 快速拖动滚动条时，虚拟列表要到下一次渲染才补上视口顶部的行：此时 DOM 中没有跨过顶边的行，
     // 找到的要么不存在、要么是下方的旧行，据此判断会让标题来回跳，所以保留上一次的结果。
-    if (!firstVisible || firstVisible.getBoundingClientRect().top > top) return;
+    if (!firstVisible || firstVisible.getBoundingClientRect().top > top) {
+      // 分区标题被移除时（如清空队列）保留的结果可能超出现有标题数，否则之后重新出现的首个分区标题无处显示。
+      setPassedHeaders((current) => Math.min(current, headerIndices.length));
+      return;
+    }
     const firstIndex = Number(firstVisible.dataset.index);
     setPassedHeaders(headerIndices.filter((index) => index < firstIndex).length);
   }, [headerIndices]);
@@ -278,8 +367,8 @@ export default function NowPlayingQueue({
   const pinnedSection = sections[Math.min(passedHeaders, sections.length - 1)];
 
   const allSortableItems = useMemo(
-    () => [...queueSortableItems, ...nextFromSortableItems],
-    [queueSortableItems, nextFromSortableItems],
+    () => allQueueEntries.map((entry) => entry.id),
+    [allQueueEntries],
   );
   const handleDragStart = useCallback((event: DragStartEvent) => {
     setActiveDragId(String(event.active.id));
@@ -293,11 +382,9 @@ export default function NowPlayingQueue({
     const { active, over } = event;
     setActiveDragId(null);
     if (over && active.id !== over.id) {
-      const oldIndexStr = String(active.id).split('-')[0];
-      const newIndexStr = String(over.id).split('-')[0];
-      const oldGlobalIndex = parseInt(oldIndexStr);
-      const newGlobalIndex = parseInt(newIndexStr);
-      reorderPlaylist(oldGlobalIndex, newGlobalIndex);
+      const from = allQueueEntries.find((entry) => entry.id === active.id);
+      const to = allQueueEntries.find((entry) => entry.id === over.id);
+      if (from && to) reorderPlaylist(from.originalIndex, to.originalIndex);
     }
   };
 
@@ -318,9 +405,17 @@ export default function NowPlayingQueue({
 
   const handleRemove = useCallback(
     (globalIndex: number) => {
-      removeQueueItem(globalIndex);
+      if (reduceMotion) {
+        removeQueueItem(globalIndex);
+        return;
+      }
+      const entry = allQueueEntriesRef.current.find(
+        (candidate) => candidate.originalIndex === globalIndex,
+      );
+      if (!entry) return;
+      setExitingIds((current) => new Set(current).add(entry.id));
     },
-    [removeQueueItem],
+    [reduceMotion, removeQueueItem],
   );
 
   // Custom modifier to restrict dragging within scroll viewport
@@ -371,11 +466,7 @@ export default function NowPlayingQueue({
           队列中的下一首歌
         </span>
         <button
-          onClick={() => {
-            clearUserQueue();
-            // 清空后列表变短，保留原滚动位置会停在后续歌曲中间。
-            scrollContainerRef.current?.scrollTo({ top: 0 });
-          }}
+          onClick={clearQueue}
           className={clsx(
             'font-bold transition-colors',
             isContent
@@ -387,7 +478,7 @@ export default function NowPlayingQueue({
         </button>
       </div>
     ),
-    [clearUserQueue, isContent],
+    [clearQueue, isContent],
   );
 
   const renderContextHeader = useCallback(
@@ -495,7 +586,13 @@ export default function NowPlayingQueue({
         );
       }
 
-      if (item.kind === 'user-header') return renderUserHeader();
+      if (item.kind === 'user-header') {
+        return (
+          <QueueRowTransition enteredAt={enterTimes.get('user-header')} exiting={userQueueExiting}>
+            {renderUserHeader()}
+          </QueueRowTransition>
+        );
+      }
 
       if (item.kind === 'context-header') return renderContextHeader(item.source);
 
@@ -515,22 +612,41 @@ export default function NowPlayingQueue({
       }
 
       return (
-        <SortableQueueItem
-          song={item.entry.song}
-          index={item.entry.originalIndex}
-          onPlayIndex={handlePlay}
-          onRemoveIndex={handleRemove}
-          onNavigate={onNavigate}
-          appearance={isContent ? 'content' : 'immersive'}
-        />
+        <QueueRowTransition
+          enteredAt={enterTimes.get(item.entry.id)}
+          exiting={isEntryExiting(item.entry)}
+          onExited={exitingIds.has(item.entry.id) ? () => finishExit(item.entry.id) : undefined}
+        >
+          <SortableQueueItem
+            id={item.entry.id}
+            song={item.entry.song}
+            index={item.entry.originalIndex}
+            onPlayIndex={handlePlay}
+            onRemoveIndex={handleRemove}
+            onNavigate={onNavigate}
+            appearance={isContent ? 'content' : 'immersive'}
+          />
+        </QueueRowTransition>
       );
     },
-    [handlePlay, handleRemove, onNavigate, isContent, renderUserHeader, renderContextHeader],
+    [
+      handlePlay,
+      handleRemove,
+      onNavigate,
+      isContent,
+      renderUserHeader,
+      renderContextHeader,
+      enterTimes,
+      exitingIds,
+      isEntryExiting,
+      finishExit,
+      userQueueExiting,
+    ],
   );
 
   const activeDragEntry = useMemo(() => {
     if (!activeDragId) return null;
-    return allQueueEntries.find((entry) => getQueueItemId(entry) === activeDragId) || null;
+    return allQueueEntries.find((entry) => entry.id === activeDragId) || null;
   }, [activeDragId, allQueueEntries]);
   const queueContent = (
     <DndContext
@@ -556,7 +672,7 @@ export default function NowPlayingQueue({
             overscan={VIRTUOSO_OVERSCAN}
             className="w-full"
             computeItemKey={(_, item) => {
-              if (item.kind === 'entry') return getQueueItemId(item.entry);
+              if (item.kind === 'entry') return item.entry.id;
               return item.kind;
             }}
             itemContent={renderVirtualItem}
@@ -648,7 +764,10 @@ export default function NowPlayingQueue({
       {pinnedSection === 'current' ? (
         <h3 className="h-10 px-2 flex items-center text-sm font-bold text-on-surface">当前播放</h3>
       ) : pinnedSection === 'user' ? (
-        renderUserHeader()
+        // 收起时下方列表随之上移；清空完成后列表内的下一分区标题恰好接替固定位置。
+        <QueueRowTransition enteredAt={enterTimes.get('user-header')} exiting={userQueueExiting}>
+          {renderUserHeader()}
+        </QueueRowTransition>
       ) : (
         renderContextHeader(queueContext)
       )}

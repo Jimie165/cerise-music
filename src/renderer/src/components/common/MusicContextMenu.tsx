@@ -1,6 +1,6 @@
 import { AddToQueueIcon, AddToPlaylistIcon } from '@/components/common/PlaylistActionIcons';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Menu, MenuButton, MenuItems, Portal } from '@headlessui/react';
+import { Menu, MenuButton, MenuItems, Portal, Transition } from '@headlessui/react';
 import {
   IoEllipsisHorizontal,
   IoPlay,
@@ -178,19 +178,16 @@ function MenuContent({
   menuPosition: { top: number; left: number; origin: string } | null;
   updateMenuPosition: () => void;
 }) {
-  const [hasPanel, setHasPanel] = useState(false);
   const attachMenu = useCallback(
     (node: HTMLDivElement | null) => {
       menuRef.current = node;
       if (!node) return;
-      setHasPanel(true);
       updateMenuPosition();
       const observer = new ResizeObserver(updateMenuPosition);
       observer.observe(node);
       return () => {
         observer.disconnect();
         menuRef.current = null;
-        setHasPanel(false);
       };
     },
     [menuRef, updateMenuPosition],
@@ -213,9 +210,6 @@ function MenuContent({
       window.removeEventListener('scroll', handleViewportChange, true);
     };
   }, [open, updateMenuPosition]);
-
-  // Keep Headless UI's leave transition, then release the panel and its menu groups.
-  if (!open && !hasPanel) return null;
 
   const positionedStyle = menuPosition
     ? { top: menuPosition.top, left: menuPosition.left, transformOrigin: menuPosition.origin }
@@ -243,21 +237,25 @@ function MenuContent({
           />
         </Portal>
       )}
-      <MenuItems
-        as={MenuSurface}
-        modal={false}
-        portal
-        ref={attachMenu}
-        data-menu-portal="true"
-        transition
-        className="menu-dropdown"
-        style={positionedStyle}
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={(e) => e.stopPropagation()}
-        onDoubleClick={(e) => e.stopPropagation()}
-      >
-        {children}
-      </MenuItems>
+      {/* MenuItems skips its leave transition when the trigger moves, as queue rows do. */}
+      <Transition show={open}>
+        <MenuItems
+          as={MenuSurface}
+          modal={false}
+          portal
+          static
+          inert={!open}
+          ref={attachMenu}
+          data-menu-portal="true"
+          className="menu-dropdown"
+          style={positionedStyle}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          {children}
+        </MenuItems>
+      </Transition>
     </>
   );
 }

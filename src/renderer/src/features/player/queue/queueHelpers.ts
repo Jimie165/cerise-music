@@ -1,17 +1,25 @@
 import type { SongMetadata } from '@/types';
 
 export interface QueueEntry {
+  /** 队列项的稳定标识：增删和拖拽后同一项保持不变，供虚拟列表、拖拽与过渡动画识别。 */
+  id: string;
   song: SongMetadata;
   originalIndex: number;
 }
 
 export const VIRTUOSO_OVERSCAN = 600;
 
-/**
- * 生成队列项稳定标识，确保拖拽与虚拟列表一致。
- */
-export function getQueueItemId(entry: QueueEntry): string {
-  return `${entry.originalIndex}-${entry.song.id || entry.song.path}`;
+// 队列操作以不可变方式更新，未改动的项沿用同一歌曲对象，因此以对象引用区分队列项。
+const songKeys = new WeakMap<SongMetadata, number>();
+let nextSongKey = 0;
+
+function songKey(song: SongMetadata): number {
+  let key = songKeys.get(song);
+  if (key === undefined) {
+    key = nextSongKey++;
+    songKeys.set(song, key);
+  }
+  return key;
 }
 
 /**
@@ -29,10 +37,17 @@ export function splitQueueEntries(
       break;
     }
   }
-  const entries = nextItems.map((song, index) => ({
-    song,
-    originalIndex: currentSongIndex + 1 + index,
-  }));
+  // 同一对象在列表中重复出现时按出现次序区分。
+  const occurrences = new Map<SongMetadata, number>();
+  const entries = nextItems.map((song, index) => {
+    const occurrence = occurrences.get(song) ?? 0;
+    occurrences.set(song, occurrence + 1);
+    return {
+      id: `${songKey(song)}:${occurrence}`,
+      song,
+      originalIndex: currentSongIndex + 1 + index,
+    };
+  });
 
   // Keep the displayed queue in playback order. Context songs between the
   // current position and the last manual queue item belong to that queue block.
