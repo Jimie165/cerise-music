@@ -1,15 +1,8 @@
-import {
-  constants,
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  publicEncrypt,
-  randomBytes,
-} from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { cookie, field as f, mergeCookies, str } from '@main/online/http.js';
 import type { Json } from '@main/online/http.js';
 import { qqRequest } from '@main/online/catalog.js';
-import { kugou, neteaseWeb } from '@main/online/platforms.js';
+import { kugou, kugouDev, kugouRsa, neteaseWeb } from '@main/online/platforms.js';
 import type { Credentials } from '@main/online/platforms.js';
 import type { MusicProvider } from '@shared/music-catalog.js';
 
@@ -78,13 +71,11 @@ export async function renewSession(
   const key = createHash('md5').update(secret).digest('hex');
   const encrypt = (value: Json, aesKey: string, iv: string) => {
     const cipher = createCipheriv('aes-256-cbc', Buffer.from(aesKey), Buffer.from(iv));
-    return Buffer.concat([cipher.update(JSON.stringify(value)), cipher.final()]).toString('hex');
+    const text = typeof value === 'string' ? value : JSON.stringify(value);
+    return Buffer.concat([cipher.update(text), cipher.final()]).toString('hex');
   };
-  const publicKey = `-----BEGIN PUBLIC KEY-----
-MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDIAG7QOELSYoIJvTFJhMpe1s/gbjDJX51HBNnEl5HXqTW6lQ7LC8jr9fWZTwusknp+sVGzwd40MwP6U5yDE27M/X1+UR4tvOGOqp94TJtQ1EPnWGWXngpeIW5GxoQGao1rmYWAu6oi1z9XkChrsUdC6DJE5E221wf/4WLFxwAtRQIDAQAB
------END PUBLIC KEY-----`;
-  const padded = Buffer.alloc(128);
-  padded.write(JSON.stringify({ clienttime_ms: now, key: secret }));
+  // Concept client keys; t2 carries the device the token is bound to.
+  const dev = kugouDev(c);
   const v = await kugou(
     c,
     '/v5/login_by_token',
@@ -92,20 +83,27 @@ MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDIAG7QOELSYoIJvTFJhMpe1s/gbjDJX51HBNnEl5HX
     {
       dfid: '-',
       plat: 1,
-      t1: 0,
-      t2: 0,
+      t1: encrypt(
+        `${cookie(c.cookie, 't1')}|${now}`,
+        '5e4ef500e9597fe004bd09a46d8add98',
+        '04bd09a46d8add98',
+      ),
+      t2: encrypt(
+        `${c.device_id}|0f607264fc6318a92b9e13c65db7cd3c|02:00:00:00:00:00|${dev}|${now}`,
+        'fd14b35e3f81af3817a20ae7adae7020',
+        '17a20ae7adae7020',
+      ),
       t3: 'MCwwLDAsMCwwLDAsMCwwLDA=',
       p3: encrypt(
         { clienttime: Math.floor(now / 1000), token: cookie(c.cookie, 'token') },
-        '90b8382a1bb4ccdcf063102053fd75b8',
-        'f063102053fd75b8',
+        'c24f74ca2820225badc01946dba4fdf7',
+        'adc01946dba4fdf7',
       ),
-      pk: publicEncrypt({ key: publicKey, padding: constants.RSA_NO_PADDING }, padded).toString(
-        'hex',
-      ),
+      pk: kugouRsa({ clienttime_ms: now, key: secret }),
       params: encrypt({}, key, key.slice(-16)),
       userid: c.user_id,
       clienttime_ms: now,
+      dev,
     },
     false,
     'login.user.kugou.com',
@@ -129,6 +127,7 @@ MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDIAG7QOELSYoIJvTFJhMpe1s/gbjDJX51HBNnEl5HX
   if (!token) throw new Error('酷狗续期未返回有效凭据');
   const id = str(f(data, 'userid'));
   if (id && id !== c.user_id) throw new Error('酷狗续期返回了其他账号');
-  c.cookie = mergeCookies(c.cookie, [`token=${token}`], null);
+  const t1 = str(f(data, 't1')) || str(f(v, 'data', 't1'));
+  c.cookie = mergeCookies(c.cookie, [`token=${token}`, ...(t1 ? [`t1=${t1}`] : [])], null);
   return c;
 }

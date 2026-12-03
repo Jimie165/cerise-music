@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { catalog, neRequest, qqRequest, track } from '@main/online/catalog.js';
 import { cookie, field as f, str } from '@main/online/http.js';
 import type { Json } from '@main/online/http.js';
-import { kugou } from '@main/online/platforms.js';
+import { kugou, kugouClient } from '@main/online/platforms.js';
 import type { Credentials } from '@main/online/platforms.js';
 import { radioStations } from '@shared/music-catalog.js';
 import { homeRecommendations } from '@main/online/homeRecommendations.js';
@@ -363,8 +363,8 @@ export async function recommendations(
         'persnfm.service.kugou.com',
         {},
         {
-          appid: 1005,
-          clientver: 20489,
+          appid: Number(kugouClient.appid),
+          clientver: Number(kugouClient.clientver),
           clienttime: now,
           mid: credentials.device_id,
           userid: credentials.user_id,
@@ -381,7 +381,9 @@ export async function recommendations(
           is_overplay: 0,
           mode: value || 'normal',
           fakem: 'ca981cfc583a4c37f28d2d49000013c16a0a',
-          key: createHash('md5').update(`1005OIlwieks28dk2k092lksi2UIkp20489${now}`).digest('hex'),
+          key: createHash('md5')
+            .update(`${kugouClient.appid}${kugouClient.salt}${kugouClient.clientver}${now}`)
+            .digest('hex'),
         },
       );
       return arrayAt(

@@ -1,4 +1,4 @@
-import { createCipheriv, createHash } from 'node:crypto';
+import { constants, createCipheriv, createHash, publicEncrypt } from 'node:crypto';
 import { cookie, field, json, mergeCookies, request, str, url } from '@main/online/http.js';
 import type { Json } from '@main/online/http.js';
 export interface Credentials {
@@ -91,6 +91,25 @@ export async function neteaseAccount(c: Credentials): Promise<Credentials> {
     throw new Error('授权凭证尚未通过账号校验，请重试登录确认');
   return { ...c, user_id: id, nickname: str(field(v, 'profile', 'nickname')) || `音乐账号 ${id}` };
 }
+// Kugou requests identify as the concept (lite) client: its VIP is honored only for this
+// identity, and standard VIP is honored there as well.
+export const kugouClient = {
+  appid: '3116',
+  clientver: '11440',
+  salt: 'LnT6xpN3khm36zse0QzvmgTZ3waWdRSA',
+} as const;
+const kugouPublicKey = `-----BEGIN PUBLIC KEY-----
+MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDECi0Np2UR87scwrvTr72L6oO01rBbbBPriSDFPxr3Z5syug0O24QyQO8bg27+0+4kBzTBTBOZ/WWU0WryL1JSXRTXLgFVxtzIY41Pe7lPOgsfTCn5kZcvKhYKJesKnnJDNr5/abvTGf+rHG3YRwsCHcQ08/q6ifSioBszvb3QiwIDAQAB
+-----END PUBLIC KEY-----`;
+// Raw RSA with zero padding, as the concept client encrypts its session fields.
+export function kugouRsa(value: Json): string {
+  const padded = Buffer.alloc(128);
+  padded.write(JSON.stringify(value));
+  return publicEncrypt({ key: kugouPublicKey, padding: constants.RSA_NO_PADDING }, padded).toString(
+    'hex',
+  );
+}
+export const kugouDev = (c: Credentials): string => c.device_id.slice(0, 10).toUpperCase();
 export async function kugou(
   c: Credentials,
   path: string,
@@ -105,17 +124,17 @@ export async function kugou(
     dfid: '-',
     mid: c.device_id || '-',
     uuid: '-',
-    appid: '1005',
-    clientver: '20489',
+    appid: kugouClient.appid,
+    clientver: kugouClient.clientver,
     clienttime: timestamp,
     ...params,
   };
   if (path === '/v5/url')
     query['key'] = md5(
-      `${query['hash']!}57ae12eb6890223e355ccfcb74edf70d${query['appid']!}${query['mid']!}${query['userid'] ?? '0'}`,
+      `${query['hash']!}185672dd44712f60bb1736df5a377e82${query['appid']!}${query['mid']!}${query['userid'] ?? '0'}`,
     );
   const content = body === undefined ? '' : JSON.stringify(body);
-  const salt = web ? 'NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt' : 'OIlwieks28dk2k092lksi2UIkp';
+  const salt = web ? 'NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt' : kugouClient.salt;
   query['signature'] = md5(
     salt +
       Object.keys(query)

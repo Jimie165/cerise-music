@@ -1,5 +1,5 @@
 import { neRequest, qqRequest, track as normalizeTrack } from '@main/online/catalog.js';
-import { kugou } from '@main/online/platforms.js';
+import { kugou, kugouClient } from '@main/online/platforms.js';
 import type { Credentials } from '@main/online/platforms.js';
 import { cookie, field as f, list, str } from '@main/online/http.js';
 import type { Json } from '@main/online/http.js';
@@ -337,10 +337,10 @@ export async function resolveAudio(
         '/v2/get_res_privilege/lite',
         {},
         {
-          appid: 1005,
+          appid: Number(kugouClient.appid),
           area_code: 1,
           behavior: 'play',
-          clientver: 20489,
+          clientver: Number(kugouClient.clientver),
           need_hash_offset: 1,
           relate: 1,
           support_verify: 1,
@@ -388,15 +388,15 @@ export async function resolveAudio(
           hash: q === 'high' ? hiresHash.toLowerCase() : track.id.toLowerCase(),
           ssa_flag: 'is_fromtrack',
           version: '11430',
-          page_id: '151369488',
+          page_id: '967177915',
           quality: q,
           album_audio_id: track.media_id || '0',
           behavior: 'play',
-          pid: '2',
+          pid: '411',
           cmd: '26',
           pidversion: '3001',
           IsFreePart: '0',
-          ppage_id: '463467626,350369493,788954147',
+          ppage_id: '356753938,823673182,967485191',
           cdnBackup: '1',
           module: '',
           clientver: '11430',

@@ -942,7 +942,15 @@ await test('account lifecycle renews, deduplicates expiry, preserves sessions on
         specifier === 'electron'
           ? ['BrowserWindow', 'safeStorage', 'session']
           : specifier === '@main/online/platforms.js'
-            ? ['valid', 'kugou', 'neteaseAccount', 'neteaseQr', 'qqAccount']
+            ? [
+                'valid',
+                'kugou',
+                'kugouClient',
+                'kugouDev',
+                'neteaseAccount',
+                'neteaseQr',
+                'qqAccount',
+              ]
             : specifier === '@main/online/session.js'
               ? ['renewSession']
               : null;

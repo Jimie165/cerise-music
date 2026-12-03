@@ -4,7 +4,15 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import QRCode from 'qrcode';
 import { cookie, field, str } from '@main/online/http.js';
-import { kugou, neteaseAccount, neteaseQr, qqAccount, valid } from '@main/online/platforms.js';
+import {
+  kugou,
+  kugouClient,
+  kugouDev,
+  neteaseAccount,
+  neteaseQr,
+  qqAccount,
+  valid,
+} from '@main/online/platforms.js';
 import type { Credentials } from '@main/online/platforms.js';
 import type { MusicProvider, OnlineAccount, OnlineLogin } from '@shared/online-api.js';
 import { renewSession } from '@main/online/session.js';
@@ -230,7 +238,7 @@ export class OnlineAccounts {
           appid: '1001',
           type: '1',
           plat: '4',
-          qrcode_txt: 'https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=1005&',
+          qrcode_txt: `https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=${kugouClient.appid}&`,
           srcappid: '2919',
         });
         pending.key = str(field(v, 'data', 'qrcode'));
@@ -354,9 +362,10 @@ export class OnlineAccounts {
     } else {
       const v = await kugou(active.credentials, '/v2/get_userinfo_qrcode', {
         plat: '4',
-        appid: '1005',
+        appid: kugouClient.appid,
         srcappid: '2919',
         qrcode: key,
+        dev: kugouDev(active.credentials),
       });
       const data = field(v, 'data');
       switch (Number(field(data, 'status'))) {
