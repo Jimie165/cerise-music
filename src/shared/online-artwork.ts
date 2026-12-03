@@ -44,11 +44,14 @@ function neteaseThumbnail(url: URL, size: number): string {
 }
 
 const qqSizes = [1500, 1200, 800, 500, 300, 150, 90];
+// Above the largest now-playing cover on any display; stored originals reach 4000 px and
+// several megabytes.
+const largestArtwork = 2000;
 
 /**
  * QQ and Kugou photos carry their size in the path. QQ serves only fixed sizes, never beyond the
- * stored image; Kugou renders any size, and a song or playlist path without one is the stored file.
- * Kugou singer photos shrink to 52 px without a size, so they keep theirs.
+ * stored image. Kugou renders any size from the stored file, so the size a URL happens to name is
+ * no limit. Kugou singer photos are capped like QQ's at 1500 px.
  */
 function sizedPhoto(url: URL) {
   const qq =
@@ -66,14 +69,14 @@ function sizedPhoto(url: URL) {
       url.hostname.endsWith('.kgimg.com') ||
       url.hostname.endsWith('.kugou.cn')) &&
     url.pathname.match(
-      /^(\/(stdmusic|uploadpic\/softhead|soft\/collection)\/)(?:(\d{1,4})\/)?(\d{8}\/[\w/-]+\.\w+)$/,
+      /^(\/(stdmusic|uploadpic\/softhead|soft\/collection)\/)(?:\d{1,4}\/)?(\d{8}\/[\w/-]+\.\w+)$/,
     );
   if (kugou)
     return {
       qq: false,
-      size: kugou[3] ? Number(kugou[3]) : Infinity,
-      resize: (pixels: number) => `${kugou[1]}${pixels}/${kugou[4]}`,
-      original: kugou[2] === 'uploadpic/softhead' ? url.pathname : `${kugou[1]}${kugou[4]}`,
+      size: Infinity,
+      resize: (pixels: number) => `${kugou[1]}${pixels}/${kugou[3]}`,
+      original: `${kugou[1]}${kugou[2] === 'uploadpic/softhead' ? 1500 : largestArtwork}/${kugou[3]}`,
     };
   return null;
 }
@@ -94,11 +97,16 @@ export function onlineArtworkThumbnail(url: URL, size: CoverThumbnailSize): stri
   return withPath(url, photo.resize(pixels));
 }
 
-/** The largest version the CDN serves; Netease without `param` is the uploaded image. */
+/**
+ * The largest version used, at most `largestArtwork` wide. Netease's width-only thumbnail keeps
+ * the proportions and returns the uploaded image itself when it is smaller.
+ */
 export function onlineArtworkOriginal(url: URL): string {
   if (isNeteaseArtwork(url)) {
     const original = new URL(url);
     original.searchParams.delete('param');
+    original.searchParams.set('imageView', '');
+    original.searchParams.set('thumbnail', `${largestArtwork}x0`);
     return original.href;
   }
   const photo = sizedPhoto(url);

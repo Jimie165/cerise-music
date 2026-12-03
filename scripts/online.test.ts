@@ -3357,17 +3357,15 @@ await test('online cover sizes preserve smaller sources and share the original f
   ]);
   const small = 'https://p1.music.126.net/cover.jpg?param=200y300';
   assert.deepEqual(onlineArtworkCandidates(small, 512), [small]);
-  // The largest version drops Netease's size parameter to fetch the uploaded image.
-  assert.deepEqual(onlineArtworkCandidates(cover), [
-    'https://p1.music.126.net/cover.jpg?token=test',
-    cover,
-  ]);
+  // The largest version is the uploaded image, at most 2000 px wide with its proportions kept.
+  const largestCover = 'https://p1.music.126.net/cover.jpg?token=test&imageView=&thumbnail=2000x0';
+  assert.deepEqual(onlineArtworkCandidates(cover), [largestCover, cover]);
   assert.deepEqual(onlineArtworkCandidates(cover, 512, true), [
     'https://p1.music.126.net/cover.jpg?token=test&param=512y256',
     cover,
     'https://p1.music.126.net/cover.jpg?token=test&param=768y384',
     'https://p1.music.126.net/cover.jpg?token=test&param=128y64',
-    'https://p1.music.126.net/cover.jpg?token=test',
+    largestCover,
   ]);
   assert.deepEqual(onlineArtworkCandidates('//y.gtimg.cn/cover.jpg', 128), [
     'https://y.gtimg.cn/cover.jpg',
@@ -3402,24 +3400,27 @@ await test('online cover sizes preserve smaller sources and share the original f
   const kugou = 'http://imge.kugou.com/stdmusic/600/20201102/20201102174355901229.jpg';
   assert.deepEqual(onlineArtworkCandidates(kugou, 128), [kugou.replace('/600/', '/150/'), kugou]);
   assert.deepEqual(onlineArtworkCandidates(kugou, 512), [kugou.replace('/600/', '/500/'), kugou]);
-  assert.deepEqual(onlineArtworkCandidates(kugou, 768), [kugou]);
-  // Kugou's song path without a size is the stored file; thumbnails from it are always resized.
-  const kugouOriginal = kugou.replace('/600/', '/');
-  assert.deepEqual(onlineArtworkCandidates(kugou), [kugouOriginal, kugou]);
-  assert.deepEqual(onlineArtworkCandidates(kugouOriginal, 128), [
+  // Kugou renders any size, so the size a URL names is no limit; covers are capped at 2000 px.
+  assert.deepEqual(onlineArtworkCandidates(kugou, 768), [kugou.replace('/600/', '/800/'), kugou]);
+  assert.deepEqual(onlineArtworkCandidates(kugou), [kugou.replace('/600/', '/2000/'), kugou]);
+  const kugouStored = kugou.replace('/600/', '/');
+  assert.deepEqual(onlineArtworkCandidates(kugouStored, 128), [
     kugou.replace('/600/', '/150/'),
-    kugouOriginal,
+    kugouStored,
   ]);
   const kgimg = 'https://imgessl.kgimg.com/stdmusic/400/20201102/20201102174355901229.jpg';
-  assert.deepEqual(onlineArtworkCandidates(kgimg), [kgimg.replace('/400/', '/'), kgimg]);
+  assert.deepEqual(onlineArtworkCandidates(kgimg), [kgimg.replace('/400/', '/2000/'), kgimg]);
   assert.deepEqual(onlineArtworkCandidates(kgimg, 128), [kgimg.replace('/400/', '/150/'), kgimg]);
-  const avatar = 'http://singerimg.kugou.com/uploadpic/softhead/800/20260324/1.jpg';
+  const avatar = 'http://singerimg.kugou.com/uploadpic/softhead/400/20260324/1.jpg';
   assert.deepEqual(onlineArtworkCandidates(avatar, 128), [
-    avatar.replace('/800/', '/150/'),
+    avatar.replace('/400/', '/150/'),
     avatar,
   ]);
-  // Without a size Kugou shrinks singer photos, so they keep the catalog size.
-  assert.deepEqual(onlineArtworkCandidates(avatar), [avatar]);
+  assert.deepEqual(onlineArtworkCandidates(avatar, 768), [
+    avatar.replace('/400/', '/800/'),
+    avatar,
+  ]);
+  assert.deepEqual(onlineArtworkCandidates(avatar), [avatar.replace('/400/', '/1500/'), avatar]);
   assert.deepEqual(onlineArtworkCandidates('https://music.126.net.example.com/x', 512), []);
 });
 await test('concurrent cover lookups share a download while offline lookups use only the disk cache', async (t) => {
