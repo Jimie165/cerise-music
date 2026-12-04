@@ -127,7 +127,8 @@ export async function loadAudio(
   });
   void usePlayerStore.getState().requestLyricsForPath(path).catch(console.error);
   try {
-    if (previous.mediaKind === 'audio' && previous.isPlaying) await audioService.pause();
+    // While loading, isPlaying records autoplay intent and may have no native audio to pause.
+    if (previous.isAudioLoaded && previous.isPlaying) await audioService.pause();
     if (requestId !== audioLoadRequestId) throw new Error('音频加载请求已被替代');
     let snapshot;
     try {

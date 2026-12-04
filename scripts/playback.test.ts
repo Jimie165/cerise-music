@@ -116,6 +116,7 @@ function invoke(method: string, args: Args): Promise<unknown> {
         volume: 0.7,
       };
       const finish = (): Snapshot => {
+        if (result.session_id !== session) throw new Error('CANCELLED: Superseded audio load');
         const failure = failures.get(path);
         if (failure) throw new Error(failure);
         return (loaded = result);
@@ -125,9 +126,11 @@ function invoke(method: string, args: Args): Promise<unknown> {
     case 'audio.resume':
       return Promise.resolve((loaded = { ...current(), status: 'playing' }));
     case 'audio.pause':
-      return Promise.resolve(loaded ? (loaded = { ...loaded, status: 'paused' }) : null);
+      if (!loaded) return Promise.reject(new Error('NOT_FOUND: No local audio is loaded'));
+      return Promise.resolve((loaded = { ...loaded, status: 'paused' }));
     case 'audio.seek':
-      loaded = { ...current(), position: args.position as number };
+      if (!loaded) return Promise.reject(new Error('NOT_FOUND: No local audio is loaded'));
+      loaded = { ...loaded, position: args.position as number };
       return Promise.resolve(loaded.position);
     case 'audio.lyrics':
       return Promise.resolve({ text: '', offset_ms: 0 });
@@ -268,6 +271,57 @@ await test('a play command received during startup restore takes effect after th
   assert.equal(current().status, 'playing');
   assert.equal(player().isPlaying, true);
   assert.equal(calls.filter((method) => method === 'audio.load').length, 1);
+});
+
+await test('rapid skips during the first load play the latest selection', async () => {
+  loaded = null;
+  usePlayerStore.setState({
+    metadata: null,
+    isPlaying: false,
+    isAudioLoaded: false,
+    playbackSessionId: 0,
+  });
+  useLibraryStore.setState({ playlist: [a, b, c], currentSongIndex: 0 });
+  calls.length = 0;
+  const open = holdLoad(b);
+  const firstSkip = actions.playNext();
+  await loadStarted();
+  try {
+    await actions.playNext();
+  } finally {
+    open();
+    await firstSkip;
+    gate = null;
+  }
+  assert.equal(current().path, c.path);
+  assert.equal(current().status, 'playing');
+  assert.equal(player().metadata?.path, c.path);
+  assert.equal(player().isAudioLoaded, true);
+  assert.ok(!calls.includes('audio.pause'));
+});
+
+await test('restarting the selected song after restore fails loads it from the beginning', async () => {
+  loaded = null;
+  usePlayerStore.setState({
+    metadata: null,
+    isPlaying: false,
+    isAudioLoaded: false,
+    playbackSessionId: 0,
+  });
+  failures.set(a.path, 'DECODE: unsupported stream');
+  try {
+    await actions.restorePlayback(a);
+  } finally {
+    failures.delete(a.path);
+  }
+  assert.equal(player().isAudioLoaded, false);
+
+  calls.length = 0;
+  await actions.playList({ songs: [a] });
+  assert.equal(current().path, a.path);
+  assert.equal(current().status, 'playing');
+  assert.equal(current().position, 0);
+  assert.ok(!calls.includes('audio.seek'));
 });
 
 await test('a song click records one song even when it queues a full list', async () => {

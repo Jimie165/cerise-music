@@ -213,7 +213,7 @@ async function playSongInternal(
   usePlayerStore.setState({ pendingQueuePlayback: null });
   if (!song.path) return;
 
-  const { metadata, isShuffling } = usePlayerStore.getState();
+  const { metadata, isAudioLoaded, isShuffling, playbackSessionId } = usePlayerStore.getState();
   const isCurrent = isSameSong(metadata, song);
 
   if (isCurrent && !options?.restartIfCurrent) {
@@ -221,10 +221,9 @@ async function playSongInternal(
     return;
   }
 
-  const previousSessionId = usePlayerStore.getState().playbackSessionId;
   try {
-    if (isCurrent && options?.restartIfCurrent) {
-      const actualTime = await audioService.seek(0, usePlayerStore.getState().playbackSessionId);
+    if (isCurrent && options?.restartIfCurrent && isAudioLoaded) {
+      const actualTime = await audioService.seek(0, playbackSessionId);
       if (!isActiveTransition(transitionId)) return;
       usePlayerStore.getState().setPlaybackTime(actualTime);
     }
@@ -263,7 +262,7 @@ async function playSongInternal(
   } catch (error) {
     if (
       !isActiveTransition(transitionId) ||
-      usePlayerStore.getState().playbackSessionId !== previousSessionId
+      usePlayerStore.getState().playbackSessionId !== playbackSessionId
     )
       return;
     console.error('Play failed', error);
