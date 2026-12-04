@@ -80,8 +80,8 @@ const swellBumpGlyphExponent = 0.645;
 const swellBoostRampMs = 550;
 const swellBoostAmount = 0.5;
 const swellMaxFloatsPerMs = 0.0033;
-// A critically damped spring starts with the glyph's fill, and settles to within 0.1% by 2.2 s.
-const liftSpringPerMs = 0.0043;
+// Matches Spring(duration: 1.6, bounce: 0), settling to within 0.1% by ~2.4 s.
+const liftSpringPerMs = (2 * Math.PI) / 1600;
 const liftSettleSpring = 9.46;
 const liftSettleMs = liftSettleSpring / liftSpringPerMs;
 const wordFillLiftDelayMs = 100;
