@@ -317,7 +317,7 @@ function App() {
       </div>
 
       <PlaylistDetailOverlay isVisible={!isBaseLayerFrozen} />
-      <GlobalDetailStack />
+      <GlobalDetailStack suspendAlbumVideo={isBaseLayerFrozen} />
     </div>
   );
 
@@ -417,6 +417,7 @@ function App() {
 
       <NowPlayingView
         isOpen={isFullScreen}
+        isCovering={isFullScreenCovering}
         onClose={() => void closeFullScreenPlayer()}
         onOpened={handleFullScreenPlayerOpened}
         onClosed={handleFullScreenPlayerClosed}

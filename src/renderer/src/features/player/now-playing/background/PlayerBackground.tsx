@@ -11,11 +11,13 @@ type BackgroundRenderer = FluidRenderer | IsolationRenderer;
 function BackgroundCanvas({
   src,
   active,
+  releaseBuffer,
   variant,
   pulseRef,
 }: {
   src: string;
   active: boolean;
+  releaseBuffer: boolean;
   variant: 'fluid' | 'isolation';
   pulseRef?: RefObject<PulseFrame>;
 }) {
@@ -51,8 +53,8 @@ function BackgroundCanvas({
   }, [src]);
 
   useEffect(() => {
-    rendererRef.current?.setActive(active);
-  }, [active]);
+    rendererRef.current?.setActive(active, releaseBuffer);
+  }, [active, releaseBuffer]);
 
   return (
     <canvas ref={canvasRef} className="invisible absolute inset-0 h-full w-full" aria-hidden />
@@ -64,11 +66,13 @@ export const PlayerBackground = memo(
     src,
     variant = 'fluid',
     active = true,
+    releaseBuffer = false,
     pulseRef,
   }: {
     src: string | null;
     variant?: 'fluid' | 'isolation';
     active?: boolean;
+    releaseBuffer?: boolean;
     pulseRef?: RefObject<PulseFrame>;
   }) => (
     <div className="pointer-events-none absolute inset-0 z-0 select-none overflow-hidden bg-[#777a7c]">
@@ -82,7 +86,13 @@ export const PlayerBackground = memo(
             transition={{ duration: 1.2, ease: 'easeInOut' }}
             className="absolute inset-0"
           >
-            <BackgroundCanvas src={src} active={active} variant={variant} pulseRef={pulseRef} />
+            <BackgroundCanvas
+              src={src}
+              active={active}
+              releaseBuffer={releaseBuffer}
+              variant={variant}
+              pulseRef={pulseRef}
+            />
           </motion.div>
         )}
       </AnimatePresence>

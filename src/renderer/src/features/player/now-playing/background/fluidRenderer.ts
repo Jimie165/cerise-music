@@ -263,6 +263,7 @@ export class FluidRenderer {
   private currentArtwork: ImageData | null = null;
   private readonly audioResponse = new AudioResponse();
   private active = true;
+  private bufferReleased = false;
   private visible = !document.hidden;
   private disposed = false;
   private resizeTimer: number | null = null;
@@ -443,7 +444,7 @@ export class FluidRenderer {
   }
 
   private resizeNow() {
-    if (this.disposed) return;
+    if (this.disposed || this.bufferReleased) return;
     const pixelScale = window.devicePixelRatio * RENDER_SCALE;
     const width = Math.max(2, Math.ceil(this.canvas.clientWidth * pixelScale));
     const height = Math.max(2, Math.ceil(this.canvas.clientHeight * pixelScale));
@@ -637,13 +638,20 @@ export class FluidRenderer {
     this.animationFrame = 0;
   }
 
-  setActive(active: boolean) {
+  setActive(active: boolean, releaseBuffer: boolean) {
     this.active = active;
+    const wasBufferReleased = this.bufferReleased;
+    this.bufferReleased = releaseBuffer;
     if (active) {
       this.lastFrame = 0;
+      if (wasBufferReleased) this.resizeNow();
       this.requestFrame();
     } else {
       this.cancelFrame();
+      if (releaseBuffer) {
+        this.canvas.width = 1;
+        this.canvas.height = 1;
+      }
       this.audioResponse.reset();
       this.lastFrame = 0;
       this.lastAudioFrame = 0;

@@ -56,7 +56,7 @@ export default function OnlineDetailPage({
   section,
   initialArtist,
   transitionSource,
-  entered,
+  playVideo,
 }: {
   kind: 'album' | 'artist';
   target: OnlineDetailPreview;
@@ -64,7 +64,7 @@ export default function OnlineDetailPage({
   section?: 'songs' | 'albums';
   initialArtist?: OnlineArtistDetail;
   transitionSource?: CoverTransitionSource;
-  entered: boolean;
+  playVideo: boolean;
 }) {
   const artistSnapshot = kind === 'artist' && section === 'songs' ? initialArtist : undefined;
   const [album, setAlbum] = useState<OnlineAlbumDetail | null>(null);
@@ -377,7 +377,7 @@ export default function OnlineDetailPage({
             coverPreview={target.coverPreview}
             song={metadata[0]}
             transitionSource={transitionSource}
-            playVideo={active && entered}
+            playVideo={playVideo}
             onBackdropColor={setVideoColor}
             metadata={
               <>

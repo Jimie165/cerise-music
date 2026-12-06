@@ -26,12 +26,14 @@ export default function NowPlayingView({
   onOpened,
   onClosed,
   isOpen,
+  isCovering,
   mainContentWidth,
 }: {
   onClose: () => void;
   onOpened: () => void;
   onClosed: () => void;
   isOpen: boolean;
+  isCovering: boolean;
   mainContentWidth: number;
 }) {
   const metadata = usePlayerStore((state) => state.metadata);
@@ -211,6 +213,7 @@ export default function NowPlayingView({
       <PlayerBackground
         src={artwork.src}
         active={isOpen}
+        releaseBuffer={!isCovering}
         variant={playerEffectMode === 'animation' ? 'fluid' : 'isolation'}
         pulseRef={pulseRef}
       />

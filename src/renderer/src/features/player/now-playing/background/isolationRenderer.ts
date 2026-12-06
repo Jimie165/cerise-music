@@ -363,6 +363,7 @@ export class IsolationRenderer {
   private paletteTransitionElapsed = PALETTE_TRANSITION_MS;
   private artworkRequest = 0;
   private active = true;
+  private bufferReleased = false;
   private visible = !document.hidden;
   private disposed = false;
   private resizeTimer: number | null = null;
@@ -421,7 +422,7 @@ export class IsolationRenderer {
   }
 
   private resizeNow() {
-    if (this.disposed) return;
+    if (this.disposed || this.bufferReleased) return;
     const pixelScale = window.devicePixelRatio * RENDER_SCALE;
     const width = Math.max(2, Math.ceil(this.canvas.clientWidth * pixelScale));
     const height = Math.max(2, Math.ceil(this.canvas.clientHeight * pixelScale));
@@ -487,13 +488,20 @@ export class IsolationRenderer {
     this.animationFrame = 0;
   }
 
-  setActive(active: boolean) {
+  setActive(active: boolean, releaseBuffer: boolean) {
     this.active = active;
+    const wasBufferReleased = this.bufferReleased;
+    this.bufferReleased = releaseBuffer;
     if (active) {
       this.lastFrame = performance.now();
+      if (wasBufferReleased) this.resizeNow();
       this.requestFrame();
     } else {
       this.cancelFrame();
+      if (releaseBuffer) {
+        this.canvas.width = 1;
+        this.canvas.height = 1;
+      }
     }
   }
 

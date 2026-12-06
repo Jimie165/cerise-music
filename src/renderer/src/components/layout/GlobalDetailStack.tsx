@@ -46,7 +46,7 @@ interface OverlayTransitionContext extends DetailStackExitContext {
   direction: OverlayTransitionDirection;
 }
 
-function GlobalDetailStack() {
+function GlobalDetailStack({ suspendAlbumVideo }: { suspendAlbumVideo: boolean }) {
   const currentPage = useNavigationStore((state) => state.currentPage);
   const overlayStack = useNavigationStore((state) => state.overlayStack);
   const coverTransition = useNavigationStore((state) => state.coverTransition);
@@ -264,7 +264,7 @@ function GlobalDetailStack() {
                             (activeView.data as OnlineArtistCollectionTarget).artistSnapshot
                           }
                           active={isTopOverlay}
-                          entered={canLoadLocalDetails}
+                          playVideo={canLoadLocalDetails && !suspendAlbumVideo}
                           transitionSource={activeView.transitionSource}
                           section={
                             activeView.tab === 'songs' || activeView.tab === 'albums'
