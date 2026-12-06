@@ -11,6 +11,7 @@ type WordFillPlan = {
   chainIndex: number;
   collapsedStartPx: number;
   fontSizePx: number;
+  solidFeatherPercent: number;
 };
 
 // Padding of `.karaoke-text-word-float .karaoke-word-motion`, the word-group mask box.
@@ -28,6 +29,7 @@ export function createLineFill(
   charElements: Array<HTMLSpanElement | null>,
   words: LyricsWord[],
   lineEndMs: number | null,
+  solidWordElements?: Array<HTMLSpanElement | null>,
 ) {
   let lineWidth = 0;
   // Word-group masks share one line-wide gradient; keep in sync with the
@@ -80,6 +82,10 @@ export function createLineFill(
         ? Math.min(800, Math.max(80, parsedSourceDurationMs))
         : Math.max(80, parsedSourceDurationMs);
     const firstItem = voiced[0].item;
+    const wordElement = solidWordElements?.[group[0].flatIndex];
+    // The gradient must clear the padded mask box. Use a lower bound on its
+    // content width because offsetWidth rounds to whole pixels.
+    const contentWidth = wordElement ? wordElement.offsetWidth - fontSize - 1 : 0;
     const compressedSpanMs = Math.max(
       1,
       voiced[voiced.length - 1].item.nextStart - firstItem.time_ms,
@@ -95,6 +101,7 @@ export function createLineFill(
       chainIndex: -1,
       collapsedStartPx: 0,
       fontSizePx: fontSize,
+      solidFeatherPercent: contentWidth > 0 ? (75 * fontSize) / contentWidth : Infinity,
     };
   });
   // Back-to-back words share one head travelling in coordinates without
@@ -141,6 +148,11 @@ export function createLineFill(
   });
 
   const headAt = (segments: FillTimelineSegment[], timeMs: number) => {
+    if (solidWordElements) {
+      // Outside the roll-in and roll-out the whole chain has one brightness.
+      if (timeMs < segments[0].startMs) return -Infinity;
+      if (timeMs >= segments[segments.length - 1].endMs) return Infinity;
+    }
     let headPx = segments[0]?.startPx ?? 0;
     for (const segment of segments) {
       if (timeMs < segment.startMs) break;
@@ -173,11 +185,11 @@ export function createLineFill(
       // from the head keep a stable value and are not rewritten every frame.
       const reachPx = wordFeatherPx / 2 + plan.fontSizePx * wordMaskPaddingEm + 1;
       const headPx = chainHeadsPx[plan.chainIndex];
-      const localPx = Math.min(
-        width + reachPx,
-        Math.max(-reachPx, headPx - plan.collapsedStartPx + plan.startPx - charLeftPx[first]),
-      );
-      return (localPx / Math.max(1, width)) * 100;
+      const localPx = headPx - plan.collapsedStartPx + plan.startPx - charLeftPx[first];
+      const stop = (localPx / Math.max(1, width)) * 100;
+      if (stop <= -plan.solidFeatherPercent) return -Infinity;
+      if (stop >= 100 + plan.solidFeatherPercent) return Infinity;
+      return (Math.min(width + reachPx, Math.max(-reachPx, localPx)) / Math.max(1, width)) * 100;
     },
   };
 }

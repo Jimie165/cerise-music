@@ -103,7 +103,7 @@ window.runScenario = async () => {
   const wordFill = Number(word.style.getPropertyValue('--kf'));
   check(wordFill > 0 && wordFill < 100 && getComputedStyle(word).maskImage !== 'none', 'pronunciation shares the in-progress word mask');
   check(getComputedStyle(bright().closest('.karaoke-brightness-layer')).mixBlendMode === 'plus-lighter', 'pronunciation is in the additive layer');
-  check(getComputedStyle(bright()).color === 'rgb(255, 255, 255)', 'the word mask is the only fade in word mode');
+  check(getComputedStyle(bright()).color === 'rgba(255, 255, 255, 0.85)', 'pronunciation uses the bright fill color');
   check(document.querySelector('[data-lyrics-annotation="translation"]').textContent === 'Voice and picture', 'translation remains visible');
   check(document.querySelector('[data-lyrics-annotation="romanization"]').textContent === 'tsuki', 'line-level pronunciation still renders');
 
@@ -177,7 +177,9 @@ window.runScenario = async () => {
     const [karaokeRow, staticRow] = document.querySelectorAll('[data-animated-lyrics-scale]');
     const brightLayer = karaokeRow.querySelector('.karaoke-bright-layer');
     checkKerning(brightLayer, mode + ' bright layer');
-    checkKerning(karaokeRow.querySelector('.karaoke-dim-layer'), mode + ' dim layer');
+    const dimLayer = karaokeRow.querySelector('.karaoke-dim-layer');
+    if (mode === 'word') checkKerning(dimLayer, 'word dim layer');
+    else check(!dimLayer, 'unannotated character mode has just one glyph tree');
     checkKerning(staticRow.querySelector('[data-c]').closest('span[style*="font-kerning"]'), mode + ' static row');
     check(!brightLayer.querySelector('[data-c="中"]').style.getPropertyValue('--kk') && !brightLayer.querySelector('[data-c=" "]').style.getPropertyValue('--kk'), mode + ' leaves CJK and space pairs alone');
     check(['ل', '👍'].every(char => !brightLayer.querySelector('[data-c="' + char + '"]').style.getPropertyValue('--kk')), mode + ' does not mistake joined glyphs for kerning');
@@ -203,11 +205,21 @@ window.runScenario = async () => {
     const chars = wrapLayer().querySelectorAll('[data-c]');
     return chars[chars.length - 1].getBoundingClientRect().right - chars[0].getBoundingClientRect().left;
   };
+  flushSync(() => useThemeStore.getState().setLyricFloatMode('character'));
   renderWrap(4000);
   await frame();
+  const [animatedText, staticText] = Array.from(document.querySelectorAll('.lyrics-motion-row'))
+    .map(row => row.querySelector('span[style*="font-kerning"]'));
+  check(staticText.textContent === animatedText.textContent, 'compact text preserves lyric whitespace');
+  check(staticText.querySelectorAll('*').length === 2, 'the resting Latin row only needs one span per layout group');
+  check(staticText.querySelectorAll('*').length < animatedText.parentElement.querySelectorAll('*').length / 10, 'the resting fixture uses over 90% fewer lyric elements');
+  check(!staticText.querySelector('[data-c]'), 'the resting Latin row has no per-character spans');
+  check(getComputedStyle(staticText).fontKerning === 'normal', 'compact Latin text uses native kerning');
+  check(getComputedStyle(animatedText.querySelector('.karaoke-word-motion')).willChange === 'auto', 'character mode does not promote the stationary word container');
   const kernedWidth = textWidth();
   setKerning(false);
   await frame();
+  check(getComputedStyle(staticText).fontKerning === 'none', 'the kerning toggle also applies to compact Latin text');
   const plainWidth = textWidth();
   check(plainWidth - kernedWidth > 4, 'kerning narrows the wrap test line');
   renderWrap(4000 - wrapLayer().getBoundingClientRect().width + (kernedWidth + plainWidth) / 2);
@@ -252,20 +264,67 @@ window.runScenario = async () => {
     <p begin="1" end="2"><span begin="1" end="1.2">T</span><span begin="1.6" end="2">oday</span></p>
   </div></body></tt>\` }).lines[0];
   flushSync(() => useThemeStore.getState().setLyricFloatMode('character'));
-  clock.current = 1400;
-  flushSync(() => root.render(<div style={{ '--np-lyric-font-size': '48px' }}>
-    <LyricsLineItem {...props} line={pauseLine} isActive animatedMotion playbackSyncKey={5} />
+  const renderPause = (active, playbackSyncKey) => flushSync(() => root.render(<div style={{ '--np-lyric-font-size': '48px' }}>
+    <LyricsLineItem {...props} line={pauseLine} isActive={active} animatedMotion playbackSyncKey={playbackSyncKey} />
   </div>));
+  clock.current = 1400;
+  renderPause(true, 5);
   await frame();
   const sungT = document.querySelector('.karaoke-bright-layer [data-c="T"]');
   check(sungT.style.getPropertyValue('--kk'), 'the paused syllable is kerned against the next one');
-  // The mask's solid part ends a quarter em before its head; past 100% it covers the glyph and the padding.
   const sungWord = sungT.closest('.karaoke-word-motion');
-  const fontSize = parseFloat(getComputedStyle(sungWord).fontSize);
-  const contentWidth = sungWord.offsetWidth - fontSize;
-  const solidEnd = 0.5 * fontSize + contentWidth * Number(sungWord.style.getPropertyValue('--kf')) / 100 - 0.25 * fontSize;
-  const glyphEnd = sungT.getBoundingClientRect().right - parseFloat(getComputedStyle(sungT).paddingRight) - sungWord.getBoundingClientRect().left;
-  check(solidEnd >= glyphEnd - 0.5, 'the sung syllable is fully lit up to its glyph edge (' + solidEnd + ' vs ' + glyphEnd + ')');
+  const nextGlyph = document.querySelector('.karaoke-bright-layer [data-c="o"]');
+  const nextWord = nextGlyph.closest('.karaoke-word-motion');
+  check(sungWord.dataset.karaokeFill === 'full' && getComputedStyle(sungWord).maskImage === 'none', 'the sung syllable is fully lit without a mask');
+  check(nextWord.dataset.karaokeFill === 'dim' && getComputedStyle(nextWord).maskImage === 'none', 'the future syllable has a uniform dim fill');
+  const keepsGlyphCompositing = () => {
+    const style = getComputedStyle(nextGlyph);
+    return style.willChange === 'transform' && style.backfaceVisibility === 'hidden';
+  };
+  check(keepsGlyphCompositing(), 'future glyphs in the focused line already have a compositor hint');
+  const waitingTransform = getComputedStyle(nextGlyph).transform;
+  clock.current = 1510;
+  renderPause(true, 6);
+  await frame();
+  const preparingGlyph = getComputedStyle(nextGlyph);
+  check(preparingGlyph.transform === waitingTransform, 'a character stays still during the fill lead-in');
+  check(keepsGlyphCompositing(), 'the fill lead-in keeps the existing compositor hint');
+  clock.current = 1750;
+  renderPause(true, 7);
+  await frame();
+  check(!nextWord.hasAttribute('data-karaoke-fill') && getComputedStyle(nextWord).maskImage !== 'none', 'the mask returns as the fill crosses the next word');
+  check(getComputedStyle(nextGlyph).transform !== waitingTransform && keepsGlyphCompositing(), 'the glyph lifts with the same compositor hint');
+  let previousLift = new DOMMatrixReadOnly(getComputedStyle(nextGlyph).transform).m42;
+  for (const [index, timeMs] of [1766, 1783, 1800].entries()) {
+    clock.current = timeMs;
+    renderPause(true, 8 + index);
+    await frame();
+    const lift = new DOMMatrixReadOnly(getComputedStyle(nextGlyph).transform).m42;
+    check(previousLift - lift > 0 && previousLift - lift < 1 && keepsGlyphCompositing(), 'successive lift frames keep subpixel motion and the same compositor hint');
+    previousLift = lift;
+  }
+  clock.current = 800;
+  renderPause(true, 11);
+  await frame();
+  check(sungWord.dataset.karaokeFill === 'dim' && nextWord.dataset.karaokeFill === 'dim', 'a paused rewind returns both words to dim fill');
+  renderPause(false, 11);
+  await waitFor(() => Math.abs(opacity(nextWord) - 0.2 / 0.85) < 0.001, 'the shared layer fades to the resting brightness');
+  check(getComputedStyle(nextGlyph).willChange === 'auto', 'resting rows release the compositor hint');
+
+  // A continuous, fast English line needs masks only around its travelling fill head.
+  const fastWords = Array.from({ length: 24 }, (_, index) => {
+    const begin = 1000 + 200 * index;
+    return { text: index === 23 ? 'everywhere' : 'everywhere ', start_time_ms: begin, end_time_ms: begin + 200 };
+  });
+  const fastLine = { ...pauseLine, text: fastWords.map(word => word.text).join(''), words: fastWords, end_time_ms: 5800 };
+  clock.current = 3313;
+  flushSync(() => root.render(<LyricsLineItem {...props} line={fastLine} lineEndMs={5800} isActive animatedMotion playbackSyncKey={12} />));
+  await frame();
+  const wordNodes = Array.from(document.querySelectorAll('.karaoke-word-motion'));
+  const maskedWords = wordNodes.filter(word => getComputedStyle(word).maskImage !== 'none');
+  check(wordNodes.length === fastWords.length, 'the character renderer keeps one copy of each timed word, found ' + wordNodes.length);
+  check(maskedWords.length > 0 && maskedWords.length <= 3, 'only words near the fill head are masked, found ' + maskedWords.length);
+  check(getComputedStyle(maskedWords[0].querySelector('[data-c]'), '::before').content === 'none', 'each letter is painted once');
   root.unmount();
   return 'lyrics-dom-ok';
 };`,

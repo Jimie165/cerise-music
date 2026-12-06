@@ -48,11 +48,12 @@ function KaraokeTextBase({
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
   const kerningEnabled = useThemeStore((state) => state.lyricKerningEnabled);
   const visualFocused = isFocused && !isSeekExiting;
-  // The active bright mask supplies its own dim tail; the resting copy fades out.
+  const singleLayer = lyricFloatMode === 'character' && !hasWordRomanization;
   const restingAlpha = lyricLineBlendEnabled ? (glowDisabled ? 0.08 : 0.2) : 0.3;
   const baseAlpha = lyricLineBlendEnabled ? 0 : glowDisabled ? 0.3 : 0.4;
   const fillLayerAlpha = lyricLineBlendEnabled && !glowDisabled ? 0.85 : fillAlpha;
   const dimMaskAlpha = lyricLineBlendEnabled ? (glowDisabled ? 0.16 : 0.3) / fillLayerAlpha : 0;
+  const brightAlpha = baseAlpha + (1 - baseAlpha) * fillLayerAlpha;
   const {
     contentRef,
     wordRefs,
@@ -75,6 +76,7 @@ function KaraokeTextBase({
     playbackSyncKey,
     glowDisabled,
     charLift: lyricFloatMode === 'character',
+    singleLayer,
     lift,
     kerningEnabled,
     showWordRomanization,
@@ -146,6 +148,7 @@ function KaraokeTextBase({
       className={[
         'karaoke-text-word-float',
         lyricFloatMode === 'character' ? 'karaoke-text-character-float' : '',
+        singleLayer ? 'karaoke-text-single-layer' : '',
         visualFocused ? 'karaoke-text-focused' : '',
         lyricLineBlendEnabled ? 'karaoke-text-background-blend' : '',
       ]
@@ -153,7 +156,7 @@ function KaraokeTextBase({
         .join(' ')}
       style={{ display: 'block', position: 'relative', isolation: 'isolate' }}
     >
-      {[false, true].map((dim) => (
+      {(singleLayer ? [false] : [false, true]).map((dim) => (
         <span
           key={dim ? 'dim' : 'bright'}
           aria-hidden={dim ? true : undefined}
@@ -163,12 +166,13 @@ function KaraokeTextBase({
               display: 'block',
               fontKerning: 'none',
               fontVariantLigatures: 'none',
-              opacity: dim ? (visualFocused ? 0 : 1) : visualFocused ? 1 : 0,
+              opacity: singleLayer ? undefined : Number(dim !== visualFocused),
               '--kb': dim ? restingAlpha : baseAlpha,
               '--kfa': fillLayerAlpha,
               '--kw-tail':
-                (baseAlpha + (1 - baseAlpha) * fillLayerAlpha * dimMaskAlpha) /
-                (baseAlpha + (1 - baseAlpha) * fillLayerAlpha),
+                (baseAlpha + (1 - baseAlpha) * fillLayerAlpha * dimMaskAlpha) / brightAlpha,
+              '--kw-rest': singleLayer ? restingAlpha / brightAlpha : undefined,
+              '--karaoke-focus': singleLayer ? Number(visualFocused) : undefined,
               '--kf': lyricLineBlendEnabled ? -100 : undefined,
             } as React.CSSProperties
           }

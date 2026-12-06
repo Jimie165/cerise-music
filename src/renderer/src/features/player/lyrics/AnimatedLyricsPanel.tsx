@@ -721,7 +721,7 @@ function AnimatedLyricsPanel({
                           isBackground={item.line.role === 'background'}
                           hasDuetLine={hasDuetLine}
                           staticInactiveKaraoke={
-                            gpuLyricsEnabled &&
+                            (gpuLyricsEnabled || lyricFloatMode === 'character') &&
                             staticKaraokeIndex >= 0 &&
                             Math.abs(staticKaraokeIndex - parentIndex) > 1
                           }

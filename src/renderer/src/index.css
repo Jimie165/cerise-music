@@ -156,6 +156,12 @@
   initial-value: 0;
 }
 
+@property --karaoke-focus {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
 @property --player-track-inset {
   syntax: '<length>';
   inherits: false;
@@ -948,10 +954,12 @@ body {
   margin-inline-end: calc(var(--kk, 0em) - 0.1em);
 }
 
-/* Composite the moving bright copy for smooth subpixel motion. In character
-   mode the dark copy and resting rows can share their paint layers. */
+/* Composite focused glyphs for smooth subpixel motion. Keep the hint for
+   the whole line focus to avoid promoting each glyph as it starts moving. */
 .karaoke-text-word-float:not(.karaoke-text-character-float) .karaoke-char-long-tone,
-.karaoke-text-character-float.karaoke-text-focused .karaoke-bright-layer .karaoke-char-word-lift {
+.karaoke-text-character-float.karaoke-text-focused
+  .karaoke-bright-layer
+  .karaoke-char-word-lift:not([data-c=' ']) {
   will-change: transform;
   backface-visibility: hidden;
 }
@@ -978,6 +986,19 @@ body {
 .karaoke-text-background-blend .karaoke-char::before {
   mix-blend-mode: plus-lighter;
   text-shadow: 0 0 var(--kgb, 5px) rgba(255, 255, 255, var(--kg, 0));
+}
+
+.karaoke-text-single-layer .karaoke-char {
+  color: rgb(255 255 255 / calc(var(--kb) + (1 - var(--kb)) * var(--kfa)));
+  text-shadow: none;
+}
+
+.karaoke-text-single-layer .karaoke-char-long-tone {
+  text-shadow: 0 0 var(--kgb, 5px) rgba(255, 255, 255, var(--kg, 0));
+}
+
+.karaoke-text-single-layer .karaoke-char::before {
+  content: none;
 }
 
 .karaoke-text-background-blend.karaoke-text-exiting .karaoke-char {
@@ -1186,8 +1207,7 @@ body:has(> [data-cursor-menu-backdrop]) {
   transform-origin: center;
 }
 
-.karaoke-text-word-float:not(.karaoke-text-character-float) .karaoke-word-motion,
-.karaoke-text-character-float.karaoke-text-focused .karaoke-bright-layer .karaoke-word-motion {
+.karaoke-text-word-float:not(.karaoke-text-character-float) .karaoke-word-motion {
   will-change: transform;
 }
 
@@ -1232,19 +1252,18 @@ body:has(> [data-cursor-menu-backdrop]) {
   /* 0.5em wide smoothstep (S-curve) centred on the fill head, sampled at
      sixths, so both ends round off without a visible vertical edge. */
   --kw-head: calc(0.5em + (100% - 1em) * var(--kf, -100) / 100);
+  --kw-min: var(--kw-mask-tail, var(--kw-tail, 1));
+  --kw-max: var(--kw-mask-head, 1);
+  --kw-range: calc(var(--kw-max) - var(--kw-min));
   mask-image: linear-gradient(
     to right,
-    black calc(var(--kw-head) - 0.25em),
-    rgba(0, 0, 0, calc(var(--kw-tail, 1) + (1 - var(--kw-tail, 1)) * 0.926))
-      calc(var(--kw-head) - 0.1667em),
-    rgba(0, 0, 0, calc(var(--kw-tail, 1) + (1 - var(--kw-tail, 1)) * 0.741))
-      calc(var(--kw-head) - 0.0833em),
-    rgba(0, 0, 0, calc(var(--kw-tail, 1) + (1 - var(--kw-tail, 1)) * 0.5)) var(--kw-head),
-    rgba(0, 0, 0, calc(var(--kw-tail, 1) + (1 - var(--kw-tail, 1)) * 0.259))
-      calc(var(--kw-head) + 0.0833em),
-    rgba(0, 0, 0, calc(var(--kw-tail, 1) + (1 - var(--kw-tail, 1)) * 0.074))
-      calc(var(--kw-head) + 0.1667em),
-    rgba(0, 0, 0, var(--kw-tail, 1)) calc(var(--kw-head) + 0.25em)
+    rgba(0, 0, 0, var(--kw-max)) calc(var(--kw-head) - 0.25em),
+    rgba(0, 0, 0, calc(var(--kw-min) + var(--kw-range) * 0.926)) calc(var(--kw-head) - 0.1667em),
+    rgba(0, 0, 0, calc(var(--kw-min) + var(--kw-range) * 0.741)) calc(var(--kw-head) - 0.0833em),
+    rgba(0, 0, 0, calc(var(--kw-min) + var(--kw-range) * 0.5)) var(--kw-head),
+    rgba(0, 0, 0, calc(var(--kw-min) + var(--kw-range) * 0.259)) calc(var(--kw-head) + 0.0833em),
+    rgba(0, 0, 0, calc(var(--kw-min) + var(--kw-range) * 0.074)) calc(var(--kw-head) + 0.1667em),
+    rgba(0, 0, 0, var(--kw-min)) calc(var(--kw-head) + 0.25em)
   );
 }
 
@@ -1255,6 +1274,23 @@ body:has(> [data-cursor-menu-backdrop]) {
 
 .karaoke-text-background-blend .karaoke-brightness-layer {
   transition-duration: 300ms;
+}
+
+.karaoke-text-single-layer .karaoke-brightness-layer {
+  /* Interpolate the mask strength so the shared glyph can fade to its resting brightness. */
+  transition-property: --karaoke-focus;
+  --kw-mask-head: calc(var(--kw-rest) + var(--karaoke-focus) * (1 - var(--kw-rest)));
+  --kw-mask-tail: calc(var(--kw-rest) + var(--karaoke-focus) * (var(--kw-tail) - var(--kw-rest)));
+}
+
+.karaoke-text-single-layer .karaoke-word-motion[data-karaoke-fill='full'] {
+  mask-image: none;
+  opacity: var(--kw-max);
+}
+
+.karaoke-text-single-layer .karaoke-word-motion[data-karaoke-fill='dim'] {
+  mask-image: none;
+  opacity: var(--kw-min);
 }
 
 .karaoke-dim-layer {

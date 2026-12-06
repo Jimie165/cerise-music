@@ -43,7 +43,7 @@ interface LyricsLineItemProps {
   variant?: 'side' | 'narrow';
   isBackground?: boolean;
   hasDuetLine?: boolean;
-  /** GPU lyrics: this row, while inactive, renders static text instead of KaraokeText. */
+  /** This row, while inactive, renders static text instead of KaraokeText. */
   staticInactiveKaraoke?: boolean;
   onBackgroundHeight?: (height: number) => void;
 }
@@ -130,8 +130,6 @@ function LyricsLineItem({
   const showWordRomanization = romanizationVisible && hasWordRomanization;
   const shouldRenderKaraoke =
     karaokeWords.length > 0 && (animatedMotion || isKaraokeActive || retainKaraoke);
-  // Rows away from the active line are drawn by the GPU canvas from static text, which keeps
-  // KaraokeText's line breaks and glyph boxes but none of its per-character compositing layers.
   // Neighbours keep KaraokeText so the next line can fade in and the previous one fade out.
   const staticKaraoke = staticInactiveKaraoke && !isActive && !isKaraokeActive && !isSeekExiting;
   // 背景和声只在主句激活时显示，未激活完全不可见。

@@ -12,7 +12,7 @@ import {
 } from '@/features/player/lyrics/karaokeLayout';
 import { queueLyricKerning } from '@/features/player/lyrics/lyricKerning';
 
-/** 与逐字层保持相同断行和字形盒，不创建遮罩、动画或逐帧订阅。 */
+/** 沿用逐字层的换行分组，不创建遮罩、动画或逐帧订阅。 */
 function StaticKaraokeText({
   words,
   hasWordRomanization,
@@ -23,15 +23,24 @@ function StaticKaraokeText({
   showWordRomanization: boolean;
 }) {
   const kerningEnabled = useThemeStore((state) => state.lyricKerningEnabled);
-  const groups = useMemo(() => {
+  const { groups, textRuns } = useMemo(() => {
     const chars = parseLyricsWordsToChars(words, null, { enabled: false });
-    return groupKaraokeWordLayout(groupKaraokeWords(chars), groupKaraokeLayout(chars));
-  }, [words]);
+    const groups = groupKaraokeWordLayout(groupKaraokeWords(chars), groupKaraokeLayout(chars));
+    // Plain Latin text can use native kerning. Keep the split layout for text with
+    // script-specific shaping, special whitespace, or aligned word pronunciation.
+    const textRuns =
+      !hasWordRomanization && words.every(({ text }) => !/[^\x20-\x7E‘’“”‐‑–—…]/u.test(text))
+        ? groups.map((group) =>
+            group.map((word) => word.map(({ item }) => item.char).join('')).join(''),
+          )
+        : null;
+    return { groups, textRuns };
+  }, [hasWordRomanization, words]);
   const rootRef = useRef<HTMLSpanElement>(null);
 
   useLayoutEffect(() => {
-    if (rootRef.current) queueLyricKerning([rootRef.current], kerningEnabled);
-  }, [groups, kerningEnabled]);
+    if (!textRuns && rootRef.current) queueLyricKerning([rootRef.current], kerningEnabled);
+  }, [groups, kerningEnabled, textRuns]);
 
   const renderGroup = (group: IndexedCharItem[]) => (
     <span
@@ -74,19 +83,23 @@ function StaticKaraokeText({
   return (
     <span
       ref={rootRef}
-      style={{ display: 'block', fontKerning: 'none', fontVariantLigatures: 'none' }}
+      style={{
+        display: 'block',
+        fontKerning: textRuns && kerningEnabled ? 'normal' : 'none',
+        fontVariantLigatures: 'none',
+      }}
     >
-      {groups.map((group) => (
+      {groups.map((group, index) => (
         <span
           key={group[0][0].flatIndex}
           data-lyrics-word-group={hasWordRomanization ? '' : undefined}
           style={{
             display: 'inline-block',
-            whiteSpace: 'nowrap',
+            whiteSpace: textRuns ? 'pre' : 'nowrap',
             verticalAlign: hasWordRomanization ? 'top' : 'bottom',
           }}
         >
-          {group.map(renderGroup)}
+          {textRuns ? textRuns[index] : group.map(renderGroup)}
         </span>
       ))}
     </span>

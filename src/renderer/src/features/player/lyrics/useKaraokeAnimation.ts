@@ -46,6 +46,7 @@ interface KaraokeAnimationOptions {
   glowDisabled: boolean;
   /** Every glyph floats on its own instead of with its word. */
   charLift: boolean;
+  singleLayer: boolean;
   lift: LyricFloatLift;
   kerningEnabled: boolean;
   showWordRomanization: boolean;
@@ -106,6 +107,7 @@ export function useKaraokeAnimation({
   playbackSyncKey,
   glowDisabled,
   charLift,
+  singleLayer,
   lift,
   kerningEnabled,
   showWordRomanization,
@@ -299,7 +301,13 @@ export function useKaraokeAnimation({
     let lineFill: ReturnType<typeof createLineFill> | null = null;
     const fillObserver = new ResizeObserver(() => {
       fillObserver.disconnect();
-      lineFill = createLineFill(wordGroups, charElements, words, lineEndMs);
+      lineFill = createLineFill(
+        wordGroups,
+        charElements,
+        words,
+        lineEndMs,
+        singleLayer ? wordRefs.current : undefined,
+      );
       runtimeState.needsVisualSync = true;
       runtimeState.syncNow?.();
     });
@@ -329,8 +337,16 @@ export function useKaraokeAnimation({
     };
 
     const writeFillStop = (el: HTMLSpanElement, flatIndex: number, fillStop: number) => {
-      if (fillStop === runtime.previousFillStops[flatIndex]) return;
-      el.style.setProperty('--kf', String(fillStop));
+      const previous = runtime.previousFillStops[flatIndex];
+      if (fillStop === previous) return;
+      if (Number.isFinite(fillStop)) {
+        if (previous === Infinity || previous === -Infinity || previous === undefined) {
+          delete el.dataset.karaokeFill;
+        }
+        el.style.setProperty('--kf', String(fillStop));
+      } else {
+        el.dataset.karaokeFill = fillStop === Infinity ? 'full' : 'dim';
+      }
       runtime.previousFillStops[flatIndex] = fillStop;
       if (debugWrites) debugWrites.fill++;
     };
@@ -519,6 +535,7 @@ export function useKaraokeAnimation({
     wordCharTransform,
     showWordRomanization,
     kerningEnabled,
+    singleLayer,
   ]);
 
   // Focus and play/pause changes should only change ownership of the stable
