@@ -11,6 +11,7 @@ interface AnimatedLyricsInterludeArgs {
   displayItems: DisplayItem[];
   currentMs: number;
   syncRevision: number;
+  revealRevision: number;
 }
 
 /** 管理动画优先歌词的间奏退出与跳播同步状态。 */
@@ -19,12 +20,19 @@ export function useAnimatedLyricsInterlude({
   displayItems,
   currentMs,
   syncRevision,
+  revealRevision,
 }: AnimatedLyricsInterludeArgs) {
   const previousPlaybackMsRef = useRef(currentMs);
   const previousSyncRevisionRef = useRef(syncRevision);
+  const previousRevealRevisionRef = useRef(revealRevision);
   const exitingInterludeIndexRef = useRef<number | null>(null);
   const exitTimeoutRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
-  const [exitingInterludeIndex, setExitingInterludeIndex] = useState<number | null>(null);
+  const [interludeExit, setInterludeExit] = useState<{
+    index: number;
+    revealRevision: number;
+  } | null>(null);
+  const exitingInterludeIndex =
+    interludeExit?.revealRevision === revealRevision ? interludeExit.index : null;
   const [interludeExitKey, setInterludeExitKey] = useState(0);
   const [playbackSyncKey, setPlaybackSyncKey] = useState(0);
 
@@ -39,15 +47,15 @@ export function useAnimatedLyricsInterlude({
       if (exitTimeoutRef.current) clearTimeout(exitTimeoutRef.current);
 
       exitingInterludeIndexRef.current = displayIndex;
-      setExitingInterludeIndex(displayIndex);
+      setInterludeExit({ index: displayIndex, revealRevision });
       setInterludeExitKey((key) => key + 1);
       exitTimeoutRef.current = window.setTimeout(() => {
         exitingInterludeIndexRef.current = null;
-        setExitingInterludeIndex(null);
+        setInterludeExit(null);
         exitTimeoutRef.current = null;
       }, interludeExitCollapseDelayMs);
     },
-    [displayItems],
+    [displayItems, revealRevision],
   );
 
   const keepCurrentInterludeForExit = useCallback(() => {
@@ -62,7 +70,9 @@ export function useAnimatedLyricsInterlude({
     previousPlaybackMsRef.current = currentMs;
     const didSync = previousSyncRevisionRef.current !== syncRevision;
     previousSyncRevisionRef.current = syncRevision;
-    if (!didSync) return;
+    const didReveal = previousRevealRevisionRef.current !== revealRevision;
+    previousRevealRevisionRef.current = revealRevision;
+    if (!didSync || didReveal) return;
 
     const findInterludeAt = (timeMs: number) =>
       displayItems.findIndex(
@@ -89,7 +99,7 @@ export function useAnimatedLyricsInterlude({
     }
 
     return () => cancelAnimationFrame(syncFrame);
-  }, [currentMs, displayItems, startInterludeExit, syncRevision]);
+  }, [currentMs, displayItems, revealRevision, startInterludeExit, syncRevision]);
 
   useEffect(
     () => () => {

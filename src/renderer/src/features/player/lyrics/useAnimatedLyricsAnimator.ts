@@ -80,6 +80,7 @@ interface AnimatedLyricsAnimatorArgs {
   /** Current spring window only; layout adds the target and related rows. */
   onVisibleIndicesChange: (indices: readonly number[]) => void;
   syncRevision?: number;
+  revealRevision?: number;
 }
 
 interface LatestTargets {
@@ -603,6 +604,18 @@ export class AnimatedLyricsAnimator {
     this.scrollListeners.forEach((listener) => listener());
   }
 
+  snapToTargets() {
+    this.animatingRows.clear();
+    this.unsubscribeFrame?.();
+    this.unsubscribeFrame = null;
+    this.rows.forEach((state) => {
+      state.translateY.setPosition(state.targetTranslateY);
+      state.scale.setPosition(state.targetScale);
+    });
+    this.mountedRows.forEach((state) => this.renderState(state));
+    this.updateSpatialVisibility();
+  }
+
   setTarget(
     index: number,
     translateY: number,
@@ -856,8 +869,10 @@ export function useAnimatedLyricsAnimator({
   fallbackVisibleIndices,
   onVisibleIndicesChange,
   syncRevision = 0,
+  revealRevision = 0,
 }: AnimatedLyricsAnimatorArgs) {
   const [animator] = useState(() => new AnimatedLyricsAnimator(frameScheduler));
+  const positionedRevealRef = useRef(0);
   const latestTargetsRef = useRef<LatestTargets>({
     modelIdentity,
     rowCount,
@@ -1009,7 +1024,6 @@ export function useAnimatedLyricsAnimator({
   useLayoutEffect(() => {
     // Targets are already prepared before child registration. Submit
     // visuals once, without retargeting all springs a second time.
-    animator.commitStyles();
     animator.setSpatialState(
       itemTops,
       itemHeights,
@@ -1017,6 +1031,11 @@ export function useAnimatedLyricsAnimator({
       fallbackVisibleIndices,
       onVisibleIndicesChange,
     );
+    if (positionedRevealRef.current !== revealRevision) {
+      positionedRevealRef.current = revealRevision;
+      if (!(manualScrollRef?.current ?? isUserScrolling) && !pausedScroll) animator.snapToTargets();
+    }
+    animator.commitStyles();
   });
 
   useLayoutEffect(() => () => animator.dispose(), [animator]);

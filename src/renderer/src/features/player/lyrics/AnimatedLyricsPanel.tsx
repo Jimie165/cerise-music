@@ -64,6 +64,7 @@ import {
 
 function AnimatedLyricsPanel({
   isOpen,
+  syncOnReveal,
   lyricsDocument,
   status,
   currentTime,
@@ -126,12 +127,9 @@ function AnimatedLyricsPanel({
     () => createAnimatedLyricsTimeline(displayItems, lines, timingStrategy, isTtml),
     [displayItems, lines, timingStrategy, isTtml],
   );
-  const { renderCurrentMs, preciseMsRef, syncRevision } = usePrecisePlaybackTime(
-    currentTime,
-    timeline.getRenderKey,
-    true,
-    frameScheduler,
-  );
+  const { renderCurrentMs, preciseMsRef, syncRevision, revealRevision, isRevealPending } =
+    usePrecisePlaybackTime(currentTime, syncOnReveal, timeline.getRenderKey, true, frameScheduler);
+  const [paintedRevealRevision, setPaintedRevealRevision] = useState(0);
   const {
     focusIndex: activeDisplayIndex,
     activeIndices,
@@ -146,6 +144,7 @@ function AnimatedLyricsPanel({
       displayItems,
       currentMs: renderCurrentMs,
       syncRevision,
+      revealRevision,
     });
   const openInterludeIndex = (() => {
     const candidateIndices = [activeDisplayIndex, activeDisplayIndex - 1];
@@ -489,6 +488,7 @@ function AnimatedLyricsPanel({
     fallbackVisibleIndices,
     onVisibleIndicesChange: updateSpringVisibleIndices,
     syncRevision,
+    revealRevision,
   });
 
   const gpuContext: LyricsGpuContext = {
@@ -538,6 +538,12 @@ function AnimatedLyricsPanel({
   useLayoutEffect(() => {
     gpuRendererRef.current?.setContext(gpuContextRef.current);
   });
+  useLayoutEffect(() => {
+    if (!gpuLyricsEnabled || revealRevision === paintedRevealRevision) return;
+    // Let the scheduled GPU paint replace its previous frame before showing the canvas.
+    const frame = requestAnimationFrame(() => setPaintedRevealRevision(revealRevision));
+    return () => cancelAnimationFrame(frame);
+  }, [gpuLyricsEnabled, paintedRevealRevision, revealRevision]);
   const rowShellOf = (target: EventTarget) =>
     target instanceof Element
       ? target.closest<HTMLElement>('[data-animated-lyrics-row-key]')
@@ -603,7 +609,11 @@ function AnimatedLyricsPanel({
     <LyricsFrameSchedulerContext.Provider value={frameScheduler}>
       <LyricsFrameTaskRegistryContext.Provider value={contentRegistry}>
         <div
-          className="relative h-full w-full rounded-[22px] overflow-hidden"
+          className={clsx(
+            'relative h-full w-full rounded-[22px] overflow-hidden',
+            (isRevealPending || (gpuLyricsEnabled && revealRevision !== paintedRevealRevision)) &&
+              'invisible',
+          )}
           style={lyricLineBlendEnabled ? undefined : { contain: 'strict' }}
         >
           <motion.div
@@ -674,6 +684,7 @@ function AnimatedLyricsPanel({
                             forceExiting={displayIndex === exitingInterludeIndex}
                             forceExitKey={interludeExitKey}
                             playbackSyncKey={playbackSyncKey}
+                            syncRevision={syncRevision}
                             suppressDots={false}
                             currentMs={renderCurrentMs}
                             preciseMsRef={preciseMsRef}
@@ -775,6 +786,7 @@ function AnimatedLyricsPanel({
 
 const areAnimatedLyricsPanelPropsEqual = (previous: LyricsPanelProps, next: LyricsPanelProps) =>
   previous.isOpen === next.isOpen &&
+  previous.syncOnReveal === next.syncOnReveal &&
   previous.lyricsDocument === next.lyricsDocument &&
   previous.status === next.status &&
   previous.onSeek === next.onSeek &&

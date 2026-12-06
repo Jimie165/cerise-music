@@ -1,5 +1,5 @@
-import { useEffect, useRef, type RefObject } from 'react';
-import { cubicBezier, motion } from 'framer-motion';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { cubicBezier, motion, useMotionValue } from 'framer-motion';
 import {
   interludeGapOpenDurationMs,
   interludeNextLineFocusLeadMs,
@@ -46,6 +46,7 @@ interface InterludeItemProps {
   forceExiting: boolean;
   forceExitKey: number;
   playbackSyncKey: number;
+  syncRevision: number;
   suppressDots: boolean;
   currentMs: number;
   preciseMsRef: RefObject<number>;
@@ -59,6 +60,7 @@ export default function InterludeItem({
   forceExiting,
   forceExitKey,
   playbackSyncKey,
+  syncRevision,
   suppressDots,
   currentMs,
   preciseMsRef,
@@ -70,6 +72,7 @@ export default function InterludeItem({
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
   const dotsContainerRef = useRef<HTMLSpanElement | null>(null);
   const dotRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const previousSyncRevisionRef = useRef(syncRevision);
   const entryRef = useRef<{
     startedAt: number;
     startMs: number;
@@ -79,8 +82,14 @@ export default function InterludeItem({
   const isWithinAnimationWindow = currentMs >= startMs && currentMs < animationEndMs;
   const canAnimateDots =
     !suppressDots && isWithinAnimationWindow && currentMs >= startMs + interludeGapOpenDurationMs;
+  const shouldKeepContainer = !suppressDots && (isWithinAnimationWindow || forceExiting);
+  const targetOpacity = shouldKeepContainer && !forceExiting ? 1 : 0;
+  const opacity = useMotionValue(targetOpacity);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const didSync = previousSyncRevisionRef.current !== syncRevision;
+    previousSyncRevisionRef.current = syncRevision;
+    if (didSync && canAnimateDots && targetOpacity === 1) opacity.jump(1);
     const container = dotsContainerRef.current;
     if (!container) return;
 
@@ -95,13 +104,15 @@ export default function InterludeItem({
       return;
     }
 
-    // 入场按本次可见时间推进，跳转和重新打开视图也能完整淡入。
     if (
+      didSync ||
       !entryRef.current ||
       entryRef.current.startMs !== startMs ||
       entryRef.current.playbackSyncKey !== playbackSyncKey
     ) {
-      entryRef.current = { startedAt: performance.now(), startMs, playbackSyncKey };
+      // 重新显示间奏时，已播放的入场部分无需重播。
+      const elapsed = Math.max(0, preciseMsRef.current - startMs - interludeGapOpenDurationMs);
+      entryRef.current = { startedAt: performance.now() - elapsed, startMs, playbackSyncKey };
     }
     const entryStartedAt = entryRef.current.startedAt;
     const interludeDurationMs = Math.max(1, animationEndMs - startMs);
@@ -194,14 +205,15 @@ export default function InterludeItem({
     canAnimateDots,
     forceExiting,
     playbackSyncKey,
+    syncRevision,
     preciseMsRef,
     startMs,
     frameRegistry,
     isPlaying,
     lyricLineBlendEnabled,
+    opacity,
+    targetOpacity,
   ]);
-
-  const shouldKeepContainer = !suppressDots && (isWithinAnimationWindow || forceExiting);
 
   return (
     <div
@@ -215,10 +227,9 @@ export default function InterludeItem({
         data-force-exit-key={forceExitKey}
         className="origin-left"
         aria-hidden
-        initial={{ opacity: 0 }}
-        animate={{
-          opacity: shouldKeepContainer && !forceExiting ? 1 : 0,
-        }}
+        initial={false}
+        style={{ opacity }}
+        animate={{ opacity: targetOpacity }}
         transition={{
           duration: FORCED_EXIT_DURATION_MS / 1000,
           ease: 'easeOut',

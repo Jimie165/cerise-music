@@ -3,6 +3,7 @@ import type { PlayerEffectMode } from '@/store/useThemeStore';
 
 export interface LyricsPanelProps {
   isOpen: boolean;
+  syncOnReveal: boolean;
   lyricsDocument: LyricsDocument | null;
   status: 'idle' | 'loading' | 'ready' | 'empty' | 'error';
   playerEffectMode: PlayerEffectMode;

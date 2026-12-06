@@ -27,6 +27,7 @@ interface NowPlayingLyricsPanelProps {
   variant?: 'side' | 'narrow';
   coverShellRef?: RefObject<HTMLDivElement | null>;
   isLyricsOpen: boolean;
+  isPlayerOpen: boolean;
   lyricsMounted: boolean;
   panelFlipTarget: 'queue' | 'lyrics' | null;
   isPanelFlipping: boolean;
@@ -42,6 +43,7 @@ export default function NowPlayingLyricsPanel({
   variant = 'side',
   coverShellRef,
   isLyricsOpen,
+  isPlayerOpen,
   lyricsMounted,
   panelFlipTarget,
   isPanelFlipping,
@@ -106,6 +108,7 @@ export default function NowPlayingLyricsPanel({
               <AnimatedLyricsPanel
                 key={`animated-${lyricsPath ?? 'empty'}`}
                 isOpen={isLyricsOpen}
+                syncOnReveal={isLyricsOpen && isPlayerOpen}
                 lyricsDocument={lyricsDocument}
                 status={lyricsStatus}
                 playerEffectMode={playerEffectMode}
@@ -119,6 +122,7 @@ export default function NowPlayingLyricsPanel({
               <SyncedPerformanceLyricsPanel
                 key={`virtual-${lyricsPath ?? 'empty'}`}
                 isOpen={isLyricsOpen}
+                syncOnReveal={isLyricsOpen && isPlayerOpen}
                 lyricsDocument={lyricsDocument}
                 status={lyricsStatus}
                 playerEffectMode={playerEffectMode}

@@ -268,6 +268,7 @@ export function NowPlayingNarrowLayout({
           <NowPlayingLyricsPanel
             variant="narrow"
             isLyricsOpen={isLyricsOpen}
+            isPlayerOpen={playVideo}
             lyricsMounted={lyricsMounted}
             panelFlipTarget={panelFlipTarget}
             isPanelFlipping={isPanelFlipping}
@@ -514,6 +515,7 @@ export function NowPlayingStandardLayout({
       <NowPlayingLyricsPanel
         coverShellRef={coverShellRef}
         isLyricsOpen={isLyricsOpen}
+        isPlayerOpen={playVideo}
         lyricsMounted={lyricsMounted}
         panelFlipTarget={panelFlipTarget}
         isPanelFlipping={isPanelFlipping}

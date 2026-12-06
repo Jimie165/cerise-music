@@ -42,6 +42,7 @@ const NARROW_LYRICS_END_STOP_OFFSET = 56;
 
 export default function LyricsPanel({
   isOpen,
+  syncOnReveal,
   lyricsDocument,
   status,
   currentTime,
@@ -57,7 +58,8 @@ export default function LyricsPanel({
   // TTML 与 LRC 共用同一套切换/加速/淡出参数
   const timingStrategy = performanceLyricsTimingStrategy;
   const hasDuetLine = useMemo(() => lines.some((line) => line.is_duet === true), [lines]);
-  const { renderCurrentMs, preciseMsRef, syncRevision } = usePrecisePlaybackTime(currentTime);
+  const { renderCurrentMs, preciseMsRef, syncRevision, revealRevision, isRevealPending } =
+    usePrecisePlaybackTime(currentTime, syncOnReveal);
   const pendingLineSeekRef = useRef<{
     targetMs: number;
     revision: number;
@@ -76,14 +78,21 @@ export default function LyricsPanel({
   const [layoutVersion, setLayoutVersion] = useState(0);
   const [recenterVersion, setRecenterVersion] = useState(0);
   const firstScrollDoneRef = useRef(false);
+  const [displayedRevealRevision, setDisplayedRevealRevision] = useState(0);
   const lastAutoScrollIndexRef = useRef<number | null>(null);
   const lastAutoScrollOffsetRef = useRef<number | null>(null);
   const preferSmoothAutoScrollRef = useRef(false);
   const pausedScrollRef = useRef(false);
   const interludeExitTimeoutRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
   const previousPlaybackMsRef = useRef(currentTime * 1000);
+  const previousRevealRevisionRef = useRef(revealRevision);
   const exitingInterludeIndexRef = useRef<number | null>(null);
-  const [exitingInterludeIndex, setExitingInterludeIndex] = useState<number | null>(null);
+  const [interludeExit, setInterludeExit] = useState<{
+    index: number;
+    revealRevision: number;
+  } | null>(null);
+  const exitingInterludeIndex =
+    interludeExit?.revealRevision === revealRevision ? interludeExit.index : null;
   const [interludeExitKey, setInterludeExitKey] = useState(0);
   const [playbackSyncKey, setPlaybackSyncKey] = useState(0);
   const [isUserScrolling, setIsUserScrolling] = useState(false);
@@ -237,6 +246,9 @@ export default function LyricsPanel({
     () => getActiveLyricsState(displayItems, lines, renderCurrentMs / 1000, timingStrategy, isTtml),
     [displayItems, lines, renderCurrentMs, timingStrategy, isTtml],
   );
+  if ((activeDisplayIndex < 0 || isUserScrolling) && displayedRevealRevision !== revealRevision) {
+    setDisplayedRevealRevision(revealRevision);
+  }
 
   useEffect(() => {
     exitingInterludeIndexRef.current = exitingInterludeIndex;
@@ -328,15 +340,15 @@ export default function LyricsPanel({
       }
 
       exitingInterludeIndexRef.current = displayIndex;
-      setExitingInterludeIndex(displayIndex);
+      setInterludeExit({ index: displayIndex, revealRevision });
       setInterludeExitKey((key) => key + 1);
       interludeExitTimeoutRef.current = window.setTimeout(() => {
         exitingInterludeIndexRef.current = null;
-        setExitingInterludeIndex(null);
+        setInterludeExit(null);
         interludeExitTimeoutRef.current = null;
       }, interludeExitCollapseDelayMs);
     },
-    [displayItems],
+    [displayItems, revealRevision],
   );
 
   const keepCurrentInterludeForExit = useCallback(() => {
@@ -392,8 +404,10 @@ export default function LyricsPanel({
     const previousMs = previousPlaybackMsRef.current;
     const currentMs = renderCurrentMs;
     previousPlaybackMsRef.current = currentMs;
+    const didReveal = previousRevealRevisionRef.current !== revealRevision;
+    previousRevealRevisionRef.current = revealRevision;
 
-    if (Math.abs(currentMs - previousMs) < 900) return;
+    if (didReveal || Math.abs(currentMs - previousMs) < 900) return;
 
     const findInterludeAt = (ms: number) =>
       displayItems.findIndex(
@@ -434,7 +448,7 @@ export default function LyricsPanel({
     }
 
     return () => cancelAnimationFrame(syncFrame);
-  }, [displayItems, renderCurrentMs, startInterludeExit]);
+  }, [displayItems, renderCurrentMs, revealRevision, startInterludeExit]);
 
   const getAutoScrollOffset = useCallback(
     (displayIndex: number) => {
@@ -455,23 +469,25 @@ export default function LyricsPanel({
   );
 
   useEffect(() => {
-    if (!isOpen || !hasTimestamps || lines.length === 0) return;
+    if (!isOpen || !hasTimestamps || lines.length === 0 || isRevealPending) return;
     if (activeDisplayIndex < 0) {
       autoScroll.cancel();
       lastAutoScrollIndexRef.current = null;
       return;
     }
     if (isUserScrolling) return;
+    const snapOnReveal = revealRevision !== displayedRevealRevision;
     // 进入或离开间奏：滚动与间奏开合位移同时发生，需同曲线。
     const interludeHandoff =
       lastAutoScrollIndexRef.current === activeDisplayIndex - 1 &&
       (displayItems[activeDisplayIndex]?.type === 'interlude' ||
         displayItems[activeDisplayIndex - 1]?.type === 'interlude');
     // 强制退场时先保留间奏位置，等三点收起再滚向歌词的最终焦点。
-    if (exitingInterludeIndex === activeDisplayIndex - 1) return;
+    if (!snapOnReveal && exitingInterludeIndex === activeDisplayIndex - 1) return;
     const offset = getAutoScrollOffset(activeDisplayIndex);
     // 间奏退场收起后，焦点行索引可能不变，但可见位置会随偏移改变。
     if (
+      !snapOnReveal &&
       lastAutoScrollIndexRef.current === activeDisplayIndex &&
       lastAutoScrollOffsetRef.current === offset
     ) {
@@ -494,9 +510,10 @@ export default function LyricsPanel({
             scroller,
             activeDisplayIndex,
             (itemTop + itemBottom - (viewportBottom - viewportTop)) / 2 + offset,
-            firstScrollDoneRef.current || preferSmoothAutoScrollRef.current,
+            !snapOnReveal && (firstScrollDoneRef.current || preferSmoothAutoScrollRef.current),
             interludeHandoff,
           );
+          if (snapOnReveal) setDisplayedRevealRevision(revealRevision);
           return null;
         },
       });
@@ -519,12 +536,22 @@ export default function LyricsPanel({
     lines.length,
     isUserScrolling,
     isPlaying,
+    isRevealPending,
     layoutVersion,
     recenterVersion,
+    revealRevision,
+    displayedRevealRevision,
   ]);
 
   return (
-    <div className="relative h-full w-full rounded-[22px] overflow-hidden">
+    <div
+      className={clsx(
+        'relative h-full w-full rounded-[22px] overflow-hidden',
+        (isRevealPending ||
+          (isOpen && activeDisplayIndex >= 0 && displayedRevealRevision !== revealRevision)) &&
+          'invisible',
+      )}
+    >
       <div
         ref={scrollAreaRefWithMask}
         className={clsx('relative z-10 mt-0', 'h-full')}
@@ -599,6 +626,7 @@ export default function LyricsPanel({
                       forceExiting={displayIndex === exitingInterludeIndex}
                       forceExitKey={interludeExitKey}
                       playbackSyncKey={playbackSyncKey}
+                      syncRevision={syncRevision}
                       suppressDots={false}
                       currentMs={renderCurrentMs}
                       preciseMsRef={preciseMsRef}
