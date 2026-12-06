@@ -39,6 +39,7 @@ import { usePrecisePlaybackTime } from '@/features/player/lyrics/usePrecisePlayb
 
 const NARROW_LYRICS_FOCUS_ALPHA = 0.15;
 const NARROW_LYRICS_END_STOP_OFFSET = 56;
+const REVEAL_POSITION_WAIT_MS = 200;
 
 export default function LyricsPanel({
   isOpen,
@@ -468,6 +469,28 @@ export default function LyricsPanel({
     [displayItems, getVisualInterludeShift, variant],
   );
 
+  const pendingRevealRevision =
+    isOpen &&
+    hasLyrics &&
+    hasTimestamps &&
+    activeDisplayIndex >= 0 &&
+    !isUserScrolling &&
+    !isRevealPending &&
+    displayedRevealRevision !== revealRevision
+      ? revealRevision
+      : null;
+
+  useEffect(() => {
+    if (pendingRevealRevision === null) return;
+    // Keep the deadline for this reveal even if list measurements rerun the scroll effect.
+    const timeout = window.setTimeout(() => {
+      firstScrollDoneRef.current = false;
+      preferSmoothAutoScrollRef.current = false;
+      setDisplayedRevealRevision(pendingRevealRevision);
+    }, REVEAL_POSITION_WAIT_MS);
+    return () => window.clearTimeout(timeout);
+  }, [pendingRevealRevision]);
+
   useEffect(() => {
     if (!isOpen || !hasTimestamps || lines.length === 0 || isRevealPending) return;
     if (activeDisplayIndex < 0) {
@@ -476,7 +499,7 @@ export default function LyricsPanel({
       return;
     }
     if (isUserScrolling) return;
-    const snapOnReveal = revealRevision !== displayedRevealRevision;
+    const snapOnReveal = pendingRevealRevision !== null;
     // 进入或离开间奏：滚动与间奏开合位移同时发生，需同曲线。
     const interludeHandoff =
       lastAutoScrollIndexRef.current === activeDisplayIndex - 1 &&
@@ -494,18 +517,30 @@ export default function LyricsPanel({
       return;
     }
 
+    let frame: number;
+    let settled = false;
+    const finish = () => {
+      settled = true;
+      if (pendingRevealRevision !== null) setDisplayedRevealRevision(pendingRevealRevision);
+    };
     const scroll = () => {
-      if (userScrollingRef.current) return;
-      const virtuoso = virtuosoRef.current;
-      if (!virtuoso) return;
+      if (settled) return;
+      if (userScrollingRef.current) {
+        finish();
+        return;
+      }
       // 借用列表测量定位，但返回 null 阻止 scrollToIndex 的 listRefresh 重试链。
       // 否则用户已经滚走后，旧定位仍会在下一次行高测量时把画面拉回。
-      virtuoso.scrollIntoView({
+      virtuosoRef.current?.scrollIntoView({
         index: activeDisplayIndex,
         calculateViewLocation: ({ itemTop, itemBottom, viewportTop, viewportBottom }) => {
-          if (userScrollingRef.current) return null;
+          if (settled) return null;
+          if (userScrollingRef.current) {
+            finish();
+            return null;
+          }
           const scroller = scrollerRef.current;
-          if (!scroller) return null;
+          if (!scroller || (snapOnReveal && viewportBottom <= viewportTop)) return null;
           autoScroll.move(
             scroller,
             activeDisplayIndex,
@@ -513,18 +548,22 @@ export default function LyricsPanel({
             !snapOnReveal && (firstScrollDoneRef.current || preferSmoothAutoScrollRef.current),
             interludeHandoff,
           );
-          if (snapOnReveal) setDisplayedRevealRevision(revealRevision);
+          firstScrollDoneRef.current = true;
+          lastAutoScrollIndexRef.current = activeDisplayIndex;
+          lastAutoScrollOffsetRef.current = offset;
+          preferSmoothAutoScrollRef.current = false;
+          finish();
           return null;
         },
       });
-      firstScrollDoneRef.current = true;
-      lastAutoScrollIndexRef.current = activeDisplayIndex;
-      lastAutoScrollOffsetRef.current = offset;
-      preferSmoothAutoScrollRef.current = false;
+      if (snapOnReveal && !settled) frame = requestAnimationFrame(scroll);
     };
 
-    const raf = requestAnimationFrame(scroll);
-    return () => cancelAnimationFrame(raf);
+    frame = requestAnimationFrame(scroll);
+    return () => {
+      settled = true;
+      cancelAnimationFrame(frame);
+    };
   }, [
     activeDisplayIndex,
     autoScroll,
@@ -539,17 +578,14 @@ export default function LyricsPanel({
     isRevealPending,
     layoutVersion,
     recenterVersion,
-    revealRevision,
-    displayedRevealRevision,
+    pendingRevealRevision,
   ]);
 
   return (
     <div
       className={clsx(
         'relative h-full w-full rounded-[22px] overflow-hidden',
-        (isRevealPending ||
-          (isOpen && activeDisplayIndex >= 0 && displayedRevealRevision !== revealRevision)) &&
-          'invisible',
+        (isRevealPending || pendingRevealRevision !== null) && 'invisible',
       )}
     >
       <div
