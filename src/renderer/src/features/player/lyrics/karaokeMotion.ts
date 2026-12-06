@@ -67,23 +67,24 @@ export const lyricFloatLifts = {
 const wordEmphasisLift = 1.03;
 const swellMaxGlyphs = 7;
 // Stagger each glyph's rise and cap its speed. After the peak, the glyph settles at the base lift.
-const swellOnsetSpan = 0.36;
-const swellLeadMs = 60;
-const swellRiseSpan = 2.49;
+const swellOnsetSpan = 0.44;
+const swellMinOnsetSpanMs = 600;
+const swellMaxOnsetSpanRatio = 0.65;
+const swellRiseSpan = 1.95;
 const swellRiseExponent = 1.11;
-const swellMaxRise = 0.75;
-const swellFallMs = 1000;
+const swellMaxRise = 0.6;
+const swellMinRiseMs = 680;
+const swellFallSpringPerMs = (2 * Math.PI) / 2500;
 const swellSpreadEm = 0.03;
-const swellBumpScale = 1.439;
-const swellBumpExponent = 0.91;
-const swellBumpGlyphExponent = 0.645;
-const swellBoostRampMs = 550;
-const swellBoostAmount = 0.5;
-const swellMaxFloatsPerMs = 0.0033;
+const swellBumpScale = 2.6;
+const swellBumpRampMs = 580;
+const swellBumpGlyphExponent = 1.7;
+const swellMaxFloatsPerMs = 0.0045;
 // Matches Spring(duration: 1.6, bounce: 0), settling to within 0.1% by ~2.4 s.
 const liftSpringPerMs = (2 * Math.PI) / 1600;
 const liftSettleSpring = 9.46;
 const liftSettleMs = liftSettleSpring / liftSpringPerMs;
+const swellFallSettleMs = liftSettleSpring / swellFallSpringPerMs;
 const wordFillLiftDelayMs = 100;
 export const restingCharTransform = 'translateY(0em)';
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
@@ -201,21 +202,26 @@ export function prepareKaraokeCharRuntime(
 ): KaraokeCharRuntime {
   const { charCount, durationMs } = word;
   const charIndex = Math.max(0, item.activeCharIndexInWord);
-  const position = (charIndex + 0.5) / charCount;
+  const position = charCount > 1 ? charIndex / charCount : 0;
   const sustainMs = Math.max(0, durationMs - longToneThresholdMs);
-  // Ease in the peak boost above the long-tone threshold, then keep it for longer notes.
-  const peakBoost = swellBoostAmount * easeInOutSine(sustainMs / swellBoostRampMs);
+  // Saturate the extra lift above the long-tone threshold and damp it more strongly on longer words.
   const swellBump =
-    (swellBumpScale * Math.pow(sustainMs / 1000, swellBumpExponent) + peakBoost) *
+    swellBumpScale *
+    (1 - Math.exp(-sustainMs / swellBumpRampMs)) *
     Math.pow(3 / Math.max(2, charCount), swellBumpGlyphExponent);
+  const onsetSpanMs = Math.min(
+    durationMs * swellMaxOnsetSpanRatio,
+    Math.max(durationMs * swellOnsetSpan, swellMinOnsetSpanMs),
+  );
   const riseMs = Math.max(
+    swellMinRiseMs,
     durationMs * Math.min(swellMaxRise, swellRiseSpan / Math.pow(charCount, swellRiseExponent)),
     ((1 + swellBump) * Math.PI) / 2 / swellMaxFloatsPerMs,
   );
   return {
     item,
     word,
-    swellStartMs: word.startMs + durationMs * swellOnsetSpan * position - swellLeadMs,
+    swellStartMs: word.startMs + onsetSpanMs * position,
     swellRiseMs: riseMs,
     swellBump,
     emphasisDelayMs: charCount > 1 ? (word.emphasisDurationMs / 2.5 / charCount) * charIndex : 0,
@@ -256,7 +262,7 @@ export function getKaraokeCharStyle(
     const pulse =
       elapsedMs <= runtime.swellRiseMs
         ? easeInOutSine(elapsedMs / runtime.swellRiseMs)
-        : 1 - easeInOutSine((elapsedMs - runtime.swellRiseMs) / swellFallMs);
+        : 1 - criticalSpring((elapsedMs - runtime.swellRiseMs) * swellFallSpringPerMs);
     const peakLift = `min(calc(${1 + runtime.swellBump} * ${lift}), ${maxSwellEm}em)`;
     const returnWeight = elapsedMs <= runtime.swellRiseMs ? 0 : 1 - pulse;
     const translateY = `calc(${(-returnWeight).toFixed(6)} * ${lift} - ${pulse.toFixed(6)} * ${peakLift})`;
@@ -297,7 +303,7 @@ export function getWordMotionWindow(
       !word.isLongTone
         ? runtime.item.time_ms + liftSettleMs
         : word.charLift
-          ? runtime.swellStartMs + runtime.swellRiseMs + swellFallMs
+          ? runtime.swellStartMs + runtime.swellRiseMs + swellFallSettleMs
           : word.startMs +
             Math.max(
               runtime.liftDelayMs + word.liftAttackMs,
