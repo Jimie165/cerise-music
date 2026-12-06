@@ -60,7 +60,7 @@ function validate(value: unknown): TrackAnalysis {
 }
 
 /** An idle worker exits after this long; the next analysis loads the models again. */
-const IDLE_MS = 60_000;
+const IDLE_MS = 30_000;
 const MAX_REPLY_LENGTH = 4 * 1024 * 1024;
 interface Worker {
   child: ChildProcessWithoutNullStreams;
