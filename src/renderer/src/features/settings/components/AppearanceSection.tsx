@@ -92,11 +92,11 @@ export default function AppearanceSection() {
 
       <SettingsGroup title="播放页">
         <SettingsRow
-          label="后台保持播放页同步"
+          label="后台保持界面更新"
           description="最小化时持续更新歌词和进度，会增加后台资源占用"
         >
           <SettingsSwitch
-            label="后台保持播放页同步"
+            label="后台保持界面更新"
             checked={backgroundPlaybackSync}
             onChange={setBackgroundPlaybackSync}
           />
