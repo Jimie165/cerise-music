@@ -59,10 +59,18 @@ function configureWindows(): string {
   );
   if (!devCommand)
     throw new Error('Install the Visual Studio Desktop development with C++ workload.');
+  // VsDevCmd expands PATH inside batch statements, where quoted entries can break parsing.
+  const pathKey = Object.keys(environment).find((key) => key.toLowerCase() === 'path') ?? 'PATH';
+  const originalPath = environment[pathKey];
+  const windowsRoot = process.env['SystemRoot'];
   const result = spawnSync(
     process.env['ComSpec'] ?? 'cmd.exe',
-    ['/d', '/s', '/c', `""${devCommand}" -no_logo -arch=x64 -host_arch=x64 >nul && set"`],
-    { encoding: 'utf8', windowsVerbatimArguments: true },
+    ['/d', '/u', '/s', '/c', `""${devCommand}" -no_logo -arch=x64 -host_arch=x64 >nul && set"`],
+    {
+      encoding: 'utf16le',
+      env: { ...environment, [pathKey]: `${windowsRoot}\\System32;${windowsRoot}` },
+      windowsVerbatimArguments: true,
+    },
   );
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`Unable to load MSVC environment: ${result.stderr}`);
@@ -77,8 +85,9 @@ function configureWindows(): string {
     }
   }
   // Windows environment keys are case-insensitive; Node's environment object is not.
-  const pathKey = Object.keys(environment).find((key) => key.toLowerCase() === 'path');
-  const searchPath = pathKey ? environment[pathKey] : '';
+  const initializedPath = Object.entries(environment).find(
+    ([key]) => key.toLowerCase() === 'path',
+  )?.[1];
   for (const key of Object.keys(environment)) {
     if (key.toLowerCase() === 'path') delete environment[key];
   }
@@ -88,7 +97,7 @@ function configureWindows(): string {
     environment['CLANG_TIDY'] ? undefined : findVisualStudioTool('**\\x64\\bin\\clang-tidy.exe'),
   ]
     .flatMap((tool) => (tool ? [dirname(tool)] : []))
-    .concat(searchPath ?? '')
+    .concat(initializedPath ?? '', originalPath ?? '')
     .join(delimiter);
   // Ninja must parse /showIncludes consistently even with a localized MSVC installation.
   environment['VSLANG'] = '1033';
