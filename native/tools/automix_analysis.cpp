@@ -13,6 +13,7 @@
 #include <numbers>
 #include <onnxruntime_cxx_api.h>
 #include <onnxruntime_session_options_config_keys.h>
+#include <optional>
 #include <print>
 #include <ranges>
 #include <thread>
@@ -20,6 +21,7 @@
 #include <windows.h>
 
 #include <d3dkmthk.h>
+#include <dwmapi.h>
 
 extern "C" {
 #include <libavutil/tx.h>
@@ -96,20 +98,15 @@ Ort::SessionOptions analysisOptions() {
     options.AddConfigEntry(kOrtSessionOptionsConfigAllowIntraOpSpinning, "0");
     return options;
 }
+std::optional<DWM_FRAME_COUNT> lateDesktopFrames() {
+    DWM_TIMING_INFO timing{.cbSize = sizeof(DWM_TIMING_INFO)};
+    if (FAILED(DwmGetCompositionTimingInfo(nullptr, &timing)))
+        return std::nullopt;
+    return timing.cFramesLate;
+}
 struct Network {
     Ort::Session session;
     bool gpu;
-    // Each inference saturates the GPU; idling twice as long afterwards holds analysis near a
-    // third of it so rendering keeps its frame budget. The CPU path already runs below normal.
-    std::vector<Ort::Value> run(std::span<const char* const> inputs, Ort::Value& input,
-                                std::span<const char* const> outputs) {
-        const auto begin = std::chrono::steady_clock::now();
-        auto result = session.Run(Ort::RunOptions{nullptr}, inputs.data(), &input, inputs.size(),
-                                  outputs.data(), outputs.size());
-        if (gpu)
-            std::this_thread::sleep_for((std::chrono::steady_clock::now() - begin) * 2);
-        return result;
-    }
 };
 // Prefers the high-performance GPU through DirectML; the CPU serves machines without a usable
 // D3D12 device. Fixed batch/window sizes let DirectML compile static shapes.
@@ -156,6 +153,35 @@ struct Models {
         : mel(melWeights(directory)), beat(network(environment, directory / "beat_this.onnx",
                                                    {{"windows", 1}, {"frames", 1500}})),
           vocal(network(environment, directory / "UVR-MDX-NET-Voc_FT.onnx", {{"batch_size", 1}})) {}
+    // Both models and consecutive requests share the same GPU submission deadline.
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point nextGpuRun{};
+    std::optional<DWM_FRAME_COUNT> lateAtCompletion;
+    std::vector<Ort::Value> run(Network& model, std::span<const char* const> inputs,
+                                Ort::Value& input, std::span<const char* const> outputs) {
+        using namespace std::chrono_literals;
+        if (model.gpu) {
+            std::this_thread::sleep_until(nextGpuRun);
+            // Time spent preparing inputs or waiting for a request counts toward the pause.
+            const auto limit = nextGpuRun + 250ms;
+            while (lateAtCompletion && Clock::now() < limit) {
+                const auto late = lateDesktopFrames();
+                if (!late || *late <= *lateAtCompletion)
+                    break;
+                lateAtCompletion = late;
+                std::this_thread::sleep_until(std::min(limit, Clock::now() + 50ms));
+            }
+        }
+        const auto begin = Clock::now();
+        auto result = model.session.Run(Ort::RunOptions{nullptr}, inputs.data(), &input,
+                                        inputs.size(), outputs.data(), outputs.size());
+        if (model.gpu) {
+            const auto end = Clock::now();
+            nextGpuRun = end + (end - begin) * 2;
+            lateAtCompletion = lateDesktopFrames();
+        }
+        return result;
+    }
 };
 Json events(const std::vector<float>& logits, double start) {
     Json result = Json::array();
@@ -210,7 +236,6 @@ Json analyze(const std::string& file, Models& models, double start, double secon
     std::array<std::vector<float>, 2> logits{std::vector<float>(frames),
                                              std::vector<float>(frames)};
     {
-        auto& model = models.beat;
         std::vector<float> chunk(1500 * 128);
         const std::array<int64_t, 3> shape{1, 1500, 128};
         const std::array<const char*, 1> inputs{"spect"};
@@ -223,7 +248,7 @@ Json analyze(const std::string& file, Models& models, double start, double secon
                             chunk.begin() + static_cast<std::ptrdiff_t>(i - first) * 128);
             auto tensor = Ort::Value::CreateTensor<float>(memory, chunk.data(), chunk.size(),
                                                           shape.data(), shape.size());
-            auto result = model.run(inputs, tensor, outputs);
+            auto result = models.run(models.beat, inputs, tensor, outputs);
             for (std::size_t row = 0; row < 2; ++row) {
                 if (result[row].GetTensorTypeAndShapeInfo().GetElementCount() != 1500)
                     throw Error("ANALYSIS", "Unexpected beat model output");
@@ -319,7 +344,6 @@ Json analyze(const std::string& file, Models& models, double start, double secon
     const auto count = stereo.size() / 2 / 1024 + 1;
     std::vector<double> vocals(count), mixture(count);
     {
-        auto& model = models.vocal;
         Spectrum vocalFft(7680);
         std::vector<float> block(4 * 3072 * 256);
         float peak = 1e-9F;
@@ -346,7 +370,7 @@ Json analyze(const std::string& file, Models& models, double start, double secon
             }
             auto tensor = Ort::Value::CreateTensor<float>(memory, block.data(), block.size(),
                                                           shape.data(), shape.size());
-            auto result = model.run(inputs, tensor, outputs);
+            auto result = models.run(models.vocal, inputs, tensor, outputs);
             if (result[0].GetTensorTypeAndShapeInfo().GetElementCount() != block.size())
                 throw Error("ANALYSIS", "Unexpected vocal model output");
             const auto* values = result[0].GetTensorData<float>();
@@ -408,7 +432,7 @@ auto wmain(int argc, wchar_t* argv[]) -> int try {
         std::println(stderr, "Cannot lower analysis process priority: {}", GetLastError());
     // DirectML submits GPU work independently of the process's CPU priority.
     if (const auto status = D3DKMTSetProcessSchedulingPriorityClass(
-            GetCurrentProcess(), D3DKMT_SCHEDULINGPRIORITYCLASS_BELOW_NORMAL);
+            GetCurrentProcess(), D3DKMT_SCHEDULINGPRIORITYCLASS_IDLE);
         status != 0)
         std::println(stderr, "Cannot lower analysis GPU scheduling priority: {:#x}",
                      static_cast<unsigned long>(status));

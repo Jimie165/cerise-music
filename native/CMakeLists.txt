@@ -115,7 +115,7 @@ set(ORT_BIN "${ORT_DIR}/runtimes/win-x64/native")
 set(DML_DIR "${CERISE_DEPS}/directml-1.15.4")
 add_executable(cerise-analyze tools/automix_analysis.cpp)
 target_include_directories(cerise-analyze SYSTEM PRIVATE "${ORT_DIR}/build/native/include" "${DML_DIR}/include")
-target_link_libraries(cerise-analyze PRIVATE cerise_decoding "${ORT_BIN}/onnxruntime.lib" gdi32)
+target_link_libraries(cerise-analyze PRIVATE cerise_decoding "${ORT_BIN}/onnxruntime.lib" gdi32 dwmapi)
 foreach(dll "${ORT_BIN}/onnxruntime.dll" "${ORT_BIN}/onnxruntime_providers_shared.dll" "${DML_DIR}/bin/x64-win/DirectML.dll")
   add_custom_command(TARGET cerise-analyze POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
     "${dll}" "$<TARGET_FILE_DIR:cerise-analyze>")
