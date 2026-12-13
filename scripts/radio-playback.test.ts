@@ -29,6 +29,8 @@ await test(
     interface State {
       playlist: Song[];
       originalPlaylist: Song[];
+      playlistIds: string[];
+      originalPlaylistIds: string[];
       currentSongIndex: number;
       queueContext: Context | null;
     }
@@ -36,6 +38,8 @@ await test(
     let state: State = {
       playlist: [],
       originalPlaylist: [],
+      playlistIds: [],
+      originalPlaylistIds: [],
       currentSongIndex: -1,
       queueContext: null,
     };
@@ -62,9 +66,12 @@ await test(
       playbackActions: {
         playList: (args: { songs: Song[]; context: Context }) => {
           plays++;
+          const ids = args.songs.map(() => crypto.randomUUID());
           update({
             playlist: args.songs,
             originalPlaylist: args.songs,
+            playlistIds: ids,
+            originalPlaylistIds: ids,
             currentSongIndex: 0,
             queueContext: args.context,
           });
@@ -168,11 +175,14 @@ await test(
     await waited;
     await settle();
     assert.equal(state.playlist.length, 30);
+    assert.equal(state.playlistIds.length, state.playlist.length);
+    assert.equal(state.originalPlaylistIds.length, state.originalPlaylist.length);
     assert.equal(refills.length, 1); // Do not keep fetching while enough songs remain.
     const manual = { path: 'manual.flac', is_queue_item: true };
+    const manualId = crypto.randomUUID();
     update({
       playlist: [...state.playlist, manual],
-      originalPlaylist: [...state.originalPlaylist, manual],
+      playlistIds: [...state.playlistIds, manualId],
       currentSongIndex: 27,
     });
     await settle();
@@ -180,7 +190,17 @@ await test(
     refills[1]!.resolve([...songs(30, 31), ...songs(31, 1)]);
     await settle();
     assert.equal(state.playlist.filter((song) => !song.is_queue_item).length, 60);
-    assert.ok(state.playlist.includes(manual));
+    assert.equal(state.playlistIds.length, state.playlist.length);
+    assert.equal(state.originalPlaylistIds.length, state.originalPlaylist.length);
+    assert.equal(state.playlistIds[state.playlist.indexOf(manual)], manualId);
+    assert.deepEqual(
+      state.originalPlaylist,
+      state.playlist.filter((song) => !song.is_queue_item),
+    );
+    assert.deepEqual(
+      state.originalPlaylistIds,
+      state.playlistIds.filter((id) => id !== manualId),
+    );
     assert.equal(new Set(state.playlist.map((song) => song.path)).size, 61);
     update({ currentSongIndex: state.playlist.length - 3 });
     await settle();
@@ -224,9 +244,13 @@ await test(
     preview.resolve(songs(100, 1));
     await next;
     await settle();
+    const otherId = crypto.randomUUID();
     update({
       playlist: [{ path: 'other.flac' }],
       originalPlaylist: [{ path: 'other.flac' }],
+      playlistIds: [otherId],
+      originalPlaylistIds: [otherId],
+      currentSongIndex: 0,
       queueContext: { type: 'playlist_detail', name: 'Other' },
     });
     refills[6]!.resolve(songs(101, 30));

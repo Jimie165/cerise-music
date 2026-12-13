@@ -3,7 +3,10 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import type { RecentItem, SongMetadata } from '@/types/index';
 import {
   addMultipleToNextFn,
+  advanceQueueIndexFn,
   clearUserQueueFn,
+  consumeCurrentQueueItemFn,
+  createPlaylistIds,
   getNextIndexFn,
   removeQueueItemFn,
   removeSongFromPlaylistByIndexFn,
@@ -11,6 +14,7 @@ import {
   reorderPlaylistFn,
   toggleShuffleListFn,
   withoutQueueMetadata,
+  type QueueAdvanceDirection,
 } from '@/store/actions/queueActions';
 import {
   isFavoriteFn,
@@ -40,7 +44,11 @@ interface LibraryState {
   playlistSettings: Record<string, PlaylistSettings>;
   playlist: SongMetadata[];
   originalPlaylist: SongMetadata[];
+  playlistIds: string[];
+  originalPlaylistIds: string[];
   currentSongIndex: number;
+  shuffleContextAnchorIndex: number | null;
+  queueConsumptionRevision: number;
   favoriteSet: Set<number>;
   favoritesLoaded: boolean;
   favoritesVersion: number;
@@ -58,7 +66,8 @@ interface LibraryState {
   updateRecentItemDescription: (id: string, description: string) => void;
   setPlaylist: (songs: SongMetadata[], context: QueueContext | null) => void;
   updateSongInQueues: (song: SongMetadata) => void;
-  setCurrentSongIndex: (index: number) => void;
+  setCurrentSongIndex: (index: number, direction?: QueueAdvanceDirection) => void;
+  consumeCurrentQueueItem: () => void;
 
   toggleShuffleList: (enable: boolean) => void;
   getNextIndex: (repeatMode: 'off' | 'all' | 'one') => number;
@@ -170,6 +179,18 @@ const safeStorage = createJSONStorage(() => ({
   removeItem: (name) => localStorage.removeItem(name),
 }));
 
+function createQueue(songs: SongMetadata[]) {
+  const playlist = songs.map(withoutQueueMetadata);
+  const ids = createPlaylistIds(playlist.length);
+  return {
+    playlist,
+    originalPlaylist: playlist,
+    playlistIds: ids,
+    originalPlaylistIds: ids,
+    shuffleContextAnchorIndex: null,
+  };
+}
+
 export const useLibraryStore = create<LibraryState>()(
   persist(
     (set, get) => ({
@@ -177,7 +198,11 @@ export const useLibraryStore = create<LibraryState>()(
       playlistSettings: {},
       playlist: [],
       originalPlaylist: [],
+      playlistIds: [],
+      originalPlaylistIds: [],
       currentSongIndex: -1,
+      shuffleContextAnchorIndex: null,
+      queueConsumptionRevision: 0,
       queueContext: null,
       lastAddedToPlaylists: {},
 
@@ -422,10 +447,7 @@ export const useLibraryStore = create<LibraryState>()(
           };
         }),
 
-      setPlaylist: (songs, context) => {
-        const playlist = songs.map(withoutQueueMetadata);
-        set({ playlist, originalPlaylist: playlist, queueContext: context });
-      },
+      setPlaylist: (songs, context) => set({ ...createQueue(songs), queueContext: context }),
 
       updateSongInQueues: (song) =>
         set((state) => {
@@ -439,6 +461,8 @@ export const useLibraryStore = create<LibraryState>()(
                   ...song,
                   unique_id: candidate.unique_id,
                   is_queue_item: candidate.is_queue_item,
+                  is_played_queue_item: candidate.is_played_queue_item,
+                  queue_context: candidate.queue_context,
                 }
               : candidate;
 
@@ -448,7 +472,21 @@ export const useLibraryStore = create<LibraryState>()(
           };
         }),
 
-      setCurrentSongIndex: (currentSongIndex) => set({ currentSongIndex }),
+      setCurrentSongIndex: (currentSongIndex, direction = 'forward') =>
+        set((state) => {
+          const next = advanceQueueIndexFn(state, currentSongIndex, direction);
+          return next.playlist
+            ? { ...next, queueConsumptionRevision: state.queueConsumptionRevision + 1 }
+            : next;
+        }),
+
+      consumeCurrentQueueItem: () =>
+        set((state) => {
+          const next = consumeCurrentQueueItemFn(state);
+          return next
+            ? { ...next, queueConsumptionRevision: state.queueConsumptionRevision + 1 }
+            : state;
+        }),
 
       toggleShuffleList: (enable) => {
         const next = toggleShuffleListFn(get(), enable);
@@ -474,10 +512,15 @@ export const useLibraryStore = create<LibraryState>()(
         }),
 
       addToPlaylist: (song) =>
-        set((state) => ({
-          playlist: [...state.playlist, song],
-          originalPlaylist: [...state.originalPlaylist, song],
-        })),
+        set((state) => {
+          const id = crypto.randomUUID();
+          return {
+            playlist: [...state.playlist, song],
+            originalPlaylist: [...state.originalPlaylist, song],
+            playlistIds: [...state.playlistIds, id],
+            originalPlaylistIds: [...state.originalPlaylistIds, id],
+          };
+        }),
 
       addToNext: (song, asQueueItem = false) => get().addMultipleToNext([song], asQueueItem),
 
@@ -574,13 +617,28 @@ export const useLibraryStore = create<LibraryState>()(
     {
       name: 'library-store',
       storage: safeStorage,
+      version: 1,
+      migrate: (persisted) => {
+        const state = persisted as LibraryState;
+        if (
+          state.playlistIds?.length === state.playlist.length &&
+          state.originalPlaylistIds?.length === state.originalPlaylist.length
+        ) {
+          return state;
+        }
+
+        return { ...state, ...createQueue(state.playlist) };
+      },
       partialize: (state) => ({
         recentHistory: state.recentHistory,
         playlistSettings: state.playlistSettings,
         queueContext: state.queueContext,
         currentSongIndex: state.currentSongIndex,
+        shuffleContextAnchorIndex: state.shuffleContextAnchorIndex,
         playlist: state.playlist,
         originalPlaylist: state.originalPlaylist,
+        playlistIds: state.playlistIds,
+        originalPlaylistIds: state.originalPlaylistIds,
         lastAddedToPlaylists: state.lastAddedToPlaylists,
       }),
     },

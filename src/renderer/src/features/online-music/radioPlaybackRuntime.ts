@@ -1,4 +1,5 @@
 import { useLibraryStore } from '@/store/useLibraryStore';
+import { createPlaylistIds } from '@/store/actions/queueActions';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import {
   onlineMusicService,
@@ -101,11 +102,18 @@ export function startRadioRuntime() {
             seen.add(path);
             return [onlineTrackMetadata(track)];
           });
+          const additionIds = additions.length ? createPlaylistIds(additions.length) : [];
           return {
             playlist: additions.length ? [...state.playlist, ...additions] : state.playlist,
             originalPlaylist: additions.length
               ? [...state.originalPlaylist, ...additions]
               : state.originalPlaylist,
+            playlistIds: additions.length
+              ? [...state.playlistIds, ...additionIds]
+              : state.playlistIds,
+            originalPlaylistIds: additions.length
+              ? [...state.originalPlaylistIds, ...additionIds]
+              : state.originalPlaylistIds,
             queueContext: {
               ...context,
               radio: {

@@ -48,6 +48,8 @@ interface RecentItem {
 interface Library {
   playlist: Song[];
   originalPlaylist: Song[];
+  playlistIds: string[];
+  originalPlaylistIds: string[];
   recentHistory: RecentItem[];
   currentSongIndex: number;
   refreshLibrarySnapshots: () => Promise<void>;
@@ -184,7 +186,7 @@ const { usePlayerStore } = (await load('store/usePlayerStore.ts')) as {
   usePlayerStore: Store<Player>;
 };
 const { useLibraryStore } = (await load('store/useLibraryStore.ts')) as {
-  useLibraryStore: Store<Library>;
+  useLibraryStore: Store<Library> & { persist: { rehydrate: () => void | Promise<void> } };
 };
 const { resolveSongsFromItems } = (await load('utils/musicItemUtils.ts')) as {
   resolveSongsFromItems: (items: RecentItem[]) => Promise<Song[]>;
@@ -704,4 +706,44 @@ await test('library refresh replaces stale queue artwork while a local song is l
     recentHistory.find((item) => item.id === 'queue:test')?.songs?.[0]?.cover_path,
     newCover,
   );
+});
+
+await test('legacy queues rebuild once in playback order and keep the selected duplicate', async () => {
+  const queueContext = { type: 'playlist', name: 'Legacy' };
+  const queued = { ...b, is_queue_item: true, queue_context: queueContext };
+  const state = {
+    playlist: [c, queued, b, a],
+    originalPlaylist: [a, queued, b, c],
+    currentSongIndex: 2,
+    queueContext,
+  };
+  storage.set('library-store', JSON.stringify({ version: 0, state }));
+  await useLibraryStore.persist.rehydrate();
+  const restored = useLibraryStore.getState();
+  assert.deepEqual(restored.playlist, [c, b, b, a]);
+  assert.deepEqual(restored.originalPlaylist, restored.playlist);
+  assert.equal(restored.currentSongIndex, 2);
+  assert.deepEqual(restored.queueContext, queueContext);
+  assert.equal(new Set(restored.playlistIds).size, 4);
+  assert.deepEqual(restored.originalPlaylistIds, restored.playlistIds);
+
+  await useLibraryStore.persist.rehydrate();
+  assert.deepEqual(useLibraryStore.getState().playlistIds, restored.playlistIds);
+});
+
+await test('version zero queues with IDs retain shuffle order and manual entries', async () => {
+  const state = {
+    playlist: [b, { ...c, is_queue_item: true }, a],
+    playlistIds: ['b', 'manual', 'a'],
+    originalPlaylist: [a, b],
+    originalPlaylistIds: ['a', 'b'],
+    currentSongIndex: 0,
+  };
+  storage.set('library-store', JSON.stringify({ version: 0, state }));
+  await useLibraryStore.persist.rehydrate();
+  const restored = useLibraryStore.getState();
+  assert.deepEqual(restored.playlist, state.playlist);
+  assert.deepEqual(restored.playlistIds, state.playlistIds);
+  assert.deepEqual(restored.originalPlaylist, state.originalPlaylist);
+  assert.deepEqual(restored.originalPlaylistIds, state.originalPlaylistIds);
 });

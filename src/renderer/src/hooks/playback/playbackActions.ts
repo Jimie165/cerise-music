@@ -1,6 +1,7 @@
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import {
+  createPlaylistIds,
   getManualNextIndexFn,
   getPreviousIndexFn,
   shuffledSongs,
@@ -298,13 +299,17 @@ async function playSong(params: PlaySongParams) {
       return false;
     });
     if (!additions.length) return;
+    const additionIds = createPlaylistIds(additions.length);
+    const additionEntries = additions.map((song, idx) => ({ song, id: additionIds[idx] }));
+    const orderedAdditions = usePlayerStore.getState().isShuffling
+      ? shuffledSongs(additionEntries)
+      : additionEntries;
     const state = useLibraryStore.getState();
     useLibraryStore.setState({
-      playlist: [
-        ...state.playlist,
-        ...(usePlayerStore.getState().isShuffling ? shuffledSongs(additions) : additions),
-      ],
+      playlist: [...state.playlist, ...orderedAdditions.map((entry) => entry.song)],
       originalPlaylist: [...state.originalPlaylist, ...additions],
+      playlistIds: [...state.playlistIds, ...orderedAdditions.map((entry) => entry.id)],
+      originalPlaylistIds: [...state.originalPlaylistIds, ...additionIds],
     });
   };
   const request = refill();
@@ -583,7 +588,8 @@ async function handlePlaybackEnded() {
 
       const nextIdx = getNextIndex(repeatMode);
       if (nextIdx === -1) {
-        const song = playlist[currentSongIndex];
+        useLibraryStore.getState().consumeCurrentQueueItem();
+        const song = useLibraryStore.getState().playlist[currentSongIndex];
         if (song?.path) {
           await applyQueueItemPlayback(song, currentSongIndex, transitionId, 'select', false);
         }

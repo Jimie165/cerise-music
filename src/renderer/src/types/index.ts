@@ -31,6 +31,8 @@ export interface SongMetadata {
   lyrics_source_path?: string | null;
   lyrics_offset_ms?: number;
   is_queue_item?: boolean;
+  /** Played manual queue item kept for Previous navigation, excluded from grouping and repeat-all loops. */
+  is_played_queue_item?: boolean;
   /** Where the user added this queue item from; its plays are attributed there. */
   queue_context?: QueueContext | null;
   unique_id?: number;

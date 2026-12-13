@@ -62,14 +62,13 @@ export function playbackHistory(
   trigger: PlaybackTrigger,
 ): Omit<PlaybackHistoryInfo, 'expected_session'> {
   const { isShuffling, repeatMode } = usePlayerStore.getState();
-  const context = song.is_queue_item
-    ? (song.queue_context ?? null)
-    : useLibraryStore.getState().queueContext;
+  const isQueued = song.is_queue_item === true || song.is_played_queue_item === true;
+  const context = isQueued ? (song.queue_context ?? null) : useLibraryStore.getState().queueContext;
   return {
     trigger,
     origin: getHistoryContext(),
     ...historyContext(context),
-    user_queued: song.is_queue_item === true,
+    user_queued: isQueued,
     shuffle: isShuffling,
     repeat_mode: repeatMode,
     end_reason: endReasons[trigger],
@@ -259,7 +258,9 @@ export async function applyQueueItemPlayback(
   if (!song.path) return;
 
   const previousSessionId = usePlayerStore.getState().playbackSessionId;
-  useLibraryStore.getState().setCurrentSongIndex(index);
+  useLibraryStore
+    .getState()
+    .setCurrentSongIndex(index, trigger === 'previous' ? 'previous' : 'forward');
   try {
     const snapshot = await loadAudio(song.path, song, trigger, autoPlay);
     if (!isActiveTransition(transitionId)) return;

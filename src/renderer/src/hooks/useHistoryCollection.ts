@@ -84,7 +84,11 @@ export function useHistoryCollection(): void {
         });
     };
     const queue = useLibraryStore.subscribe((state, previous) => {
-      if (state.playlist !== previous.playlist) recordQueue(state.playlist);
+      if (
+        state.playlist !== previous.playlist &&
+        state.queueConsumptionRevision === previous.queueConsumptionRevision
+      )
+        recordQueue(state.playlist);
     });
     recordQueue(useLibraryStore.getState().playlist);
     const player = usePlayerStore.subscribe((state, previous) => {

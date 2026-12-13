@@ -5,18 +5,110 @@ export interface QueueStateSlice {
   playlist: SongMetadata[];
   originalPlaylist: SongMetadata[];
   currentSongIndex: number;
+  /** Parallel stable entry IDs aligned 1:1 with `playlist`, persisted without mutating songs. */
+  playlistIds: string[];
+  /** Parallel stable entry IDs aligned 1:1 with `originalPlaylist`. */
+  originalPlaylistIds: string[];
+  /** Context song index in originalPlaylist before entering shuffle on a manual queue item. */
+  shuffleContextAnchorIndex?: number | null;
 }
+
+export type QueueAdvanceDirection = 'forward' | 'previous';
 
 /** A fresh source queue must not inherit flags from a previous manual queue. */
 export function withoutQueueMetadata(song: SongMetadata): SongMetadata {
-  if (!('is_queue_item' in song) && !('queue_context' in song)) return song;
+  if (!('is_queue_item' in song) && !('is_played_queue_item' in song) && !('queue_context' in song))
+    return song;
   const metadata = { ...song };
   delete metadata.is_queue_item;
+  delete metadata.is_played_queue_item;
   delete metadata.queue_context;
   return metadata;
 }
 
-export function shuffledSongs(songs: SongMetadata[]): SongMetadata[] {
+export function createPlaylistIds(count: number): string[] {
+  return Array.from({ length: count }, () => crypto.randomUUID());
+}
+
+const isManualQueueSong = (song: SongMetadata): boolean =>
+  Boolean(song.is_queue_item || song.is_played_queue_item);
+
+function asPlayedQueueItem(song: SongMetadata): SongMetadata {
+  if (!song.is_queue_item) return song;
+  const played = { ...song, is_played_queue_item: true };
+  delete played.is_queue_item;
+  return played;
+}
+
+function firstRepeatableIndex(playlist: SongMetadata[], currentSongIndex: number): number {
+  return playlist.findIndex(
+    (song, index) =>
+      !song.is_played_queue_item && (!song.is_queue_item || index !== currentSongIndex),
+  );
+}
+
+/**
+ * Transitions the active playback index while consuming passed/left manual queue
+ * items and pruning played queue items that now sit after the new index.
+ */
+export function advanceQueueIndexFn(
+  state: QueueStateSlice,
+  nextIndex: number,
+  direction: QueueAdvanceDirection = 'forward',
+): Partial<QueueStateSlice> {
+  const { playlist, currentSongIndex } = state;
+  if (
+    playlist.length === 0 ||
+    nextIndex < 0 ||
+    nextIndex >= playlist.length ||
+    nextIndex === currentSongIndex
+  ) {
+    return { currentSongIndex: nextIndex };
+  }
+
+  if (nextIndex > currentSongIndex) {
+    // Previous wrapping to the end only consumes the song we leave.
+    const end = direction === 'previous' ? currentSongIndex + 1 : nextIndex;
+    let nextPlaylist: SongMetadata[] | undefined;
+    for (let index = Math.max(0, currentSongIndex); index < end; index++) {
+      if (!playlist[index].is_queue_item) continue;
+      nextPlaylist ??= [...playlist];
+      nextPlaylist[index] = asPlayedQueueItem(playlist[index]);
+    }
+    return nextPlaylist
+      ? { playlist: nextPlaylist, currentSongIndex: nextIndex }
+      : { currentSongIndex: nextIndex };
+  }
+
+  // Going back or looping must not put consumed entries back into Next Up.
+  let retained: { playlist: SongMetadata[]; playlistIds: string[] } | undefined;
+  for (let index = nextIndex + 1; index < playlist.length; index++) {
+    const song = playlist[index];
+    if (song.is_played_queue_item || (index === currentSongIndex && song.is_queue_item)) {
+      retained ??= {
+        playlist: playlist.slice(0, index),
+        playlistIds: state.playlistIds.slice(0, index),
+      };
+    } else if (retained) {
+      retained.playlist.push(song);
+      retained.playlistIds.push(state.playlistIds[index]);
+    }
+  }
+  return { ...retained, currentSongIndex: nextIndex };
+}
+
+/** Marks the active manual queue item as played when playback ends at the tail. */
+export function consumeCurrentQueueItemFn(state: QueueStateSlice): Partial<QueueStateSlice> | null {
+  const { playlist, currentSongIndex } = state;
+  const currentSong = playlist[currentSongIndex];
+  if (!currentSong?.is_queue_item) return null;
+
+  const nextPlaylist = [...playlist];
+  nextPlaylist[currentSongIndex] = asPlayedQueueItem(currentSong);
+  return { playlist: nextPlaylist };
+}
+
+export function shuffledSongs<T>(songs: T[]): T[] {
   const shuffled = [...songs];
   for (let index = shuffled.length - 1; index > 0; index--) {
     const randomIndex = Math.floor(Math.random() * (index + 1));
@@ -29,33 +121,77 @@ export function toggleShuffleListFn(
   state: QueueStateSlice,
   enable: boolean,
 ): Partial<QueueStateSlice> | null {
-  const { originalPlaylist, playlist, currentSongIndex } = state;
+  const { playlist, playlistIds, currentSongIndex, originalPlaylist, originalPlaylistIds } = state;
+  if (!originalPlaylist.length) return null;
+
   const currentSong = playlist[currentSongIndex];
+  const currentId = playlistIds[currentSongIndex];
+  const currentIsManual = currentSong && isManualQueueSong(currentSong);
+  const contextIndex =
+    currentSong && !currentIsManual ? originalPlaylistIds.indexOf(currentId) : -1;
+
+  // Unplayed entries can precede the current index after Previous wraps around.
+  const pendingSongs: SongMetadata[] = [];
+  const pendingIds: string[] = [];
+  for (let index = 0; index < playlist.length; index++) {
+    if (index !== currentSongIndex && playlist[index].is_queue_item) {
+      pendingSongs.push(playlist[index]);
+      pendingIds.push(playlistIds[index]);
+    }
+  }
+
+  let anchor = -1;
+  if (currentIsManual) {
+    for (let index = currentSongIndex - 1; index >= 0; index--) {
+      if (isManualQueueSong(playlist[index])) continue;
+      anchor = originalPlaylistIds.indexOf(playlistIds[index]);
+      if (anchor !== -1) break;
+    }
+  }
 
   if (enable) {
-    if (!originalPlaylist || originalPlaylist.length === 0) return null;
-
-    const shuffled = shuffledSongs(originalPlaylist);
-
-    if (currentSong) {
-      const currentIdx = shuffled.findIndex((song) => song.path === currentSong.path);
-      if (currentIdx > 0) {
-        shuffled.splice(currentIdx, 1);
-        shuffled.unshift(currentSong);
-      }
+    // Shuffle indices once so songs and their IDs always move together.
+    const remaining = originalPlaylist.map((_, index) => index);
+    if (contextIndex !== -1) remaining.splice(contextIndex, 1);
+    const nextPlaylist = currentSong
+      ? [originalPlaylist[contextIndex] ?? currentSong, ...pendingSongs]
+      : pendingSongs;
+    const nextIds = currentSong ? [currentId, ...pendingIds] : pendingIds;
+    for (const index of shuffledSongs(remaining)) {
+      nextPlaylist.push(originalPlaylist[index]);
+      nextIds.push(originalPlaylistIds[index]);
     }
-
-    return { playlist: shuffled, currentSongIndex: 0 };
+    return {
+      playlist: nextPlaylist,
+      playlistIds: nextIds,
+      currentSongIndex: 0,
+      shuffleContextAnchorIndex: currentIsManual ? anchor : null,
+    };
   }
 
-  if (originalPlaylist.length === 0) return null;
-  let newIndex = 0;
-  if (currentSong) {
-    newIndex = originalPlaylist.findIndex((song) => song.path === currentSong.path);
-    if (newIndex === -1) newIndex = 0;
+  // A manual song at the head of a shuffled queue has no preceding context.
+  let newIndex = Math.max(0, contextIndex);
+  if (currentIsManual) {
+    if (anchor === -1) anchor = state.shuffleContextAnchorIndex ?? -1;
+    newIndex = Math.min(anchor + 1, originalPlaylist.length);
+    pendingSongs.unshift(currentSong);
+    pendingIds.unshift(currentId);
   }
-
-  return { playlist: originalPlaylist, currentSongIndex: newIndex };
+  const insertAt = currentIsManual ? newIndex : newIndex + 1;
+  return {
+    playlist: [
+      ...originalPlaylist.slice(0, insertAt),
+      ...pendingSongs,
+      ...originalPlaylist.slice(insertAt),
+    ],
+    playlistIds: [
+      ...originalPlaylistIds.slice(0, insertAt),
+      ...pendingIds,
+      ...originalPlaylistIds.slice(insertAt),
+    ],
+    currentSongIndex: newIndex,
+    shuffleContextAnchorIndex: null,
+  };
 }
 
 export function getPreviousIndexFn(
@@ -65,7 +201,12 @@ export function getPreviousIndexFn(
   const { playlist, currentSongIndex } = state;
   if (currentSongIndex < 0 || currentSongIndex >= playlist.length) return -1;
   if (currentSongIndex > 0) return currentSongIndex - 1;
-  return repeatMode === 'all' ? playlist.length - 1 : 0;
+  if (repeatMode === 'all') {
+    for (let index = playlist.length - 1; index >= 0; index--) {
+      if (!isManualQueueSong(playlist[index])) return index;
+    }
+  }
+  return 0;
 }
 
 export function getManualNextIndexFn(
@@ -74,8 +215,9 @@ export function getManualNextIndexFn(
 ): number {
   const { playlist, currentSongIndex } = state;
   if (currentSongIndex < 0 || currentSongIndex >= playlist.length) return -1;
-  if (currentSongIndex + 1 < playlist.length) return currentSongIndex + 1;
-  return repeatMode === 'all' ? 0 : currentSongIndex;
+  // Manual skips ignore repeat-one and stay on the last song at the end.
+  const nextIndex = getNextIndexFn(state, repeatMode === 'one' ? 'off' : repeatMode);
+  return nextIndex === -1 ? currentSongIndex : nextIndex;
 }
 
 export function getNextIndexFn(
@@ -88,45 +230,67 @@ export function getNextIndexFn(
 
   if (repeatMode === 'one') return currentSongIndex;
 
-  const nextIndex = currentSongIndex + 1;
-  if (nextIndex >= length) {
-    return repeatMode === 'all' ? 0 : -1;
+  for (let nextIndex = currentSongIndex + 1; nextIndex < length; nextIndex++) {
+    if (!playlist[nextIndex].is_played_queue_item) return nextIndex;
   }
 
-  return nextIndex;
+  return repeatMode === 'all' ? firstRepeatableIndex(playlist, currentSongIndex) : -1;
 }
 
 export function removeSongFromPlaylistFn(
   state: QueueStateSlice,
   path: string,
 ): Partial<QueueStateSlice> | null {
-  const { playlist, currentSongIndex, originalPlaylist } = state;
+  const { playlist, currentSongIndex, originalPlaylist, shuffleContextAnchorIndex } = state;
+  const { playlistIds, originalPlaylistIds } = state;
 
-  const newPlaylist = playlist.filter((song) => song.path !== path);
-  const newOriginalPlaylist = originalPlaylist.filter((song) => song.path !== path);
+  const newPlaylist: SongMetadata[] = [];
+  const newPlaylistIds: string[] = [];
+  let removedBeforeCurrent = 0;
+  for (let index = 0; index < playlist.length; index++) {
+    if (playlist[index].path === path) {
+      if (index < currentSongIndex) removedBeforeCurrent++;
+      continue;
+    }
+    newPlaylist.push(playlist[index]);
+    newPlaylistIds.push(playlistIds[index]);
+  }
 
   if (newPlaylist.length === playlist.length) return null;
 
-  let newIndex = currentSongIndex;
-  const removingCurrent = playlist[currentSongIndex]?.path === path;
+  const newOriginalPlaylist: SongMetadata[] = [];
+  const newOriginalPlaylistIds: string[] = [];
+  let removedAnchorCount = 0;
+  for (let index = 0; index < originalPlaylist.length; index++) {
+    if (originalPlaylist[index].path === path) {
+      if (typeof shuffleContextAnchorIndex === 'number' && index <= shuffleContextAnchorIndex) {
+        removedAnchorCount++;
+      }
+      continue;
+    }
+    newOriginalPlaylist.push(originalPlaylist[index]);
+    newOriginalPlaylistIds.push(originalPlaylistIds[index]);
+  }
 
-  if (removingCurrent) {
-    if (newPlaylist.length === 0) {
-      newIndex = -1;
-    } else if (newIndex >= newPlaylist.length) {
-      newIndex = newPlaylist.length - 1;
-    }
-  } else {
-    const removedIndex = playlist.findIndex((song) => song.path === path);
-    if (removedIndex !== -1 && removedIndex < currentSongIndex) {
-      newIndex = currentSongIndex - 1;
-    }
+  const newAnchor =
+    typeof shuffleContextAnchorIndex === 'number'
+      ? shuffleContextAnchorIndex - removedAnchorCount
+      : shuffleContextAnchorIndex;
+
+  let newIndex = currentSongIndex - removedBeforeCurrent;
+  if (newPlaylist.length === 0) {
+    newIndex = -1;
+  } else if (newIndex >= newPlaylist.length) {
+    newIndex = newPlaylist.length - 1;
   }
 
   return {
     playlist: newPlaylist,
+    playlistIds: newPlaylistIds,
     originalPlaylist: newOriginalPlaylist,
+    originalPlaylistIds: newOriginalPlaylistIds,
     currentSongIndex: newIndex,
+    ...(newAnchor !== shuffleContextAnchorIndex ? { shuffleContextAnchorIndex: newAnchor } : {}),
   };
 }
 
@@ -134,17 +298,32 @@ export function removeSongFromPlaylistByIndexFn(
   state: QueueStateSlice,
   index: number,
 ): Partial<QueueStateSlice> | null {
-  const { playlist, currentSongIndex, originalPlaylist } = state;
+  const { playlist, currentSongIndex, originalPlaylist, shuffleContextAnchorIndex } = state;
   if (index < 0 || index >= playlist.length) return null;
 
+  const { playlistIds, originalPlaylistIds } = state;
   const removedSong = playlist[index];
+  const removedId = playlistIds[index];
+
   const newPlaylist = [...playlist];
   newPlaylist.splice(index, 1);
+  const newPlaylistIds = [...playlistIds];
+  newPlaylistIds.splice(index, 1);
 
-  const newOriginalPlaylist = [...originalPlaylist];
-  const originalIndex = newOriginalPlaylist.findIndex((song) => song.path === removedSong.path);
-  if (originalIndex !== -1) {
-    newOriginalPlaylist.splice(originalIndex, 1);
+  let newOriginalPlaylist = originalPlaylist;
+  let newOriginalPlaylistIds = originalPlaylistIds;
+  let newAnchor = shuffleContextAnchorIndex;
+  if (!isManualQueueSong(removedSong)) {
+    const originalIndex = originalPlaylistIds.indexOf(removedId);
+    if (originalIndex !== -1) {
+      newOriginalPlaylist = [...originalPlaylist];
+      newOriginalPlaylist.splice(originalIndex, 1);
+      newOriginalPlaylistIds = [...originalPlaylistIds];
+      newOriginalPlaylistIds.splice(originalIndex, 1);
+      if (typeof newAnchor === 'number' && originalIndex <= newAnchor) {
+        newAnchor--;
+      }
+    }
   }
 
   let newIndex = currentSongIndex;
@@ -160,8 +339,11 @@ export function removeSongFromPlaylistByIndexFn(
 
   return {
     playlist: newPlaylist,
+    playlistIds: newPlaylistIds,
     originalPlaylist: newOriginalPlaylist,
+    originalPlaylistIds: newOriginalPlaylistIds,
     currentSongIndex: newIndex,
+    ...(newAnchor !== shuffleContextAnchorIndex ? { shuffleContextAnchorIndex: newAnchor } : {}),
   };
 }
 
@@ -179,6 +361,10 @@ export function reorderPlaylistFn(
   const [movedSong] = newPlaylist.splice(fromIndex, 1);
   newPlaylist.splice(toIndex, 0, movedSong);
 
+  const nextPlaylistIds = [...state.playlistIds];
+  const [movedId] = nextPlaylistIds.splice(fromIndex, 1);
+  nextPlaylistIds.splice(toIndex, 0, movedId);
+
   let newCurrent = currentSongIndex;
   if (currentSongIndex === fromIndex) {
     newCurrent = toIndex;
@@ -188,7 +374,11 @@ export function reorderPlaylistFn(
     newCurrent++;
   }
 
-  return { playlist: newPlaylist, currentSongIndex: newCurrent };
+  return {
+    playlist: newPlaylist,
+    playlistIds: nextPlaylistIds,
+    currentSongIndex: newCurrent,
+  };
 }
 
 export function addMultipleToNextFn(
@@ -198,71 +388,87 @@ export function addMultipleToNextFn(
   context: QueueContext | null = null,
 ): Partial<QueueStateSlice> {
   const { playlist, originalPlaylist, currentSongIndex } = state;
-  const songsToAdd = songs.map((song) =>
-    asQueueItem ? { ...song, is_queue_item: true, queue_context: context } : song,
-  );
+  const songsToAdd = songs.map((song) => {
+    const clean = withoutQueueMetadata(song);
+    return asQueueItem ? { ...clean, is_queue_item: true, queue_context: context } : clean;
+  });
+  const addedIds = createPlaylistIds(songsToAdd.length);
 
   if (playlist.length === 0) {
     return {
       playlist: songsToAdd,
-      originalPlaylist: songsToAdd,
+      playlistIds: addedIds,
+      originalPlaylist: asQueueItem ? [] : songsToAdd,
+      originalPlaylistIds: asQueueItem ? [] : addedIds,
       currentSongIndex: 0,
     };
   }
 
+  const { playlistIds, originalPlaylistIds } = state;
+
   let insertIndex = currentSongIndex + 1;
   if (asQueueItem) {
-    let lastQueueIndex = currentSongIndex;
-    while (lastQueueIndex + 1 < playlist.length && playlist[lastQueueIndex + 1].is_queue_item) {
-      lastQueueIndex++;
-    }
-    insertIndex = lastQueueIndex + 1;
+    while (playlist[insertIndex]?.is_queue_item) insertIndex++;
   }
 
   const newPlaylist = [...playlist];
   newPlaylist.splice(insertIndex, 0, ...songsToAdd);
+  const newPlaylistIds = [...playlistIds];
+  newPlaylistIds.splice(insertIndex, 0, ...addedIds);
+
+  if (asQueueItem) return { playlist: newPlaylist, playlistIds: newPlaylistIds };
 
   const newOriginal = [...originalPlaylist];
-  let originalInsertIndex = -1;
-  const currentSong = playlist[currentSongIndex];
-  if (currentSong) {
-    originalInsertIndex = originalPlaylist.findIndex((song) => song.path === currentSong.path) + 1;
+  const newOriginalIds = [...originalPlaylistIds];
+  let originalInsertIndex = originalPlaylist.length;
+  if (currentSongIndex >= 0 && currentSongIndex < playlistIds.length) {
+    const foundIndex = originalPlaylistIds.indexOf(playlistIds[currentSongIndex]);
+    if (foundIndex !== -1) originalInsertIndex = foundIndex + 1;
   }
-  if (originalInsertIndex === -1) originalInsertIndex = originalPlaylist.length;
 
   newOriginal.splice(originalInsertIndex, 0, ...songsToAdd);
+  newOriginalIds.splice(originalInsertIndex, 0, ...addedIds);
+
+  let newAnchor = state.shuffleContextAnchorIndex;
+  if (typeof newAnchor === 'number' && originalInsertIndex <= newAnchor) {
+    newAnchor += songsToAdd.length;
+  }
 
   return {
     playlist: newPlaylist,
+    playlistIds: newPlaylistIds,
     originalPlaylist: newOriginal,
+    originalPlaylistIds: newOriginalIds,
+    ...(newAnchor !== state.shuffleContextAnchorIndex
+      ? { shuffleContextAnchorIndex: newAnchor }
+      : {}),
   };
 }
 
 export function clearUserQueueFn(state: QueueStateSlice): Partial<QueueStateSlice> {
-  const { playlist, originalPlaylist, currentSongIndex } = state;
+  const { playlist, playlistIds, currentSongIndex } = state;
   const currentSong = playlist[currentSongIndex];
-
-  if (currentSong) {
-    const finalPlaylist = playlist.filter(
-      (song, index) => index === currentSongIndex || !song.is_queue_item,
-    );
-    const finalOriginal = originalPlaylist.filter(
-      (song) =>
-        (song.path === currentSong.path && song.id === currentSong.id) || !song.is_queue_item,
-    );
-
-    const newIndex = finalPlaylist.findIndex((song) => song === currentSong);
-    return {
-      playlist: finalPlaylist,
-      originalPlaylist: finalOriginal,
-      currentSongIndex: newIndex !== -1 ? newIndex : 0,
-    };
+  let removedBeforeCurrent = 0;
+  const finalPlaylist: SongMetadata[] = [];
+  const finalPlaylistIds: string[] = [];
+  for (let index = 0; index < playlist.length; index++) {
+    const song = playlist[index];
+    if (index !== currentSongIndex && song.is_queue_item) {
+      if (currentSong && index < currentSongIndex) removedBeforeCurrent++;
+      continue;
+    }
+    finalPlaylist.push(song);
+    finalPlaylistIds.push(playlistIds[index]);
   }
 
   return {
-    playlist: playlist.filter((song) => !song.is_queue_item),
-    originalPlaylist: originalPlaylist.filter((song) => !song.is_queue_item),
-    currentSongIndex: 0,
+    playlist: finalPlaylist,
+    playlistIds: finalPlaylistIds,
+    currentSongIndex: currentSong
+      ? currentSongIndex - removedBeforeCurrent
+      : finalPlaylist.length > 0
+        ? 0
+        : -1,
   };
 }
 
@@ -270,37 +476,6 @@ export function removeQueueItemFn(
   state: QueueStateSlice,
   index: number,
 ): Partial<QueueStateSlice> | null {
-  const { playlist, originalPlaylist, currentSongIndex } = state;
-  if (index < 0 || index >= playlist.length) return null;
-  if (index === currentSongIndex) return null;
-
-  const itemToRemove = playlist[index];
-  const finalPlaylist = [...playlist];
-  finalPlaylist.splice(index, 1);
-
-  const originalIndex = originalPlaylist.findIndex((song) => {
-    return (
-      song === itemToRemove ||
-      (song.id === itemToRemove.id &&
-        song.path === itemToRemove.path &&
-        song.is_queue_item === itemToRemove.is_queue_item)
-    );
-  });
-
-  let finalOriginal = originalPlaylist;
-  if (originalIndex !== -1) {
-    finalOriginal = [...originalPlaylist];
-    finalOriginal.splice(originalIndex, 1);
-  }
-
-  let newCurrentIndex = currentSongIndex;
-  if (index < currentSongIndex) {
-    newCurrentIndex--;
-  }
-
-  return {
-    playlist: finalPlaylist,
-    originalPlaylist: finalOriginal,
-    currentSongIndex: newCurrentIndex,
-  };
+  if (index === state.currentSongIndex) return null;
+  return removeSongFromPlaylistByIndexFn(state, index);
 }
