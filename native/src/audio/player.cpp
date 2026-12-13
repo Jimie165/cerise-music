@@ -146,6 +146,11 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                 if (smart) {
                     deck->mixExitGain = 1;
                     deck->incomingBands.reset();
+                    // A may still be using its sweeps to hand off from the previous mix.
+                    deck->sweepLow.reset();
+                    deck->sweepHigh.reset();
+                    following->sweepLow.reset();
+                    following->sweepHigh.reset();
                     following->bandWet = 1;
                     player.mixFollowing_.store(following);
                 } else
@@ -202,8 +207,8 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
             oldCount && newCount ? std::min(oldCount, newCount) : std::max(oldCount, newCount);
         const auto* input = static_cast<const float*>(source);
         const auto* nextInput = static_cast<const float*>(nextSource);
-        // Leave 1.5 dB for inter-sample peaks while summing two mastered tracks.
-        const auto peakCeiling = smartMixing && oldCount && newCount ? 0.841395F : 1.0F;
+        // Leave about 0.5 dB of sample headroom while summing two mastered tracks.
+        const auto peakCeiling = smartMixing && oldCount && newCount ? 0.94406F : 1.0F;
         // Pre-volume mono for the pulse analysis; frames that do not fit are dropped.
         ma_uint32 monoCount = reactive ? available : 0;
         void* monoTarget = nullptr;
@@ -284,10 +289,10 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                     static_cast<double>(std::max<std::uint64_t>(1, fade - 1));
                 const double p = std::min(1.0, (deck->fadeDone + i) / plannedFrames);
                 const auto duration = clock->points.back()[0] - clock->points.front()[0];
-                const auto g = clock->bandKnots.empty()
-                                   ? mixGains(p * duration, duration, clock->handover,
-                                              clock->leadBeat, clock->leadBody)
-                                   : clock->bands(p * duration);
+                const auto time = p * duration;
+                const auto g = clock->bandKnots.empty() ? mixGains(time, duration, clock->handover,
+                                                                   clock->leadBeat, clock->leadBody)
+                                                        : clock->bands(time);
                 const auto sweep = !clock->filterKnots.empty();
                 // Fade A while it still has PCM, even if the reader has not signalled EOF.
                 const auto toEnd = deck->fadeTotal - 1 - deck->fadeDone - i;
@@ -302,38 +307,56 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                         following->bandWet,
                         std::min(1.0F, static_cast<float>(plannedRemaining) * player.rampStep_));
                     if (i + 1 == available)
-                        following->incomingBands = Deck::IncomingBands{{g[3], g[4], g[5]}, sweep};
+                        following->incomingBands =
+                            Deck::IncomingBands{{g[3], g[4], g[5]}, sweep, clock->flatBands};
                     following->mixLevel =
                         std::lerp(following->normalGain, 1.0F, static_cast<float>(smooth(p)));
                 }
                 if (sweep && (i == 0 || (deck->fadeDone + i) % 16 == 0)) {
-                    const auto cutoff = clock->cutoffs(p * duration);
+                    const auto cutoff = clock->cutoffs(time);
                     deck->sweepLow.setCutoff(cutoff[0], deck->sampleRate);
-                    following->sweepHigh.setCutoff(cutoff[1], deck->sampleRate);
+                    deck->sweepHigh.setCutoff(cutoff[1], deck->sampleRate);
+                    following->sweepLow.setCutoff(cutoff[2], following->sampleRate);
+                    following->sweepHigh.setCutoff(cutoff[3], following->sampleRate);
                 }
                 const auto channel = [&](std::size_t c) {
-                    auto a = oldCount
-                                 ? deck->bands.process(input[i * channels + c], c, g[0], g[1], g[2])
-                                 : 0;
-                    auto b = newCount ? following->bands.process(nextInput[i * channels + c], c,
-                                                                 g[3], g[4], g[5])
-                                      : 0;
+                    const auto dryA = oldCount ? input[i * channels + c] : 0.0F;
+                    const auto dryB = newCount ? nextInput[i * channels + c] : 0.0F;
+                    float a = 0, b = 0;
+                    if (clock->flatBands) {
+                        a = dryA * static_cast<float>(g[0]);
+                        b = dryB * static_cast<float>(g[3]);
+                    } else {
+                        if (oldCount)
+                            a = deck->bands.process(dryA, c, g[0], g[1], g[2]);
+                        if (newCount)
+                            b = following->bands.process(dryB, c, g[3], g[4], g[5]);
+                    }
                     if (sweep) {
-                        a = deck->sweepLow.process(a, c);
-                        b = following->sweepHigh.process(b, c);
+                        a = deck->sweepLow.process(deck->sweepHigh.process(a, c), c);
+                        b = following->sweepLow.process(following->sweepHigh.process(b, c), c);
                     }
                     // Blend the whole filter path in together, including a cold sweep.
                     if (oldCount && deck->bandWet < 1)
-                        a = std::lerp(input[i * channels + c], a, deck->bandWet);
-                    if (newCount) {
-                        b = std::lerp(nextInput[i * channels + c], b, following->bandWet);
-                    }
-                    return a * deck->mixExitGain * deck->normalGain * deck->pcmBalance *
-                               deck->mixLevel +
-                           (newCount ? b * following->pcmBalance * following->mixLevel : 0);
+                        a = std::lerp(dryA, a, deck->bandWet);
+                    if (clock->echoOut)
+                        a = deck->echoOut.process(a, c, time, *clock->echoOut, duration,
+                                                  deck->sampleRate);
+                    if (newCount)
+                        b = std::lerp(dryB, b, following->bandWet);
+                    return std::array{a, b};
                 };
-                left = channel(0);
-                right = channel(1);
+                const auto [aL, bL] = channel(0);
+                const auto [aR, bR] = channel(1);
+                const auto [outL, outR] =
+                    clock->reverbOut ? deck->reverbOut.process(aL, aR, time, *clock->reverbOut,
+                                                               duration, deck->sampleRate)
+                                     : std::array{aL, aR};
+                const auto aGain =
+                    deck->mixExitGain * deck->normalGain * deck->pcmBalance * deck->mixLevel;
+                const auto bGain = newCount ? following->pcmBalance * following->mixLevel : 0.0F;
+                left = outL * aGain + bL * bGain;
+                right = outR * aGain + bR * bGain;
                 if (static_cast<double>(deck->fadeDone + i) / deck->sampleRate >= clock->announce)
                     player.audible_.store(following);
                 if (!newCount)
@@ -342,20 +365,23 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                 const auto channel = [&](std::size_t c) {
                     const auto dry = input[i * channels + c];
                     const auto& g = bands->gains;
-                    auto wet = deck->bands.process(dry, c, g[0], g[1], g[2]);
+                    auto wet = bands->flatBands ? dry * static_cast<float>(g[0])
+                                                : deck->bands.process(dry, c, g[0], g[1], g[2]);
                     if (bands->sweep)
-                        wet = deck->sweepHigh.process(wet, c);
+                        wet = deck->sweepLow.process(deck->sweepHigh.process(wet, c), c);
                     return std::lerp(dry, wet, deck->bandWet) * outgoing * deck->normalGain *
                            deck->mixLevel;
                 };
                 left = channel(0);
                 right = channel(1);
             } else {
-                // Keep the crossover warm and return to dry output after the overlap.
-                const auto wetLeft = deck->bands.process(left, 0, 1, 1, 1);
-                const auto wetRight = deck->bands.process(right, 1, 1, 1, 1);
-                left = left * (1 - deck->bandWet) + wetLeft * deck->bandWet;
-                right = right * (1 - deck->bandWet) + wetRight * deck->bandWet;
+                // Return to dry output after the overlap.
+                if (deck->bandWet > 0) {
+                    const auto wetLeft = deck->bands.process(left, 0, 1, 1, 1);
+                    const auto wetRight = deck->bands.process(right, 1, 1, 1, 1);
+                    left = left * (1 - deck->bandWet) + wetLeft * deck->bandWet;
+                    right = right * (1 - deck->bandWet) + wetRight * deck->bandWet;
+                }
                 left *= deck->normalGain * deck->mixLevel;
                 right *= deck->normalGain * deck->mixLevel;
             }
@@ -809,6 +835,8 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
     next.outputPosition.store(position);
     next.clock.store(deck.clock.load());
     deck.bands.configure(rate_);
+    deck.echoOut.configure(rate_);
+    deck.reverbOut.configure(rate_);
     deck.bandWet = 0;
     deck.incomingBands.reset();
     deck.sampleRate = rate_;
@@ -1732,7 +1760,11 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
                      duration = args.at("duration"), handover = args.at("handover"),
                      announce = args.at("announce"), gain = args.at("incoming_gain");
         a->setBands(args.value("band_knots", Json::array()), duration);
-        a->setFilters(args.value("filter_knots", Json::array()), duration);
+        const auto filters = args.value("filter_knots", Json::array());
+        if (!filters.is_array() || !filters.empty())
+            a->setFilters(filters, duration);
+        a->setEchoOut(args.value("echo_out", Json(nullptr)), duration);
+        a->setReverbOut(args.value("reverb_out", Json(nullptr)), duration);
         if (!std::isfinite(duration) || !std::isfinite(handover) || !std::isfinite(gain) ||
             duration <= 0 || handover <= 0 || handover >= duration || !std::isfinite(announce) ||
             announce <= 0 || announce >= duration || gain < 0.5 || gain > 2 ||
@@ -1753,9 +1785,9 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         a->announce = announce;
         a->leadBeat = args.at("lead_beat").get<bool>();
         a->leadBody = args.at("lead_body").get<bool>();
-        // Neither deck is filtering yet: the transition starts at least three seconds from now.
-        current_->sweepLow.reset();
-        next_->sweepHigh.reset();
+        // The outgoing effects are idle until the new plan is published and starts.
+        current_->echoOut.reset();
+        current_->reverbOut.reset();
         auto* incoming = b.get();
         next_->clocks.push_back(std::move(b));
         next_->clock.store(incoming);

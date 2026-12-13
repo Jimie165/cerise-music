@@ -1,8 +1,12 @@
 #pragma once
+#include "audio/mix_clock.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <numeric>
+#include <span>
+#include <vector>
 namespace cerise {
 // Band gains ordered as {A low, mid, high, B low, mid, high}.
 inline std::array<double, 6> mixGains(double time, double duration, double swap, bool leadBeat,
@@ -26,19 +30,19 @@ inline std::array<double, 6> mixGains(double time, double duration, double swap,
             mid * entry + (1 - mid) * exchange,
             high * entry + (1 - high) * exchange};
 }
-// A 24 dB/oct low- or high-pass whose cutoff may move every sample: two state-variable stages
-// (Simper's trapezoidal form), which stay stable and click-free under modulation.
+// A 12 dB/oct low- or high-pass using Simper's trapezoidal SVF for continuous modulation.
 class SweepFilter {
     struct Stage {
         std::array<double, 2> s1{}, s2{};
     };
-    std::array<Stage, 2> stages_;
-    double a1_ = 1, a2_ = 0, a3_ = 0, k_ = std::numbers::sqrt2;
+    Stage stage_;
+    static constexpr double k_ = std::numbers::sqrt2;
+    double a1_ = 1, a2_ = 0, a3_ = 0;
     bool high_ = false;
 
   public:
     explicit SweepFilter(bool high) : high_(high) {}
-    void reset() noexcept { stages_ = {}; }
+    void reset() noexcept { stage_ = {}; }
     void setCutoff(double frequency, double rate) noexcept {
         const auto g = std::tan(std::numbers::pi * std::clamp(frequency, 10.0, rate * 0.45) / rate);
         a1_ = 1 / (1 + g * (g + k_));
@@ -46,20 +50,17 @@ class SweepFilter {
         a3_ = g * a2_;
     }
     float process(float value, std::size_t channel) noexcept {
-        double x = value;
-        for (auto& stage : stages_) {
-            auto& s1 = stage.s1[channel];
-            auto& s2 = stage.s2[channel];
-            const auto v3 = x - s2, v1 = a1_ * s1 + a2_ * v3, v2 = s2 + a2_ * s1 + a3_ * v3;
-            s1 = 2 * v1 - s1;
-            s2 = 2 * v2 - s2;
-            x = high_ ? x - k_ * v1 - v2 : v2;
-        }
-        return static_cast<float>(x);
+        auto& s1 = stage_.s1[channel];
+        auto& s2 = stage_.s2[channel];
+        const auto v3 = value - s2, v1 = a1_ * s1 + a2_ * v3, v2 = s2 + a2_ * s1 + a3_ * v3;
+        s1 = 2 * v1 - s1;
+        s2 = 2 * v2 - s2;
+        return static_cast<float>(high_ ? value - k_ * v1 - v2 : v2);
     }
 };
 // Linkwitz-Riley crossovers at 180 Hz and 2 kHz; unity gains preserve magnitude.
 class MixBands {
+    friend class EchoOutEffect;
     struct Biquad {
         double b0 = 0, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
         std::array<double, 2> z1{}, z2{};
@@ -71,9 +72,9 @@ class MixBands {
             b2 = b0;
             a1 = -2 * cosine / (1 + alpha);
             a2 = (1 - alpha) / (1 + alpha);
-            z1 = {};
-            z2 = {};
+            reset();
         }
+        void reset() noexcept { z1 = z2 = {}; }
         double process(double value, std::size_t channel) noexcept {
             const auto output = b0 * value + z1[channel];
             z1[channel] = b1 * value - a1 * output + z2[channel];
@@ -109,6 +110,132 @@ class MixBands {
         return static_cast<float>(
             (lowBelow_.process(low, channel) + lowAbove_.process(low, channel)) * lowGain +
             mid_.process(rest, channel) * midGain + high_.process(rest, channel) * highGain);
+    }
+};
+class EchoOutEffect {
+    std::vector<std::array<float, 2>> delay_;
+    std::array<std::size_t, 2> head_{};
+    MixBands::Biquad highpass_, lowpass_;
+
+  public:
+    void configure(unsigned rate) {
+        // Include the guard sample needed to interpolate a full second of delay.
+        delay_.resize(static_cast<std::size_t>(rate) + 1);
+        highpass_.configure(250, rate, true);
+        lowpass_.configure(std::min(3800.0, rate * 0.45), rate, false);
+        reset();
+    }
+    void reset() noexcept {
+        std::ranges::fill(delay_, std::array<float, 2>{});
+        head_ = {};
+        highpass_.reset();
+        lowpass_.reset();
+    }
+    float process(float value, std::size_t channel, double time, const EchoOut& cfg,
+                  double duration, unsigned rate) noexcept {
+        if (time < cfg.start)
+            return value;
+        const auto smooth = [](double fraction) {
+            const auto p = std::clamp(fraction, 0.0, 1.0);
+            return p * p * (3 - 2 * p);
+        };
+        const auto samples = cfg.delay * rate;
+        const auto whole = static_cast<std::size_t>(samples);
+        auto& head = head_[channel];
+        const auto size = delay_.size();
+        const auto recent = head >= whole ? head - whole : size - (whole - head);
+        const auto older = recent ? recent - 1 : size - 1;
+        const auto tap = std::lerp(delay_[recent][channel], delay_[older][channel],
+                                   static_cast<float>(samples - static_cast<double>(whole)));
+        const auto afterCut = time - cfg.cut;
+        const auto dry = 1 - smooth(afterCut / 0.03);
+        // Close the send smoothly just before the cut. Every repeat passes through the band-pass.
+        const auto send = smooth((time - cfg.start) / 0.02) * smooth(-afterCut / 0.02);
+        delay_[head][channel] = static_cast<float>(lowpass_.process(
+            highpass_.process(value * send + tap * cfg.feedback, channel), channel));
+        if (++head == size)
+            head = 0;
+        return static_cast<float>(value * dry + 0.5 * tap * smooth((duration - time) / 0.1));
+    }
+};
+class ReverbOutEffect {
+    struct DelayLine {
+        std::vector<float> samples;
+        std::size_t head = 0;
+        float damped = 0, gain = 0;
+    };
+    std::array<DelayLine, 4> lines_;
+    float damping_ = 0;
+    double decay_ = 0;
+
+    static float clean(float sample) noexcept {
+        return std::isfinite(sample) && std::abs(sample) >= 1e-20F ? sample : 0.0F;
+    }
+
+  public:
+    void configure(unsigned rate) {
+        constexpr std::array seconds{0.0297, 0.0371, 0.0433, 0.0539};
+        for (std::size_t i = 0; i < lines_.size(); ++i) {
+            auto length =
+                std::max(std::size_t{64}, static_cast<std::size_t>(std::lround(seconds[i] * rate)));
+            const auto previous = std::span{lines_}.first(i);
+            while (std::ranges::any_of(previous, [length](const auto& line) {
+                return std::gcd(length, line.samples.size()) != 1;
+            }))
+                ++length;
+            lines_[i].samples.resize(length);
+        }
+        damping_ = static_cast<float>(
+            1 - std::exp(-2 * std::numbers::pi * std::min(4500.0, rate * 0.45) / rate));
+        reset();
+    }
+    void reset() noexcept {
+        decay_ = 0;
+        for (auto& line : lines_) {
+            std::ranges::fill(line.samples, 0.0F);
+            line.head = 0;
+            line.damped = 0;
+        }
+    }
+    std::array<float, 2> process(float left, float right, double time, const ReverbOut& cfg,
+                                 double duration, unsigned rate) noexcept {
+        if (time < cfg.start)
+            return {left, right};
+        if (decay_ != cfg.decay) {
+            decay_ = cfg.decay;
+            for (auto& line : lines_) {
+                const auto delay = static_cast<double>(line.samples.size()) / rate;
+                line.gain = static_cast<float>(std::min(0.96, std::pow(10.0, -3 * delay / decay_)));
+            }
+        }
+        const auto smooth = [](double fraction) {
+            const auto p = std::clamp(fraction, 0.0, 1.0);
+            return p * p * (3 - 2 * p);
+        };
+        auto send = cfg.wet * smooth((time - cfg.start) / (cfg.sendEnd - cfg.start));
+        double dry = 1.0;
+        if (cfg.dryCut < duration) {
+            send *= smooth((cfg.dryCut - time) / 0.04);
+            dry = 1 - smooth((time - cfg.dryCut) / 0.04);
+        }
+        const auto tailFade = smooth((duration - time) / 0.15);
+        left = clean(left);
+        right = clean(right);
+        const auto sendL = static_cast<float>(left * send),
+                   sendR = static_cast<float>(right * send);
+        const auto tap = [this](std::size_t i) { return lines_[i].samples[lines_[i].head]; };
+        const auto y0 = tap(0), y1 = tap(1), y2 = tap(2), y3 = tap(3);
+        const std::array feedback{0.5F * (y0 + y1 + y2 + y3), 0.5F * (y0 - y1 + y2 - y3),
+                                  0.5F * (y0 + y1 - y2 - y3), 0.5F * (y0 - y1 - y2 + y3)};
+        for (std::size_t i = 0; i < lines_.size(); ++i) {
+            auto& line = lines_[i];
+            line.damped = clean(std::lerp(line.damped, feedback[i], damping_));
+            line.samples[line.head] = clean((i % 2 == 0 ? sendL : sendR) + line.gain * line.damped);
+            if (++line.head == line.samples.size())
+                line.head = 0;
+        }
+        return {clean(static_cast<float>(left * dry + (y0 + y2) * 0.5 * tailFade)),
+                clean(static_cast<float>(right * dry + (y1 + y3) * 0.5 * tailFade))};
     }
 };
 } // namespace cerise

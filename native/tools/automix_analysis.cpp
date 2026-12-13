@@ -210,6 +210,79 @@ Json events(const std::vector<float>& logits, double start) {
     flush();
     return result;
 }
+void refineBeatOnsets(const std::vector<float>& mono, double start, double duration, Json& beats) {
+    if (beats.empty())
+        return;
+    constexpr int fftSize = 512, hop = 88, rate = 22050;
+    constexpr std::size_t highBin = (2000 * fftSize + rate - 1) / rate;
+    constexpr double search = 0.035;
+    // An impulsive attack rises fastest on the leading half of the centered Hann window.
+    constexpr double fluxOffset = (fftSize / 4.0 - hop / 2.0) / rate;
+    constexpr double step = static_cast<double>(hop) / rate;
+    Spectrum fft(fftSize);
+    struct Onset {
+        float flux = 0, magnitude = 0;
+    };
+    std::vector<Onset> envelope(mono.size() / hop + 2);
+    std::array<float, fftSize / 2 + 1> previous{};
+    for (std::size_t i = 0; i < envelope.size(); ++i) {
+        const auto spectrum = fft.run(mono, static_cast<int>(i), hop, 0, 1);
+        auto& onset = envelope[i];
+        for (std::size_t bin = 1; bin < spectrum.size(); ++bin) {
+            const float weight = bin >= highBin ? 1.5F : 1.0F;
+            const auto magnitude = weight * std::hypot(spectrum[bin].re, spectrum[bin].im);
+            onset.flux += std::max(0.0F, magnitude - previous[bin]);
+            onset.magnitude += magnitude;
+            previous[bin] = magnitude;
+        }
+    }
+    envelope.front().flux = 0;
+    // Measure each beat's offset to a sharp local attack, then apply a single rigid median shift
+    // only when the song shows a consistent global phase bias. Per-beat snapping adds grid jitter.
+    std::vector<double> offsets;
+    for (const auto& beat : beats) {
+        if (beat.at("probability").get<double>() < 0.5)
+            continue;
+        const double time = beat.at("time");
+        const double relative = time - start;
+        const auto first =
+            std::max(1, static_cast<int>(std::ceil((relative - search - fluxOffset) / step)));
+        const auto last =
+            std::min(static_cast<int>(envelope.size()) - 2,
+                     static_cast<int>(std::floor((relative + search - fluxOffset) / step)));
+        double sum = 0;
+        float peak = 0;
+        double refined = relative;
+        for (int frame = first; frame <= last; ++frame) {
+            const auto at = static_cast<std::size_t>(frame);
+            const auto [flux, magnitude] = envelope[at];
+            sum += flux;
+            // Also require a sharp rise relative to the spectrum, to ignore steady tones and
+            // swells.
+            const double left = envelope[at - 1].flux, right = envelope[at + 1].flux;
+            if (flux <= peak || flux < 0.05F * magnitude || flux <= left || flux < right)
+                continue;
+            const double offset = 0.5 * (left - right) / (left + right - 2 * flux);
+            const double position = std::clamp((frame + offset) * step + fluxOffset, 0.0, duration);
+            if (std::abs(position - relative) <= search) {
+                peak = flux;
+                refined = position;
+            }
+        }
+        if (peak > 0 && peak * (last - first + 1.0) >= 2 * sum)
+            offsets.push_back(refined - relative);
+    }
+    if (offsets.size() < 8)
+        return;
+    std::ranges::sort(offsets);
+    const double q25 = offsets[offsets.size() / 4];
+    const double q75 = offsets[(offsets.size() * 3) / 4];
+    if (q75 - q25 > 0.015)
+        return;
+    const double shift = offsets[offsets.size() / 2];
+    for (auto& beat : beats)
+        beat["time"] = std::clamp(beat.at("time").get<double>() + shift, start, start + duration);
+}
 Json analyze(const std::string& file, Models& models, double start, double seconds) {
     auto mono = samples(file, 22050, start, seconds);
     for (std::size_t i = 0; i < mono.size() / 2; ++i)
@@ -219,18 +292,53 @@ Json analyze(const std::string& file, Models& models, double start, double secon
     const auto frames = mono.size() / 441 + 1;
     const auto& melWeights = models.mel;
     std::vector<float> mel(frames * 128);
-    Spectrum fft(1024);
+    constexpr int fftSize = 1024, rate = 22050;
+    constexpr std::size_t lowFirst = (30 * fftSize + rate - 1) / rate,
+                          lowLast = 180 * fftSize / rate;
+    constexpr std::size_t chromaFirst = (100 * fftSize + rate - 1) / rate,
+                          chromaLast = 5000 * fftSize / rate;
+    std::array<std::size_t, chromaLast - chromaFirst + 1> pitchClass{};
+    for (std::size_t bin = chromaFirst; bin <= chromaLast; ++bin) {
+        const auto hz = static_cast<double>(bin) * rate / fftSize;
+        const auto note = std::lround(12 * std::log2(hz / 440) + 69);
+        pitchClass[bin - chromaFirst] = static_cast<std::size_t>((note % 12 + 12) % 12);
+    }
+    std::vector<std::array<double, 12>> chroma(static_cast<std::size_t>(duration));
+    std::vector<double> lowRms(mono.size() / 2205);
+    Spectrum fft(fftSize);
     for (std::size_t i = 0; i < frames; ++i) {
         const auto spectrum = fft.run(mono, static_cast<int>(i), 441, 0, 1);
+        auto* pitch = i / 50 < chroma.size() ? &chroma[i / 50] : nullptr;
+        double lowPower = 0;
         for (std::size_t bin = 0; bin < spectrum.size(); ++bin) {
-            if (melWeights[bin].empty())
+            const bool low = bin >= lowFirst && bin <= lowLast;
+            const bool pitched = pitch && bin >= chromaFirst && bin <= chromaLast;
+            if (melWeights[bin].empty() && !low && !pitched)
                 continue;
-            const auto value = std::hypot(spectrum[bin].re, spectrum[bin].im) / 32;
+            const auto magnitude = std::hypot(spectrum[bin].re, spectrum[bin].im);
+            const auto value = magnitude / 32;
             for (const auto& [band, weight] : melWeights[bin])
                 mel[i * 128 + band] += value * weight;
+            if (low)
+                lowPower += static_cast<double>(magnitude) * magnitude;
+            if (pitched)
+                (*pitch)[pitchClass[bin - chromaFirst]] += magnitude;
         }
+        if (i / 5 < lowRms.size())
+            lowRms[i / 5] += lowPower;
         for (std::size_t band = 0; band < 128; ++band)
             mel[i * 128 + band] = std::log1p(1000 * mel[i * 128 + band]);
+    }
+    // Parseval for the one-sided spectrum and periodic Hann window (mean square 3/8).
+    for (auto& power : lowRms)
+        power = std::isfinite(power) ? std::sqrt(power * 16 / (5.0 * 3 * fftSize * fftSize)) : 0;
+    for (auto& row : chroma) {
+        double norm = 0;
+        for (auto value : row)
+            norm += value * value;
+        norm = std::sqrt(norm);
+        for (auto& value : row)
+            value = norm > 0 && std::isfinite(norm) ? value / norm : 0;
     }
     auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
     std::array<std::vector<float>, 2> logits{std::vector<float>(frames),
@@ -303,7 +411,8 @@ Json analyze(const std::string& file, Models& models, double start, double secon
         }
         pulse.push_back(std::clamp(best, 0.0, 1.0));
     }
-    const auto beats = events(logits[0], start);
+    auto beats = events(logits[0], start);
+    refineBeatOnsets(mono, start, duration, beats);
     auto downbeats = events(logits[1], start);
     for (auto& beat : downbeats) {
         double nearest = 1e10, position = beat.at("time");
@@ -409,7 +518,7 @@ Json analyze(const std::string& file, Models& models, double start, double secon
         voice.push_back(ratios[first] +
                         (ratios[last] - ratios[first]) * (at - static_cast<double>(first)));
     }
-    return {{"version", 2},
+    return {{"version", 3},
             {"start", start},
             {"end", start + duration},
             {"valid_start", start + 2},
@@ -418,6 +527,8 @@ Json analyze(const std::string& file, Models& models, double start, double secon
             {"downbeats", downbeats},
             {"anchors", anchors},
             {"rms", rms},
+            {"low_rms", std::move(lowRms)},
+            {"chroma", std::move(chroma)},
             {"pulse", pulse},
             {"vocal_ratio", voice}};
 }

@@ -89,8 +89,8 @@ await test('native output follows planned band knots and rejects discontinuous e
       [4, 0, 0, 0, 1, 1, 1],
     ],
     filter_knots: [
-      [0, 16000, 10],
-      [4, 16000, 10],
+      [0, 16000, 10, 22000, 10],
+      [4, 16000, 10, 22000, 10],
     ],
   };
   await assert.rejects(
@@ -143,6 +143,183 @@ function magnitude(pcm: number[], first: number, frequency: number) {
   }
   return Math.hypot(real, imag) / 6000;
 }
+await test('native echo out validates its settings and plays a decaying outgoing tail', async (t) => {
+  const directory = mkdtempSync(resolve('build/automix-echo-test-'));
+  const a = join(directory, 'a.wav'),
+    b = join(directory, 'b.wav');
+  tone(a, 440, 9);
+  tone(b, 880, 10);
+  const events = new Set<string>();
+  const core = new LocalCore(executable, join(directory, 'data'), (name) => events.add(name), true);
+  t.after(async () => {
+    await core.close();
+    assert.ok(directory.startsWith(resolve('build')));
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    core.invoke(method, args) as Promise<T>;
+  await call('audio.setAutoMix', { enabled: true });
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.load', { session, path: a, duration: 9 });
+  const deadline = Date.now() + 18000;
+  while (!(await call('audio.prepare', { path: b }))) {
+    assert.ok(Date.now() < deadline, 'B was not prepared');
+    await pause(5);
+  }
+  assert.equal(
+    await call('audio.queueNext', { session, path: b, duration: 10, token: 'echo' }),
+    true,
+  );
+  const plan = {
+    session,
+    token: 'echo',
+    a_start: 5,
+    b_entry: 0,
+    duration: 3,
+    handover: 1,
+    announce: 1,
+    incoming_gain: 1,
+    lead_beat: false,
+    lead_body: false,
+    clock_a: [
+      [0, 5],
+      [3, 8],
+    ],
+    clock_b: [
+      [0, 0],
+      [3, 3],
+    ],
+    band_knots: [
+      [0, 1, 1, 1, 0, 0, 0],
+      [0.95, 1, 1, 1, 0, 0, 0],
+      [1.15, 1, 1, 1, 1, 1, 1],
+      [2.9, 1, 1, 1, 1, 1, 1],
+      [3, 0, 0, 0, 1, 1, 1],
+    ],
+    echo_out: { start: 0, cut: 1, delay: 0.25, feedback: 0.55 },
+  };
+  for (const invalid of [
+    { start: 1 },
+    { cut: 3 },
+    { delay: 0.05 },
+    { delay: '0.25' },
+    { feedback: 0.76 },
+  ])
+    await assert.rejects(
+      call('audio.setMixPlan', {
+        ...plan,
+        echo_out: { ...plan.echo_out, ...invalid },
+      }),
+      /Invalid echo out/,
+    );
+  assert.equal(await call('audio.setMixPlan', plan), true);
+  await call('audio.captureStart');
+  await call('audio.resume', { session });
+  const pcm: number[] = [];
+  while (pcm.length < 8.8 * 96000 || !events.has('audio:retired')) {
+    assert.ok(Date.now() < deadline, 'echo transition did not finish');
+    pcm.push(...(await call<number[]>('audio.captureRead')));
+    await pause(50);
+  }
+  const state = await call<{ mixing: boolean; playback_rate: number }>('audio.snapshot');
+  assert.ok(events.has('audio:advanced'));
+  assert.ok(!events.has('audio:mix-skipped'));
+  assert.equal(state.mixing, false);
+  assert.equal(state.playback_rate, 1);
+  const pitch = (time: number, frequency: number) =>
+    magnitude(pcm, Math.round(time * 48000), frequency);
+  assert.ok(pitch(5.3, 880) < 0.003, 'B stays silent before the cut');
+  assert.ok(pitch(6.05, 440) > 0.008, 'A remains audible as an echo after the dry cut');
+  assert.ok(pitch(6.8, 440) < pitch(6.05, 440) / 2, 'the echo decays');
+  assert.ok(pitch(8.2, 440) < 0.001 && pitch(8.2, 880) > 0.03, 'only B continues');
+  for (let i = 2; i < pcm.length; i += 2)
+    assert.ok(Number.isFinite(pcm[i]) && Math.abs(pcm[i]! - pcm[i - 2]!) < 0.03);
+});
+await test('native reverb out validates its settings and leaves a decaying stereo tail', async (t) => {
+  const directory = mkdtempSync(resolve('build/automix-reverb-test-'));
+  const a = join(directory, 'a.wav'),
+    b = join(directory, 'b.wav');
+  tone(a, 440, 9);
+  tone(b, 880, 10);
+  const core = new LocalCore(executable, join(directory, 'data'), () => {}, true);
+  t.after(async () => {
+    await core.close();
+    assert.ok(directory.startsWith(resolve('build')));
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const call = <T>(method: LocalMethod | InternalLocalMethod, args: Record<string, unknown> = {}) =>
+    core.invoke(method, args) as Promise<T>;
+  await call('audio.setAutoMix', { enabled: true });
+  const session = await call<number>('audio.beginLoad');
+  await call('audio.load', { session, path: a, duration: 9 });
+  const deadline = Date.now() + 18000;
+  while (!(await call('audio.prepare', { path: b }))) {
+    assert.ok(Date.now() < deadline);
+    await pause(5);
+  }
+  const token = 'reverb';
+  assert.equal(await call('audio.queueNext', { session, path: b, duration: 10, token }), true);
+  const plan = {
+    session,
+    token,
+    a_start: 5,
+    b_entry: 0,
+    duration: 3,
+    handover: 1.2,
+    announce: 1.2,
+    incoming_gain: 1,
+    lead_beat: false,
+    lead_body: false,
+    clock_a: [
+      [0, 5],
+      [3, 8],
+    ],
+    clock_b: [
+      [0, 0],
+      [3, 3],
+    ],
+    band_knots: [
+      [0, 1, 1, 1, 0, 0, 0],
+      [1.2, 1, 1, 1, 1, 1, 1],
+      [2.9, 1, 1, 1, 1, 1, 1],
+      [3, 0, 0, 0, 1, 1, 1],
+    ],
+    reverb_out: { start: 0.2, send_end: 0.8, dry_cut: 1.2, decay: 4.5, wet: 0.65 },
+  };
+  for (const invalid of [
+    { start: -0.1 },
+    { send_end: 1.3 },
+    { dry_cut: 3.1 },
+    { decay: 0.9 },
+    { wet: 1.1 },
+  ])
+    await assert.rejects(
+      call('audio.setMixPlan', { ...plan, reverb_out: { ...plan.reverb_out, ...invalid } }),
+      /Invalid reverb out/,
+    );
+  assert.equal(await call('audio.setMixPlan', plan), true);
+  await call('audio.captureStart');
+  await call('audio.resume', { session });
+  const pcm: number[] = [];
+  while (pcm.length < 8.8 * 96000) {
+    assert.ok(Date.now() < deadline);
+    pcm.push(...(await call<number[]>('audio.captureRead')));
+    await pause(50);
+  }
+  // Both input tones are mono duplicated to stereo. Only the reverb adds side energy.
+  const sideRms = (time: number) => {
+    const start = Math.round(time * 48000) * 2;
+    let energy = 0;
+    for (let i = start; i < start + 24000; i += 2) energy += (pcm[i]! - pcm[i + 1]!) ** 2;
+    return Math.sqrt(energy / 12000);
+  };
+  const wet = sideRms(6.35);
+  assert.ok(wet > 0.001, 'the stereo wet signal persists after the dry cut');
+  assert.ok(sideRms(7.5) < wet * 0.5, 'the wet tail decays');
+  assert.ok(sideRms(8.2) < 0.0001 && magnitude(pcm, Math.round(8.2 * 48000), 880) > 0.03);
+  for (let i = 2; i < pcm.length; i++)
+    assert.ok(Number.isFinite(pcm[i]) && Math.abs(pcm[i]! - pcm[i - 2]!) < 0.05);
+});
 await test('stretched incoming audio follows the source clock and returns to raw PCM', async (t) => {
   const directory = mkdtempSync(resolve('build/automix-clock-test-'));
   const a = join(directory, 'a.wav'),
@@ -325,13 +502,23 @@ await test('native automix preserves the outgoing tail after handover and report
     ],
     // The outgoing tail is low-passed after the handover, as a beat-matched exchange is.
     filter_knots: [
-      [0, 22000, 10],
-      [2.6, 22000, 10],
-      [4, 1000, 10],
+      [0, 22000, 10, 22000, 10],
+      [2.6, 22000, 10, 22000, 10],
+      [4, 1000, 10, 22000, 10],
     ],
   };
   await assert.rejects(
-    call('audio.setMixPlan', { ...sweepPlan, filter_knots: [[0, 22000, 10]] }),
+    call('audio.setMixPlan', { ...sweepPlan, filter_knots: [[0, 22000, 10, 22000, 10]] }),
+    /Invalid filter sweep/,
+  );
+  await assert.rejects(
+    call('audio.setMixPlan', {
+      ...sweepPlan,
+      filter_knots: [
+        [0, 22000, 10, 22000, 10],
+        [3, 1000, 10, 22000, 10],
+      ],
+    }),
     /Filter sweep outside transition/,
   );
   assert.equal(await call('audio.setMixPlan', sweepPlan), true);

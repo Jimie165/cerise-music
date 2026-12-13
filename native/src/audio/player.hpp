@@ -54,13 +54,15 @@ class Player {
         std::atomic<const MixClock*> clock{nullptr};
         std::vector<std::unique_ptr<MixClock>> clocks;
         MixBands bands;
+        EchoOutEffect echoOut;
+        ReverbOutEffect reverbOut;
         float bandWet = 0;
         struct IncomingBands {
             std::array<double, 3> gains;
-            bool sweep;
+            bool sweep, flatBands;
         };
         std::optional<IncomingBands> incomingBands;
-        // The outgoing deck's sweep and the incoming deck's; only plans with filter knots use them.
+        // Both filters are used only by plans with filter knots.
         SweepFilter sweepLow{false}, sweepHigh{true};
         float normalGain = 1;
         float mixLevel = 1, mixExitGain = 1;

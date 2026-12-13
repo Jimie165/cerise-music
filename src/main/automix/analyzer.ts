@@ -16,11 +16,12 @@ async function hash(file: string, signal: AbortSignal): Promise<string> {
   for await (const bytes of createReadStream(file, { signal })) digest.update(bytes as Buffer);
   return digest.digest('hex');
 }
+const ANALYSIS_VERSION = 3;
 function validate(value: unknown): TrackAnalysis {
   const a = value as TrackAnalysis;
   if (
     !a ||
-    a.version !== 2 ||
+    a.version !== ANALYSIS_VERSION ||
     !Number.isFinite(a.start) ||
     !Number.isFinite(a.end) ||
     a.valid_start < a.start ||
@@ -30,12 +31,23 @@ function validate(value: unknown): TrackAnalysis {
     !Array.isArray(a.downbeats) ||
     !Array.isArray(a.anchors) ||
     !Array.isArray(a.rms) ||
+    !Array.isArray(a.low_rms) ||
+    !Array.isArray(a.chroma) ||
     !Array.isArray(a.pulse) ||
     !Array.isArray(a.vocal_ratio) ||
     a.rms.length !== a.vocal_ratio.length ||
     a.rms.length !== a.pulse.length ||
+    a.rms.length !== a.low_rms.length ||
     a.rms.length < Math.floor((a.end - a.start) * 10) - 1 ||
     a.rms.some((value) => !Number.isFinite(value) || value < 0) ||
+    a.low_rms.some((value) => !Number.isFinite(value) || value < 0) ||
+    a.chroma.length < Math.floor(a.end - a.start) ||
+    a.chroma.some(
+      (row) =>
+        !Array.isArray(row) ||
+        row.length !== 12 ||
+        row.some((value) => !Number.isFinite(value) || value < 0 || value > 1.001),
+    ) ||
     a.vocal_ratio.some((value) => !Number.isFinite(value) || value < 0 || value > 1) ||
     a.pulse.some((value) => !Number.isFinite(value) || value < 0 || value > 1) ||
     [...a.beats, ...a.downbeats].some(
@@ -184,7 +196,7 @@ export class MixAnalyzer {
       const length = Math.min(50, duration),
         start = role === 'head' ? 0 : Math.max(0, duration - length);
       const key = createHash('sha256')
-        .update(JSON.stringify([2, MODEL_HASHES, fingerprint, start, length]))
+        .update(JSON.stringify([ANALYSIS_VERSION, MODEL_HASHES, fingerprint, start, length]))
         .digest('hex');
       await mkdir(this.directory, { recursive: true });
       const cache = join(this.directory, `${key}.json`);

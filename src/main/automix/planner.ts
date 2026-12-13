@@ -1,9 +1,30 @@
 import type { AutoMixMode } from '@shared/automix.js';
-import { bandGains, bandKnots } from '@main/automix/bands.js';
+import {
+  bandGains,
+  buildExchange,
+  buildEightBarFilter,
+  buildFilterSweep,
+  buildPopDelay,
+  buildPopReverb,
+  buildProgressiveFilter,
+  buildSmartRingOut,
+  buildUnsyncedSweep,
+  cutoffsAt,
+  phraseTime,
+  sourceAt,
+  type BandKnot,
+  type EchoOutConfig,
+  type FilterKnot,
+  type MixStyle,
+  type ReverbOutConfig,
+  type TransitionStyle,
+} from '@main/automix/styles.js';
+
 export interface Beat {
   time: number;
   probability: number;
 }
+
 export interface TrackAnalysis {
   version: number;
   start: number;
@@ -14,84 +35,224 @@ export interface TrackAnalysis {
   downbeats: Beat[];
   anchors: { time: number; novelty: number }[];
   rms: number[];
-  /** Per 100 ms: how strongly the onsets repeat one beat later (0-1), over 8 s around it. */
+  low_rms: number[];
+  chroma: number[][];
   pulse: number[];
   vocal_ratio: number[];
 }
+
 export interface MixPlan {
+  style: MixStyle;
   a_start: number;
   b_entry: number;
   duration: number;
   handover: number;
-  /** When the player reports B as the current song, as Apple Music's now-playing switches. */
   announce: number;
   clock_a: [number, number][];
   clock_b: [number, number][];
   incoming_gain: number;
   grid_error_ms: number;
-  /** Allow B's kick and highs before handover. */
   lead_beat: boolean;
-  /** Allow B's mids when its intro has no vocals. */
   lead_body: boolean;
-  /** Output seconds, A low/mid/high, B low/mid/high; empty for the silence-trim blend. */
-  band_knots: [number, number, number, number, number, number, number][];
-  /** Output seconds, A low-pass Hz, B high-pass Hz, moving in octaves; empty for no sweep. */
-  filter_knots: [number, number, number][];
+  band_knots: BandKnot[];
+  filter_knots: FilterKnot[];
+  echo_out?: EchoOutConfig;
+  reverb_out?: ReverbOutConfig;
 }
-function envelope(track: TrackAnalysis, field: 'rms' | 'vocal_ratio', time: number): number {
-  const index = Math.floor((time - track.start) * 10);
-  if (index < 0 || index >= track[field].length) throw new Error('分析覆盖不足');
-  return track[field][index]!;
+
+export interface PlanDiagnostics {
+  plan: MixPlan | null;
+  candidateCount: number;
+  rejections: Record<string, number>;
 }
-/** Median level over the analysis window. */
-function level(
+
+const MAX_STRETCH = 0.26;
+const VOICE = 0.15;
+const SILENT_VOICE = 0.08;
+const MIN_LINE = 0.3;
+const MAX_LEAD_ERROR_MS = 15;
+const MIN_EXCHANGE_PULSE = 0.38;
+const MAX_TAIL = 3.5;
+
+const POLICIES = {
+  conservative: {
+    skippedVoice: 0,
+    maskedVoice: 0.5,
+    overlapVoice: 0,
+    stretch: 0.1,
+    wideStretch: 0.1,
+    tempoGap: 0.18,
+    levelRatio: 8,
+    cut: 8,
+    gridError: 15,
+    steadySweep: true,
+    tempoMultiples: [1] as readonly number[],
+  },
+  standard: {
+    skippedVoice: 0.5,
+    maskedVoice: 2,
+    overlapVoice: 1,
+    stretch: 0.18,
+    wideStretch: MAX_STRETCH,
+    tempoGap: Infinity,
+    levelRatio: 16,
+    cut: Infinity,
+    gridError: Infinity,
+    steadySweep: false,
+    tempoMultiples: [1, 2, 0.5] as readonly number[],
+  },
+  aggressive: {
+    skippedVoice: Infinity,
+    maskedVoice: Infinity,
+    overlapVoice: Infinity,
+    stretch: 0.22,
+    wideStretch: MAX_STRETCH,
+    tempoGap: Infinity,
+    levelRatio: 16,
+    cut: Infinity,
+    gridError: Infinity,
+    steadySweep: false,
+    tempoMultiples: [1, 2, 0.5] as readonly number[],
+  },
+} as const;
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function envelope(
+  track: TrackAnalysis,
+  field: 'rms' | 'low_rms' | 'vocal_ratio' | 'pulse',
+  time: number,
+): number {
+  const arr = track[field];
+  if (!arr.length) return 0;
+  const index = clamp(Math.floor((time - track.start) * 10), 0, arr.length - 1);
+  return arr[index]!;
+}
+
+function medianLevel(
   track: TrackAnalysis,
   from: number,
   to: number,
-  field: 'rms' | 'vocal_ratio' = 'rms',
+  field: 'rms' | 'low_rms' | 'vocal_ratio' | 'pulse' = 'rms',
 ): number {
   const values: number[] = [];
-  for (let time = Math.max(from, track.start); time < Math.min(to, track.end); time += 0.1)
-    values.push(envelope(track, field, time));
+  for (let t = Math.max(from, track.start); t < Math.min(to, track.end); t += 0.1)
+    values.push(envelope(track, field, t));
+  if (!values.length) return 0;
   values.sort((x, y) => x - y);
-  return values[values.length >> 1] ?? 0;
+  return values[values.length >> 1]!;
 }
-function incomingGain(a: TrackAnalysis, aStart: number, b: TrackAnalysis, bStart: number) {
-  const levelA = level(a, aStart, aStart + 3),
-    levelB = level(b, bStart, bStart + 3);
-  // Never boost: quiet intros are intentional.
-  return levelA < 0.001 || levelB < 0.001
-    ? 1
-    : Math.max(10 ** (-6 / 20), Math.min(1, levelA / levelB));
+
+function percentile(values: readonly number[], q: number): number {
+  if (!values.length) return 0;
+  const sorted = values.toSorted((x, y) => x - y);
+  return sorted[clamp(Math.floor(sorted.length * q), 0, sorted.length - 1)]!;
 }
+
+function vocalLines(track: TrackAnalysis): boolean[] {
+  const sung = track.vocal_ratio.map((value) => value >= VOICE);
+  for (let i = 0; i < sung.length;) {
+    let j = i;
+    while (j < sung.length && sung[j] === sung[i]) j++;
+    if (sung[i] && j - i < MIN_LINE * 10 - 1e-6) sung.fill(false, i, j);
+    i = j;
+  }
+  return sung;
+}
+
+function singsAt(track: TrackAnalysis, sung: readonly boolean[], time: number): boolean {
+  if (!sung.length) return false;
+  const index = clamp(Math.floor((time - track.start) * 10), 0, sung.length - 1);
+  return sung[index]!;
+}
+
+function sungSeconds(
+  track: TrackAnalysis,
+  sung: readonly boolean[],
+  from: number,
+  to: number,
+): number {
+  let seconds = 0;
+  for (let t = Math.max(from, track.start); t < Math.min(to, track.end) - 1e-6; t += 0.1)
+    if (singsAt(track, sung, t)) seconds += Math.min(0.1, to - t);
+  return seconds;
+}
+
+function firstSustainedVocal(
+  track: TrackAnalysis,
+  sung: readonly boolean[],
+  minSec = 0.4,
+): number | null {
+  const minBins = Math.ceil(minSec * 10 - 1e-6);
+  for (let i = 0; i < sung.length;) {
+    if (!sung[i]) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < sung.length && sung[j]) j++;
+    if (j - i >= minBins) return track.start + i / 10;
+    i = j;
+  }
+  return null;
+}
+
+function lastVocalEnd(track: TrackAnalysis, sung: readonly boolean[]): number | null {
+  for (let i = sung.length - 1; i >= 0; i--) {
+    if (sung[i]) return track.start + (i + 1) / 10;
+  }
+  return null;
+}
+
+function cleanDownbeats(track: TrackAnalysis): Beat[] {
+  const raw = track.downbeats.filter((b) => b.probability >= 0.5);
+  if (raw.length < 2) return raw;
+  const gaps = raw
+    .slice(1)
+    .map((b, i) => b.time - raw[i]!.time)
+    .filter((g) => g >= 0.8 && g <= 4.8)
+    .sort((x, y) => x - y);
+  const medianBar = gaps[gaps.length >> 1] ?? 2.0;
+  const result: Beat[] = [];
+  for (const beat of raw) {
+    const prev = result.at(-1);
+    if (prev && beat.time - prev.time < 0.65 * medianBar) {
+      if (beat.probability > prev.probability) result[result.length - 1] = beat;
+    } else {
+      result.push(beat);
+    }
+  }
+  return result;
+}
+
 function regress(points: { n: number; time: number }[]) {
   const meanN = points.reduce((sum, p) => sum + p.n, 0) / points.length;
   const meanT = points.reduce((sum, p) => sum + p.time, 0) / points.length;
-  let numerator = 0,
-    denominator = 0;
+  let num = 0;
+  let den = 0;
   for (const p of points) {
-    numerator += (p.n - meanN) * (p.time - meanT);
-    denominator += (p.n - meanN) ** 2;
+    num += (p.n - meanN) * (p.time - meanT);
+    den += (p.n - meanN) ** 2;
   }
-  const period = numerator / denominator;
+  const period = num / den;
   return { period, origin: meanT - meanN * period };
 }
-/** Fit a beat grid with at least 75% coverage and at most 40 ms residuals. */
+
 function fit(track: TrackAnalysis, start: number, end: number) {
-  // A song's own start is not an analysis edge.
   if (start < (track.start === 0 ? 0 : track.valid_start) || end > track.valid_end) return null;
-  const window = track.beats.filter((beat) => beat.time >= start - 0.04 && beat.time <= end + 0.04);
-  const trusted = window.filter((beat) => beat.probability >= 0.5);
+  const window = track.beats.filter((b) => b.time >= start - 0.04 && b.time <= end + 0.04);
+  const trusted = window.filter((b) => b.probability >= 0.5);
   if (trusted.length < 8 || window[0] !== trusted[0] || Math.abs(trusted[0]!.time - start) > 0.04)
     return null;
-  const gaps = trusted.slice(1).map((beat, i) => beat.time - trusted[i]!.time);
+  const gaps = trusted.slice(1).map((b, i) => b.time - trusted[i]!.time);
   const estimate = gaps.toSorted((x, y) => x - y)[gaps.length >> 1]!;
   if (estimate < 0.25 || estimate > 1.2) return null;
-  // Number from the previous beat so drift cannot misnumber.
   let points = [{ n: 0, time: trusted[0]!.time, probability: trusted[0]!.probability }];
   for (const beat of trusted.slice(1)) {
-    const last = points.at(-1)!,
-      step = Math.round((beat.time - last.time) / estimate);
+    const last = points.at(-1)!;
+    const step = Math.round((beat.time - last.time) / estimate);
     if (step >= 1 && Math.abs(beat.time - last.time - step * estimate) <= estimate / 4)
       points.push({ n: last.n + step, time: beat.time, probability: beat.probability });
   }
@@ -103,7 +264,6 @@ function fit(track: TrackAnalysis, start: number, end: number) {
   if (
     grid.period < 0.25 ||
     grid.period > 1.2 ||
-    // Decks are anchored on the grid, not on the detection.
     Math.abs(grid.origin - start) > 0.06 ||
     Math.max(...errors) > 0.04 ||
     points.length / (points.at(-1)!.n + 1) < 0.75 ||
@@ -116,562 +276,681 @@ function fit(track: TrackAnalysis, start: number, end: number) {
     error: Math.sqrt(errors.reduce((sum, e) => sum + e * e, 0) / errors.length),
   };
 }
-const downbeats = (track: TrackAnalysis) =>
-  track.downbeats.filter((beat) => beat.probability >= 0.5).map((beat) => beat.time);
-const SILENCE = 10 ** (-40 / 20),
-  FADING = 10 ** (-6 / 20);
-const MIN_BLEND = 1,
-  MAX_BLEND = 12;
-function loudness(track: TrackAnalysis): number {
-  const sorted = track.rms.toSorted((x, y) => x - y);
-  return sorted[Math.floor(sorted.length * 0.9)]!;
-}
-/** Where A's sound ends, and for how many seconds before that it fades from -6 dB. */
-function ending(a: TrackAnalysis): { end: number; fade: number } | null {
-  const loudA = loudness(a);
-  if (loudA <= 0) return null;
-  let last = a.rms.length - 1;
-  while (last >= 0 && a.rms[last]! < loudA * SILENCE) last--;
-  if (last < 0) return null;
-  let fade = last;
-  const peak = (i: number) => Math.max(...a.rms.slice(Math.max(0, i - 5), i + 6));
-  while (fade > 0 && peak(fade) < loudA * FADING) fade--;
-  return { end: a.start + (last + 1) / 10, fade: (last + 1 - fade) / 10 };
-}
-/** Where B's first sound starts. */
-function opening(b: TrackAnalysis): number | null {
-  const loudB = loudness(b);
-  const first = b.rms.findIndex((value) => value >= loudB * SILENCE);
-  return loudB > 0 && first >= 0 ? b.start + first / 10 : null;
-}
-/** Native-speed blend over A's fade-out, skipping B's leading silence. */
-function blend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
-  const tail = ending(a),
-    bStart = opening(b);
-  if (!tail || bStart === null) return null;
-  const { end } = tail;
-  const natural = Math.min(MAX_BLEND, Math.max(MIN_BLEND, tail.fade));
-  const aStart = Math.max(end - natural, a.start, position + 4);
-  const duration = end - aStart;
-  if (duration < MIN_BLEND || bStart + duration > b.end) return null;
-  return {
-    a_start: aStart,
-    b_entry: bStart,
-    duration,
-    handover: duration * 0.25,
-    announce: duration * 0.25,
-    clock_a: [
-      [0, aStart],
-      [duration, end],
-    ],
-    clock_b: [
-      [0, bStart],
-      [duration, bStart + duration],
-    ],
-    incoming_gain: 1,
-    grid_error_ms: 0,
-    lead_beat: false,
-    lead_body: false,
-    band_knots: [],
-    filter_knots: [],
-  };
-}
-/** Filter sweeps as measured in Apple Music; cutoffs at which a filter is fully open. */
-const OPEN_LOW = 22000,
-  OPEN_HIGH = 10;
-/**
- * The filter crossfade spans whole bars of A ending on a downbeat, as many as come closest to
- * `SWEEP_TARGET` s (Apple Music's were six bars, 14-15 s, at 94-103 BPM), between `MIN_BARS` and
- * `MAX_BARS` and within `MIN_SWEEP`-`MAX_SWEEP` s; `SWEEP` s up to A's end where its bars are not
- * steady. A fading out on its own for `SWEEP_FADE` s or more keeps that fade instead.
- */
-const SWEEP_TARGET = 14.5,
-  MIN_BARS = 4,
-  MAX_BARS = 10,
-  MIN_SWEEP = 10,
-  MAX_SWEEP = 18,
-  SWEEP = 14,
-  SWEEP_FADE = 4,
-  /** The longest part of A after its last downbeat that the crossfade may leave out. */
-  SWEEP_CUT = 4;
-/** Where the crossfade leaves A and how long it lasts: on A's bars when they are steady. */
-function sweepSpan(
-  a: TrackAnalysis,
-  end: number,
-  mode: AutoMixMode,
-): { exit: number; length: number } {
-  const bars = downbeats(a).filter((time) => time <= end - 1);
-  const gaps = bars.slice(1).map((time, i) => time - bars[i]!);
-  const bar = gaps.toSorted((x, y) => x - y)[gaps.length >> 1];
-  const count = bar
-    ? Math.min(MAX_BARS, Math.max(MIN_BARS, Math.round(SWEEP_TARGET / bar)))
-    : MIN_BARS;
-  const exit = bars.at(-1),
-    from = bars.at(-1 - count);
-  if (
-    exit !== undefined &&
-    from !== undefined &&
-    end - exit <= SWEEP_CUT &&
-    exit - from >= MIN_SWEEP &&
-    exit - from <= MAX_SWEEP &&
-    (mode === 'aggressive' || sungSeconds(a, exit, end) <= POLICIES[mode].skippedVoice) &&
-    fit(a, from, exit)
-  )
-    return { exit, length: exit - from };
-  return { exit: end, length: SWEEP };
-}
-/**
- * The crossfade Apple Music uses when it does not exchange on the beat: a low-pass on A falls from
- * 16 kHz to 200 Hz, slowly at first and faster towards the bottom (octaves fallen grow as
- * time^1.6), ending on a downbeat near A's end; B plays only above 3 kHz for the first half and then
- * opens downwards until whole. A keeps its bass to the exit and B's bass joins two seconds before.
- * B starts from its first sound.
- */
-function sweep(
-  a: TrackAnalysis,
-  b: TrackAnalysis,
-  position: number,
-  mode: AutoMixMode,
-): MixPlan | null {
-  const tail = ending(a),
-    bStart = opening(b);
-  if (!tail || bStart === null || tail.fade >= SWEEP_FADE) return null;
-  const { exit: end, length: d } = sweepSpan(a, tail.end, mode),
-    aStart = end - d;
-  if (aStart < Math.max(a.start, position + 4) || bStart + d > b.end) return null;
-  const lowpass = (t: number) => 16000 * (200 / 16000) ** ((t / d) ** 1.6),
-    highpass = (t: number) => 3000 * (20 / 3000) ** Math.min(1, Math.max(0, (t / d - 0.5) / 0.45));
-  return {
-    a_start: aStart,
-    b_entry: bStart,
-    duration: d,
-    handover: d - 1,
-    // Apple Music's now-playing switches about a third of the way in, as B becomes audible.
-    announce: d * SWEEP_ANNOUNCE,
-    clock_a: [
-      [0, aStart],
-      [d, end],
-    ],
-    clock_b: [
-      [0, bStart],
-      [d, bStart + d],
-    ],
-    incoming_gain: incomingGain(a, aStart, b, bStart),
-    grid_error_ms: 0,
-    lead_beat: false,
-    lead_body: false,
-    band_knots: [
-      [0, 1, 1, 1, 0, 0, 0],
-      [0.5, 1, 1, 1, 0, 1, 1],
-      [d - 2, 1, 1, 1, 0, 1, 1],
-      [d - 1, 1, 1, 1, 1, 1, 1],
-      [d - 0.5, 1, 1, 1, 1, 1, 1],
-      [d, 0, 0, 0, 1, 1, 1],
-    ],
-    // Knots every second follow both curves closely; the player glides in octaves between them.
-    filter_knots: [...Array.from({ length: Math.ceil(d - 0.01) }, (_, t) => t), d].map((t) => [
-      t,
-      lowpass(t),
-      t === d ? OPEN_HIGH : highpass(t),
-    ]),
-  };
-}
-/**
- * Around a beat-matched handover, as in Apple Music, a low-pass takes A's highs first and its body
- * last: from `EXCHANGE_LEAD` s before the bass handover down to `EXCHANGE_FLOOR` Hz as A ends. B is
- * shaped by its band envelope alone, its highs and mids arriving together and its bass at the
- * handover.
- */
-const EXCHANGE_FLOOR = 600,
-  EXCHANGE_LEAD = 1;
-/**
- * When Apple Music's now-playing switches: two of B's beats before a beat-matched bass handover,
- * and `SWEEP_ANNOUNCE` of the way into a filter crossfade.
- */
-/**
- * Median pulse B needs from its entry to the handover for a beat-matched exchange. Apple Music
- * exchanged into openings at 0.42-0.77 and crossfaded into ones at 0.28-0.34, even at equal tempo.
- */
-const MIN_PULSE = 0.38;
-/** Whether B opens on a beat clear enough to play under A, as Apple Music requires to exchange. */
-function steadyBeat(b: TrackAnalysis, plan: MixPlan): boolean {
-  const handoverB = plan.clock_b.find(([time]) => time >= plan.handover)![1];
-  const lead = b.pulse
-    .slice(
-      Math.max(0, Math.floor((plan.b_entry - b.start) * 10)),
-      Math.ceil((handoverB - b.start) * 10),
-    )
-    .toSorted((x, y) => x - y);
-  return lead.length > 0 && lead[lead.length >> 1]! >= MIN_PULSE;
-}
-const ANNOUNCE_BEATS = 2,
-  SWEEP_ANNOUNCE = 0.3;
-/** Output time `count` of B's beats before the handover. */
-function beatsBefore(b: TrackAnalysis, plan: MixPlan, count: number): number {
-  const gaps = b.beats
-    .filter((beat) => beat.probability >= 0.5)
-    .map((beat, i, beats) => beat.time - (beats[i - 1]?.time ?? -Infinity))
-    .filter((gap) => gap >= 0.25 && gap <= 1.2)
-    .sort((x, y) => x - y);
-  const handoverB = plan.clock_b.find(([time]) => time >= plan.handover)![1];
-  const target = handoverB - count * gaps[gaps.length >> 1]!;
-  return Math.max(plan.clock_b.find(([, source]) => source >= target)![0], plan.handover / 2);
-}
-function tailSweep(plan: MixPlan): MixPlan['filter_knots'] {
-  const start = plan.handover - EXCHANGE_LEAD;
-  return [
-    [0, OPEN_LOW, OPEN_HIGH],
-    ...(start > 0.01 ? [[start, OPEN_LOW, OPEN_HIGH] as [number, number, number]] : []),
-    [plan.duration, EXCHANGE_FLOOR, OPEN_HIGH],
-  ];
-}
-/** Levels relative to the loud part of each window. */
-const PLAYING = 10 ** (-12 / 20),
-  FULL = 10 ** (-6 / 20);
-/** Takeover and tail lengths in bars. */
-const TAKEOVER_BARS = 6,
-  TAIL_BARS = 2;
-/** Bars B plays under A, longest first. */
-const LEADS = [TAKEOVER_BARS, 4, 2];
-const MAX_STRETCH = 0.18;
-/** Share of the tempo change made during the lead; the rest comes over a bar, or 2 s at least. */
-const LEAD_GLIDE = 0.3,
-  GLIDE_BEATS = 4,
-  GLIDE_SECONDS = 2;
-const smoothstep = (value: number) => {
-  const p = Math.min(1, Math.max(0, value));
-  return p * p * (3 - 2 * p);
-};
-/** Grid error above which B's drums stay out from under A. */
-const MAX_LEAD_ERROR_MS = 15;
-function sings(track: TrackAnalysis, from: number, to: number): boolean {
-  return sungSeconds(track, from, to) > 0;
-}
-function sungSeconds(track: TrackAnalysis, from: number, to: number): number {
-  const sung = lines(track);
-  let seconds = 0;
-  for (let time = from; time < to - 1e-6; time += 0.1)
-    if (singsAt(track, sung, time)) seconds += Math.min(0.1, to - time);
-  return seconds;
-}
-/** Per 100 ms, whether a line is sung; vocal detections shorter than `MIN_LINE` s are noise. */
-const MIN_LINE = 0.3;
-function lines(track: TrackAnalysis): boolean[] {
-  const sung = track.vocal_ratio.map((value) => value >= VOICE);
-  for (let i = 0; i < sung.length;) {
-    let j = i;
-    while (j < sung.length && sung[j] === sung[i]) j++;
-    if (sung[i] && j - i < MIN_LINE * 10 - 1e-6) sung.fill(false, i, j);
-    i = j;
+
+/** Map output to source seconds, or source to output when locating a beat. */
+function linearSlopeDbPerSec(values: readonly number[], floor: number): number {
+  const n = values.length;
+  if (n < 10) return 0;
+  let sx = 0;
+  let sy = 0;
+  let sxx = 0;
+  let sxy = 0;
+  for (let i = 0; i < n; i++) {
+    const x = i * 0.1;
+    const y = 20 * Math.log10(Math.max(values[i]!, floor));
+    sx += x;
+    sy += y;
+    sxx += x * x;
+    sxy += x * y;
   }
-  return sung;
-}
-function singsAt(track: TrackAnalysis, sung: boolean[], time: number): boolean {
-  const index = Math.floor((time - track.start) * 10);
-  if (index < 0 || index >= sung.length) throw new Error('分析覆盖不足');
-  return sung[index]!;
-}
-const SILENT_VOICE = 0.08,
-  VOICE = 0.15,
-  VOICE_BARS = 2;
-const RING = 10 ** (-24 / 20),
-  MAX_RING = 3;
-/** Find A's final hit and non-vocal tail. */
-function finalHit(a: TrackAnalysis): { hit: number; exit: number } | null {
-  const loud = loudness(a);
-  let last = a.rms.length - 1;
-  while (last >= 0 && a.rms[last]! < loud * FULL) last--;
-  const end = a.start + (last + 1) / 10;
-  const beat = a.beats.findLast(
-    (beat) => beat.probability >= 0.5 && beat.time <= end + 0.15 && beat.time >= end - 1,
-  );
-  if (!beat || beat.time > a.valid_end) return null;
-  let ring = last + 1;
-  while (ring < a.rms.length && a.rms[ring]! >= loud * RING) ring++;
-  const exit = Math.min(Math.max(a.start + ring / 10, beat.time + 0.1), beat.time + MAX_RING);
-  return level(a, beat.time, exit, 'vocal_ratio') < SILENT_VOICE ? { hit: beat.time, exit } : null;
-}
-/** Strongest boundary in A's last 12 seconds of sound. */
-function exitPoint(a: TrackAnalysis): number | null {
-  const loud = loudness(a);
-  let last = a.rms.length - 1;
-  while (last >= 0 && a.rms[last]! < loud * SILENCE) last--;
-  const end = a.start + (last + 1) / 10;
-  const candidates = a.anchors.filter(
-    (anchor) =>
-      anchor.time >= end - 12 &&
-      anchor.time <= a.valid_end &&
-      level(a, anchor.time - 2, anchor.time) >= loud * PLAYING,
-  );
-  return candidates.length
-    ? candidates.reduce((best, anchor) => (anchor.novelty > best.novelty ? anchor : best)).time
-    : null;
-}
-/** Align A's final hit or cadence with B's takeover, preserving vocal lines. */
-function exchange(
-  a: TrackAnalysis,
-  b: TrackAnalysis,
-  position: number,
-  mode: AutoMixMode,
-): MixPlan | null {
-  const exit = exitPoint(a);
-  if (exit === null) return null;
-  const loudB = loudness(b);
-  const first = b.rms.findIndex((value) => value >= loudB * SILENCE);
-  if (first < 0) return null;
-  const barsB = downbeats(b).filter((time) => time >= b.start + first / 10 - 0.1);
-  const barsA = downbeats(a).filter((time) => time < exit);
-  const swapIndex = barsA.findLastIndex((time) => time <= exit - 1.5) - (TAIL_BARS - 1);
-  if (swapIndex < 0 || barsB.length <= TAKEOVER_BARS) return null;
-  let takeover = TAKEOVER_BARS;
-  while (
-    takeover < barsB.length - 1 &&
-    level(b, barsB[takeover]!, barsB[takeover]! + 2) < loudB * FULL
-  )
-    takeover++;
-  if (level(b, barsB[takeover]!, barsB[takeover]! + 2) < loudB * FULL) takeover = TAKEOVER_BARS;
-  // Prefer B's vocal entry for the final-hit landing.
-  const voice = barsB.findIndex(
-    (time, i) =>
-      i > takeover &&
-      i <= takeover + VOICE_BARS &&
-      time + 2 <= b.end &&
-      level(b, time - 2, time, 'vocal_ratio') < SILENT_VOICE &&
-      level(b, time, time + 2, 'vocal_ratio') >= VOICE,
-  );
-  const swaps = voice < 0 ? [takeover] : [voice, takeover];
-  // Long intros use a cadence handover.
-  const end = takeover <= TAKEOVER_BARS + VOICE_BARS ? finalHit(a) : null;
-  // Prefer the final-hit landing, then longer leads.
-  for (const hitAligned of end ? [true, false] : [false])
-    for (const swap of hitAligned ? swaps : [takeover])
-      for (const lead of LEADS) {
-        const shifted = lead + swap - takeover;
-        const multiples = POLICIES[mode].tempoMultiples;
-        const plan = hitAligned
-          ? landed(
-              a,
-              b,
-              end!,
-              barsB[swap - shifted]!,
-              barsB[swap]!,
-              barsB[swap - 1]!,
-              position,
-              multiples,
-            )
-          : matched(
-              a,
-              b,
-              barsA[swapIndex - shifted],
-              barsA[swapIndex]!,
-              exit,
-              barsB[swap - shifted]!,
-              barsB[swap]!,
-              position,
-              multiples,
-            );
-        if (plan && steadyBeat(b, plan)) {
-          const shaped: MixPlan = {
-            ...plan,
-            announce: beatsBefore(b, plan, ANNOUNCE_BEATS),
-            band_knots: bandKnots(b, plan),
-            filter_knots: tailSweep(plan),
-          };
-          if (allows(a, b, shaped, mode)) return shaped;
-        }
-      }
-  return null;
-}
-/** A's final hit on B's `take` bar, bass swapped a beat before `swapB`. */
-function landed(
-  a: TrackAnalysis,
-  b: TrackAnalysis,
-  end: { hit: number; exit: number },
-  bStart: number,
-  take: number,
-  swapB: number,
-  position: number,
-  multiples: readonly number[],
-): MixPlan | null {
-  const probe = fit(b, bStart, take);
-  if (!probe) return null;
-  const beatsA = a.beats.filter((beat) => beat.probability >= 0.5 && beat.time <= end.hit + 0.04);
-  const nearest = (time: number) =>
-    beatsA.reduce((best, beat) =>
-      Math.abs(beat.time - time) < Math.abs(best.time - time) ? beat : best,
-    ).time;
-  for (const multiple of multiples) {
-    const span = take - bStart,
-      count = Math.round(span / (probe.period * multiple));
-    // Guess from B's span, then refine with A's own grid.
-    let aStart = nearest(end.hit - span);
-    const grid = fit(a, aStart, end.hit);
-    if (!grid) continue;
-    aStart = nearest(end.hit - count * grid.period);
-    const plan = matched(a, b, aStart, end.hit, end.exit, bStart, take, position, multiples);
-    if (!plan) continue;
-    const hitTime = plan.clock_a.find(([, source]) => source >= end.hit)![0];
-    const landing = plan.clock_b.find(([time]) => time >= hitTime)![1];
-    if (Math.abs(landing - take) > 0.05) continue;
-    const bass = swapB - probe.period;
-    return { ...plan, handover: plan.clock_b.find(([, source]) => source >= bass)![0] };
-  }
-  return null;
-}
-/** Generate shared-phase source clocks from A's tempo to B's. */
-function matched(
-  a: TrackAnalysis,
-  b: TrackAnalysis,
-  aStart: number | undefined,
-  swapA: number,
-  exit: number,
-  bStart: number,
-  swapB: number,
-  position: number,
-  multiples: readonly number[],
-): MixPlan | null {
-  if (aStart === undefined || aStart < position + 4) return null;
-  // Exclude A's potentially irregular tail from the alignment fit.
-  const gridA = fit(a, aStart, swapA),
-    probe = fit(b, bStart, swapB);
-  if (!gridA || !probe) return null;
-  for (const multiple of multiples) {
-    const ratio = (probe.period * multiple) / gridA.period;
-    if (Math.abs(ratio - 1) > MAX_STRETCH || Math.abs(1 / ratio - 1) > MAX_STRETCH) continue;
-    const gridB = fit(b, bStart, bStart + (exit - aStart) * ratio);
-    if (!gridB) continue;
-    const shared = gridB.period * multiple;
-    // The longer window can settle on another tempo reading (half or double); recheck with it.
-    const stretch = shared / gridA.period;
-    if (Math.abs(stretch - 1) > MAX_STRETCH || Math.abs(1 / stretch - 1) > MAX_STRETCH) continue;
-    // Start on the fitted grids, never before a song begins.
-    const startA = gridA.origin,
-      startB = Math.max(0, gridB.origin);
-    // Counted in shared beats: A's tempo holds for the lead, drifting a little towards B's, and
-    // the rest of the change comes in the bar before `swapA`, as in Apple Music; A's tail then
-    // plays at B's tempo.
-    const total = (exit - startA) / gridA.period,
-      anchor = (swapA - startA) / gridA.period,
-      late = Math.max(0, anchor - Math.max(GLIDE_BEATS, GLIDE_SECONDS / gridA.period));
-    // A lead shorter than that ramp glides the whole way from A's tempo.
-    const held = late > 0 ? LEAD_GLIDE : 0;
-    const glide = (beats: number) =>
-      beats < late
-        ? (LEAD_GLIDE * beats) / late
-        : held + (1 - held) * smoothstep((beats - late) / (anchor - late));
-    const steps = Math.max(64, Math.ceil((exit - startA) / 0.04));
-    const clockA: [number, number][] = [[0, startA]],
-      clockB: [number, number][] = [[0, startB]];
-    let time = 0;
-    for (let i = 1; i <= steps; i++) {
-      const beats = (total * i) / steps,
-        middle = beats - total / steps / 2;
-      time += (gridA.period + (shared - gridA.period) * glide(middle)) * (total / steps);
-      clockA.push([time, startA + gridA.period * beats]);
-      clockB.push([time, startB + shared * beats]);
-    }
-    const duration = time;
-    const error = Math.max(gridA.error, gridB.error) * 1000;
-    // Looser grids would make B's kick flam.
-    const beat = error <= MAX_LEAD_ERROR_MS;
-    const handover = clockA.find(([, source]) => source >= swapA)![0];
-    return {
-      a_start: startA,
-      b_entry: startB,
-      duration,
-      handover,
-      announce: handover,
-      clock_a: clockA,
-      clock_b: clockB,
-      incoming_gain: incomingGain(a, startA, b, startB),
-      grid_error_ms: error,
-      lead_beat: beat,
-      lead_body: beat && !sings(b, bStart, swapB),
-      band_knots: [],
-      filter_knots: [],
-    };
-  }
-  return null;
+  const den = n * sxx - sx * sx;
+  return den === 0 ? 0 : (n * sxy - sx * sy) / den;
 }
 
-/**
- * Modes differ in the vocal seconds a transition may leave out, make inaudible or overlap.
- * Conservative also mixes only where the analysis gives every reason to expect a clean result:
- * deck speed within `stretch`, a transition's two beats within `tempoGap` of each other, the
- * overlapping parts within `levelRatio` in level, at most `cut` s left out of A's tail or B's
- * opening, beats matched within `gridError` ms, and a sweep only between two steady beats that
- * leaves A at its end or a cadence. Only conservative refuses to pair a beat with half or double
- * another, `tempoMultiples` listing the beat ratios each mode will align.
- */
-const POLICIES = {
-  conservative: {
-    skippedVoice: 0,
-    maskedVoice: 0.5,
-    overlapVoice: 0,
-    stretch: 0.1,
-    tempoGap: 0.18,
-    levelRatio: 8,
-    cut: 8,
-    gridError: 15,
-    steadySweep: true,
-    tempoMultiples: [1],
-  },
-  standard: {
-    skippedVoice: 0.5,
-    maskedVoice: 2,
-    overlapVoice: 1,
-    stretch: MAX_STRETCH,
-    tempoGap: Infinity,
-    levelRatio: 16,
-    cut: Infinity,
-    gridError: Infinity,
-    steadySweep: false,
-    tempoMultiples: [1, 2, 0.5],
-  },
-  aggressive: {
-    skippedVoice: Infinity,
-    maskedVoice: Infinity,
-    overlapVoice: Infinity,
-    stretch: MAX_STRETCH,
-    tempoGap: Infinity,
-    levelRatio: 16,
-    cut: Infinity,
-    gridError: Infinity,
-    steadySweep: false,
-    tempoMultiples: [1, 2, 0.5],
-  },
-} as const;
-/** Minimum median pulse of both songs over a sweep that conservative trusts. */
-const SWEEP_PULSE = 0.25;
-/**
- * Whether a sweep runs between two beats the analysis is sure of, clear and on a steady grid, and
- * leaves A at its end or at a cadence.
- */
-function steadySweep(a: TrackAnalysis, b: TrackAnalysis, plan: MixPlan): boolean {
-  const pulse = (track: TrackAnalysis, from: number, to: number) => {
-    const values = track.pulse
-      .slice(Math.floor((from - track.start) * 10), Math.ceil((to - track.start) * 10))
-      .toSorted((x, y) => x - y);
-    return values[values.length >> 1] ?? 0;
-  };
-  const steady = (track: TrackAnalysis, from: number, to: number) => {
-    const beats = track.beats.filter(
-      ({ time, probability }) =>
-        time >= from && time <= Math.min(to, track.valid_end) && probability >= 0.5,
-    );
-    return beats.length >= 8 && fit(track, beats[0]!.time, beats.at(-1)!.time) !== null;
-  };
-  const endA = plan.clock_a.at(-1)![1],
-    endB = plan.clock_b.at(-1)![1];
-  return (
-    pulse(a, plan.a_start, endA) >= SWEEP_PULSE &&
-    pulse(b, plan.b_entry, endB) >= SWEEP_PULSE &&
-    steady(a, plan.a_start, endA) &&
-    steady(b, plan.b_entry, endB) &&
-    (ending(a)!.end - endA <= 0.2 || a.anchors.some(({ time }) => Math.abs(time - endA) <= 0.5))
-  );
+interface EndingProfile {
+  loud: number;
+  loudLow: number;
+  audibleEnd: number;
+  isNaturalFade: boolean;
+  fadeStart: number;
+  finalAccent: { hit: number; tailEnd: number } | null;
 }
-/** Median reliable beat period over a stretch, if it has enough beats to tell. */
+
+function endingProfile(a: TrackAnalysis, sungA: readonly boolean[]): EndingProfile | null {
+  const loud = percentile(a.rms, 0.9);
+  if (loud <= 0) return null;
+  const loudLow = Math.max(percentile(a.low_rms, 0.9), 1e-6);
+  const silence = loud * 10 ** (-36 / 20);
+  let lastIdx = a.rms.length - 1;
+  while (lastIdx >= 0 && a.rms[lastIdx]! < silence) lastIdx--;
+  if (lastIdx < 0) return null;
+  const audibleEnd = a.start + (lastIdx + 1) / 10;
+
+  let fadeIdx = lastIdx;
+  while (fadeIdx > 0 && a.rms[fadeIdx]! < loud * 10 ** (-6 / 20)) fadeIdx--;
+  const fadeStart = a.start + fadeIdx / 10;
+
+  // Detect final loud accent followed by low-end drop and non-vocal ring-out.
+  let finalAccent: { hit: number; tailEnd: number } | null = null;
+  let loudIdx = a.rms.length - 1;
+  while (
+    loudIdx >= 0 &&
+    (a.rms[loudIdx]! < loud * 10 ** (-6 / 20) || a.low_rms[loudIdx]! < loudLow * 0.25)
+  ) {
+    loudIdx--;
+  }
+  if (loudIdx >= 0) {
+    const loudTime = a.start + (loudIdx + 1) / 10;
+    const hitBeat = a.beats.findLast(
+      (b) => b.probability >= 0.5 && b.time <= loudTime + 0.15 && b.time >= loudTime - 1.0,
+    );
+    if (hitBeat && hitBeat.time <= a.valid_end) {
+      const hitIdx = clamp(Math.floor((hitBeat.time - a.start) * 10), 0, a.rms.length - 1);
+      const postLow = a.low_rms.slice(
+        Math.min(a.low_rms.length, hitIdx + 5),
+        Math.min(a.low_rms.length, hitIdx + 20),
+      );
+      const postLowMean = postLow.length ? postLow.reduce((s, v) => s + v, 0) / postLow.length : 0;
+      const ringFloor = loud * 10 ** (-28 / 20);
+      let ringIdx = hitIdx + 1;
+      while (ringIdx < a.rms.length && a.rms[ringIdx]! >= ringFloor) ringIdx++;
+      const tailEnd = Math.min(a.start + ringIdx / 10, hitBeat.time + MAX_TAIL);
+      const ringDur = tailEnd - hitBeat.time;
+      if (
+        postLowMean < loudLow * 0.15 &&
+        ringDur >= 0.8 &&
+        sungSeconds(a, sungA, hitBeat.time, tailEnd) < 0.2
+      ) {
+        finalAccent = { hit: hitBeat.time, tailEnd };
+      }
+    }
+  }
+
+  // Detect true natural fade-out over last 6..10s before audibleEnd.
+  const tailBins = Math.min(lastIdx + 1, 80);
+  const tailSlice = a.rms.slice(lastIdx + 1 - tailBins, lastIdx + 1);
+  const slope = linearSlopeDbPerSec(tailSlice, silence);
+  const endMean =
+    tailSlice.slice(-Math.min(20, tailSlice.length)).reduce((s, v) => s + v, 0) /
+    Math.min(20, tailSlice.length);
+  const bodySlice = a.rms.slice(Math.max(0, lastIdx + 1 - 140), Math.max(0, lastIdx + 1 - 60));
+  const bodyMean = bodySlice.length
+    ? bodySlice.reduce((s, v) => s + v, 0) / bodySlice.length
+    : loud;
+  const isNaturalFade =
+    !finalAccent &&
+    audibleEnd - fadeStart >= 4.0 &&
+    tailBins >= 40 &&
+    slope <= -1.0 &&
+    endMean <= bodyMean * 10 ** (-6 / 20);
+
+  return { loud, loudLow, audibleEnd, isNaturalFade, fadeStart, finalAccent };
+}
+
+interface OpeningProfile {
+  loud: number;
+  loudLow: number;
+  audibleStart: number;
+  grooveStart: number;
+  firstVocal: number | null;
+}
+
+function openingProfile(
+  b: TrackAnalysis,
+  barsB: readonly Beat[],
+  sungB: readonly boolean[],
+): OpeningProfile | null {
+  const loud = percentile(b.rms, 0.9);
+  if (loud <= 0) return null;
+  const loudLow = Math.max(percentile(b.low_rms, 0.9), 1e-6);
+  const silence = loud * 10 ** (-36 / 20);
+  const firstIdx = b.rms.findIndex((v) => v >= silence);
+  if (firstIdx < 0) return null;
+  const audibleStart = b.start + firstIdx / 10;
+
+  let grooveStart = barsB.find((db) => db.time >= audibleStart - 0.15)?.time ?? audibleStart;
+  for (const db of barsB) {
+    if (db.time < audibleStart - 0.15) continue;
+    if (
+      medianLevel(b, db.time, db.time + 1.0, 'rms') >= loud * 10 ** (-8 / 20) ||
+      medianLevel(b, db.time, db.time + 1.0, 'low_rms') >= loudLow * 0.35
+    ) {
+      grooveStart = db.time;
+      break;
+    }
+  }
+
+  return {
+    loud,
+    loudLow,
+    audibleStart,
+    grooveStart,
+    firstVocal: firstSustainedVocal(b, sungB, 0.4),
+  };
+}
+
+interface OutgoingCandidate {
+  reverbOnly: boolean;
+  start: number;
+  crossEnd: number;
+  tailEnd: number;
+  bars: number;
+  isFinalAccent: boolean;
+  isPostVocal: boolean;
+  anchorNovelty: number;
+}
+
+// Downbeat detections can disappear or double in the outro. Count measured beat
+// intervals back from the exit, including gaps, and let fit() verify the result.
+function phraseStarts(track: TrackAnalysis, downbeats: readonly Beat[]) {
+  const beats = track.beats.filter((beat) => beat.probability >= 0.5);
+  const period = beatPeriod(track, track.start, track.end);
+  const bar = percentile(
+    downbeats.slice(1).map((b, i) => b.time - downbeats[i]!.time),
+    0.5,
+  );
+  const meter = period && bar ? Math.round(bar / period) : 4;
+  return (end: number, bars: number): number | null => {
+    if (!period || meter < 2) return null;
+    let i = beats.findLastIndex((beat) => beat.time <= end + 0.04);
+    if (i < 0 || Math.abs(beats[i]!.time - end) > 0.04) return null;
+    let remaining = bars * meter;
+    while (remaining > 0 && i > 0) {
+      const gap = beats[i]!.time - beats[i - 1]!.time;
+      remaining -= Math.round(gap / period);
+      i--;
+    }
+    return remaining === 0 ? beats[i]!.time : null;
+  };
+}
+
+function outgoingCandidates(
+  a: TrackAnalysis,
+  ending: EndingProfile,
+  barsA: readonly Beat[],
+  sungA: readonly boolean[],
+  position: number,
+  shortIntro: boolean,
+): OutgoingCandidate[] {
+  const out: OutgoingCandidate[] = [];
+  const phraseStart = phraseStarts(a, barsA);
+  const minStart = Math.max(a.start, position + 4);
+  const lastVoice = lastVocalEnd(a, sungA);
+  const maxNovelty = a.anchors.reduce((m, x) => Math.max(m, x.novelty), 0);
+
+  // Anchor 4-bar phrase phase on strongest structural anchor in last 35s, or last downbeat.
+  const recentAnchors = a.anchors.filter(
+    (anc) =>
+      anc.time >= Math.max(a.start + 4, ending.audibleEnd - 35) && anc.time <= ending.audibleEnd,
+  );
+  const phaseTime = recentAnchors.length
+    ? recentAnchors.reduce((best, x) => (x.novelty > best.novelty ? x : best)).time
+    : (barsA.findLast((db) => db.time <= ending.audibleEnd + 0.1)?.time ?? ending.audibleEnd);
+  let phaseIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < barsA.length; i++) {
+    const d = Math.abs(barsA[i]!.time - phaseTime);
+    if (d < bestDist) {
+      bestDist = d;
+      phaseIdx = i;
+    }
+  }
+  const phraseMod = ((phaseIdx % 4) + 4) % 4;
+
+  const anchorAt = (t: number) =>
+    a.anchors.reduce(
+      (best, anc) => (Math.abs(anc.time - t) <= 0.35 ? Math.max(best, anc.novelty) : best),
+      0,
+    );
+
+  const minCandTime = Math.max(a.start + 4, ending.audibleEnd - 40);
+  const maxCandTime = ending.audibleEnd + 0.2;
+
+  const reverbEnds = new Set<number>();
+  for (let endIdx = 0; endIdx < barsA.length; endIdx++) {
+    const endTime = barsA[endIdx]!.time;
+    if (endTime < minCandTime || endTime > maxCandTime) continue;
+    const nov = anchorAt(endTime);
+    const onPhrase = endIdx % 4 === phraseMod;
+    const strongAnchor = maxNovelty > 0 && nov >= 0.45 * maxNovelty;
+    const postVocal =
+      lastVoice !== null && endTime >= lastVoice - 0.15 && endTime <= lastVoice + 2.5;
+    const regular = onPhrase || strongAnchor || postVocal;
+    // A reverb send can carry the last two bars past the phrase boundary.
+    // Re-evaluate the whole window here, including its actual exit and loudness.
+    if (regular && barsA[endIdx + 2]) {
+      const later = barsA[endIdx + 2]!.time;
+      if (phraseStart(later, 2) === endTime) reverbEnds.add(later);
+    }
+    const lengths = regular ? [8, 4, 16] : reverbEnds.has(endTime) ? [4] : [];
+    if (shortIntro && ending.audibleEnd - endTime <= MAX_TAIL) lengths.push(2);
+
+    const keepLine =
+      lastVoice !== null &&
+      lastVoice > endTime &&
+      ending.audibleEnd > endTime &&
+      ending.audibleEnd - endTime <= MAX_TAIL;
+    for (const bars of lengths) {
+      const startTime = phraseStart(endTime, bars);
+      if (startTime === null || startTime < minStart) continue;
+      // Apple Outgoing Loudness Gate
+      const bodyMed = medianLevel(a, startTime, endTime, 'rms');
+      const tailMed = medianLevel(a, Math.max(startTime, endTime - 1.5), endTime, 'rms');
+      if (bodyMed < ending.loud * 10 ** (-18 / 20) || tailMed < ending.loud * 10 ** (-14 / 20))
+        continue;
+      out.push({
+        reverbOnly: !regular && bars === 4,
+        start: startTime,
+        crossEnd: endTime,
+        tailEnd: keepLine ? ending.audibleEnd : endTime,
+        bars,
+        isFinalAccent: false,
+        isPostVocal: Boolean(postVocal),
+        anchorNovelty: nov,
+      });
+    }
+  }
+
+  // Final-accent ring-out candidate
+  if (ending.finalAccent) {
+    const { hit, tailEnd } = ending.finalAccent;
+    for (const bars of shortIntro ? [8, 4, 2] : [8, 4]) {
+      const startBeatTime = phraseStart(hit, bars);
+      if (startBeatTime === null || startBeatTime < minStart) continue;
+      out.push({
+        reverbOnly: false,
+        start: startBeatTime,
+        crossEnd: hit,
+        tailEnd,
+        bars,
+        isFinalAccent: true,
+        isPostVocal: lastVoice !== null && hit >= lastVoice - 0.15,
+        anchorNovelty: anchorAt(hit),
+      });
+    }
+  }
+
+  return out;
+}
+
+interface IncomingCandidate {
+  delayOnly: boolean;
+  start: number;
+  end: number;
+  bars: number;
+  multiple: number;
+  hitsFirstVocal: boolean;
+  isDrop: boolean;
+  anchorNovelty: number;
+}
+
+function incomingCandidates(
+  b: TrackAnalysis,
+  opening: OpeningProfile,
+  barsB: readonly Beat[],
+  multiples: readonly number[],
+): IncomingCandidate[] {
+  if (barsB.length < 3) return [];
+  const barGaps = barsB
+    .slice(1)
+    .map((db, i) => db.time - barsB[i]!.time)
+    .filter((g) => g >= 0.8 && g <= 4.8)
+    .sort((x, y) => x - y);
+  const medianBar = barGaps[barGaps.length >> 1] ?? 2.0;
+  const grooveIdx = Math.max(
+    0,
+    barsB.findIndex((db) => db.time >= opening.grooveStart - 0.05),
+  );
+  const minEnd = opening.grooveStart + 2 * medianBar - 0.1;
+  const maxEnd = Math.min(b.end - 4, 42);
+
+  const selectedEndIdx = new Set<number>();
+  const vocalEndIdx = new Set<number>();
+  const dropEndIdx = new Set<number>();
+
+  // 1. Downbeat nearest firstVocal
+  if (opening.firstVocal !== null) {
+    let bestIdx = -1;
+    let bestDiff = Infinity;
+    for (let i = 0; i < barsB.length; i++) {
+      const diff = barsB[i]!.time - opening.firstVocal;
+      if (diff >= -0.5 && diff <= 0.3 && Math.abs(diff) < bestDiff && barsB[i]!.time <= maxEnd) {
+        bestDiff = Math.abs(diff);
+        bestIdx = i;
+      }
+    }
+    if (bestIdx >= 0 && barsB[bestIdx]!.time >= minEnd) {
+      selectedEndIdx.add(bestIdx);
+      vocalEndIdx.add(bestIdx);
+    }
+  }
+
+  // 2. Low-end step-up drops
+  for (let i = 1; i < barsB.length; i++) {
+    const t = barsB[i]!.time;
+    if (t < minEnd || t > maxEnd) continue;
+    const before = medianLevel(b, t - medianBar, t, 'low_rms');
+    const after = medianLevel(b, t, t + medianBar, 'low_rms');
+    if (after >= 0.5 * opening.loudLow && after / Math.max(before, 1e-4) >= 1.8) {
+      selectedEndIdx.add(i);
+      dropEndIdx.add(i);
+    }
+  }
+
+  // 3. Top 4 structural anchors
+  const rankedAnchors = b.anchors
+    .filter((anc) => anc.time >= minEnd && anc.time <= maxEnd)
+    .toSorted((x, y) => y.novelty - x.novelty)
+    .slice(0, 4);
+  for (const anc of rankedAnchors) {
+    let bestIdx = -1;
+    let bestDiff = Infinity;
+    for (let i = 0; i < barsB.length; i++) {
+      const d = Math.abs(barsB[i]!.time - anc.time);
+      if (d < 0.35 && d < bestDiff) {
+        bestDiff = d;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx >= 0) selectedEndIdx.add(bestIdx);
+  }
+
+  // 4. Steady phrase downbeats at grooveStart + 4, 8, 12, 16 bars
+  for (const offset of [4, 8, 12, 16]) {
+    const idx = grooveIdx + offset;
+    if (idx < barsB.length && barsB[idx]!.time >= minEnd && barsB[idx]!.time <= maxEnd) {
+      selectedEndIdx.add(idx);
+    }
+  }
+
+  const anchorAt = (t: number) =>
+    b.anchors.reduce(
+      (best, anc) => (Math.abs(anc.time - t) <= 0.35 ? Math.max(best, anc.novelty) : best),
+      0,
+    );
+
+  const out: IncomingCandidate[] = [];
+  const phraseStart = phraseStarts(b, barsB);
+  const ends = new Map([...selectedEndIdx].map((idx) => [idx, [8, 4, 16]]));
+  // Delay can leave one more bar of space before the first repeat.
+  for (const idx of selectedEndIdx) {
+    const next = barsB[idx + 1];
+    if (
+      next &&
+      next.time <= maxEnd &&
+      !ends.has(idx + 1) &&
+      phraseStart(next.time, 1) === barsB[idx]!.time
+    )
+      ends.set(idx + 1, [4]);
+  }
+  // Leave one instrumental bar for the filter to open. An immediate vocal
+  // is better served by a native-speed ring-out or a short blend.
+  const first = barsB.findIndex((db) => db.time >= opening.audibleStart - 0.15);
+  const shortEnd = first + 2;
+  const landing = barsB[shortEnd]?.time;
+  if (
+    first >= 0 &&
+    landing !== undefined &&
+    landing <= maxEnd &&
+    opening.firstVocal !== null &&
+    Math.abs(opening.firstVocal - landing) <= medianBar
+  ) {
+    ends.set(shortEnd, [...(ends.get(shortEnd) ?? []), 2]);
+  }
+  for (const [endIdx, lengths] of ends) {
+    const endTime = barsB[endIdx]!.time;
+    for (const bars of lengths) {
+      for (const multiple of multiples) {
+        if (bars === 2 && multiple !== 1) continue;
+        const startTime = phraseStart(endTime, bars * multiple);
+        if (startTime === null || startTime < opening.audibleStart - 0.25) continue;
+        if (bars === 2 && startTime !== barsB[first]!.time) continue;
+        out.push({
+          delayOnly: bars === 4 && !selectedEndIdx.has(endIdx),
+          start: startTime,
+          end: endTime,
+          bars,
+          multiple,
+          hitsFirstVocal: vocalEndIdx.has(endIdx),
+          isDrop: dropEndIdx.has(endIdx),
+          anchorNovelty: anchorAt(endTime),
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function harmonicCompatibility(
+  a: TrackAnalysis,
+  aFrom: number,
+  aTo: number,
+  b: TrackAnalysis,
+  bFrom: number,
+  bTo: number,
+): number {
+  const meanChroma = (t: TrackAnalysis, from: number, to: number) => {
+    const vec = new Array<number>(12).fill(0);
+    if (!t.chroma.length) return vec;
+    // Native analysis emits one chroma row per second relative to the window start.
+    const lo = clamp(Math.floor(from - t.start), 0, t.chroma.length - 1);
+    const hi = clamp(Math.ceil(to - t.start), lo + 1, t.chroma.length);
+    for (let i = lo; i < hi; i++) {
+      const row = t.chroma[i]!;
+      for (let c = 0; c < 12; c++) vec[c]! += row[c]!;
+    }
+    const norm = Math.hypot(...vec);
+    return norm > 1e-9 ? vec.map((v) => v / norm) : vec;
+  };
+  const ca = meanChroma(a, aFrom, aTo);
+  const cb = meanChroma(b, bFrom, bTo);
+  let dot = 0;
+  let clash = 0;
+  for (let c = 0; c < 12; c++) {
+    dot += ca[c]! * cb[c]!;
+    clash += ca[c]! * (cb[(c + 1) % 12]! + cb[(c + 11) % 12]!);
+  }
+  return clamp(dot - 0.35 * clash, 0, 1);
+}
+
+// Chroma rows are L2-normalized seconds. A moving pitch profile or a sung
+// line is more likely to compete for attention than a sustained chord.
+function melodicActivity(track: TrackAnalysis, sung: readonly boolean[], at: number, loud: number) {
+  if (singsAt(track, sung, at)) return 1;
+  const i = Math.floor(at - track.start);
+  const row = track.chroma[i];
+  const prev = track.chroma[i - 1];
+  if (!row || !prev || !loud) return 0;
+  let change = 0;
+  for (let c = 0; c < 12; c++) change += (row[c]! - prev[c]!) ** 2;
+  return Math.min(1, change / 2) * Math.min(1, envelope(track, 'rms', at) / loud);
+}
+
+function computeIncomingGain(
+  a: TrackAnalysis,
+  aStart: number,
+  aEnd: number,
+  b: TrackAnalysis,
+  bStart: number,
+  bEnd: number,
+): number {
+  const levelA = medianLevel(a, aStart, Math.min(aEnd, aStart + 4), 'rms');
+  const levelB = medianLevel(b, Math.max(bStart, bEnd - 4), bEnd, 'rms');
+  if (levelA < 0.001 || levelB < 0.001) return 1;
+  return clamp(levelA / levelB, 10 ** (-6 / 20), 1);
+}
+
+type BeatStyle = Exclude<MixStyle, 'smart_ring_out' | 'sweep' | 'quiet_blend' | 'blend'>;
+
+function rateRamp(start: number, end: number, lead: number, stretch: number, linearTempo: boolean) {
+  const weight = (at: number) => {
+    const u = clamp((at - start) / (end - start), 0, 1);
+    const phase =
+      at < start
+        ? (lead * at) / start
+        : lead + (1 - lead) * (linearTempo ? u : u * u * (3 - 2 * u));
+    // Linear BPM interpolates rates, while vocalCost works in seconds per source second.
+    return linearTempo ? phase / (stretch + (1 - stretch) * phase) : phase;
+  };
+  return { start, end, weight };
+}
+
+// All positions are seconds on A's source grid. Both decks traverse the same
+// beat phase, so a vocal on B can constrain the glide before either clock exists.
+function tempoGlide(style: BeatStyle, cross: number, period: number, stretchDiff: number) {
+  // Allow at least four beats and roughly one second per five percent change.
+  const minimum = Math.min(cross, Math.max(4 * period, 2, 20 * stretchDiff));
+  let start = 0;
+  let end = cross;
+  let lead = 0;
+  if (style === 'exchange') {
+    start = Math.max(0, cross - minimum);
+    lead = start > 0 ? 0.3 : 0;
+  } else if (style === 'long_filter' || style === 'filter_expansion') {
+    start = cross * 0.25;
+    end = cross * 0.75;
+  } else if (style === 'pop_delay' || style === 'pop_reverb') {
+    end = Math.max(minimum, cross * (style === 'pop_delay' ? 0.65 : 0.72));
+    start = end - minimum;
+  }
+
+  return { start, end, lead, minimum };
+}
+
+function buildBeatClocks(
+  startA: number,
+  crossEndA: number,
+  tailEndA: number,
+  startB: number,
+  stretch: number,
+  glide: ReturnType<typeof rateRamp>,
+  bars: number,
+) {
+  const clockA: [number, number][] = [[0, startA]];
+  const clockB: [number, number][] = [[0, startB]];
+  let time = 0;
+  const append = (from: number, to: number, steps: number) => {
+    const dt = (to - from) / steps;
+    for (let i = 1; i <= steps; i++) {
+      const at = i === steps ? to : from + dt * i;
+      time += dt * (1 + (stretch - 1) * glide.weight(at - startA - dt / 2));
+      clockA.push([time, at]);
+      clockB.push([time, startB + stretch * (at - startA)]);
+    }
+  };
+  if (bars >= 8) {
+    // Both decks share every fitted bar boundary. Split again at glide edges
+    // so an early vocal or a delayed exit can move the ramp off the bar grid.
+    const cross = crossEndA - startA;
+    const span = tailEndA > crossEndA + 0.01 ? tailEndA - startA : cross;
+    const edges = Array.from({ length: bars }, (_, i) => (cross * (i + 1)) / bars);
+    edges.push(glide.start, glide.end);
+    if (glide.end > cross) edges.push(span);
+    let from = 0;
+    let crossOutTime = 0;
+    for (const to of edges.sort((a, b) => a - b)) {
+      if (to <= from + 1e-8 || to > span) continue;
+      const r0 = 1 / (1 + (stretch - 1) * glide.weight(from));
+      const r1 = 1 / (1 + (stretch - 1) * glide.weight(to));
+      const delta = r1 - r0;
+      // Integrate inverse tempo exactly and subdivide on the output clock.
+      const length =
+        (to - from) * (Math.abs(delta) < 1e-9 ? 1 / r0 : Math.log1p(delta / r0) / delta);
+      const steps = Math.ceil(length / 0.2);
+      for (let i = 1; i <= steps; i++) {
+        const dt = (length * i) / steps;
+        const at =
+          i === steps
+            ? to
+            : from +
+              (Math.abs(delta) < 1e-9
+                ? dt * r0
+                : ((to - from) * r0 * Math.expm1((delta * dt) / (to - from))) / delta);
+        clockA.push([time + dt, startA + at]);
+        clockB.push([time + dt, startB + stretch * at]);
+      }
+      time += length;
+      if (Math.abs(to - cross) < 1e-8) crossOutTime = time;
+      from = to;
+    }
+    if (span > cross && glide.end <= cross) append(crossEndA, tailEndA, 1);
+    return { clockA, clockB, crossOutTime, duration: time };
+  }
+  append(startA, crossEndA, Math.max(64, Math.ceil((crossEndA - startA) / 0.04)));
+  const crossOutTime = time;
+  if (tailEndA > crossEndA + 0.01) {
+    const steps =
+      glide.weight(crossEndA - startA) === 1 ? 1 : Math.ceil((tailEndA - crossEndA) / 0.04);
+    append(crossEndA, tailEndA, steps);
+  }
+  return { clockA, clockB, crossOutTime, duration: time };
+}
+
+function allows(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  plan: MixPlan,
+  sungA: readonly boolean[],
+  sungB: readonly boolean[],
+  mode: AutoMixMode,
+  loudA = percentile(a.rms, 0.9),
+  loudB = percentile(b.rms, 0.9),
+  exit = plan.duration,
+): { ok: boolean; reason?: string } {
+  const limits = POLICIES[mode];
+  if (loudA <= 0 || loudB <= 0) return { ok: false, reason: 'silent' };
+
+  const silA = loudA * 10 ** (-40 / 20);
+  const silB = loudB * 10 ** (-40 / 20);
+  let lastA = a.rms.length - 1;
+  while (lastA >= 0 && a.rms[lastA]! < silA) lastA--;
+  const endA = lastA >= 0 ? a.start + (lastA + 1) / 10 : a.end;
+  const firstB = b.rms.findIndex((v) => v >= silB);
+  const startB = firstB >= 0 ? b.start + firstB / 10 : b.start;
+
+  const planEndA = plan.clock_a.at(-1)![1];
+  const skipped =
+    sungSeconds(a, sungA, planEndA, endA) + sungSeconds(b, sungB, startB, plan.b_entry);
+  if (skipped > limits.skippedVoice) return { ok: false, reason: 'skipped_voice' };
+  if (endA - planEndA > limits.cut + 1e-6 || plan.b_entry - startB > limits.cut + 1e-6)
+    return { ok: false, reason: 'cut_limit' };
+  if (plan.grid_error_ms > limits.gridError + 1e-6) return { ok: false, reason: 'grid_error' };
+
+  const la = medianLevel(a, plan.a_start, planEndA);
+  const lb = medianLevel(b, plan.b_entry, plan.clock_b.at(-1)![1]);
+  if (Math.min(la, lb) <= 0 || Math.max(la, lb) / Math.min(la, lb) > limits.levelRatio)
+    return { ok: false, reason: 'level_ratio' };
+  if (mode === 'aggressive') return { ok: true };
+
+  let masked = 0;
+  let overlap = 0;
+  let clearLine = 0;
+  let fadingLine = 0;
+  for (let t = 0; t < plan.duration - 1e-6; t += 0.1) {
+    const va = singsAt(a, sungA, sourceAt(plan.clock_a, t));
+    const vb = singsAt(b, sungB, sourceAt(plan.clock_b, t));
+    const gains = plan.band_knots.length ? bandGains(plan.band_knots, t) : [1, 1, 1, 1, 1, 1];
+    const [aLp, aHp, bLp, bHp] = cutoffsAt(plan.filter_knots, t);
+    let outGain = gains[1]!;
+    if (plan.echo_out && t >= plan.echo_out.cut) outGain = 0;
+    if (plan.reverb_out && t >= plan.reverb_out.dry_cut) outGain = 0;
+    const inGain = gains[4]!;
+
+    const aMasked = va && (outGain < 0.2 || aLp < 1200 || aHp > 1200);
+    const bMasked = vb && (inGain < 0.2 || bLp < 1200 || bHp > 1200);
+    const aClear = va && outGain > 0.25 && aLp >= 1200 && aHp <= 1200;
+    const bClear = vb && inGain > 0.25 && bLp >= 1200 && bHp <= 1200;
+    // Only the end of a previously audible line can recede under the filter.
+    // Never discount a new attack, a muted line or a masked incoming word.
+    if (!va) clearLine = 0;
+    else if (aClear) clearLine += 0.1;
+    const intentionalExit =
+      mode === 'standard' &&
+      t >= plan.handover &&
+      t < exit &&
+      clearLine >= MIN_LINE &&
+      outGain >= 0.2 &&
+      aLp < 1200 &&
+      fadingLine < MIN_LINE;
+    if (intentionalExit) fadingLine += 0.1;
+    if ((aMasked && !intentionalExit) || bMasked) masked += 0.1;
+    if (aClear && bClear) overlap += 0.1;
+  }
+  if (masked > limits.maskedVoice + 1e-6) return { ok: false, reason: 'masked_voice' };
+  if (overlap > limits.overlapVoice + 1e-6) return { ok: false, reason: 'overlap_voice' };
+  return { ok: true };
+}
+
 function beatPeriod(track: TrackAnalysis, from: number, to: number): number | null {
   const beats = track.beats.filter(
     ({ time, probability }) => probability >= 0.5 && time >= from && time <= to,
@@ -683,116 +962,150 @@ function beatPeriod(track: TrackAnalysis, from: number, to: number): number | nu
     .sort((x, y) => x - y);
   return gaps.length >= 8 ? gaps[gaps.length >> 1]! : null;
 }
-/**
- * Whether a transition's two beats are within `gap` of each other in tempo, measured the same
- * either way and at any of `multiples`, and each the same way within the tempo of its whole
- * analysed part, since a short stretch can read half or double the beat the rest keeps. Without
- * a clear beat on either side there is nothing to clash.
- */
-function tempoFits(
-  a: TrackAnalysis,
-  b: TrackAnalysis,
-  plan: MixPlan,
-  gap: number,
-  multiples: readonly number[],
-): boolean {
-  const pa = beatPeriod(a, plan.a_start, plan.clock_a.at(-1)![1]),
-    pb = beatPeriod(b, plan.b_entry, plan.clock_b.at(-1)![1]);
-  if (pa === null || pb === null) return true;
-  const fits = (x: number, y: number | null) =>
-    y === null ||
-    multiples.some((multiple) => {
-      const ratio = x / (y * multiple);
-      return Math.max(Math.abs(ratio - 1), Math.abs(1 / ratio - 1)) <= gap + 1e-6;
-    });
+
+function steadySweep(a: TrackAnalysis, b: TrackAnalysis, plan: MixPlan): boolean {
+  const pulse = (track: TrackAnalysis, from: number, to: number) => {
+    const values = track.pulse
+      .slice(Math.max(0, Math.floor((from - track.start) * 10)), Math.ceil((to - track.start) * 10))
+      .toSorted((x, y) => x - y);
+    return values[values.length >> 1] ?? 0;
+  };
+  const steady = (track: TrackAnalysis, from: number, to: number) => {
+    const beats = track.beats.filter(
+      ({ time, probability }) =>
+        time >= from && time <= Math.min(to, track.valid_end) && probability >= 0.5,
+    );
+    return beats.length >= 8 && fit(track, beats[0]!.time, beats.at(-1)!.time) !== null;
+  };
+  const endA = plan.clock_a.at(-1)![1];
+  const endB = plan.clock_b.at(-1)![1];
   return (
-    fits(pa, pb) &&
-    fits(pa, beatPeriod(a, a.start, a.end)) &&
-    fits(pb, beatPeriod(b, b.start, b.end))
+    pulse(a, plan.a_start, endA) >= 0.25 &&
+    pulse(b, plan.b_entry, endB) >= 0.25 &&
+    steady(a, plan.a_start, endA) &&
+    steady(b, plan.b_entry, endB)
   );
 }
-function sourceAt(clock: MixPlan['clock_a'], time: number): number {
-  const i = clock.findIndex(([t]) => t >= time);
-  if (i === 0) return clock[0]![1];
-  if (i < 0) return clock.at(-1)![1];
-  const a = clock[i - 1]!,
-    b = clock[i]!;
-  return a[1] + ((b[1] - a[1]) * (time - a[0])) / (b[0] - a[0]);
+
+function smartRingOut(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  ending: EndingProfile,
+  opening: OpeningProfile,
+  position: number,
+  sungA: readonly boolean[],
+  sungB: readonly boolean[],
+  mode: AutoMixMode,
+): MixPlan | null {
+  const tailLen = ending.audibleEnd - ending.fadeStart;
+  if (tailLen < 2.0) return null;
+  const dur = clamp(tailLen, 2.0, 5.0);
+  const aStart = ending.audibleEnd - dur;
+  if (aStart < Math.max(a.start, position + 4)) return null;
+  const bEntry = opening.audibleStart;
+  if (bEntry + dur > b.end) return null;
+
+  const styled = buildSmartRingOut(dur, { reverb: dur < 3.5 });
+  const plan: MixPlan = {
+    style: styled.style,
+    a_start: aStart,
+    b_entry: bEntry,
+    duration: dur,
+    handover: dur * 0.5,
+    announce: dur * 0.35,
+    clock_a: [
+      [0, aStart],
+      [dur, ending.audibleEnd],
+    ],
+    clock_b: [
+      [0, bEntry],
+      [dur, bEntry + dur],
+    ],
+    incoming_gain: computeIncomingGain(a, aStart, ending.audibleEnd, b, bEntry, bEntry + dur),
+    grid_error_ms: 0,
+    lead_beat: false,
+    lead_body: false,
+    band_knots: styled.band_knots,
+    filter_knots: styled.filter_knots,
+    ...(styled.reverb_out ? { reverb_out: styled.reverb_out } : {}),
+  };
+  return allows(a, b, plan, sungA, sungB, mode).ok ? plan : null;
 }
-function allows(a: TrackAnalysis, b: TrackAnalysis, plan: MixPlan, mode: AutoMixMode): boolean {
-  const limits = POLICIES[mode],
-    end = ending(a),
-    first = opening(b);
-  if (!end || first === null) return false;
-  const aEnd = plan.clock_a.at(-1)![1];
-  const skipped = sungSeconds(a, aEnd, end.end) + sungSeconds(b, first, plan.b_entry);
-  if (skipped > limits.skippedVoice) return false;
-  if (end.end - aEnd > limits.cut + 1e-6 || plan.b_entry - first > limits.cut + 1e-6) return false;
-  if (plan.grid_error_ms > limits.gridError + 1e-6) return false;
-  // The clock generator already keeps deck speed within `MAX_STRETCH`.
-  if (limits.stretch < MAX_STRETCH)
-    for (const clock of [plan.clock_a, plan.clock_b])
-      for (let i = 1; i < clock.length; i++) {
-        const rate = (clock[i]![1] - clock[i - 1]![1]) / (clock[i]![0] - clock[i - 1]![0]);
-        if (Math.max(Math.abs(rate - 1), Math.abs(1 / rate - 1)) > limits.stretch + 1e-6)
-          return false;
-      }
-  const la = level(a, plan.a_start, aEnd),
-    lb = level(b, plan.b_entry, plan.clock_b.at(-1)![1]);
-  if (Math.min(la, lb) <= 0 || Math.max(la, lb) / Math.min(la, lb) > limits.levelRatio)
-    return false;
-  if (mode === 'aggressive') return true;
-  const sungA = lines(a),
-    sungB = lines(b);
-  let masked = 0,
-    overlap = 0;
-  for (let t = 0; t < plan.duration - 1e-6; t += 0.1) {
-    const va = singsAt(a, sungA, sourceAt(plan.clock_a, t)),
-      vb = singsAt(b, sungB, sourceAt(plan.clock_b, t));
-    const angle = (t / plan.duration) * (Math.PI / 2);
-    const gains = plan.band_knots.length ? bandGains(plan.band_knots, t) : [];
-    const outgoing = gains[1] ?? Math.cos(angle),
-      incoming = gains[4] ?? Math.sin(angle);
-    const knots = plan.filter_knots;
-    let low = OPEN_LOW,
-      high = OPEN_HIGH;
-    if (knots.length) {
-      const i = knots.findIndex(([time]) => time >= t);
-      const q = knots[i < 0 ? knots.length - 1 : i]!,
-        p = knots[Math.max(0, i - 1)]!;
-      const f = q[0] === p[0] ? 0 : (t - p[0]) / (q[0] - p[0]);
-      low = p[1] * (q[1] / p[1]) ** f;
-      high = p[2] * (q[2] / p[2]) ** f;
-    }
-    // A vocal counts as lost only once its words cannot be made out: A's formants filtered away,
-    // B left with its sibilance, or either band turned down to about -14 dB.
-    if ((va && (outgoing < 0.2 || low < 500)) || (vb && (incoming < 0.2 || high > 2000)))
-      masked += 0.1;
-    if (va && vb && outgoing > 0.25 && incoming > 0.25 && low > 500 && high < 1500) overlap += 0.1;
+
+function unsyncedSweep(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  ending: EndingProfile,
+  opening: OpeningProfile,
+  barsA: readonly Beat[],
+  position: number,
+  sungA: readonly boolean[],
+  sungB: readonly boolean[],
+  mode: AutoMixMode,
+): MixPlan | null {
+  const eligibleBars = barsA.filter((db) => db.time <= ending.audibleEnd - 0.5);
+  const exit = eligibleBars.at(-1)?.time ?? ending.audibleEnd;
+  const gaps = eligibleBars.slice(1).map((db, i) => db.time - eligibleBars[i]!.time);
+  const bar = gaps.toSorted((x, y) => x - y)[gaps.length >> 1] ?? 2.0;
+  const count = clamp(Math.round(14.0 / bar), 4, 10);
+  const from = eligibleBars.at(-1 - count)?.time ?? exit - 14;
+  const dur = clamp(exit - from, 10, 18);
+  const aStart = exit - dur;
+  const bEntry = opening.audibleStart;
+  if (aStart < Math.max(a.start, position + 4) || bEntry + dur > b.end) return null;
+
+  const styled = buildUnsyncedSweep(dur);
+  const plan: MixPlan = {
+    style: styled.style,
+    a_start: aStart,
+    b_entry: bEntry,
+    duration: dur,
+    handover: dur - 1,
+    announce: dur * 0.3,
+    clock_a: [
+      [0, aStart],
+      [dur, exit],
+    ],
+    clock_b: [
+      [0, bEntry],
+      [dur, bEntry + dur],
+    ],
+    incoming_gain: computeIncomingGain(a, aStart, exit, b, bEntry, bEntry + dur),
+    grid_error_ms: 0,
+    lead_beat: false,
+    lead_body: false,
+    band_knots: styled.band_knots,
+    filter_knots: styled.filter_knots,
+  };
+  if (POLICIES[mode].steadySweep && !steadySweep(a, b, plan)) return null;
+  const pa = beatPeriod(a, aStart, exit);
+  const pb = beatPeriod(b, bEntry, bEntry + dur);
+  if (pa && pb) {
+    const ok = POLICIES[mode].tempoMultiples.some((m) => {
+      const r = pa / (pb * m);
+      return Math.max(Math.abs(r - 1), Math.abs(1 / r - 1)) <= POLICIES[mode].tempoGap + 1e-6;
+    });
+    if (!ok) return null;
   }
-  return masked <= limits.maskedVoice + 1e-6 && overlap <= limits.overlapVoice + 1e-6;
+  return allows(a, b, plan, sungA, sungB, mode).ok ? plan : null;
 }
+
 /** Fade A's declining tail independently of B's intro, removing silent waiting on either side. */
 export function quietBlend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
-  const levelA = loudness(a),
-    levelB = loudness(b);
+  const levelA = percentile(a.rms, 0.9);
+  const levelB = percentile(b.rms, 0.9);
   if (levelA <= 0 || levelB <= 0) return null;
-  const quietA = levelA * 10 ** (-30 / 20),
-    quietB = levelB * 10 ** (-30 / 20);
+  const quietA = levelA * 10 ** (-30 / 20);
+  const quietB = levelB * 10 ** (-30 / 20);
+  const fading = levelA * 10 ** (-6 / 20);
   let end = a.rms.length;
   while (end > 0 && a.rms[end - 1]! <= quietA && a.vocal_ratio[end - 1]! < SILENT_VOICE) end--;
   if (end === 0) return null;
-  // Without a silent ending, require the final sound to have already dropped at least 12 dB.
   if (end === a.rms.length && a.rms[end - 1]! > levelA * 10 ** (-12 / 20)) return null;
   let tail = end;
   const limit = Math.max(0, end - 30);
-  while (
-    tail > limit &&
-    a.rms[tail - 1]! <= levelA * FADING &&
-    a.vocal_ratio[tail - 1]! < SILENT_VOICE
-  )
+  while (tail > limit && a.rms[tail - 1]! <= fading && a.vocal_ratio[tail - 1]! < SILENT_VOICE)
     tail--;
-  // An abrupt ending has no declining shoulder; use only a short piece of its quiet tail.
   if (tail === end) {
     if (end === a.rms.length) return null;
     end = Math.min(a.rms.length, end + 3);
@@ -803,12 +1116,11 @@ export function quietBlend(a: TrackAnalysis, b: TrackAnalysis, position: number)
   const duration = Math.min(3, (end - tail) / 10, b.end - entry);
   const cue = a.start + end / 10 - duration;
   if (duration < 0.1 || cue <= position + 4 || cue + duration > a.end) return null;
-  // B's fade is independent of A's: finish before its first vocal, with a short edge ramp
-  // for songs that start immediately with a voice. Do not suppress a whole opening phrase.
   let voice = first;
   while (voice < b.vocal_ratio.length && b.vocal_ratio[voice]! < SILENT_VOICE) voice++;
   const fadeIn = Math.min(duration, 0.5, Math.max(0.02, b.start + voice / 10 - entry));
   return {
+    style: 'quiet_blend',
     a_start: cue,
     b_entry: entry,
     duration,
@@ -838,7 +1150,7 @@ export function quietBlend(a: TrackAnalysis, b: TrackAnalysis, position: number)
               1,
               1,
               1,
-            ] as [number, number, number, number, number, number, number],
+            ] as BandKnot,
           ]
         : []),
       [duration, 0, 0, 0, 1, 1, 1],
@@ -846,41 +1158,532 @@ export function quietBlend(a: TrackAnalysis, b: TrackAnalysis, position: number)
     filter_knots: [],
   };
 }
-/** Prefer beat exchange to sweeping within the requested vocal limits. */
+
+function simpleBlend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
+  const loudA = percentile(a.rms, 0.9);
+  const loudB = percentile(b.rms, 0.9);
+  if (loudA <= 0 || loudB <= 0) return null;
+  let last = a.rms.length - 1;
+  while (last >= 0 && a.rms[last]! < loudA * 10 ** (-40 / 20)) last--;
+  const first = b.rms.findIndex((v) => v >= loudB * 10 ** (-40 / 20));
+  if (last < 0 || first < 0) return null;
+  const end = a.start + (last + 1) / 10;
+  const bStart = b.start + first / 10;
+  let fade = last;
+  while (fade > 0 && a.rms[fade]! < loudA * 10 ** (-6 / 20)) fade--;
+  const natural = clamp((last + 1 - fade) / 10, 1, 12);
+  const aStart = Math.max(end - natural, a.start, position + 4);
+  const duration = end - aStart;
+  if (duration < 1 || bStart + duration > b.end) return null;
+  return {
+    style: 'blend',
+    a_start: aStart,
+    b_entry: bStart,
+    duration,
+    handover: duration * 0.25,
+    announce: duration * 0.25,
+    clock_a: [
+      [0, aStart],
+      [duration, end],
+    ],
+    clock_b: [
+      [0, bStart],
+      [duration, bStart + duration],
+    ],
+    incoming_gain: 1,
+    grid_error_ms: 0,
+    lead_beat: false,
+    lead_body: false,
+    band_knots: [],
+    filter_knots: [],
+  };
+}
+
+// Keep style preferences below the first-vocal and final-accent cue bonuses.
+function styleScore(
+  plan: MixPlan,
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  sungB: readonly boolean[],
+  harmonic: number,
+  crossOutTime = plan.duration,
+): number {
+  const { duration, handover, clock_a, clock_b } = plan;
+  const pulseA = envelope(a, 'pulse', sourceAt(clock_a, handover));
+  const pulseB = envelope(b, 'pulse', sourceAt(clock_b, handover));
+  const sharedPulse = Math.min(pulseA, pulseB);
+  const vocalFraction = (start: number, end: number) => {
+    const from = sourceAt(clock_b, start);
+    const to = sourceAt(clock_b, Math.min(duration, end));
+    return sungSeconds(b, sungB, from, to) / Math.max(0.1, to - from);
+  };
+
+  switch (plan.style) {
+    case 'progressive_filter':
+      return 4 * sharedPulse + 8 * (1 - vocalFraction(0, handover));
+    case 'exchange': {
+      // Measure the bass actually available to trade, not just the beat confidence.
+      const bassShare = (track: TrackAnalysis, at: number) =>
+        medianLevel(track, at - 1, at + 1, 'low_rms') /
+        Math.max(medianLevel(track, at - 1, at + 1), 1e-4);
+      const outgoing = bassShare(a, sourceAt(clock_a, handover));
+      const incoming = bassShare(b, sourceAt(clock_b, handover));
+      const bass = clamp(Math.min(outgoing, incoming) / 0.4, 0, 1);
+      const release = clamp(outgoing - bassShare(a, clock_a.at(-1)![1] - 1), 0, 1);
+      return (
+        6 * sharedPulse +
+        2 * harmonic -
+        4 * vocalFraction(0, handover) +
+        6 * release -
+        8 * (1 - bass)
+      );
+    }
+    case 'filter_expansion':
+      return 8 * harmonic - 4 * vocalFraction(0, phraseTime(clock_b, crossOutTime, 0.5));
+    case 'filter_sweep':
+      return 4 * (1 - harmonic) + 3 * sharedPulse;
+    case 'long_filter': {
+      // Let the filter open with the bass build in an instrumental intro.
+      const first = medianLevel(b, plan.b_entry, sourceAt(clock_b, duration * 0.25), 'low_rms');
+      const last = medianLevel(
+        b,
+        sourceAt(clock_b, duration * 0.75),
+        clock_b.at(-1)![1],
+        'low_rms',
+      );
+      const build = clamp((last - first) / Math.max(last, 1e-4), 0, 1);
+      return 8 * sharedPulse + 10 * build - 10 * vocalFraction(0, duration * 0.75);
+    }
+    case 'pop_delay': {
+      const { cut, delay, feedback } = plan.echo_out!;
+      // Weight each repeat by its remaining amplitude. A vocal or a new kick
+      // landing on the first repeat matters more than one near the end.
+      let conflict = 0;
+      let weight = 0;
+      let gain = 1;
+      for (let t = cut; t < duration; t += delay) {
+        const at = sourceAt(clock_b, t);
+        const bass = envelope(b, 'low_rms', at);
+        const rise = Math.max(0, bass - envelope(b, 'low_rms', at - 0.1));
+        const kick = rise / Math.max(bass, 1e-4);
+        conflict += gain * Math.max(kick, vocalFraction(t, t + delay));
+        weight += gain;
+        gain *= feedback;
+      }
+      return 8 * sharedPulse - 8 * (conflict / weight);
+    }
+    case 'pop_reverb': {
+      const { send_end, decay } = plan.reverb_out!;
+      const space = 1 - vocalFraction(send_end, send_end + decay);
+      return 5 * (1 - pulseA) + 3 * harmonic + 4 * space - 4;
+    }
+    case 'smart_ring_out': {
+      const start = envelope(a, 'rms', plan.a_start);
+      const end = envelope(a, 'rms', sourceAt(clock_a, duration - 0.1));
+      return 8 * clamp(1 - end / Math.max(start, 1e-4), 0, 1) - 4 * vocalFraction(0, handover);
+    }
+    case 'sweep':
+      return 4 * (1 - harmonic) + 3 * (1 - Math.abs(pulseA - pulseB));
+    case 'quiet_blend':
+    case 'blend':
+      // Safety fallbacks only enter after musical candidates are exhausted.
+      return 0;
+  }
+}
+
+function planBeatMatched(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  ending: EndingProfile,
+  opening: OpeningProfile,
+  barsA: readonly Beat[],
+  barsB: readonly Beat[],
+  sungA: readonly boolean[],
+  sungB: readonly boolean[],
+  position: number,
+  mode: AutoMixMode,
+): { plan: MixPlan | null; candidateCount: number; rejections: Record<string, number> } {
+  const limits = POLICIES[mode];
+  const rejections: Record<string, number> = {};
+  const reject = (reason: string) => {
+    rejections[reason] = (rejections[reason] ?? 0) + 1;
+  };
+
+  const inCands = incomingCandidates(b, opening, barsB, limits.tempoMultiples).map((ic) => ({
+    ...ic,
+    grid: fit(b, ic.start, ic.end),
+  }));
+  const shortIntro = inCands.some((ic) => ic.bars === 2 && ic.grid);
+  const outCands = outgoingCandidates(a, ending, barsA, sungA, position, shortIntro);
+  let candidateCount = 0;
+  let bestScore = -Infinity;
+  let bestPlan: MixPlan | null = null;
+
+  for (const oc of outCands) {
+    const gridA = fit(a, oc.start, oc.crossEnd);
+    if (!gridA) continue;
+    // A sustained last line over a full backing track needs room to recede.
+    // A brief vocal pickup or an exposed, ringing vocal should not trigger it.
+    const sungOutro =
+      oc.isFinalAccent &&
+      oc.bars === 8 &&
+      oc.crossEnd - gridA.origin >= 10 &&
+      sungSeconds(a, sungA, oc.crossEnd - 8, oc.crossEnd) >= 4 &&
+      sungSeconds(a, sungA, oc.crossEnd - 2, oc.crossEnd) >= MIN_LINE &&
+      medianLevel(a, oc.crossEnd - 8, oc.crossEnd, 'low_rms') >= ending.loudLow * 0.25;
+    for (const ic of inCands) {
+      if (ic.bars !== oc.bars) continue;
+      if (oc.reverbOnly && ic.delayOnly) continue;
+      if (oc.tailEnd > oc.crossEnd && (ic.bars === 16 || oc.reverbOnly || ic.delayOnly)) continue;
+      const gridB = ic.grid;
+      if (!gridB) continue;
+      candidateCount++;
+
+      const stretch = (gridB.period * ic.multiple) / gridA.period;
+      const stretchDiff = Math.max(Math.abs(stretch - 1), Math.abs(1 / stretch - 1));
+      const maxAllow =
+        ic.bars === 16
+          ? limits.wideStretch
+          : ic.bars === 4
+            ? Math.min(limits.stretch + 0.04, MAX_STRETCH)
+            : Math.min(limits.stretch, 0.16);
+      if (stretchDiff > maxAllow) {
+        reject('tempo_mismatch');
+        continue;
+      }
+
+      const startA = gridA.origin;
+      const startB = Math.max(0, gridB.origin);
+      const outBeats = (oc.crossEnd - startA) / gridA.period;
+      const inBeats = (ic.end - startB) / (gridB.period * ic.multiple);
+      if (Math.abs(outBeats - inBeats) > 0.35) {
+        reject('beat_count_mismatch');
+        continue;
+      }
+      const cross = oc.crossEnd - startA;
+      // The search downbeat can differ slightly from the fitted grid. Score the
+      // exact span played by buildBeatClocks, reserving the tail separately.
+      const crossEndB = startB + stretch * cross;
+      const hasTail = oc.tailEnd > oc.crossEnd + 0.01;
+      const span = hasTail ? oc.tailEnd - startA : cross;
+      if (startB + stretch * span > b.end) {
+        reject('b_too_short');
+        continue;
+      }
+
+      const gridErrorMs = Math.max(gridA.error, gridB.error) * 1000;
+      const leadBeat = gridErrorMs <= MAX_LEAD_ERROR_MS;
+      const leadBody = leadBeat && sungSeconds(b, sungB, startB, crossEndB) < 0.2;
+      const harmonic = harmonicCompatibility(a, startA, oc.crossEnd, b, startB, crossEndB);
+      const incGain = computeIncomingGain(a, startA, oc.crossEnd, b, startB, crossEndB);
+      const leadingVocal = sungSeconds(b, sungB, b.start, startB - 4 * gridB.period) >= MIN_LINE;
+      const entryVoice = sungSeconds(b, sungB, startB, startB + 4 * gridB.period);
+
+      const stylesToTry: BeatStyle[] = [];
+      if (
+        sungOutro &&
+        hasTail &&
+        leadBeat &&
+        sungSeconds(b, sungB, startB, crossEndB - gridB.period) < MIN_LINE
+      ) {
+        stylesToTry.push('progressive_filter');
+      }
+      if (
+        leadBeat &&
+        ic.bars >= 4 &&
+        (hasTail || ic.bars === 8) &&
+        medianLevel(b, startB, crossEndB, 'pulse') >= MIN_EXCHANGE_PULSE
+      ) {
+        stylesToTry.push('exchange');
+      }
+      if (hasTail && ic.bars !== 8) {
+        stylesToTry.push('filter_sweep');
+      } else if (ic.bars === 16) {
+        stylesToTry.push('long_filter');
+      } else if (ic.bars === 8) {
+        if (harmonic >= 0.65) stylesToTry.push('filter_expansion');
+        stylesToTry.push('filter_sweep');
+      } else {
+        if (!ic.delayOnly) stylesToTry.push('pop_reverb');
+        if (!oc.reverbOnly) stylesToTry.push('pop_delay');
+        if (
+          !oc.reverbOnly &&
+          !ic.delayOnly &&
+          (ic.bars === 2 || sungSeconds(a, sungA, startA, oc.crossEnd) < 0.3)
+        ) {
+          stylesToTry.push('filter_sweep');
+        }
+      }
+
+      const last = sungA.findLastIndex((v, i) => v && a.start + i / 10 < oc.tailEnd);
+      const first = sungB.findIndex((v, i) => v && b.start + (i + 1) / 10 > startB);
+      const lastA = last < 0 ? 0 : clamp(a.start + (last + 1) / 10 - startA, 0, span);
+      const firstB = first < 0 ? span : clamp((b.start + first / 10 - startB) / stretch, 0, span);
+      // Integrate absolute rate error over sung time on the shared grid.
+      // dt_output / dt_A = 1 + (stretch - 1) * glide, so the two costs
+      // are complementary. Overlapping voices cannot both play at 1x.
+      const sharedBars = ic.bars >= 8 ? ic.bars * Math.max(1, ic.multiple) : ic.bars;
+      const ramp = (start: number, end: number, lead: number) =>
+        rateRamp(start, end, lead, stretch, sharedBars >= 8);
+      const vocalCost = ({ weight }: ReturnType<typeof rateRamp>) => {
+        if (lastA === 0 && firstB === span) return 0;
+        let cost = 0;
+        for (let t = 0.05; t < span; t += 0.1) {
+          if (t < lastA && singsAt(a, sungA, startA + t)) cost += weight(t);
+          if (t >= firstB && singsAt(b, sungB, startB + t * stretch)) cost += 1 - weight(t);
+        }
+        return cost * 0.1 * Math.abs(stretch - 1);
+      };
+      for (const style of stylesToTry) {
+        const { start, end, lead, minimum } = tempoGlide(style, cross, gridA.period, stretchDiff);
+        let glide = ramp(start, end, lead);
+        let cost = vocalCost(glide);
+        if (cost > 0) {
+          // If the gap is too short, center a minimum-length glide on it.
+          // Compare against the original curve in case the lines interleave.
+          const width = clamp(firstB - lastA, minimum, Math.max(minimum, end - start));
+          const at =
+            firstB - lastA >= width
+              ? clamp(start, lastA, firstB - width)
+              : clamp((lastA + firstB - width) / 2, 0, span - width);
+          const alternatives = [ramp(at, at + width, lastA > 0 || at === 0 ? 0 : lead)];
+          // With competing vocal lines a late glide may protect more of the lead.
+          if (style !== 'exchange' && firstB < lastA) {
+            const late = tempoGlide('exchange', cross, gridA.period, stretchDiff);
+            alternatives.push(ramp(late.start, late.end, late.lead));
+          }
+          for (const alternative of alternatives) {
+            const alternativeCost = vocalCost(alternative);
+            if (alternativeCost < cost) {
+              glide = alternative;
+              cost = alternativeCost;
+            }
+          }
+        }
+        const { clockA, clockB, crossOutTime, duration } = buildBeatClocks(
+          startA,
+          oc.crossEnd,
+          oc.tailEnd,
+          startB,
+          stretch,
+          glide,
+          sharedBars,
+        );
+        let styled: TransitionStyle;
+        let handover: number;
+        switch (style) {
+          case 'progressive_filter':
+            styled = buildProgressiveFilter(duration, crossOutTime);
+            handover = styled.handover!;
+            break;
+          case 'exchange': {
+            // Locate the bass swap on the actual glide, five shared beats before the exit.
+            const swapSource = oc.crossEnd - 5 * gridA.period;
+            handover = sourceAt(clockA, swapSource, 1);
+            const beat = sourceAt(clockA, swapSource + gridA.period, 1) - handover;
+            const accent = oc.isFinalAccent
+              ? sungSeconds(a, sungA, oc.crossEnd - 2 * gridA.period, oc.crossEnd) >= MIN_LINE
+                ? 'vocal'
+                : 'instrumental'
+              : undefined;
+            styled = buildExchange(
+              duration,
+              handover,
+              beat,
+              leadBody,
+              hasTail ? { start: crossOutTime, accent } : undefined,
+            );
+            break;
+          }
+          case 'filter_sweep':
+            handover = Math.max(0.1, crossOutTime - 0.25);
+            styled =
+              ic.bars === 8
+                ? buildEightBarFilter(style, duration, crossOutTime, clockA, clockB)
+                : buildFilterSweep(duration, hasTail ? { tailStart: crossOutTime } : undefined);
+            break;
+          case 'long_filter':
+            handover = duration * 0.75;
+            styled = buildFilterSweep(duration, { activeStart: 0.25, activeEnd: 0.75 });
+            break;
+          case 'filter_expansion':
+            if (sungSeconds(a, sungA, startA + cross * 0.5, oc.crossEnd) >= 0.3) continue;
+            handover = phraseTime(clockB, crossOutTime, 0.75);
+            styled = buildEightBarFilter(style, duration, crossOutTime, clockA, clockB);
+            break;
+          case 'pop_delay':
+            handover = duration * 0.65;
+            styled = buildPopDelay(duration, handover, gridB.period);
+            break;
+          case 'pop_reverb':
+            handover = duration * 0.72;
+            styled = buildPopReverb(duration, handover);
+            break;
+        }
+        const announce = Math.max(0.1, Math.min(handover - 0.05, handover - 2 * gridB.period));
+        const candidatePlan: MixPlan = {
+          style: styled.style,
+          a_start: startA,
+          b_entry: startB,
+          duration,
+          handover,
+          announce,
+          clock_a: clockA,
+          clock_b: clockB,
+          incoming_gain: incGain,
+          grid_error_ms: gridErrorMs,
+          lead_beat: leadBeat,
+          lead_body: leadBody,
+          band_knots: styled.band_knots,
+          filter_knots: styled.filter_knots,
+          ...(styled.echo_out ? { echo_out: styled.echo_out } : {}),
+          ...(styled.reverb_out ? { reverb_out: styled.reverb_out } : {}),
+        };
+
+        const check = allows(
+          a,
+          b,
+          candidatePlan,
+          sungA,
+          sungB,
+          mode,
+          ending.loud,
+          opening.loud,
+          crossOutTime,
+        );
+        if (!check.ok) {
+          reject(check.reason ?? 'disallowed');
+          continue;
+        }
+
+        let score = 0;
+        if (ic.hitsFirstVocal) score += 35;
+        if (ic.isDrop) score += 22;
+        if (oc.isFinalAccent) score += 25;
+        if (oc.isPostVocal) score += 15;
+        if (ic.bars === 8) score += 14;
+        else if (ic.bars === 4) score += 10;
+        else if (ic.bars === 16) score += 10;
+        score -= 35 * stretchDiff;
+        score -= 10 * cost;
+        score += 12 * harmonic;
+        score += styleScore(candidatePlan, a, b, sungB, harmonic, crossOutTime);
+        if (leadingVocal) score -= 4;
+        if (style === 'filter_sweep' || style === 'long_filter' || style === 'filter_expansion') {
+          score -= (4 * entryVoice) / (4 * gridB.period);
+        }
+        if (style === 'filter_expansion') {
+          // Compare the two parts at matching beat phases until the bass swap ends.
+          let overlap = 0;
+          const beats = Math.round(outBeats * 0.75);
+          for (let k = 0; k < beats; k++) {
+            const t = (cross * 0.75 * (k + 0.5)) / beats;
+            overlap += Math.min(
+              melodicActivity(a, sungA, startA + t, ending.loud),
+              melodicActivity(b, sungB, startB + t * stretch, opening.loud),
+            );
+          }
+          score -= (8 * overlap) / beats;
+        }
+        score += 12 * (oc.crossEnd / Math.max(1, a.end));
+        score -= 8 * Math.min(1, Math.max(0, startB - opening.audibleStart) / 20);
+        score += Math.min(10, (oc.anchorNovelty + ic.anchorNovelty) * 3);
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestPlan = candidatePlan;
+        }
+      }
+    }
+  }
+
+  return { plan: bestPlan, candidateCount, rejections };
+}
+
 function transition(
   a: TrackAnalysis,
   b: TrackAnalysis,
   position: number,
   mode: AutoMixMode,
-): MixPlan | null {
-  const { tempoGap, tempoMultiples } = POLICIES[mode];
-  // A fitted grid can settle on half or double the beat, so check both kinds against the beats.
-  const matched = exchange(a, b, position, mode);
-  if (matched && tempoFits(a, b, matched, tempoGap, tempoMultiples)) return matched;
-  const filtered = sweep(a, b, position, mode);
-  return filtered &&
-    tempoFits(a, b, filtered, tempoGap, tempoMultiples) &&
-    (!POLICIES[mode].steadySweep || steadySweep(a, b, filtered)) &&
-    allows(a, b, filtered, mode)
-    ? filtered
-    : null;
+): { plan: MixPlan | null; candidateCount: number; rejections: Record<string, number> } {
+  const sungA = vocalLines(a);
+  const sungB = vocalLines(b);
+  const ending = endingProfile(a, sungA);
+  const opening = openingProfile(b, cleanDownbeats(b), sungB);
+  if (!ending || !opening) return { plan: null, candidateCount: 0, rejections: { silent: 1 } };
+
+  const barsA = cleanDownbeats(a);
+  const barsB = cleanDownbeats(b);
+
+  if (ending.isNaturalFade) {
+    const ring = smartRingOut(a, b, ending, opening, position, sungA, sungB, mode);
+    if (ring) return { plan: ring, candidateCount: 1, rejections: {} };
+  }
+
+  const matched = planBeatMatched(
+    a,
+    b,
+    ending,
+    opening,
+    barsA,
+    barsB,
+    sungA,
+    sungB,
+    position,
+    mode,
+  );
+  if (matched.plan) return matched;
+
+  const ring = smartRingOut(a, b, ending, opening, position, sungA, sungB, mode);
+  const swept = unsyncedSweep(a, b, ending, opening, barsA, position, sungA, sungB, mode);
+  let plan = ring ?? swept;
+  if (ring && swept) {
+    const harmonic = harmonicCompatibility(
+      a,
+      swept.a_start,
+      swept.clock_a.at(-1)![1],
+      b,
+      swept.b_entry,
+      swept.clock_b.at(-1)![1],
+    );
+    if (styleScore(swept, a, b, sungB, harmonic) > styleScore(ring, a, b, sungB, harmonic))
+      plan = swept;
+  }
+  return { ...matched, plan };
 }
+
+export function planMixWithDiagnostics(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  position: number,
+  mode: AutoMixMode = 'standard',
+): PlanDiagnostics {
+  if (mode === 'aggressive') {
+    const std = transition(a, b, position, 'standard');
+    if (std.plan) return std;
+    const agg = transition(a, b, position, 'aggressive');
+    if (agg.plan) return agg;
+    return {
+      plan: quietBlend(a, b, position) ?? simpleBlend(a, b, position),
+      candidateCount: agg.candidateCount,
+      rejections: agg.rejections,
+    };
+  }
+  const res = transition(a, b, position, mode);
+  return {
+    plan: res.plan ?? quietBlend(a, b, position),
+    candidateCount: res.candidateCount,
+    rejections: res.rejections,
+  };
+}
+
 export function planMix(
   a: TrackAnalysis,
   b: TrackAnalysis,
   position: number,
   mode: AutoMixMode = 'standard',
 ): MixPlan | null {
-  if (mode === 'aggressive') {
-    // Relax rejection limits only after trying the standard musical transition. Keep vocal
-    // cues for landing, entry shaping and phrase timing in both passes.
-    return (
-      transition(a, b, position, 'standard') ??
-      transition(a, b, position, mode) ??
-      blend(a, b, position)
-    );
-  }
-  return transition(a, b, position, mode) ?? quietBlend(a, b, position);
+  return planMixWithDiagnostics(a, b, position, mode).plan;
 }
 
 /** WinRT renders Atmos itself, with native-speed playback and whole-track gains. */
@@ -895,8 +1698,10 @@ export function planSpatialMix(
     const { a_start, b_entry, duration, band_knots } = quiet;
     return { a_start, b_entry, duration, fade_in: band_knots[1]![0] };
   }
-  const plan = blend(a, b, position);
-  if (!plan || (mode !== 'aggressive' && !allows(a, b, plan, mode))) return null;
+  const plan = simpleBlend(a, b, position);
+  if (!plan) return null;
+  if (mode !== 'aggressive' && !allows(a, b, plan, vocalLines(a), vocalLines(b), mode).ok)
+    return null;
   const { a_start, b_entry, duration } = plan;
   return { a_start, b_entry, duration, fade_in: 0 };
 }

@@ -24,9 +24,10 @@ TempoProcessor::TempoProcessor(int rate)
                     rate)
             .c_str(),
         nullptr, graph_.get()));
-    avChecked(avfilter_graph_create_filter(&tempo_, avfilter_get_by_name("rubberband"), "tempo",
-                                           "tempo=1:pitch=1:window=long:channels=together", nullptr,
-                                           graph_.get()));
+    avChecked(avfilter_graph_create_filter(
+        &tempo_, avfilter_get_by_name("rubberband"), "tempo",
+        "tempo=1:pitch=1:window=standard:transients=crisp:channels=together", nullptr,
+        graph_.get()));
     AVFilterContext* format = nullptr;
     avChecked(avfilter_graph_create_filter(&format, avfilter_get_by_name("aformat"), "format",
                                            "sample_fmts=flt", nullptr, graph_.get()));
