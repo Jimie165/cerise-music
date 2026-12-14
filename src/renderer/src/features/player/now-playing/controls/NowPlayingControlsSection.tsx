@@ -56,6 +56,7 @@ export default function NowPlayingControlsSection({
         <div className="flex flex-col min-w-0 flex-1 pr-[clamp(0.125rem,0.3vmin,0.25rem)]">
           <OverflowMarquee
             resetToken={`title-${marqueeResetToken}-${metadata?.path || metadata?.title || 'empty'}`}
+            smoothFade
             behavior="auto-then-hover"
             className="text-[max(0.8125rem,calc(var(--np-control-base)*0.05))] font-bold text-white leading-tight"
           >
@@ -63,6 +64,7 @@ export default function NowPlayingControlsSection({
           </OverflowMarquee>
           <OverflowMarquee
             resetToken={`meta-${marqueeResetToken}-${metadata?.path || metadata?.artist || 'empty'}`}
+            smoothFade
             behavior="auto-then-hover"
             className="mt-[calc(var(--np-control-base)*0.009)] text-[max(0.75rem,calc(var(--np-control-base)*0.045))] font-medium leading-tight text-white opacity-45 mix-blend-plus-lighter"
             contentClassName="flex w-max items-center gap-1 whitespace-nowrap"

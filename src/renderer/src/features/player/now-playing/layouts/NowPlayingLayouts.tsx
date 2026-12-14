@@ -351,7 +351,7 @@ export function NowPlayingNarrowLayout({
             inert={!isPanelOpen}
           >
             <div className="min-w-0 flex-1">
-              <NowPlayingNarrowHeader {...headerProps} />
+              <NowPlayingNarrowHeader {...headerProps} compact />
             </div>
           </motion.div>
         </div>

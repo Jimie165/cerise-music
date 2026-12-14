@@ -13,10 +13,12 @@ export function NowPlayingNarrowHeader({
   onClose,
   push,
   toggleFavorite,
+  compact,
 }: Pick<
   NowPlayingControlsSectionProps,
   'metadata' | 'marqueeResetToken' | 'onClose' | 'push' | 'toggleFavorite'
->) {
+> & { compact?: boolean }) {
+  const leadingFade = compact ? '12px' : 'min(1.3em, 4.4cqw)';
   const favorite = useLibraryStore((state) =>
     metadata && state.favoritesLoaded ? state.isFavorite(metadata) : Boolean(metadata?.is_favorite),
   );
@@ -31,6 +33,8 @@ export function NowPlayingNarrowHeader({
       <div className="flex flex-col min-w-0 flex-1 text-[calc(clamp(0.875rem,2.32vw,1.1875rem)*8/7)]">
         <OverflowMarquee
           resetToken={`narrow-title-${marqueeResetToken}-${metadata?.path || metadata?.title || 'empty'}`}
+          smoothFade
+          leadingFade={leadingFade}
           behavior="auto-then-hover"
           className="font-bold text-white leading-tight"
         >
@@ -38,6 +42,8 @@ export function NowPlayingNarrowHeader({
         </OverflowMarquee>
         <OverflowMarquee
           resetToken={`narrow-meta-${marqueeResetToken}-${metadata?.path || metadata?.artist || 'empty'}`}
+          smoothFade
+          leadingFade={leadingFade}
           behavior="auto-then-hover"
           className="mt-1 text-[calc(1em*13/15)] font-medium leading-tight text-white opacity-45 mix-blend-plus-lighter"
           contentClassName="flex w-max items-center gap-1 whitespace-nowrap"

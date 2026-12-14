@@ -13,6 +13,7 @@ interface OverflowMarqueeProps {
   behavior?: 'loop' | 'hover-once' | 'auto-then-hover';
   /** 左侧渐隐区伸出容器左边缘的宽度（CSS 长度），需不超过与左侧相邻元素的间距。 */
   leadingFade?: string;
+  smoothFade?: boolean;
 }
 
 export default function OverflowMarquee({
@@ -24,8 +25,8 @@ export default function OverflowMarquee({
   startDelaySec = 2,
   resetToken,
   behavior = 'auto-then-hover',
-  // 约半个字宽：足够让一个字形平滑淡出，又不会让文字明显越过左侧对齐线。
-  leadingFade = '0.6em',
+  smoothFade = false,
+  leadingFade = smoothFade ? '1.3em' : '0.6em',
 }: OverflowMarqueeProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
@@ -160,7 +161,15 @@ export default function OverflowMarquee({
 
   // 左侧渐隐区伸出到对齐线之外：静止时文字仍与周围内容左对齐，滚动时文字越过对齐线后才渐隐，
   // 遮罩位置固定不随滚动状态切换。
-  const fadeMask = `linear-gradient(to right, transparent 0, black ${leadingFade}, black calc(100% - 18px), transparent 100%)`;
+  const fadeMask = smoothFade
+    ? `linear-gradient(to right,
+        transparent, #00000014 calc(${leadingFade} * 0.2),
+        #00000052 calc(${leadingFade} * 0.4), #000000ad calc(${leadingFade} * 0.6),
+        #000000eb calc(${leadingFade} * 0.8), black ${leadingFade},
+        black calc(100% - 1.15em), #000000eb calc(100% - 0.92em),
+        #000000ad calc(100% - 0.69em), #00000052 calc(100% - 0.46em),
+        #00000014 calc(100% - 0.23em), transparent)`
+    : `linear-gradient(to right, transparent 0, black ${leadingFade}, black calc(100% - 18px), transparent 100%)`;
   const containerMaskStyle: CSSProperties = {
     marginLeft: `calc(-1 * ${leadingFade})`,
     paddingLeft: leadingFade,
