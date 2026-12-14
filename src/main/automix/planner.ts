@@ -876,6 +876,25 @@ function buildBeatClocks(
   return { clockA, clockB, crossOutTime, duration: time };
 }
 
+function dryExit(plan: MixPlan): number {
+  return plan.echo_out?.cut ?? plan.reverb_out?.dry_cut ?? plan.duration;
+}
+
+// Count the backing music lost after the dry cut, not the duration of the effect.
+// Allow one beat for a closing accent. Sustained bass or pulse makes a lost beat
+// worth roughly the same as the planner's four-bar alignment bonus.
+function tailPenalty(a: TrackAnalysis, ending: EndingProfile, plan: MixPlan, beat: number) {
+  const cut = sourceAt(plan.clock_a, dryExit(plan));
+  let lost = 0;
+  for (let t = cut; t < ending.audibleEnd; t += 0.1) {
+    const level = clamp(envelope(a, 'rms', t) / ending.loud, 0, 1);
+    const bass = clamp(envelope(a, 'low_rms', t) / ending.loudLow, 0, 1);
+    const backing = Math.max(bass, clamp(envelope(a, 'pulse', t), 0, 1));
+    lost += Math.min(0.1, ending.audibleEnd - t) * level ** 2 * (0.5 + 0.5 * backing);
+  }
+  return 10 * Math.max(0, lost / beat - 1);
+}
+
 function allows(
   a: TrackAnalysis,
   b: TrackAnalysis,
@@ -898,7 +917,8 @@ function allows(
   const firstB = b.rms.findIndex((v) => v >= silB);
   const startB = firstB >= 0 ? b.start + firstB / 10 : b.start;
 
-  const planEndA = plan.clock_a.at(-1)![1];
+  const dry = dryExit(plan);
+  const planEndA = sourceAt(plan.clock_a, dry);
   const skipped =
     sungSeconds(a, sungA, planEndA, endA) + sungSeconds(b, sungB, startB, plan.b_entry);
   if (skipped > limits.skippedVoice) return { ok: false, reason: 'skipped_voice' };
@@ -921,9 +941,7 @@ function allows(
     const vb = singsAt(b, sungB, sourceAt(plan.clock_b, t));
     const gains = plan.band_knots.length ? bandGains(plan.band_knots, t) : [1, 1, 1, 1, 1, 1];
     const [aLp, aHp, bLp, bHp] = cutoffsAt(plan.filter_knots, t);
-    let outGain = gains[1]!;
-    if (plan.echo_out && t >= plan.echo_out.cut) outGain = 0;
-    if (plan.reverb_out && t >= plan.reverb_out.dry_cut) outGain = 0;
+    const outGain = t >= dry ? 0 : gains[1]!;
     const inGain = gains[4]!;
 
     const aMasked = va && (outGain < 0.2 || aLp < 1200 || aHp > 1200);
@@ -1315,6 +1333,7 @@ function planBeatMatched(
   }));
   const shortIntro = inCands.some((ic) => ic.bars === 2 && ic.grid);
   const outCands = outgoingCandidates(a, ending, barsA, sungA, position, shortIntro);
+  const natural = quietBlend(a, b, position);
   let candidateCount = 0;
   let bestScore = -Infinity;
   let bestPlan: MixPlan | null = null;
@@ -1589,6 +1608,16 @@ function planBeatMatched(
         score -= 8 * Math.min(1, Math.max(0, startB - opening.audibleStart) / 20);
         score += Math.min(10, (oc.anchorNovelty + ic.anchorNovelty) * 3);
 
+        if (natural) {
+          const penalty = tailPenalty(a, ending, candidatePlan, gridA.period);
+          score -= penalty;
+          // Preserving a sustained ending is worth the same as a post-vocal cue.
+          if (penalty > 0 && score <= 15) {
+            reject('tail_loss');
+            bestPlan ??= natural;
+            continue;
+          }
+        }
         if (score > bestScore) {
           bestScore = score;
           bestPlan = candidatePlan;

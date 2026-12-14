@@ -223,6 +223,28 @@ await test('a strong shared pulse favors delay over reverb at the same four-bar 
   assert.equal(delay?.b_entry, reverb?.b_entry);
 });
 
+await test('natural handoff preserves a sustained instrumental ending before trailing silence', () => {
+  const a = analysis();
+  const b = analysis();
+  a.rms.fill(0, 560);
+  a.low_rms.fill(0, 560);
+  const { plan, rejections } = planMixWithDiagnostics(a, b, 39);
+  assert.ok(plan && plan.style === 'quiet_blend');
+  assert.equal(plan.a_start, 56);
+  assert.ok(rejections.tail_loss! > 0);
+});
+
+await test('vocals after the dry cut are skipped even if the effect lasts through the line', () => {
+  const a = analysis();
+  const b = analysis();
+  a.vocal_ratio.fill(0.9, 535, 548);
+  const { plan, rejections } = planMixWithDiagnostics(a, b, 39);
+  assert.ok(rejections.skipped_voice! > 0);
+  assert.ok(plan);
+  const dry = plan.echo_out?.cut ?? plan.reverb_out?.dry_cut ?? plan.duration;
+  assert.ok(sourceAt(plan.clock_a, dry) >= 54.8 - 0.5);
+});
+
 await test('delay moves the incoming window one bar to align the repeat with the pulse', () => {
   const a = analysis();
   const b = analysis();
