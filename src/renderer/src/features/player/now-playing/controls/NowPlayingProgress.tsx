@@ -64,7 +64,7 @@ export default function NowPlayingProgress({
       {/* 各元素自身混合并各自位移（见 NowPlayingLayouts.css）。行上不能有位移或混合：
           行一旦成为层叠上下文，子元素的 plus-lighter 就只与空白的行混合，而非播放器背景。 */}
       <div
-        className={`grid grid-cols-[1fr_auto_1fr] items-center font-medium select-none ${
+        className={`relative grid grid-cols-[1fr_auto_1fr] items-center font-medium select-none ${
           // 标准布局：行高与字号随控制区等比缩放。
           isNarrow
             ? 'min-h-5 text-[max(1.2vh,0.8em)]'
@@ -84,18 +84,18 @@ export default function NowPlayingProgress({
         >
           {elapsed}
         </span>
-        {/* 音质徽标与“过渡”叠放在同一格内交叉淡化，切换时不挤动两侧时间 */}
+        {/* 徽标独立居中，避免切歌时徽标的挂载和卸载改变“过渡”和两侧时间的行高。 */}
         <span
           aria-hidden={transitioning}
-          className={`np-progress-shift col-start-2 row-start-1 justify-self-center mix-blend-plus-lighter transition-[opacity,filter] duration-500 ease-out ${transitioning ? 'opacity-0 blur-[2px]' : 'opacity-100 blur-[0px]'}`}
+          className={`np-progress-shift absolute place-self-center mix-blend-plus-lighter transition-[opacity,filter] duration-500 ease-out ${transitioning ? 'opacity-0 blur-[2px]' : 'opacity-100 blur-[0px]'}`}
         >
           <OnlineAudioQuality path={metadata?.path} variant="badge" />
         </span>
         <span
           aria-hidden={!transitioning}
-          className={`np-progress-shift relative col-start-2 row-start-1 justify-self-center text-white mix-blend-plus-lighter transition-[opacity,filter] duration-500 ease-out ${transitioning ? 'opacity-100 blur-[0px]' : 'opacity-0 blur-[2px]'}`}
+          className={`np-progress-shift relative col-start-2 row-start-1 justify-self-center mix-blend-plus-lighter transition-[opacity,filter] duration-500 ease-out ${transitioning ? 'opacity-100 blur-[0px]' : 'opacity-0 blur-[2px]'}`}
         >
-          <span className="opacity-45">过渡</span>
+          <span className="smart-mix-label">过渡</span>
           <span aria-hidden="true" data-active={transitioning} className="smart-mix-shine">
             过渡
           </span>
