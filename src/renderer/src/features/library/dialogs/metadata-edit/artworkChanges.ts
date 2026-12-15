@@ -1,3 +1,5 @@
+import type { SongMetadata } from '@/types';
+
 /**
  * 本地歌曲的三类封面分别保存、互不覆盖：静态封面、方形动态封面与竖版动态封面。
  * 竖版动态封面用于窄窗口时铺满播放页顶部。
@@ -21,6 +23,18 @@ export function editedArtwork(
   saved: string | null | undefined,
 ): string | null {
   return values.artworkSources[kind] ?? (values.artworkRemovals[kind] ? null : (saved ?? null));
+}
+
+/** 移除当前自定义封面会让已有动态封面的歌曲失去静态封面。 */
+export function requiresCustomCover(song: SongMetadata, values: ArtworkFieldValues) {
+  return (
+    !song.embedded_cover_path &&
+    Boolean(editedArtwork(values, 'static', song.artwork_path)) &&
+    Boolean(
+      editedArtwork(values, 'video', song.video_artwork_path) ||
+      editedArtwork(values, 'portrait', song.portrait_video_artwork_path),
+    )
+  );
 }
 
 export function selectArtwork(

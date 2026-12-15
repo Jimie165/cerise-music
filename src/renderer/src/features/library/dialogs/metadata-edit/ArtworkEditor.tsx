@@ -20,8 +20,9 @@ import { resolveMediaPath } from '@/utils/mediaPath';
 export interface ArtworkSlot {
   /** 当前显示的文件；静态封面无自定义时为内嵌封面，动态封面未设置时为 null。 */
   path: string | null;
-  /** 是否有可移除的自定义封面。 */
+  /** 是否有自定义封面。 */
   custom: boolean;
+  removalLocked?: boolean;
   /** 专辑内各歌曲的封面不一致。 */
   mixed?: boolean;
 }
@@ -55,6 +56,7 @@ interface ArtworkEditorProps {
   readOnly?: boolean;
   actionsContainer: HTMLElement | null;
   artwork: Record<ArtworkKind, ArtworkSlot>;
+  missingSongCover?: boolean;
   removeMenuId: string;
   onSelect: (kind: ArtworkKind, path: string) => void;
   onRemove: (kind: ArtworkKind) => void;
@@ -73,6 +75,7 @@ const FRAME_TRANSITION =
   'transition-[aspect-ratio,width] duration-[400ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none';
 
 interface MenuPosition {
+  kind: ArtworkKind;
   x: number;
   y: number;
 }
@@ -101,6 +104,7 @@ export default function ArtworkEditor({
   readOnly = false,
   actionsContainer,
   artwork,
+  missingSongCover = false,
   removeMenuId,
   onSelect,
   onRemove,
@@ -118,13 +122,20 @@ export default function ArtworkEditor({
   };
   const reduceMotion = useReducedMotion();
   const videoCoversEnabled = useThemeStore((state) => state.videoCoversEnabled);
-  const kinds = videoCoversEnabled ? ARTWORK_KINDS : (['static'] as const);
-  const kind = videoCoversEnabled ? page.kind : 'static';
+  const showVideoPages = videoCoversEnabled && Boolean(artwork.static.path);
+  const kinds = showVideoPages ? ARTWORK_KINDS : (['static'] as const);
+  const kind = showVideoPages ? page.kind : 'static';
   const { direction } = page;
   const slot = artwork[kind];
+  const canRemove = !readOnly && slot.custom && !slot.removalLocked;
+  if (menuPosition && (!canRemove || menuPosition.kind !== kind)) setMenuPosition(null);
+  const addLocked = kind !== 'static' && missingSongCover;
+  const removeHint = videoCoversEnabled
+    ? '请先移除动态封面'
+    : '请先开启“显示动态封面”并移除动态封面';
   const index = ARTWORK_KINDS.indexOf(kind);
   const ratio = kind === 'portrait' ? 3 / 4 : 1;
-  const showKind = !readOnly && videoCoversEnabled;
+  const showKind = !readOnly && showVideoPages;
   const showLabels = showKind || slot.mixed;
 
   const showPage = (target: ArtworkKind) =>
@@ -152,25 +163,31 @@ export default function ArtworkEditor({
 
   const actions = (
     <div className="flex items-center gap-2">
-      <button
-        type="button"
-        onClick={() => {
-          void handleSelect().catch(console.error);
-        }}
-        className="inline-flex h-9 items-center gap-1.5 rounded-md px-2 text-[15px] font-medium text-primary transition-colors hover:bg-primary/10"
-      >
-        <IoAdd className="text-[24px]" />
-        添加封面
-      </button>
-      {slot.custom && (
+      <CustomTooltip disabled={!addLocked} text="请先设置静态封面">
         <button
+          disabled={addLocked}
           type="button"
-          onClick={handleRemove}
-          className="inline-flex h-9 items-center gap-1.5 rounded-md px-2 text-[15px] font-medium text-red-500 transition-colors hover:bg-red-500/10 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300"
+          onClick={() => {
+            void handleSelect().catch(console.error);
+          }}
+          className="inline-flex h-9 items-center gap-1.5 rounded-md px-2 text-[15px] font-medium text-primary transition-colors hover:bg-primary/10 disabled:pointer-events-none disabled:opacity-40"
         >
-          <IoTrashOutline className="text-[20px]" />
-          移除封面
+          <IoAdd className="text-[24px]" />
+          添加封面
         </button>
+      </CustomTooltip>
+      {slot.custom && (
+        <CustomTooltip disabled={canRemove} text={removeHint}>
+          <button
+            type="button"
+            disabled={!canRemove}
+            onClick={handleRemove}
+            className="inline-flex h-9 items-center gap-1.5 rounded-md px-2 text-[15px] font-medium text-red-500 transition-colors hover:bg-red-500/10 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 disabled:pointer-events-none disabled:opacity-40"
+          >
+            <IoTrashOutline className="text-[20px]" />
+            移除封面
+          </button>
+        </CustomTooltip>
       )}
     </div>
   );
@@ -240,8 +257,8 @@ export default function ArtworkEditor({
           className="group relative mx-auto h-full max-h-full w-full overflow-hidden rounded-cover-lg border border-(--dialog-outline-color) bg-on-surface/5 shadow-sm"
           onContextMenu={(event) => {
             event.preventDefault();
-            if (!readOnly && slot.custom) {
-              setMenuPosition({ x: event.clientX, y: event.clientY });
+            if (canRemove) {
+              setMenuPosition({ kind, x: event.clientX, y: event.clientY });
             }
           }}
         >

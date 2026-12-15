@@ -1,6 +1,7 @@
 import ArtworkEditor from '@/features/library/dialogs/metadata-edit/ArtworkEditor';
 import {
   editedArtwork,
+  requiresCustomCover,
   removeArtwork,
   selectArtwork,
   type ArtworkFieldValues,
@@ -30,6 +31,7 @@ export default function SongArtworkFields({
     video: song.video_artwork_path,
     portrait: song.portrait_video_artwork_path,
   };
+  const cover = getSongEditCoverPath(song, values);
   const video = editedArtwork(values, 'video', saved.video);
   const portrait = editedArtwork(values, 'portrait', saved.portrait);
 
@@ -40,8 +42,9 @@ export default function SongArtworkFields({
       song={song}
       artwork={{
         static: {
-          path: getSongEditCoverPath(song, values),
+          path: cover,
           custom: Boolean(editedArtwork(values, 'static', saved.static)),
+          removalLocked: requiresCustomCover(song, values),
         },
         video: { path: video, custom: Boolean(video) },
         portrait: { path: portrait, custom: Boolean(portrait) },

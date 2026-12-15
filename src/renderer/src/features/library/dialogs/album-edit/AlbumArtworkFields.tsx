@@ -3,11 +3,13 @@ import { getAlbumEditCoverPath } from '@/features/library/dialogs/album-edit/alb
 import ArtworkEditor from '@/features/library/dialogs/metadata-edit/ArtworkEditor';
 import {
   editedArtwork,
+  requiresCustomCover,
   removeArtwork,
   selectArtwork,
   type ArtworkFieldValues,
   type ArtworkKind,
 } from '@/features/library/dialogs/metadata-edit/artworkChanges';
+import { getSongEditCoverPath } from '@/features/library/dialogs/song-edit/songEditForm';
 import type { SongMetadata } from '@/types';
 
 interface AlbumArtworkFieldsProps {
@@ -50,11 +52,13 @@ export default function AlbumArtworkFields({
   return (
     <ArtworkEditor
       song={album.songs[0]}
+      missingSongCover={album.songs.some((song) => !getSongEditCoverPath(song, values))}
       actionsContainer={actionsContainer}
       artwork={{
         static: {
           path: getAlbumEditCoverPath(album, values),
           custom: Boolean(editedArtwork(values, 'static', saved('static'))),
+          removalLocked: album.songs.some((song) => requiresCustomCover(song, values)),
           mixed: mixed('static', (song) => song.cover_path),
         },
         video: videoSlot('video'),
