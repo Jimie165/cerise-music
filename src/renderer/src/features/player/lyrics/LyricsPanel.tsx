@@ -3,6 +3,7 @@ import LyricsScrollbar from '@/features/player/scrollbar/LyricsScrollbar';
 import clsx from 'clsx';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { usePlayerStore } from '@/store/usePlayerStore';
+import { useThemeStore } from '@/store/useThemeStore';
 import { selectPlaybackAdvancing } from '@/features/player/runtime/selectPlaybackAdvancing';
 import {
   interludeExitCollapseDelayMs,
@@ -468,6 +469,41 @@ export default function LyricsPanel({
     },
     [displayItems, getVisualInterludeShift, variant],
   );
+
+  useEffect(() => {
+    if (!isOpen || activeDisplayIndex < 0 || isUserScrolling) return;
+    let observer: ResizeObserver | undefined;
+    let timeout: number;
+    const unsubscribe = useThemeStore.subscribe((state, previous) => {
+      if (
+        state.lyricsTranslationVisible === previous.lyricsTranslationVisible &&
+        state.lyricsRomanizationVisible === previous.lyricsRomanizationVisible
+      ) {
+        return;
+      }
+      const scroller = scrollerRef.current;
+      const row = scroller?.querySelector<HTMLElement>(`[data-item-index="${activeDisplayIndex}"]`);
+      if (!scroller || !row?.parentElement) return;
+
+      // 展开和收起会同时改变多行高度，在绘制前补偿焦点行中心的位移。
+      const center = () => row.offsetTop + row.offsetHeight / 2;
+      const anchor = center() - scroller.scrollTop;
+      observer?.disconnect();
+      window.clearTimeout(timeout);
+      observer = new ResizeObserver(() => {
+        if (userScrollingRef.current || !row.isConnected) return;
+        autoScroll.move(scroller, activeDisplayIndex, center() - anchor, false, false);
+      });
+      observer.observe(row.parentElement);
+      observer.observe(row);
+      timeout = window.setTimeout(() => observer?.disconnect(), 500);
+    });
+    return () => {
+      unsubscribe();
+      observer?.disconnect();
+      window.clearTimeout(timeout);
+    };
+  }, [activeDisplayIndex, autoScroll, isOpen, isUserScrolling]);
 
   const pendingRevealRevision =
     isOpen &&

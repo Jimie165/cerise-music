@@ -23,6 +23,7 @@ await test('Word pronunciation follows timed lyrics and the pronunciation toggle
 import { flushSync } from 'react-dom';
 import { parseLyrics } from '@/utils/lyrics/parseLyrics';
 import LyricsLineItem from '@/features/player/lyrics/LyricsLineItem';
+import LyricsPanel from '@/features/player/lyrics/LyricsPanel';
 import { useThemeStore } from '@/store/useThemeStore';
 import '@/index.css';
 
@@ -325,6 +326,33 @@ window.runScenario = async () => {
   check(wordNodes.length === fastWords.length, 'the character renderer keeps one copy of each timed word, found ' + wordNodes.length);
   check(maskedWords.length > 0 && maskedWords.length <= 3, 'only words near the fill head are masked, found ' + maskedWords.length);
   check(getComputedStyle(maskedWords[0].querySelector('[data-c]'), '::before').content === 'none', 'each letter is painted once');
+  const song = { timing_mode: 'line', lines: Array.from({ length: 60 }, (_, i) => ({
+    text: 'Line ' + i, translation: 'Translation', romanization: 'Reading', words: [],
+    role: 'main', start_time_ms: i * 2000, end_time_ms: (i + 1) * 2000,
+  })) };
+  flushSync(() => root.render(<div style={{ height: 480 }}>
+    <LyricsPanel isOpen syncOnReveal={false} lyricsDocument={song} status="ready"
+      currentTime={61} onSeek={() => {}} variant="side" />
+  </div>));
+  await new Promise(resolve => setTimeout(resolve, 800));
+  const focusY = () => {
+    const box = document.querySelector('[data-item-index="30"]').getBoundingClientRect();
+    return box.top + box.height / 2;
+  };
+  const initialY = focusY();
+  for (const change of [
+    () => toggle(true), () => toggle(false),
+    () => useThemeStore.getState().setLyricsTranslationVisible(false),
+    () => useThemeStore.getState().setLyricsTranslationVisible(true),
+  ]) {
+    change();
+    const until = performance.now() + 550;
+    do {
+      // Sample after the browser delivers ResizeObserver callbacks for this frame.
+      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      check(Math.abs(focusY() - initialY) < 3, 'annotation shifted focus from ' + initialY + ' to ' + focusY());
+    } while (performance.now() < until);
+  }
   root.unmount();
   return 'lyrics-dom-ok';
 };`,
