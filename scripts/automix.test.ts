@@ -281,44 +281,42 @@ await test('a short instrumental pickup allows a two-bar transition before the f
   assert.equal(planMix(analysis(), b, 49), null);
 });
 
-await test('final accent ring-out aligns A hit with B vocal landing and lets tail ring out', () => {
+await test('exchange follows a phrase boundary and preserves the decay without a timed treble cut', () => {
   const a = analysis(0.5, 1);
-  a.rms.fill(0.02, 540);
+  a.rms.fill(0, 550);
   a.low_rms.fill(0.002, 535);
   a.rms.fill(0.1, 520, 530);
   a.low_rms.fill(0.06, 520, 530);
-  a.rms.fill(0.03, 530, 560);
-  a.anchors = [{ time: 52.5, novelty: 2 }];
+  a.rms.fill(0.03, 530, 550);
+  a.anchors = [{ time: 52, novelty: 2 }];
+  a.downbeats = a.downbeats.filter(({ time }) => time <= 52);
 
   const b = analysis(0.5, 0);
   b.vocal_ratio.fill(0.6, 180);
   const plan = planMix(a, b, 0);
   assert.ok(plan && plan.style === 'exchange');
-  const accent = plan.clock_a.at(-2)![0];
-  assert.ok(Math.abs(sourceAt(plan.clock_b, accent) - 18) < 0.1);
-  assert.ok(Math.abs(accent - plan.handover - 2.5) < 0.01);
-  const [aLow, aMid, aHigh, bLow] = bandGains(plan.band_knots, accent);
+  const boundary = plan.filter_knots[1]![0];
+  assert.equal(sourceAt(plan.clock_a, boundary), 52);
+  assert.ok(Math.abs(sourceAt(plan.clock_b, boundary) - 18) < 0.1);
+  assert.ok(Math.abs(boundary - plan.handover - 2) < 0.01);
+  const [aLow, aMid, aHigh, bLow] = bandGains(plan.band_knots, boundary);
   assert.ok(aLow! < 0.4 && bLow === 1);
   assert.equal(aMid, 1);
   assert.equal(aHigh, 1);
   for (const offset of [-0.5, -0.24, -0.12, -0.08, -0.04, 0.04]) {
-    assert.equal(bandGains(plan.band_knots, accent + offset)[2], 1);
+    assert.equal(bandGains(plan.band_knots, boundary + offset)[2], 1);
   }
-  assert.ok(bandGains(plan.band_knots, accent + 0.15)[2]! <= 0.51);
-  assert.equal(cutoffsAt(plan.filter_knots, accent)[0], OPEN_LP);
+  assert.equal(bandGains(plan.band_knots, boundary + 0.15)[2], 1);
+  assert.equal(cutoffsAt(plan.filter_knots, boundary)[0], OPEN_LP);
   assert.ok(cutoffsAt(plan.filter_knots, plan.duration)[0] < 2000);
   const intro = bandGains(plan.band_knots, plan.handover / 2);
   assert.ok(intro[3] === 0 && intro[4]! < intro[5]!);
   assert.ok(plan.clock_a.at(-1)![1] > 53.5);
 
-  a.vocal_ratio.fill(0.6, 520, 527);
+  a.vocal_ratio.fill(0.6, 513, 520);
   const sung = planMix(a, b, 0);
   assert.ok(sung && sung.style === 'exchange');
-  const hit = sung.filter_knots[1]![0];
-  assert.ok(bandGains(sung.band_knots, hit)[1]! < 0.6);
-  const tail = bandGains(sung.band_knots, hit + 0.15);
-  assert.ok(tail[1]! < 0.35 && tail[2]! < 0.25);
-  assert.deepEqual(tail.slice(3), [1, 1, 1]);
+  assert.deepEqual(sung.band_knots, plan.band_knots);
   a.vocal_ratio.fill(0);
 
   // Both styles qualify on the same pulse, but there is no incoming bass to swap.
@@ -334,9 +332,11 @@ await test('final accent ring-out aligns A hit with B vocal landing and lets tai
 
 await test('a sustained sung ending over a long intro closes the highs before fading the lead', () => {
   const a = analysis(0.5, 1);
-  a.rms.fill(0.03, 530);
+  a.rms.fill(0.03, 540, 560);
+  a.rms.fill(0, 560);
   a.low_rms.fill(0.002, 535);
-  a.anchors = [{ time: 52.5, novelty: 2 }];
+  a.anchors = [{ time: 54, novelty: 2 }];
+  a.downbeats = a.downbeats.filter(({ time }) => time <= 54);
   const b = analysis();
   b.vocal_ratio.fill(0.6, 180);
   const instrumental = planMix(a, b, 0);
@@ -357,9 +357,9 @@ await test('a sustained sung ending over a long intro closes the highs before fa
   // Only an already audible line can use the release allowance.
   a.vocal_ratio.fill(0.6, 525, 528);
   assert.equal(planMix(a, b, 0)?.style, 'progressive_filter');
-  a.vocal_ratio.fill(0, 490, 505);
+  a.vocal_ratio.fill(0, 490, 520);
   assert.equal(planMix(a, b, 0)?.style, 'exchange');
-  a.vocal_ratio.fill(0.6, 490, 505);
+  a.vocal_ratio.fill(0.6, 490, 520);
   a.vocal_ratio.fill(0, 525, 528);
   b.vocal_ratio.fill(0.7, 70, 130);
   assert.notEqual(planMix(a, b, 0, 'aggressive')?.style, 'progressive_filter');
@@ -522,10 +522,10 @@ await test('filter sweep glides through the midpoint with both decks in phase', 
 
 await test('exchange keeps most of the tempo change for the last four beats', () => {
   const a = analysis(0.5, 1);
-  a.rms.fill(0.02, 540);
+  a.rms.fill(0, 550);
   a.low_rms.fill(0.002, 535);
-  a.rms.fill(0.03, 530, 560);
-  a.anchors = [{ time: 52.5, novelty: 2 }];
+  a.rms.fill(0.03, 530, 550);
+  a.anchors = [{ time: 52, novelty: 2 }];
   const b = analysis(0.55);
   b.vocal_ratio.fill(0.6, 198);
   const p = planMix(a, b, 0);
@@ -576,6 +576,63 @@ await test('filter expansion restores incoming speed before an early vocal', () 
   assert.ok(Math.abs(sourceAt(p.clock_b, p.handover) - p.b_entry - 24 * 0.55) < 1e-6);
   const first = p.clock_b.find(([, source]) => source >= 14)!;
   assert.ok(Math.abs(clockRate(p.clock_b, first[0]) - 1) < 0.001);
+});
+
+await test('stopped-tail phantom downbeat is rejected and preceding cadence beat is recovered', () => {
+  const a = analysis(0.5, 1);
+  // Backing stops on beat 3 (53.0s) with low-end drop, leaving a phantom downbeat at 54.0s in decay.
+  a.rms.fill(0.025, 531, 555);
+  a.rms.fill(0, 555);
+  a.low_rms.fill(0.001, 531);
+  a.anchors = [{ time: 54, novelty: 3 }];
+  const b = analysis(0.5, 0);
+  b.vocal_ratio.fill(0.6, 180);
+  const p = planMix(a, b, 0);
+  assert.ok(p && p.style === 'exchange');
+  const boundary = p.filter_knots[1]![0];
+  assert.ok(Math.abs(sourceAt(p.clock_a, boundary) - 53) < 0.05);
+  assert.ok(Math.abs(sourceAt(p.clock_b, boundary) - 18) < 0.1);
+});
+
+await test('pop_reverb keeps full dry energy feeding the send until dry_cut', () => {
+  const rev = buildPopReverb(8, 5.76);
+  assert.ok(rev.reverb_out);
+  assert.equal(bandGains(rev.band_knots, rev.reverb_out.send_end)[0], 1);
+  assert.equal(bandGains(rev.band_knots, rev.reverb_out.dry_cut)[0], 1);
+  assert.equal(bandGains(rev.band_knots, 8)[0], 0);
+});
+
+await test('low-pulse ambient pairs skip beat-matching and fall back to smart_ring_out', () => {
+  const a = analysis(0.5, 1);
+  const b = analysis(0.5, 0);
+  a.pulse.fill(0.1);
+  b.pulse.fill(0.1);
+  for (let i = 540; i < 580; i++) {
+    a.rms[i] = 0.1 * 10 ** ((-24 * (i - 540)) / 40 / 20);
+  }
+  a.rms.fill(0, 580);
+  const diag = planMixWithDiagnostics(a, b, 0, 'standard');
+  assert.ok((diag.rejections.low_pulse ?? 0) > 0);
+  assert.equal(diag.plan?.style, 'smart_ring_out');
+});
+
+await test('cold sustained ending rejects early dry-cut reverb in favor of full-dry 4-bar sweep', () => {
+  const a = analysis(0.5, 1);
+  // Sustained full-energy ending until 56.0s then abrupt cold stop, with brief vocal at 49.0s.
+  a.rms.fill(0, 560);
+  a.low_rms.fill(0, 560);
+  a.vocal_ratio.fill(0.4, 490, 494);
+  a.anchors = [{ time: 56, novelty: 2 }];
+  const b = analysis(0.5, 0);
+  // 4-bar light instrumental intro (0..8s, audible groove without bass), then vocal + bass drop at 8s.
+  b.rms.fill(0.05, 0, 80);
+  b.low_rms.fill(0.006, 0, 80);
+  b.vocal_ratio.fill(0.6, 80);
+  const p = planMix(a, b, 0, 'standard');
+  assert.ok(p && p.style === 'filter_sweep');
+  assert.ok(Math.abs(p.clock_a.at(-1)![1] - 56) < 0.05);
+  assert.ok(Math.abs(p.b_entry - 0) < 0.05);
+  assert.equal(p.reverb_out, undefined);
 });
 await test('spatial mixes use native-speed cues and preserve vocal limits', () => {
   const a = analysis(),

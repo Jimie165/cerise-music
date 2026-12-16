@@ -303,10 +303,9 @@ interface EndingProfile {
   audibleEnd: number;
   isNaturalFade: boolean;
   fadeStart: number;
-  finalAccent: { hit: number; tailEnd: number } | null;
 }
 
-function endingProfile(a: TrackAnalysis, sungA: readonly boolean[]): EndingProfile | null {
+function endingProfile(a: TrackAnalysis): EndingProfile | null {
   const loud = percentile(a.rms, 0.9);
   if (loud <= 0) return null;
   const loudLow = Math.max(percentile(a.low_rms, 0.9), 1e-6);
@@ -320,42 +319,6 @@ function endingProfile(a: TrackAnalysis, sungA: readonly boolean[]): EndingProfi
   while (fadeIdx > 0 && a.rms[fadeIdx]! < loud * 10 ** (-6 / 20)) fadeIdx--;
   const fadeStart = a.start + fadeIdx / 10;
 
-  // Detect final loud accent followed by low-end drop and non-vocal ring-out.
-  let finalAccent: { hit: number; tailEnd: number } | null = null;
-  let loudIdx = a.rms.length - 1;
-  while (
-    loudIdx >= 0 &&
-    (a.rms[loudIdx]! < loud * 10 ** (-6 / 20) || a.low_rms[loudIdx]! < loudLow * 0.25)
-  ) {
-    loudIdx--;
-  }
-  if (loudIdx >= 0) {
-    const loudTime = a.start + (loudIdx + 1) / 10;
-    const hitBeat = a.beats.findLast(
-      (b) => b.probability >= 0.5 && b.time <= loudTime + 0.15 && b.time >= loudTime - 1.0,
-    );
-    if (hitBeat && hitBeat.time <= a.valid_end) {
-      const hitIdx = clamp(Math.floor((hitBeat.time - a.start) * 10), 0, a.rms.length - 1);
-      const postLow = a.low_rms.slice(
-        Math.min(a.low_rms.length, hitIdx + 5),
-        Math.min(a.low_rms.length, hitIdx + 20),
-      );
-      const postLowMean = postLow.length ? postLow.reduce((s, v) => s + v, 0) / postLow.length : 0;
-      const ringFloor = loud * 10 ** (-28 / 20);
-      let ringIdx = hitIdx + 1;
-      while (ringIdx < a.rms.length && a.rms[ringIdx]! >= ringFloor) ringIdx++;
-      const tailEnd = Math.min(a.start + ringIdx / 10, hitBeat.time + MAX_TAIL);
-      const ringDur = tailEnd - hitBeat.time;
-      if (
-        postLowMean < loudLow * 0.15 &&
-        ringDur >= 0.8 &&
-        sungSeconds(a, sungA, hitBeat.time, tailEnd) < 0.2
-      ) {
-        finalAccent = { hit: hitBeat.time, tailEnd };
-      }
-    }
-  }
-
   // Detect true natural fade-out over last 6..10s before audibleEnd.
   const tailBins = Math.min(lastIdx + 1, 80);
   const tailSlice = a.rms.slice(lastIdx + 1 - tailBins, lastIdx + 1);
@@ -368,13 +331,12 @@ function endingProfile(a: TrackAnalysis, sungA: readonly boolean[]): EndingProfi
     ? bodySlice.reduce((s, v) => s + v, 0) / bodySlice.length
     : loud;
   const isNaturalFade =
-    !finalAccent &&
     audibleEnd - fadeStart >= 4.0 &&
     tailBins >= 40 &&
     slope <= -1.0 &&
     endMean <= bodyMean * 10 ** (-6 / 20);
 
-  return { loud, loudLow, audibleEnd, isNaturalFade, fadeStart, finalAccent };
+  return { loud, loudLow, audibleEnd, isNaturalFade, fadeStart };
 }
 
 interface OpeningProfile {
@@ -425,7 +387,6 @@ interface OutgoingCandidate {
   crossEnd: number;
   tailEnd: number;
   bars: number;
-  isFinalAccent: boolean;
   isPostVocal: boolean;
   anchorNovelty: number;
 }
@@ -452,6 +413,85 @@ function phraseStarts(track: TrackAnalysis, downbeats: readonly Beat[]) {
     }
     return remaining === 0 ? beats[i]!.time : null;
   };
+}
+
+// Only extend a phrase through contiguous, decaying audio. A later section
+// after a gap must not become part of the same release.
+function phraseTailEnd(a: TrackAnalysis, end: number, ending: EndingProfile): number {
+  const remaining = ending.audibleEnd - end;
+  if (
+    remaining < 0.5 ||
+    remaining > MAX_TAIL ||
+    medianLevel(a, end + 0.25, ending.audibleEnd) >= ending.loud * 0.5
+  )
+    return end;
+  const first = Math.ceil((end - a.start) * 10);
+  let i = first;
+  while (i < a.rms.length && a.rms[i]! >= ending.loud * 10 ** (-28 / 20)) i++;
+  return i === first ? end : Math.min(ending.audibleEnd, a.start + i / 10);
+}
+
+function passesOutgoingLoudnessGate(
+  a: TrackAnalysis,
+  startTime: number,
+  endTime: number,
+  ending: EndingProfile,
+): boolean {
+  const bodyMed = medianLevel(a, startTime, endTime, 'rms');
+  const tailMed = medianLevel(a, Math.max(startTime, endTime - 1.5), endTime, 'rms');
+  const finalMed = medianLevel(a, Math.max(startTime, endTime - 0.5), endTime, 'rms');
+  if (
+    bodyMed < ending.loud * 10 ** (-18 / 20) ||
+    tailMed < ending.loud * 10 ** (-14 / 20) ||
+    finalMed < ending.loud * 10 ** (-16 / 20)
+  )
+    return false;
+  // Reject phantom downbeats sitting in already-stopped decay after the backing dropped out.
+  const bodyLow = medianLevel(a, startTime, endTime, 'low_rms');
+  const finalLow = medianLevel(a, Math.max(startTime, endTime - 0.5), endTime, 'low_rms');
+  if (finalMed < bodyMed * 10 ** (-8 / 20) && bodyLow > 0 && finalLow < bodyLow * 0.15)
+    return false;
+  // Outgoing Loudness Gate: reject phrases that are steadily fading out.
+  if (endTime - startTime >= 4) {
+    const lo = clamp(Math.floor((startTime - a.start) * 10), 0, a.rms.length);
+    const hi = clamp(Math.ceil((endTime - a.start) * 10), lo, a.rms.length);
+    const silence = ending.loud * 10 ** (-36 / 20);
+    if (linearSlopeDbPerSec(a.rms.slice(lo, hi), silence) <= -1.2) return false;
+  }
+  return true;
+}
+
+// When rhythmic backing stops on a strong beat before a ringing tail (e.g. a
+// half-bar cadence where beat_this extrapolates a phantom downbeat into decay),
+// recover that cadence beat as a normal section-end candidate.
+function effectiveSectionEnd(
+  a: TrackAnalysis,
+  ending: EndingProfile,
+  barsA: readonly Beat[],
+): number | null {
+  let loudIdx = a.rms.length - 1;
+  while (
+    loudIdx >= 0 &&
+    (a.rms[loudIdx]! < ending.loud * 10 ** (-6 / 20) || a.low_rms[loudIdx]! < ending.loudLow * 0.25)
+  ) {
+    loudIdx--;
+  }
+  if (loudIdx < 0) return null;
+  const loudTime = a.start + (loudIdx + 1) / 10;
+  const hitBeat = a.beats.findLast(
+    (b) => b.probability >= 0.5 && b.time <= loudTime + 0.15 && b.time >= loudTime - 0.8,
+  );
+  if (!hitBeat || hitBeat.time > a.valid_end) return null;
+  if (barsA.some((db) => Math.abs(db.time - hitBeat.time) <= 0.15)) return null;
+  const hitIdx = clamp(Math.floor((hitBeat.time - a.start) * 10), 0, a.rms.length - 1);
+  const postLow = a.low_rms.slice(
+    Math.min(a.low_rms.length, hitIdx + 5),
+    Math.min(a.low_rms.length, hitIdx + 20),
+  );
+  const postLowMean = postLow.length ? postLow.reduce((s, v) => s + v, 0) / postLow.length : 0;
+  const tailEnd = phraseTailEnd(a, hitBeat.time, ending);
+  if (postLowMean >= ending.loudLow * 0.15 || tailEnd - hitBeat.time < 0.5) return null;
+  return hitBeat.time;
 }
 
 function outgoingCandidates(
@@ -523,39 +563,41 @@ function outgoingCandidates(
     for (const bars of lengths) {
       const startTime = phraseStart(endTime, bars);
       if (startTime === null || startTime < minStart) continue;
-      // Apple Outgoing Loudness Gate
-      const bodyMed = medianLevel(a, startTime, endTime, 'rms');
-      const tailMed = medianLevel(a, Math.max(startTime, endTime - 1.5), endTime, 'rms');
-      if (bodyMed < ending.loud * 10 ** (-18 / 20) || tailMed < ending.loud * 10 ** (-14 / 20))
-        continue;
+      if (!passesOutgoingLoudnessGate(a, startTime, endTime, ending)) continue;
       out.push({
         reverbOnly: !regular && bars === 4,
         start: startTime,
         crossEnd: endTime,
-        tailEnd: keepLine ? ending.audibleEnd : endTime,
+        tailEnd: keepLine
+          ? ending.audibleEnd
+          : bars === 8
+            ? phraseTailEnd(a, endTime, ending)
+            : endTime,
         bars,
-        isFinalAccent: false,
         isPostVocal: Boolean(postVocal),
         anchorNovelty: nov,
       });
     }
   }
 
-  // Final-accent ring-out candidate
-  if (ending.finalAccent) {
-    const { hit, tailEnd } = ending.finalAccent;
+  const sectionEnd = effectiveSectionEnd(a, ending, barsA);
+  if (sectionEnd !== null && sectionEnd >= minCandTime && sectionEnd <= maxCandTime) {
+    const postVocal =
+      lastVoice !== null && sectionEnd >= lastVoice - 0.15 && sectionEnd <= lastVoice + 2.5;
+    const nov = anchorAt(sectionEnd);
+    const tailEnd = phraseTailEnd(a, sectionEnd, ending);
     for (const bars of shortIntro ? [8, 4, 2] : [8, 4]) {
-      const startBeatTime = phraseStart(hit, bars);
-      if (startBeatTime === null || startBeatTime < minStart) continue;
+      const startTime = phraseStart(sectionEnd, bars);
+      if (startTime === null || startTime < minStart) continue;
+      if (!passesOutgoingLoudnessGate(a, startTime, sectionEnd, ending)) continue;
       out.push({
         reverbOnly: false,
-        start: startBeatTime,
-        crossEnd: hit,
-        tailEnd,
+        start: startTime,
+        crossEnd: sectionEnd,
+        tailEnd: bars === 8 ? tailEnd : sectionEnd,
         bars,
-        isFinalAccent: true,
-        isPostVocal: lastVoice !== null && hit >= lastVoice - 0.15,
-        anchorNovelty: anchorAt(hit),
+        isPostVocal: Boolean(postVocal),
+        anchorNovelty: nov,
       });
     }
   }
@@ -1005,6 +1047,141 @@ function steadySweep(a: TrackAnalysis, b: TrackAnalysis, plan: MixPlan): boolean
   );
 }
 
+interface LevelOverlapResult {
+  duration: number;
+  aStart: number;
+  bEntry: number;
+  crossing: number;
+  fadeIn: number;
+  fadeOut: number;
+}
+
+/**
+ * Loudness-envelope overlap solver used strictly for non-beat-matched L2/L3 transitions.
+ */
+function levelOverlap(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  ending: EndingProfile,
+  opening: OpeningProfile,
+  maxWindow = 12,
+): LevelOverlapResult | null {
+  const buildProfile = (track: TrackAnalysis, loud: number, outgoing: boolean) => {
+    const norm = track.rms.map((v) => v / loud);
+    if (outgoing) norm.reverse();
+    const j = norm.findIndex((v) => v > 0.016);
+    if (j < 0) return null;
+    const k = norm.findIndex((v) => v > 0.5);
+    const spanBins = k >= j ? Math.ceil((k - j) / 5) + 4 : 4;
+    const n = Math.min(maxWindow * 2, Math.max(4, spanBins));
+    const bins: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const slice = norm.slice(j + i * 5, j + i * 5 + 5);
+      if (!slice.length) break;
+      const power = slice.reduce((s, v) => s + v * v, 0) / slice.length;
+      bins.push(10 * Math.log10(1e-9 + power));
+    }
+    if (bins.length < 2) return null;
+    const edge = track.start + (outgoing ? norm.length - j : j) / 10;
+    const z = outgoing ? bins.reverse() : bins;
+    const t = outgoing ? edge - (z.length - 1) * 0.5 : edge;
+    return { edge, t, z };
+  };
+
+  const x = buildProfile(a, ending.loud, true);
+  const y = buildProfile(b, opening.loud, false);
+  if (!x || !y) return null;
+
+  const monoEnv = (v: number[], forward: boolean) => {
+    let peak = 0;
+    const seq = (forward ? v : [...v].reverse()).map((val) => (peak = Math.max(peak, val)));
+    return forward ? seq : seq.reverse();
+  };
+  const sum = (v: number[]) => v.reduce((s, val) => s + val, 0);
+  const envA = monoEnv(
+    x.z.map((db) => 10 ** (db / 10)),
+    false,
+  );
+  const envB = monoEnv(
+    y.z.map((db) => 10 ** (db / 10)),
+    true,
+  );
+  const maxK = Math.min(envA.length, envB.length);
+  if (maxK < 2) return null;
+
+  const rows = Array.from({ length: maxK }, (_, k) => {
+    const padA = envA.concat(Array<number>(envB.length - k).fill(0));
+    const padB = Array<number>(envA.length - k)
+      .fill(0)
+      .concat(envB);
+    const combined = padA.map((v, i) => Math.max(v, padB[i]!));
+    const roof = monoEnv(combined, combined[0]! < combined.at(-1)!);
+    const roofSum = sum(roof);
+    const gap = roofSum > 0 ? (roofSum - sum(combined)) / roofSum : 0;
+    const cross = Math.max(
+      0,
+      padB.findIndex((v, i) => v > padA[i]!),
+    );
+    const inDen = sum(padB.slice(0, cross));
+    const outDen = sum(padA.slice(cross));
+    const inRatio = inDen === 0 ? Number.MAX_VALUE : sum(padA.slice(0, cross)) / inDen;
+    const outRatio = outDen === 0 ? Number.MAX_VALUE : sum(padB.slice(cross)) / outDen;
+    let peak = 0;
+    for (let i = 0; i < k; i++)
+      peak = Math.max(peak, Math.hypot(envB[i]!, envA[envA.length - k + i]!));
+    return { k, peak, gap, cross, inRatio, outRatio };
+  });
+
+  const limit = clamp((envA[0]! + envB.at(-1)!) / 2, 0, 1);
+  const overIdx = rows.findIndex((r) => r.peak > limit);
+  const initial = overIdx < 0 ? rows.at(-1)! : rows[Math.max(0, overIdx - 1)]!;
+  const base = rows.find((r) => r.peak > 0.95 * initial.peak) ?? rows[0]!;
+  const end = x.t + 0.5 * (envA.length - 1);
+  const baseOffset = end - y.t - base.k * 0.5;
+  const j = rows.findIndex((r) => r.peak > 0.9 * base.peak || r.gap < 1.1 * base.gap);
+  const minOverlap = Math.max(0, Math.max(0, j) - 2);
+  const maxDelta = (base.k - minOverlap) * 0.5;
+
+  const markers = (track: TrackAnalysis) => [
+    ...track.beats.filter((m) => m.probability >= 0.5).map((m) => [m.time, 0.9] as const),
+    ...track.downbeats.filter((m) => m.probability >= 0.5).map((m) => [m.time, 1] as const),
+  ];
+  let bestDelta = 0;
+  let bestScore = 0;
+  if (maxDelta > 0) {
+    const marksA = markers(a);
+    const marksB = markers(b);
+    for (const [t, w] of marksA) {
+      for (const [u, v] of marksB) {
+        const delta = t - (baseOffset + u);
+        if (!(delta > 0 && delta < maxDelta)) continue;
+        const idx = clamp(base.k - Math.round(2 * delta), 0, rows.length - 1);
+        const cand = rows[idx]!;
+        const dist = t - (x.t + 0.5 * cand.cross);
+        const peakScore = clamp(1 - (cand.peak ? base.peak / cand.peak - 1 : 1) / 0.1, 0, 1);
+        const gapScore = clamp(1 - (base.gap ? cand.gap / base.gap - 1 : 1) / 0.1, 0, 1);
+        const score =
+          w * v * Math.exp(-((dist / 2) ** 2)) ** 0.2 * peakScore ** 0.2 * gapScore ** 0.2;
+        if (score > bestScore) {
+          bestScore = score;
+          bestDelta = delta;
+        }
+      }
+    }
+  }
+
+  const finalIdx = clamp(base.k - Math.round(2 * bestDelta), 0, rows.length - 1);
+  const finalRow = rows[finalIdx]!;
+  const offset = baseOffset + bestDelta;
+  const duration = x.edge - y.edge - offset;
+  if (!(duration >= 0.35)) return null;
+  const aStart = x.edge - duration;
+  const crossing = clamp(x.t + 0.5 * finalRow.cross - aStart, 0.1, duration - 0.1);
+  const fadeIn = finalRow.inRatio < 8 ? crossing : Math.min(0.6, crossing, duration * 0.35);
+  const fadeOut = finalRow.outRatio < 8 ? crossing : Math.max(crossing, duration * 0.65);
+  return { duration, aStart, bEntry: y.edge, crossing, fadeIn, fadeOut };
+}
+
 function smartRingOut(
   a: TrackAnalysis,
   b: TrackAnalysis,
@@ -1015,22 +1192,46 @@ function smartRingOut(
   sungB: readonly boolean[],
   mode: AutoMixMode,
 ): MixPlan | null {
+  const overlap = levelOverlap(a, b, ending, opening, 12);
   const tailLen = ending.audibleEnd - ending.fadeStart;
-  if (tailLen < 2.0) return null;
-  const dur = clamp(tailLen, 2.0, 5.0);
-  const aStart = ending.audibleEnd - dur;
+  let dur: number;
+  let aStart: number;
+  let bEntry: number;
+  let handover: number;
+  let fadeIn: number | undefined;
+  let fadeOut: number | undefined;
+
+  if (overlap && overlap.duration >= 1.2) {
+    dur = clamp(overlap.duration, 2.0, 5.0);
+    aStart = ending.audibleEnd - dur;
+    bEntry = overlap.bEntry;
+    const scale = dur / overlap.duration;
+    handover = clamp(overlap.crossing * scale, 0.2, dur - 0.2);
+    fadeIn = clamp(overlap.fadeIn * scale, 0.2, dur);
+    fadeOut = clamp(overlap.fadeOut * scale, 0, dur - 0.2);
+  } else {
+    if (tailLen < 2.0) return null;
+    dur = clamp(tailLen, 2.0, 5.0);
+    aStart = ending.audibleEnd - dur;
+    bEntry = opening.audibleStart;
+    handover = dur * 0.5;
+  }
+
   if (aStart < Math.max(a.start, position + 4)) return null;
-  const bEntry = opening.audibleStart;
   if (bEntry + dur > b.end) return null;
 
-  const styled = buildSmartRingOut(dur, { reverb: dur < 3.5 });
+  const styled = buildSmartRingOut(dur, {
+    reverb: dur < 3.5,
+    ...(fadeIn !== undefined ? { fadeIn } : {}),
+    ...(fadeOut !== undefined ? { fadeOut } : {}),
+  });
   const plan: MixPlan = {
     style: styled.style,
     a_start: aStart,
     b_entry: bEntry,
     duration: dur,
-    handover: dur * 0.5,
-    announce: dur * 0.35,
+    handover,
+    announce: Math.min(handover, dur * 0.35),
     clock_a: [
       [0, aStart],
       [dur, ending.audibleEnd],
@@ -1096,6 +1297,11 @@ function unsyncedSweep(
     filter_knots: styled.filter_knots,
   };
   if (POLICIES[mode].steadySweep && !steadySweep(a, b, plan)) return null;
+  if (
+    medianLevel(a, aStart, exit, 'pulse') < 0.2 &&
+    medianLevel(b, bEntry, bEntry + dur, 'pulse') < 0.2
+  )
+    return null;
   const pa = beatPeriod(a, aStart, exit);
   const pb = beatPeriod(b, bEntry, bEntry + dur);
   if (pa && pb) {
@@ -1131,16 +1337,35 @@ export function quietBlend(a: TrackAnalysis, b: TrackAnalysis, position: number)
   const first = b.rms.findIndex((value, i) => value > quietB || b.vocal_ratio[i]! >= SILENT_VOICE);
   if (first < 0) return null;
   const entry = b.start + Math.max(0, first - 1) / 10;
-  const duration = Math.min(3, (end - tail) / 10, b.end - entry);
-  const cue = a.start + end / 10 - duration;
+  let duration = Math.min(3, (end - tail) / 10, b.end - entry);
+  let cue = a.start + end / 10 - duration;
+  let resolvedEntry = entry;
+  // When the raw tail check collapses to a tiny snip (< 0.25s), consult LevelComposer
+  // for a cleaner loudness-aware overlap without cutting into sustained endings.
+  if (duration < 0.25) {
+    const ending = endingProfile(a);
+    const sungB = vocalLines(b);
+    const opening = openingProfile(b, cleanDownbeats(b), sungB);
+    const overlap = ending && opening ? levelOverlap(a, b, ending, opening, 6) : null;
+    if (overlap && overlap.duration > duration && overlap.bEntry + overlap.duration <= b.end) {
+      const overlapEnd = overlap.aStart + overlap.duration;
+      const nextDur = Math.min(3, overlap.duration, b.end - overlap.bEntry);
+      const nextCue = overlapEnd - nextDur;
+      if (nextCue > position + 4 && nextCue + nextDur <= a.end) {
+        duration = nextDur;
+        cue = nextCue;
+        resolvedEntry = overlap.bEntry;
+      }
+    }
+  }
   if (duration < 0.1 || cue <= position + 4 || cue + duration > a.end) return null;
   let voice = first;
   while (voice < b.vocal_ratio.length && b.vocal_ratio[voice]! < SILENT_VOICE) voice++;
-  const fadeIn = Math.min(duration, 0.5, Math.max(0.02, b.start + voice / 10 - entry));
+  const fadeIn = Math.min(duration, 0.5, Math.max(0.02, b.start + voice / 10 - resolvedEntry));
   return {
     style: 'quiet_blend',
     a_start: cue,
-    b_entry: entry,
+    b_entry: resolvedEntry,
     duration,
     handover: duration / 2,
     announce: duration / 2,
@@ -1149,8 +1374,8 @@ export function quietBlend(a: TrackAnalysis, b: TrackAnalysis, position: number)
       [duration, cue + duration],
     ],
     clock_b: [
-      [0, entry],
-      [duration, entry + duration],
+      [0, resolvedEntry],
+      [duration, resolvedEntry + duration],
     ],
     incoming_gain: 1,
     grid_error_ms: 0,
@@ -1217,7 +1442,7 @@ function simpleBlend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixP
   };
 }
 
-// Keep style preferences below the first-vocal and final-accent cue bonuses.
+// Keep style preferences below the first-vocal cue bonus.
 function styleScore(
   plan: MixPlan,
   a: TrackAnalysis,
@@ -1344,7 +1569,6 @@ function planBeatMatched(
     // A sustained last line over a full backing track needs room to recede.
     // A brief vocal pickup or an exposed, ringing vocal should not trigger it.
     const sungOutro =
-      oc.isFinalAccent &&
       oc.bars === 8 &&
       oc.crossEnd - gridA.origin >= 10 &&
       sungSeconds(a, sungA, oc.crossEnd - 8, oc.crossEnd) >= 4 &&
@@ -1389,6 +1613,13 @@ function planBeatMatched(
         reject('b_too_short');
         continue;
       }
+      if (
+        medianLevel(a, startA, oc.crossEnd, 'pulse') < 0.2 &&
+        medianLevel(b, startB, crossEndB, 'pulse') < 0.2
+      ) {
+        reject('low_pulse');
+        continue;
+      }
 
       const gridErrorMs = Math.max(gridA.error, gridB.error) * 1000;
       const leadBeat = gridErrorMs <= MAX_LEAD_ERROR_MS;
@@ -1428,7 +1659,7 @@ function planBeatMatched(
         if (
           !oc.reverbOnly &&
           !ic.delayOnly &&
-          (ic.bars === 2 || sungSeconds(a, sungA, startA, oc.crossEnd) < 0.3)
+          (ic.bars === 2 || sungSeconds(a, sungA, startA + cross * 0.5, oc.crossEnd) < 0.3)
         ) {
           stylesToTry.push('filter_sweep');
         }
@@ -1496,21 +1727,16 @@ function planBeatMatched(
             handover = styled.handover!;
             break;
           case 'exchange': {
-            // Locate the bass swap on the actual glide, five shared beats before the exit.
-            const swapSource = oc.crossEnd - 5 * gridA.period;
+            // Reserve the last eighth for bass exchange, with room for the full ramp.
+            const swapSource = oc.crossEnd - Math.max(cross / 8, 3.5 * gridA.period);
             handover = sourceAt(clockA, swapSource, 1);
             const beat = sourceAt(clockA, swapSource + gridA.period, 1) - handover;
-            const accent = oc.isFinalAccent
-              ? sungSeconds(a, sungA, oc.crossEnd - 2 * gridA.period, oc.crossEnd) >= MIN_LINE
-                ? 'vocal'
-                : 'instrumental'
-              : undefined;
             styled = buildExchange(
               duration,
               handover,
               beat,
               leadBody,
-              hasTail ? { start: crossOutTime, accent } : undefined,
+              hasTail ? crossOutTime : undefined,
             );
             break;
           }
@@ -1578,11 +1804,13 @@ function planBeatMatched(
         let score = 0;
         if (ic.hitsFirstVocal) score += 35;
         if (ic.isDrop) score += 22;
-        if (oc.isFinalAccent) score += 25;
         if (oc.isPostVocal) score += 15;
         if (ic.bars === 8) score += 14;
-        else if (ic.bars === 4) score += 10;
-        else if (ic.bars === 16) score += 10;
+        else if (ic.bars === 4) {
+          const shortVocalIntro =
+            opening.firstVocal !== null && opening.firstVocal - opening.audibleStart <= 10;
+          score += shortVocalIntro ? 14 : 10;
+        } else if (ic.bars === 16) score += 10;
         score -= 35 * stretchDiff;
         score -= 10 * cost;
         score += 12 * harmonic;
@@ -1611,8 +1839,10 @@ function planBeatMatched(
         if (natural) {
           const penalty = tailPenalty(a, ending, candidatePlan, gridA.period);
           score -= penalty;
-          // Preserving a sustained ending is worth the same as a post-vocal cue.
-          if (penalty > 0 && score <= 15) {
+          const earlyDryCut = dryExit(candidatePlan) < duration - 1e-6;
+          // Preserving a sustained ending is worth the same as a post-vocal cue;
+          // never let an early 40ms dry cut chop off >= 2.5 beats of full-energy backing.
+          if ((earlyDryCut && penalty >= 15) || (penalty > 0 && score <= 15)) {
             reject('tail_loss');
             bestPlan ??= natural;
             continue;
@@ -1637,7 +1867,7 @@ function transition(
 ): { plan: MixPlan | null; candidateCount: number; rejections: Record<string, number> } {
   const sungA = vocalLines(a);
   const sungB = vocalLines(b);
-  const ending = endingProfile(a, sungA);
+  const ending = endingProfile(a);
   const opening = openingProfile(b, cleanDownbeats(b), sungB);
   if (!ending || !opening) return { plan: null, candidateCount: 0, rejections: { silent: 1 } };
 

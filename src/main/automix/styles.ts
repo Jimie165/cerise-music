@@ -114,22 +114,18 @@ export function sampleTransition(
   return { band_knots, filter_knots };
 }
 
-/** Let B's percussion lead, trade the bass, and keep A's last accent above the new bass. */
+/** Let B's percussion lead, trade the bass, and fade A through the phrase release. */
 export function buildExchange(
   duration: number,
   handover: number,
   beat: number,
   leadBody: boolean,
-  tail?: { start: number; accent: 'instrumental' | 'vocal' | undefined },
+  tailStart?: number,
 ): TransitionStyle {
-  const tailStart = tail?.start;
   const entry = Math.min(1, duration * 0.1);
   const fade = Math.max(duration - entry, tailStart ?? 0);
   const release = tailStart ?? handover;
   const mid = leadBody ? 0.22 : 0.1;
-  // Keep the attack intact, then pull the ringing highs behind B's first line.
-  const hit = tail?.accent ? tail.start : undefined;
-  const vocal = tail?.accent === 'vocal';
   const times = [
     entry,
     0.4 * handover,
@@ -139,9 +135,6 @@ export function buildExchange(
     handover + beat,
     handover + 1.5 * beat,
     handover + 3.5 * beat,
-    ...(hit === undefined
-      ? []
-      : [handover, hit - beat, hit - 0.12, hit - 0.04, hit + 0.04, hit + 0.14]),
     fade,
   ]
     .filter((t) => t > 0.01 && t < duration - 0.01)
@@ -157,13 +150,11 @@ export function buildExchange(
     const enter = progress(t, 0, entry);
     const swap = progress(t, handover - 3 * beat, handover - beat);
     const high = 0.6 + 0.4 * progress(t, entry, 0.4 * handover);
-    const retreat = vocal ? progress(t, handover, release) : 0;
-    const decay = hit === undefined ? 0 : progress(t, hit + 0.04, hit + 0.14);
     knots.push([
       t,
-      bass * body * (1 - 0.5 * retreat),
-      body * (1 - 0.45 * retreat) * (1 - (vocal ? 0.45 : 0.1) * decay),
-      body * (1 - 0.55 * retreat) * (1 - 0.5 * decay),
+      bass * body,
+      body,
+      body,
       progress(t, handover + 1.5 * beat, handover + 3.5 * beat),
       mid * enter + (1 - mid) * swap,
       high * enter + (1 - high) * swap,
@@ -376,11 +367,13 @@ export function buildPopReverb(duration: number, handover: number): TransitionSt
     ...sampleTransition(duration, [start, sendEnd, dryCut, entry, handover], (t) => {
       const v = progress(t, start, dryCut);
       const b = progress(t, entry, handover);
+      // Keep full dry energy feeding the reverb send until dryCut (ReverbOutEffect cuts dry at dryCut).
+      const gA = 1 - progress(t, dryCut, duration);
       return [
-        1 - v,
+        gA,
         b,
-        lerp(OPEN_LP, 200, easeOut2(v)),
-        lerp(OPEN_HP, 550, Math.sqrt(v)),
+        lerp(OPEN_LP, 400, easeOut2(v)),
+        lerp(OPEN_HP, 350, Math.sqrt(v)),
         lerp(800, OPEN_LP, b * b),
         lerp(3200, OPEN_HP, easeOut2(b)),
       ];
@@ -389,14 +382,17 @@ export function buildPopReverb(duration: number, handover: number): TransitionSt
   };
 }
 
-export function buildSmartRingOut(duration: number, opts?: { reverb?: boolean }): TransitionStyle {
-  const fadeIn = Math.min(2.0, duration * 0.65);
-  const fadeOut = duration * 0.65;
+export function buildSmartRingOut(
+  duration: number,
+  opts?: { reverb?: boolean; fadeIn?: number; fadeOut?: number },
+): TransitionStyle {
+  const fadeIn = clamp(opts?.fadeIn ?? Math.min(2.0, duration * 0.65), 0.15, duration);
+  const fadeOut = clamp(opts?.fadeOut ?? duration * 0.65, 0, Math.max(0, duration - 0.15));
   const hpEnd = Math.min(1.0, fadeIn);
   return {
     style: 'smart_ring_out',
     ...sampleTransition(duration, [hpEnd, fadeIn, fadeOut], (t) => [
-      1 - progress(t, fadeOut, duration),
+      Math.sqrt(1 - progress(t, fadeOut, duration)),
       Math.sqrt(progress(t, 0, fadeIn)),
       OPEN_LP,
       OPEN_HP,
