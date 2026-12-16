@@ -29,7 +29,6 @@ const {
   buildPopDelay,
   buildPopReverb,
   buildSmartRingOut,
-  buildUnsyncedSweep,
   cutoffsAt,
   sampleTransition,
 } = await import('@main/automix/styles.js');
@@ -102,8 +101,7 @@ await test('style builders serialize flat band knots, complementary sweeps, and 
   const delay = buildPopDelay(duration, 8, 0.5);
   const reverb = buildPopReverb(duration, 8.64);
   const ring = buildSmartRingOut(4, { reverb: true });
-  const unsynced = buildUnsyncedSweep(duration);
-  for (const s of [sweep, long, tail, exp, delay, reverb, unsynced]) {
+  for (const s of [sweep, long, tail, exp, delay, reverb]) {
     assertCurveKnots({ duration, ...s });
   }
   assertCurveKnots({ duration: 4, ...ring });

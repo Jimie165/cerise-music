@@ -8,7 +8,6 @@ import {
   buildPopReverb,
   buildProgressiveFilter,
   buildSmartRingOut,
-  buildUnsyncedSweep,
   cutoffsAt,
   phraseTime,
   sourceAt,
@@ -81,11 +80,9 @@ const POLICIES = {
     overlapVoice: 0,
     stretch: 0.1,
     wideStretch: 0.1,
-    tempoGap: 0.18,
     levelRatio: 8,
     cut: 8,
     gridError: 15,
-    steadySweep: true,
     tempoMultiples: [1] as readonly number[],
   },
   standard: {
@@ -94,11 +91,9 @@ const POLICIES = {
     overlapVoice: 1,
     stretch: 0.18,
     wideStretch: MAX_STRETCH,
-    tempoGap: Infinity,
     levelRatio: 16,
     cut: Infinity,
     gridError: Infinity,
-    steadySweep: false,
     tempoMultiples: [1, 2, 0.5] as readonly number[],
   },
   aggressive: {
@@ -107,11 +102,9 @@ const POLICIES = {
     overlapVoice: Infinity,
     stretch: 0.22,
     wideStretch: MAX_STRETCH,
-    tempoGap: Infinity,
     levelRatio: 16,
     cut: Infinity,
     gridError: Infinity,
-    steadySweep: false,
     tempoMultiples: [1, 2, 0.5] as readonly number[],
   },
 } as const;
@@ -812,7 +805,7 @@ function computeIncomingGain(
   return clamp(levelA / levelB, 10 ** (-6 / 20), 1);
 }
 
-type BeatStyle = Exclude<MixStyle, 'smart_ring_out' | 'sweep' | 'quiet_blend' | 'blend'>;
+type BeatStyle = Exclude<MixStyle, 'smart_ring_out' | 'quiet_blend' | 'blend'>;
 
 function rateRamp(start: number, end: number, lead: number, stretch: number, linearTempo: boolean) {
   const weight = (at: number) => {
@@ -1023,30 +1016,6 @@ function beatPeriod(track: TrackAnalysis, from: number, to: number): number | nu
   return gaps.length >= 8 ? gaps[gaps.length >> 1]! : null;
 }
 
-function steadySweep(a: TrackAnalysis, b: TrackAnalysis, plan: MixPlan): boolean {
-  const pulse = (track: TrackAnalysis, from: number, to: number) => {
-    const values = track.pulse
-      .slice(Math.max(0, Math.floor((from - track.start) * 10)), Math.ceil((to - track.start) * 10))
-      .toSorted((x, y) => x - y);
-    return values[values.length >> 1] ?? 0;
-  };
-  const steady = (track: TrackAnalysis, from: number, to: number) => {
-    const beats = track.beats.filter(
-      ({ time, probability }) =>
-        time >= from && time <= Math.min(to, track.valid_end) && probability >= 0.5,
-    );
-    return beats.length >= 8 && fit(track, beats[0]!.time, beats.at(-1)!.time) !== null;
-  };
-  const endA = plan.clock_a.at(-1)![1];
-  const endB = plan.clock_b.at(-1)![1];
-  return (
-    pulse(a, plan.a_start, endA) >= 0.25 &&
-    pulse(b, plan.b_entry, endB) >= 0.25 &&
-    steady(a, plan.a_start, endA) &&
-    steady(b, plan.b_entry, endB)
-  );
-}
-
 interface LevelOverlapResult {
   duration: number;
   aStart: number;
@@ -1251,69 +1220,6 @@ function smartRingOut(
   return allows(a, b, plan, sungA, sungB, mode).ok ? plan : null;
 }
 
-function unsyncedSweep(
-  a: TrackAnalysis,
-  b: TrackAnalysis,
-  ending: EndingProfile,
-  opening: OpeningProfile,
-  barsA: readonly Beat[],
-  position: number,
-  sungA: readonly boolean[],
-  sungB: readonly boolean[],
-  mode: AutoMixMode,
-): MixPlan | null {
-  const eligibleBars = barsA.filter((db) => db.time <= ending.audibleEnd - 0.5);
-  const exit = eligibleBars.at(-1)?.time ?? ending.audibleEnd;
-  const gaps = eligibleBars.slice(1).map((db, i) => db.time - eligibleBars[i]!.time);
-  const bar = gaps.toSorted((x, y) => x - y)[gaps.length >> 1] ?? 2.0;
-  const count = clamp(Math.round(14.0 / bar), 4, 10);
-  const from = eligibleBars.at(-1 - count)?.time ?? exit - 14;
-  const dur = clamp(exit - from, 10, 18);
-  const aStart = exit - dur;
-  const bEntry = opening.audibleStart;
-  if (aStart < Math.max(a.start, position + 4) || bEntry + dur > b.end) return null;
-
-  const styled = buildUnsyncedSweep(dur);
-  const plan: MixPlan = {
-    style: styled.style,
-    a_start: aStart,
-    b_entry: bEntry,
-    duration: dur,
-    handover: dur - 1,
-    announce: dur * 0.3,
-    clock_a: [
-      [0, aStart],
-      [dur, exit],
-    ],
-    clock_b: [
-      [0, bEntry],
-      [dur, bEntry + dur],
-    ],
-    incoming_gain: computeIncomingGain(a, aStart, exit, b, bEntry, bEntry + dur),
-    grid_error_ms: 0,
-    lead_beat: false,
-    lead_body: false,
-    band_knots: styled.band_knots,
-    filter_knots: styled.filter_knots,
-  };
-  if (POLICIES[mode].steadySweep && !steadySweep(a, b, plan)) return null;
-  if (
-    medianLevel(a, aStart, exit, 'pulse') < 0.2 &&
-    medianLevel(b, bEntry, bEntry + dur, 'pulse') < 0.2
-  )
-    return null;
-  const pa = beatPeriod(a, aStart, exit);
-  const pb = beatPeriod(b, bEntry, bEntry + dur);
-  if (pa && pb) {
-    const ok = POLICIES[mode].tempoMultiples.some((m) => {
-      const r = pa / (pb * m);
-      return Math.max(Math.abs(r - 1), Math.abs(1 / r - 1)) <= POLICIES[mode].tempoGap + 1e-6;
-    });
-    if (!ok) return null;
-  }
-  return allows(a, b, plan, sungA, sungB, mode).ok ? plan : null;
-}
-
 /** Fade A's declining tail independently of B's intro, removing silent waiting on either side. */
 export function quietBlend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
   const levelA = percentile(a.rms, 0.9);
@@ -1402,7 +1308,8 @@ export function quietBlend(a: TrackAnalysis, b: TrackAnalysis, position: number)
   };
 }
 
-function simpleBlend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
+/** L4 fallback: short (1–2s) constant-power overlap when L1–L3 are unavailable. */
+function fallbackBlend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixPlan | null {
   const loudA = percentile(a.rms, 0.9);
   const loudB = percentile(b.rms, 0.9);
   if (loudA <= 0 || loudB <= 0) return null;
@@ -1414,8 +1321,8 @@ function simpleBlend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixP
   const bStart = b.start + first / 10;
   let fade = last;
   while (fade > 0 && a.rms[fade]! < loudA * 10 ** (-6 / 20)) fade--;
-  const natural = clamp((last + 1 - fade) / 10, 1, 12);
-  const aStart = Math.max(end - natural, a.start, position + 4);
+  const target = clamp((last + 1 - fade) / 10, 1, 2);
+  const aStart = Math.max(end - target, a.start, position + 4);
   const duration = end - aStart;
   if (duration < 1 || bStart + duration > b.end) return null;
   return {
@@ -1423,8 +1330,8 @@ function simpleBlend(a: TrackAnalysis, b: TrackAnalysis, position: number): MixP
     a_start: aStart,
     b_entry: bStart,
     duration,
-    handover: duration * 0.25,
-    announce: duration * 0.25,
+    handover: duration * 0.5,
+    announce: duration * 0.35,
     clock_a: [
       [0, aStart],
       [duration, end],
@@ -1520,16 +1427,10 @@ function styleScore(
       const space = 1 - vocalFraction(send_end, send_end + decay);
       return 5 * (1 - pulseA) + 3 * harmonic + 4 * space - 4;
     }
-    case 'smart_ring_out': {
-      const start = envelope(a, 'rms', plan.a_start);
-      const end = envelope(a, 'rms', sourceAt(clock_a, duration - 0.1));
-      return 8 * clamp(1 - end / Math.max(start, 1e-4), 0, 1) - 4 * vocalFraction(0, handover);
-    }
-    case 'sweep':
-      return 4 * (1 - harmonic) + 3 * (1 - Math.abs(pulseA - pulseB));
+    case 'smart_ring_out':
     case 'quiet_blend':
     case 'blend':
-      // Safety fallbacks only enter after musical candidates are exhausted.
+      // Non-beat-matched L2–L4 fallbacks are dispatched by tier, not scored against L1.
       return 0;
   }
 }
@@ -1641,7 +1542,7 @@ function planBeatMatched(
       if (
         leadBeat &&
         ic.bars >= 4 &&
-        (hasTail || ic.bars === 8) &&
+        (hasTail || ic.bars === 8 || oc.isPostVocal) &&
         medianLevel(b, startB, crossEndB, 'pulse') >= MIN_EXCHANGE_PULSE
       ) {
         stylesToTry.push('exchange');
@@ -1893,21 +1794,7 @@ function transition(
   );
   if (matched.plan) return matched;
 
-  const ring = smartRingOut(a, b, ending, opening, position, sungA, sungB, mode);
-  const swept = unsyncedSweep(a, b, ending, opening, barsA, position, sungA, sungB, mode);
-  let plan = ring ?? swept;
-  if (ring && swept) {
-    const harmonic = harmonicCompatibility(
-      a,
-      swept.a_start,
-      swept.clock_a.at(-1)![1],
-      b,
-      swept.b_entry,
-      swept.clock_b.at(-1)![1],
-    );
-    if (styleScore(swept, a, b, sungB, harmonic) > styleScore(ring, a, b, sungB, harmonic))
-      plan = swept;
-  }
+  const plan = smartRingOut(a, b, ending, opening, position, sungA, sungB, mode);
   return { ...matched, plan };
 }
 
@@ -1923,7 +1810,7 @@ export function planMixWithDiagnostics(
     const agg = transition(a, b, position, 'aggressive');
     if (agg.plan) return agg;
     return {
-      plan: quietBlend(a, b, position) ?? simpleBlend(a, b, position),
+      plan: quietBlend(a, b, position) ?? fallbackBlend(a, b, position),
       candidateCount: agg.candidateCount,
       rejections: agg.rejections,
     };
@@ -1957,7 +1844,7 @@ export function planSpatialMix(
     const { a_start, b_entry, duration, band_knots } = quiet;
     return { a_start, b_entry, duration, fade_in: band_knots[1]![0] };
   }
-  const plan = simpleBlend(a, b, position);
+  const plan = fallbackBlend(a, b, position);
   if (!plan) return null;
   if (mode !== 'aggressive' && !allows(a, b, plan, vocalLines(a), vocalLines(b), mode).ok)
     return null;

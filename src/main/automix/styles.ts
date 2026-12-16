@@ -7,7 +7,6 @@ export type MixStyle =
   | 'pop_delay'
   | 'pop_reverb'
   | 'smart_ring_out'
-  | 'sweep'
   | 'quiet_blend'
   | 'blend';
 
@@ -410,24 +409,5 @@ export function buildSmartRingOut(
           },
         }
       : {}),
-  };
-}
-
-export function buildUnsyncedSweep(duration: number): TransitionStyle {
-  const fadeIn = Math.min(0.4, duration);
-  const fadeOut = Math.max(0, duration - 0.5);
-  return {
-    style: 'sweep',
-    ...sampleTransition(duration, [fadeIn, fadeOut], (t) => {
-      const u = progress(t, 0, duration);
-      return [
-        1 - progress(t, fadeOut, duration),
-        progress(t, 0, fadeIn),
-        lerp(OPEN_LP, 180, easeOut2(u)),
-        OPEN_HP,
-        lerp(1200, OPEN_LP, u ** 4),
-        lerp(14000, OPEN_HP, easeOut2(u)),
-      ];
-    }),
   };
 }
