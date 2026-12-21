@@ -234,3 +234,69 @@
     gap: 28px;
   }
 }
+.station-portraits {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--color-surface-container);
+}
+.station-portraits > * {
+  position: absolute;
+  width: 60%;
+  height: auto;
+  aspect-ratio: 1;
+  top: 4%;
+  left: 7%;
+}
+.station-portraits > :nth-child(2) {
+  width: 33%;
+  left: 60%;
+  top: 36%;
+}
+.station-portraits > :nth-child(3) {
+  width: 30%;
+  left: 31%;
+  top: 50%;
+}
+.recommendation-station .station-portraits > :nth-child(2) {
+  top: 44%;
+}
+.recommendation-station .station-portraits > :nth-child(3) {
+  top: 67%;
+}
+/* 3:4 portrait editorial mix & replay cards */
+.personal-tall-card {
+  flex: 0 0 clamp(200px, 21vw, 270px);
+  min-width: 0;
+}
+.personal-tall-cover {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: var(--radius-cover-lg);
+  background: var(--color-surface-container);
+}
+.personal-tall-footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  padding: 28px 16px 14px;
+  background: linear-gradient(transparent 0%, rgb(0 0 0 / 0.34) 100%);
+  pointer-events: none;
+}
+.personal-tall-footer p {
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgb(255 255 255 / 0.92);
+  text-align: left;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+}
+.personal-tall-card .recommendation-cover-actions {
+  z-index: 2;
+}

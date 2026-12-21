@@ -6,6 +6,7 @@ import type { SongMetadata } from '@/types';
 
 interface PlaybackControlButtonsProps {
   isMini: boolean;
+  isRadio?: boolean;
   metadata: SongMetadata | null;
   isPlaying: boolean;
   isShuffling: boolean;
@@ -19,11 +20,15 @@ interface PlaybackControlButtonsProps {
 
 const buttonClass =
   'grid shrink-0 place-items-center rounded-full transition-[color,scale] active:scale-90 focus-visible:outline-2 focus-visible:outline-primary';
-const toggleClass = (active: boolean) =>
+const toggleClass = (active: boolean, disabled = false) =>
   clsx(
     buttonClass,
     'size-7 text-[22px]',
-    active ? 'text-primary' : 'text-on-surface-variant hover:text-on-surface',
+    disabled
+      ? 'cursor-not-allowed text-on-surface/25 active:scale-100'
+      : active
+        ? 'text-primary'
+        : 'text-on-surface-variant hover:text-on-surface',
   );
 const skipClass = (large: boolean) =>
   clsx(
@@ -34,6 +39,7 @@ const skipClass = (large: boolean) =>
 
 export function PlaybackControlButtons({
   isMini,
+  isRadio = false,
   metadata,
   isPlaying,
   isShuffling,
@@ -52,12 +58,13 @@ export function PlaybackControlButtons({
       )}
     >
       <div className={clsx(isMini && 'hidden')}>
-        <CustomTooltip text={'随机播放'}>
+        <CustomTooltip text={isRadio ? '电台不支持随机播放' : '随机播放'}>
           <button
-            onClick={handleBtnShuffle}
+            onClick={isRadio ? undefined : handleBtnShuffle}
+            disabled={isRadio}
             aria-label="随机播放"
-            aria-pressed={isShuffling}
-            className={toggleClass(isShuffling)}
+            aria-pressed={!isRadio && isShuffling}
+            className={toggleClass(!isRadio && isShuffling, isRadio)}
           >
             <NowPlayingGlyph icon="shuffle" />
           </button>
@@ -100,19 +107,22 @@ export function PlaybackControlButtons({
       <div className={clsx(isMini && 'hidden')}>
         <CustomTooltip
           text={
-            repeatMode === 'off'
-              ? '重复播放已关闭'
-              : repeatMode === 'all'
-                ? '重复播放全部'
-                : '单曲循环'
+            isRadio
+              ? '电台不支持重复播放'
+              : repeatMode === 'off'
+                ? '重复播放已关闭'
+                : repeatMode === 'all'
+                  ? '重复播放全部'
+                  : '单曲循环'
           }
         >
           <button
-            onClick={handleBtnRepeat}
+            onClick={isRadio ? undefined : handleBtnRepeat}
+            disabled={isRadio}
             aria-label="重复播放"
-            className={toggleClass(repeatMode !== 'off')}
+            className={toggleClass(!isRadio && repeatMode !== 'off', isRadio)}
           >
-            <NowPlayingGlyph icon="repeat" repeatOne={repeatMode === 'one'} />
+            <NowPlayingGlyph icon="repeat" repeatOne={!isRadio && repeatMode === 'one'} />
           </button>
         </CustomTooltip>
       </div>

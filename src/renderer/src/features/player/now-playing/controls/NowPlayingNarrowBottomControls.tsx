@@ -1,4 +1,5 @@
 import clsx from 'clsx';
+import { useLibraryStore } from '@/store/useLibraryStore';
 import {
   NowPlayingPlayPauseButton,
   NowPlayingSkipButton,
@@ -35,6 +36,9 @@ export function NowPlayingNarrowBottomControls({
   | 'toggleRepeat'
   | 'repeatMode'
 >) {
+  const isRadio = useLibraryStore((state) =>
+    Boolean(state.queueContext?.radio || state.queueContext?.station),
+  );
   return (
     <div className="flex flex-col gap-[calc(0.75rem+var(--np-fit)*0.176)] [--np-play-button-size:min(3.5rem,calc(2.75rem+var(--np-fit)*0.294))]">
       {/* Fade each control at its own blend boundary so it can still blend with the player backdrop. */}
@@ -54,14 +58,19 @@ export function NowPlayingNarrowBottomControls({
       </div>
 
       <div className="flex items-center justify-between w-full [&>button]:opacity-(--glass-fade) [&>button]:translate-y-[calc(var(--np-controls-shift,0)*48px)]">
-        <button
-          onClick={toggleShuffle}
-          className={clsx(
-            'relative z-30 size-(--np-play-button-size) shrink-0 flex items-center justify-center rounded-lg text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
-          )}
-        >
-          <NowPlayingToggleIcon selected={isShuffling} icon="shuffle" />
-        </button>
+        {isRadio ? (
+          <span aria-hidden="true" className="size-(--np-play-button-size) shrink-0" />
+        ) : (
+          <button
+            onClick={toggleShuffle}
+            aria-label="随机播放"
+            className={clsx(
+              'relative z-30 size-(--np-play-button-size) shrink-0 flex items-center justify-center rounded-lg text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            )}
+          >
+            <NowPlayingToggleIcon selected={isShuffling} icon="shuffle" />
+          </button>
+        )}
 
         <NowPlayingSkipButton
           direction="previous"
@@ -85,18 +94,23 @@ export function NowPlayingNarrowBottomControls({
           iconClassName="w-[75%] h-[75%]"
         />
 
-        <button
-          onClick={toggleRepeat}
-          className={clsx(
-            'z-30 size-(--np-play-button-size) shrink-0 flex items-center justify-center rounded-lg relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
-          )}
-        >
-          <NowPlayingToggleIcon
-            selected={repeatMode !== 'off'}
-            icon="repeat"
-            repeatOne={repeatMode === 'one'}
-          />
-        </button>
+        {isRadio ? (
+          <span aria-hidden="true" className="size-(--np-play-button-size) shrink-0" />
+        ) : (
+          <button
+            onClick={toggleRepeat}
+            aria-label="重复播放"
+            className={clsx(
+              'z-30 size-(--np-play-button-size) shrink-0 flex items-center justify-center rounded-lg relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            )}
+          >
+            <NowPlayingToggleIcon
+              selected={repeatMode !== 'off'}
+              icon="repeat"
+              repeatOne={repeatMode === 'one'}
+            />
+          </button>
+        )}
       </div>
     </div>
   );

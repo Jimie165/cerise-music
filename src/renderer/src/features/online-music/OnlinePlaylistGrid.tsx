@@ -1,6 +1,6 @@
 import { useShallow } from 'zustand/react/shallow';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import { IoCheckmark } from 'react-icons/io5';
+import { IoCheckmarkCircle, IoEllipseOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
@@ -88,10 +88,7 @@ function OnlinePlaylistCard({
       <SharedCover
         data-transition-cover={coverId}
         layoutId={coverId}
-        className={clsx(
-          'relative aspect-square overflow-hidden rounded-cover bg-neutral-100 shadow-[0_2px_10px_rgba(0,0,0,0.08)] ring-1 ring-black/5 dark:bg-neutral-800 dark:ring-white/10',
-          selected && 'ring-2 ring-primary',
-        )}
+        className="relative aspect-square overflow-hidden rounded-cover bg-surface-container apple-lockup-shadow"
       >
         <OnlineMusicCover
           path={playlist.cover}
@@ -99,15 +96,19 @@ function OnlinePlaylistCard({
           playlistId={playlist.id}
           className="h-full w-full"
         />
+        {selected && (
+          <div className="pointer-events-none absolute inset-0 z-10 bg-black/30 transition-opacity duration-150" />
+        )}
         {isSelectionMode ? (
-          <>
-            <div className="pointer-events-none absolute inset-0 bg-primary/10" />
-            <span
-              className={`absolute left-2 top-2 grid size-6 place-items-center rounded-md ${selected ? 'selection-accent bg-primary text-on-primary' : 'border border-white/30 bg-black/20 text-white backdrop-blur-md'}`}
-            >
-              {selected && <IoCheckmark className="text-lg" />}
-            </span>
-          </>
+          <div className="absolute top-2.5 left-2.5 z-20">
+            <div className="size-6 rounded-md bg-white/80 dark:bg-black/65 backdrop-blur-md flex items-center justify-center transition-colors">
+              {selected ? (
+                <IoCheckmarkCircle className="selection-accent text-primary text-xl" />
+              ) : (
+                <IoEllipseOutline className="text-on-surface/75 text-xl" />
+              )}
+            </div>
+          </div>
         ) : (
           <div className="cover-reveal absolute inset-0 [--cover-reveal-dim:linear-gradient(to_top,rgb(0_0_0/0.4),transparent)] group-hover:reveal-cover-actions group-focus-within:reveal-cover-actions">
             {!busy && <CardPlayButton variant="cover" onClick={() => onPlay(playlist)} />}
@@ -122,7 +123,14 @@ function OnlinePlaylistCard({
           </div>
         )}
       </SharedCover>
-      <h3 className="mt-2 truncate text-[13px] leading-snug text-on-surface">{playlist.name}</h3>
+      <h3
+        className={clsx(
+          'mt-2 truncate text-[13px] leading-snug',
+          selected ? 'text-primary font-medium' : 'text-on-surface',
+        )}
+      >
+        {playlist.name}
+      </h3>
       <p className="truncate text-xs leading-snug text-on-surface-variant">
         {playlist.owned ? '自建歌单' : '收藏歌单'} · {count} 首
       </p>

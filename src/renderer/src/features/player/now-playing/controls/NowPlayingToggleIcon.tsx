@@ -173,12 +173,12 @@ export default function NowPlayingToggleIcon({
       >
         <defs>
           <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
-            <rect width="32" height="32" rx="7" fill="white" />
+            <circle cx="16" cy="16" r="16" fill="white" />
             <g stroke="black">{glyph}</g>
           </mask>
         </defs>
         {selected ? (
-          <rect width="32" height="32" rx="7" fill="currentColor" mask={`url(#${maskId})`} />
+          <circle cx="16" cy="16" r="16" fill="currentColor" mask={`url(#${maskId})`} />
         ) : (
           <g stroke="currentColor">{glyph}</g>
         )}

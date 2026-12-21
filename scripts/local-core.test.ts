@@ -1262,6 +1262,19 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
     { play_count: 0, listen_count: 3, skip_count: 1, completed_count: 1 },
   );
   assert.equal((await statsFor(flac.id))?.skip_count, 1);
+  const profile = () =>
+    invoke<{ songs: Song[]; listens: { song_id: number; year: string; skips: number }[] }>(
+      'history.recommendationProfile',
+      { online: false },
+    );
+  const profileData = await profile();
+  assert.ok(profileData.songs.some((song) => song.id === wav.id));
+  assert.ok(profileData.songs.every((song) => !song.path.startsWith('online://')));
+  assert.ok(
+    profileData.listens.some(
+      (row) => row.song_id === wav.id && row.skips === 1 && /^\d{4}$/.test(row.year),
+    ),
+  );
   // Moving on to the same song is a replay, and leaving a repeat-one loop is not a skip.
   const looped = await start(flac, info('repeat', 'switch', 0));
   await wait(300);
@@ -1342,6 +1355,7 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   const playing = (await exported()).play_events.find((event) => event.end_reason === null)!;
   await invoke('history.setEnabled', { enabled: false });
   assert.equal((await invoke<{ enabled: boolean }>('history.getSettings')).enabled, false);
+  assert.deepEqual((await profile()).listens, []);
   await wait(100);
   const before = await exported();
   const stopped = before.play_events.find((event) => event.session_id === playing.session_id)!;

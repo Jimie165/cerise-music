@@ -1,5 +1,5 @@
 import type { OnlineTrack } from '@/features/online-music/types';
-import type { QueueContext } from '@/utils/historyContext';
+import type { QueueContext, StationArtwork } from '@/utils/historyContext';
 
 export interface SongMetadata {
   online?: OnlineTrack;
@@ -130,6 +130,7 @@ export interface FavoritesDates {
 }
 
 export interface RecentItem {
+  station?: StationArtwork;
   id: string;
   type: 'file' | 'folder' | 'album' | 'artist' | 'playlist';
   title: string;

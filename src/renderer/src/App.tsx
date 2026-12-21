@@ -1,4 +1,10 @@
 import { useHistoryCollection } from '@/hooks/useHistoryCollection';
+import { usePersonalGenreSync } from '@/features/home/personalGenres';
+import {
+  clearPersonalHome,
+  PersonalHomeContext,
+  usePersonalHome,
+} from '@/features/home/usePersonalHome';
 import ContentBackButton from '@/components/layout/ContentBackButton';
 import { pageMotion } from '@/utils/viewTransition';
 import { pageGlassTone } from '@/utils/liquidGlass';
@@ -77,6 +83,7 @@ function RetainedHomePage({
   scrollKey: number | undefined;
   onExitComplete: () => void;
 }) {
+  const personalHome = usePersonalHome();
   const homeOverlayEntered = useNavigationStore((state) => state.homeOverlayEntered);
   return (
     <RetainedMediaPage
@@ -85,7 +92,7 @@ function RetainedHomePage({
       scrollKey={scrollKey}
       onExitComplete={onExitComplete}
     >
-      {pageContent.home}
+      <PersonalHomeContext value={personalHome}>{pageContent.home}</PersonalHomeContext>
     </RetainedMediaPage>
   );
 }
@@ -93,6 +100,11 @@ function RetainedHomePage({
 function App() {
   useOnlineSession();
   useHistoryCollection();
+  usePersonalGenreSync();
+  useEffect(() => {
+    window.addEventListener('cerise:history-changed', clearPersonalHome);
+    return () => window.removeEventListener('cerise:history-changed', clearPersonalHome);
+  }, []);
   const initTheme = useThemeStore((state) => state.init);
   const backgroundPlaybackSync = useThemeStore((state) => state.backgroundPlaybackSync);
   useEffect(() => {

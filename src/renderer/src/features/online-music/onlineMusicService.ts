@@ -56,6 +56,12 @@ export const onlineMusicService = {
     window.cerise.online.catalog('homeRecommendations', provider, '', 1),
   followedArtists: (provider: MusicProvider) =>
     window.cerise.online.catalog('followedArtists', provider, '', 1),
+  similarSongs: (provider: MusicProvider, id: string) =>
+    window.cerise.online.catalog('similarSongs', provider, id, 1),
+  similarArtists: (provider: MusicProvider, id: string) =>
+    window.cerise.online.catalog('similarArtists', provider, id, 1),
+  similarPlaylists: (provider: MusicProvider, id: string) =>
+    window.cerise.online.catalog('similarPlaylists', provider, id, 1),
   album: (provider: MusicProvider, id: string, page = 1) => catalog('album', provider, id, page),
   artist: (provider: MusicProvider, id: string, page = 1) => catalog('artist', provider, id, page),
   artistSongs: (provider: MusicProvider, id: string, page = 1) =>
@@ -110,6 +116,8 @@ export const onlineMusicService = {
     catalog('searchArtists', provider, value, page),
   searchAlbums: (provider: MusicProvider, value: string, page: number) =>
     catalog('searchAlbums', provider, value, page),
+  searchPlaylists: (provider: MusicProvider, value: string, page = 1) =>
+    catalog('searchPlaylists', provider, value, page),
   tracks: (provider: MusicProvider, value: string, page: number) =>
     catalog('tracks', provider, value, page),
   playlists: (provider: MusicProvider, page: number) => catalog('playlists', provider, '', page),
@@ -221,12 +229,12 @@ export async function fetchAllArtistSongs(
 export function playlistQueueFromSelection(
   loaded: SongMetadata[],
   index: number,
-  tracks: OnlineTrack[],
+  tracks: (OnlineTrack | SongMetadata)[],
 ): { songs: SongMetadata[]; startIndex: number } {
   const selected = loaded[index];
   if (!selected?.path) throw new Error('所选歌曲不存在，请刷新歌单');
   let occurrence = loaded.slice(0, index).filter((song) => song.path === selected.path).length;
-  const songs = tracks.map(onlineTrackMetadata);
+  const songs = tracks.map((t) => ('provider' in t ? onlineTrackMetadata(t) : t));
   const startIndex = songs.findIndex((song) => song.path === selected.path && occurrence-- === 0);
   if (startIndex < 0) throw new Error('歌单内容已变化，请刷新后重试');
   return { songs, startIndex };

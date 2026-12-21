@@ -6,6 +6,8 @@ import { captureReturnCover } from '@/utils/viewTransition';
 import { useThemeStore } from '@/store/useThemeStore';
 
 export type ViewType =
+  | 'personal_grid'
+  | 'personal_playlist'
   | 'artist_detail'
   | 'album_detail'
   | 'playlist_detail'

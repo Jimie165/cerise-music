@@ -157,8 +157,10 @@ export function CoverTransitionOverlay() {
   const moreTransitionsEnabled = useThemeStore((state) => state.moreTransitionsEnabled);
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const targetLayerRef = useRef<HTMLDivElement>(null);
   const controls = useAnimationControls();
   const coverId = source?.coverId;
+  const sourceImages = source?.images;
   const from = source?.flight?.from;
   const to = source?.flight?.to;
   const direction = source?.flight?.direction;
@@ -201,6 +203,54 @@ export function CoverTransitionOverlay() {
       cancel();
       return;
     }
+    const targetLayer = targetLayerRef.current;
+    const flightStart = performance.now();
+    let fadeAnimation: Animation | undefined;
+    let fadeStarted = false;
+    const tryStartCrossfade = () => {
+      if (disposed || cancelled || fadeStarted || !targetLayer) return;
+      const targetRect = target.getBoundingClientRect();
+      if (targetRect.width <= 0 || targetRect.height <= 0) return;
+      const imgs = Array.from(target.querySelectorAll<HTMLImageElement>('img')).filter(
+        (img) =>
+          !img.closest('[data-shared-cover-snapshot]') &&
+          img.complete &&
+          img.naturalWidth > 0 &&
+          img.currentSrc,
+      );
+      if (!imgs.length) return;
+      fadeStarted = true;
+      const same =
+        sourceImages?.length === imgs.length &&
+        imgs.every((img, idx) => sourceImages[idx]?.src === img.currentSrc);
+      if (same) return;
+      targetLayer.replaceChildren();
+      targetLayer.style.opacity = '0';
+      for (const img of imgs) {
+        const r = img.getBoundingClientRect();
+        const clone = document.createElement('img');
+        clone.src = img.currentSrc;
+        clone.alt = '';
+        clone.decoding = 'sync';
+        clone.className = 'absolute object-cover';
+        clone.style.left = `${((r.left - targetRect.left) / targetRect.width) * 100}%`;
+        clone.style.top = `${((r.top - targetRect.top) / targetRect.height) * 100}%`;
+        clone.style.width = `${(r.width / targetRect.width) * 100}%`;
+        clone.style.height = `${(r.height / targetRect.height) * 100}%`;
+        targetLayer.appendChild(clone);
+      }
+      const remaining = Math.max(120, 400 - (performance.now() - flightStart));
+      fadeAnimation = targetLayer.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: remaining,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'forwards',
+      });
+    };
+    if (targetLayer) {
+      targetLayer.replaceChildren();
+      targetLayer.style.opacity = '0';
+    }
+    tryStartCrossfade();
     const origin = scroll ?? { top: viewport.scrollTop, left: viewport.scrollLeft };
     const detailLayer =
       direction === 'return'
@@ -272,21 +322,28 @@ export function CoverTransitionOverlay() {
     const resize = new ResizeObserver(updateLayout);
     resize.observe(root);
     resize.observe(target);
-    const mutation = new MutationObserver(updateLayout);
+    const mutation = new MutationObserver(() => {
+      tryStartCrossfade();
+      updateLayout();
+    });
     mutation.observe(root, { childList: true, subtree: true });
+    target.addEventListener('load', tryStartCrossfade, true);
     viewport.addEventListener('scroll', updateScroll, { passive: true });
     window.addEventListener('resize', updateLayout);
     return () => {
       disposed = true;
+      fadeAnimation?.cancel();
+      targetLayer?.replaceChildren();
       controls.stop();
       resize.disconnect();
       mutation.disconnect();
+      target.removeEventListener('load', tryStartCrossfade, true);
       viewport.removeEventListener('scroll', updateScroll);
       window.removeEventListener('resize', updateLayout);
       if (scrollLayer) scrollLayer.style.translate = '';
       // The outgoing surface retains its last offset until its own exit completes.
     };
-  }, [active, coverId, from, to, direction, scroll, controls]);
+  }, [active, coverId, from, to, direction, scroll, controls, sourceImages]);
 
   useEffect(() => {
     if (!source?.flight?.completed || !source.flight.ready || source.flight.handedOff) return;
@@ -322,6 +379,7 @@ export function CoverTransitionOverlay() {
           className="absolute overflow-hidden"
         >
           <CoverSnapshot images={source.images} />
+          <div ref={targetLayerRef} className="pointer-events-none absolute inset-0" />
         </motion.div>
       </div>
     </div>,

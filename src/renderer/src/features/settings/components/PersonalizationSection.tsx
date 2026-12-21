@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { IoPlay } from 'react-icons/io5';
 import { toast } from 'react-hot-toast';
 import {
@@ -12,6 +13,7 @@ import CustomTooltip from '@/components/common/CustomTooltip';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { historyService, type SongListeningStats } from '@/services/historyService';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { useDialogStore } from '@/store/useDialogStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import type { SongMetadata } from '@/types';
@@ -55,14 +57,19 @@ function formatLastPlayed(timestamp: number): string {
 
 function ListeningHistoryGroup({ onCleared }: { onCleared: () => void }) {
   const openDeleteConfirm = useDialogStore((s) => s.openDeleteConfirm);
-  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const enabled = useOnlineMusicSettings((s) => s.listeningHistory);
+  const setEnabled = useOnlineMusicSettings((s) => s.setListeningHistory);
+  const personalized = useOnlineMusicSettings((s) => s.personalized);
+  const setPersonalized = useOnlineMusicSettings((s) => s.setPersonalized);
   const [exporting, setExporting] = useState(false);
   useEffect(() => {
     historyService
       .getSettings()
-      .then((settings) => setEnabled(settings.enabled))
+      .then((settings) => {
+        setEnabled(settings.enabled);
+      })
       .catch((error: unknown) => toast.error(failure(error, '读取收听历史设置失败')));
-  }, []);
+  }, [setEnabled]);
 
   const toggle = (next: boolean) => {
     setEnabled(next);
@@ -107,12 +114,33 @@ function ListeningHistoryGroup({ onCleared }: { onCleared: () => void }) {
     );
 
   return (
-    <SettingsGroup title="收听历史">
-      <SettingsRow label="记录收听历史" description="在本机记录播放与操作行为，用于个性化推荐">
-        {enabled !== null && (
-          <SettingsSwitch label="记录收听历史" checked={enabled} onChange={toggle} />
-        )}
+    <SettingsGroup title="收听历史与推荐">
+      <SettingsRow
+        label="使用收听历史"
+        description="在本机记录播放与操作行为，用于收听统计与个性化推荐"
+      >
+        <SettingsSwitch label="使用收听历史" checked={enabled} onChange={toggle} />
       </SettingsRow>
+      <AnimatePresence initial={false}>
+        {enabled && (
+          <motion.div
+            key="personalized-recommendations"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: 'easeInOut' }}
+            className="overflow-hidden"
+          >
+            <SettingsRow label="个性化推荐" description="使用本机个性化推荐替换在线平台的默认推荐">
+              <SettingsSwitch
+                label="个性化推荐"
+                checked={personalized}
+                onChange={setPersonalized}
+              />
+            </SettingsRow>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <SettingsRow label="导出收听历史">
         <button
           type="button"

@@ -5,7 +5,13 @@ import { ArtworkColorCacheContext } from '@/hooks/artworkThemeContexts';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { sampleArtworkColor } from '@/utils/artworkColorCache';
 
-export default function ArtistPortrait({ src }: { src?: string | null }) {
+export default function ArtistPortrait({
+  src,
+  companions,
+}: {
+  src?: string | null;
+  companions?: string[];
+}) {
   const cache = useContext(ArtworkColorCacheContext);
   const version = useLibraryStore((state) => state.libraryVersion);
   const [sample, setSample] = useState<{ src: string; color: number | null }>();
@@ -54,7 +60,10 @@ export default function ArtistPortrait({ src }: { src?: string | null }) {
     : undefined;
 
   return (
-    <div className="absolute inset-0 grid place-items-center" style={{ background }}>
+    <div
+      className={companions ? 'station-portraits' : 'absolute inset-0 grid place-items-center'}
+      style={{ background }}
+    >
       <div className="size-4/5 overflow-hidden rounded-full">
         <CoverImage
           src={src}
@@ -63,6 +72,11 @@ export default function ArtistPortrait({ src }: { src?: string | null }) {
           onImageLoad={onImageLoad}
         />
       </div>
+      {companions?.map((cover) => (
+        <div key={cover} className="overflow-hidden rounded-full">
+          <CoverImage src={cover} fallback="artist" />
+        </div>
+      ))}
     </div>
   );
 }

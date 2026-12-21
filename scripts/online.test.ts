@@ -53,6 +53,94 @@ const platforms = (await import(
   pathToFileURL(resolve('src/main/online/platforms.ts')).href
 )) as typeof Platforms;
 const reply = (data: unknown): Promise<Response> => Promise.resolve(Response.json(data));
+await test('personal styles read NetEase tags and dated albums without per-track requests', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: '', user_id: '', nickname: '', device_id: 'test' };
+  const requests = t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+    if (path.endsWith('/tag/list/get'))
+      return reply({
+        code: 200,
+        data: [
+          {
+            tagId: 1000,
+            tagName: '流行',
+            childrenTags: [{ tagId: 1034, tagName: '日本流行', enName: 'J-Pop' }],
+          },
+        ],
+      });
+    assert.ok(path.endsWith('/style-tag/home/album'));
+    return reply({
+      code: 200,
+      data: {
+        albums: [
+          {
+            id: 42,
+            name: 'Release',
+            publishTime: 1602000000000,
+            artists: [{ id: 7, name: 'Artist' }],
+          },
+        ],
+      },
+    });
+  });
+  const tags = await catalog('personalStyleTags', 'netease', 'all', 1, c);
+  assert.ok(Array.isArray(tags));
+  assert.deepEqual(tags[1], { id: '1034', name: '日本流行', english: 'J-Pop' });
+  const albums = await catalog('personalStyleAlbums', 'netease', '1034', 1, c);
+  assert.ok(Array.isArray(albums));
+  assert.equal(http.field(albums[0] as unknown as Json, 'release_date'), '1602000000000');
+  await assert.rejects(catalog('personalStyleAlbums', 'netease', 'bad', 1, c));
+  assert.equal(requests.mock.callCount(), 2);
+});
+await test('personal artist cards fetch only the avatar, without artist songs or banners', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: '', user_id: '', nickname: '', device_id: 'test' };
+  const requests = t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const endpoint = new URL(input instanceof Request ? input.url : String(input));
+    assert.ok(endpoint.pathname.endsWith('/artist/head/info/get'));
+    return reply({ code: 200, data: { artist: { avatar: 'portrait.jpg', cover: 'banner.jpg' } } });
+  });
+  assert.equal(await catalog('personalArtistCover', 'netease', '123', 1, c), 'portrait.jpg');
+  assert.equal(
+    await catalog('personalArtistCover', 'qq', 'abc', 1, c),
+    'https://y.gtimg.cn/music/photo_new/T001R800x800M000abc.jpg',
+  );
+  assert.equal(requests.mock.callCount(), 1);
+});
+await test('personal genre queries isolate song styles from album types and mood tags', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: '', user_id: '', nickname: '', device_id: 'test' };
+  const tag = (title: string, value: string) => ({
+    creativeType: 'songTag',
+    uiElement: { mainTitle: { title } },
+    resources: [{ resourceType: 'melody_style', uiElement: { mainTitle: { title: value } } }],
+  });
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+    const endpoint = new URL(input instanceof Request ? input.url : String(input));
+    if (endpoint.hostname.includes('163.com')) {
+      assert.ok(endpoint.pathname.endsWith('/song/play/about/block/page'));
+      return reply({
+        code: 200,
+        data: {
+          blocks: [{ creatives: [tag('心情', '轻松'), tag('曲风', '摇滚'), tag('场景', '酒吧')] }],
+        },
+      });
+    }
+    assert.equal(endpoint.hostname, 'u.y.qq.com');
+    assert.equal(typeof init?.body, 'string');
+    const request = JSON.parse(init?.body as string) as Json;
+    const song = http.field(request, 'req_0', 'method') === 'get_song_detail_yqq';
+    const data = song
+      ? { track_info: { genre: 1 }, info: { genre: { content: [{ value: ' Rap/Hip Hop' }] } } }
+      : { basicInfo: { albumType: 'Single', genre: '', genres: [{ name: 'Jazz' }] } };
+    return reply({ code: 0, req_0: { code: 0, data } });
+  });
+  assert.deepEqual(await catalog('personalSongGenres', 'qq', 'abc', 1, c), ['Rap/Hip Hop']);
+  assert.deepEqual(await catalog('personalAlbumGenres', 'qq', 'xyz', 1, c), ['Jazz']);
+  assert.deepEqual(await catalog('personalSongGenres', 'netease', '123', 1, c), ['摇滚']);
+  assert.deepEqual(await catalog('personalSongGenres', 'kugou', 'abc', 1, c), []);
+});
 await test('online video covers resolve platform media separately from image covers', async (t) => {
   const { cacheVideoCover } = await import('@main/online/video-artwork.js');
   const data = await mkdtemp(join(tmpdir(), 'cerise-video-cover-'));
@@ -4387,4 +4475,148 @@ await test('Kugou playlist entries map title, artists, album and mix song id', a
   });
   assert.equal(artistSong.title, '发如雪');
   assert.equal(artistSong.artist, '周杰伦');
+});
+
+await test('similarSongs, similarArtists, and similarPlaylists normalize responses across providers', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: 'token=tok; MUSIC_U=u', user_id: '100', nickname: 'test', device_id: 'dev' };
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+    const endpoint = new URL(input instanceof Request ? input.url : String(input));
+    if (endpoint.hostname.includes('163.com')) {
+      if (endpoint.pathname.endsWith('/simiSong'))
+        return reply({
+          code: 200,
+          songs: [
+            {
+              id: 201,
+              name: '夜曲',
+              artists: [{ id: 6452, name: '周杰伦' }],
+              album: { id: 10, name: '十一月的萧邦', picUrl: 'https://ne/cover.jpg' },
+              duration: 226000,
+            },
+          ],
+        });
+      if (endpoint.pathname.endsWith('/simiArtist'))
+        return reply({
+          code: 200,
+          artists: [{ id: 3684, name: '林俊杰', picUrl: 'https://ne/jj.jpg' }],
+        });
+      if (endpoint.pathname.endsWith('/simiPlaylist'))
+        return reply({
+          code: 200,
+          playlists: [
+            { id: 901, name: '华语金曲', coverImgUrl: 'https://ne/pl.jpg', trackCount: 50 },
+          ],
+        });
+    }
+    if (endpoint.hostname === 'u.y.qq.com') {
+      const request = JSON.parse(init?.body as string) as Json;
+      const method = http.field(request, 'req_0', 'method');
+      if (method === 'get_song_detail_yqq')
+        return reply({ code: 0, req_0: { code: 0, data: { track_info: { id: 97773 } } } });
+      if (method === 'GetSimilarSongs') {
+        assert.equal(http.field(request, 'req_0', 'param', 'songid'), 97773);
+        return reply({
+          code: 0,
+          req_0: {
+            code: 0,
+            data: {
+              vecSong: [
+                {
+                  track: {
+                    mid: '0039MnYb0qxYhV',
+                    title: '晴天',
+                    singer: [{ mid: '0025NhlN2yWrP4', name: '周杰伦' }],
+                    album: { mid: '000MkMni19ClKG', name: '叶惠美' },
+                    interval: 269,
+                  },
+                },
+              ],
+            },
+          },
+        });
+      }
+      if (method === 'GetSimilarSingerList')
+        return reply({
+          code: 0,
+          req_0: {
+            code: 0,
+            data: {
+              singerlist: [{ singerMid: '001BLpXF2DyJe2', singerName: '林俊杰' }],
+            },
+          },
+        });
+    }
+    if (endpoint.hostname.includes('kugou.com')) {
+      if (endpoint.pathname.endsWith('/single_card_recommend'))
+        return reply({
+          status: 1,
+          error_code: 0,
+          data: {
+            songs: [
+              {
+                hash: 'KG123',
+                songname: '稻香',
+                singername: '周杰伦',
+                album_name: '魔杰座',
+                duration: 223,
+              },
+            ],
+          },
+        });
+      if (endpoint.pathname.endsWith('/v1/author/similar'))
+        return reply({
+          status: 1,
+          error_code: 0,
+          data: {
+            lists: [
+              { author_id: '3521', author_name: '林俊杰', sizable_avatar: 'https://kg/{size}.jpg' },
+            ],
+          },
+        });
+    }
+    throw new Error(`Unexpected request: ${endpoint.href}`);
+  });
+
+  const neSongs = (await catalog('similarSongs', 'netease', '186016', 1, c)) as OnlineTrack[];
+  assert.equal(neSongs.length, 1);
+  assert.equal(neSongs[0]!.id, '201');
+  const neArtists = (await catalog('similarArtists', 'netease', '6452', 1, c)) as OnlineArtist[];
+  assert.deepEqual(neArtists, [{ id: '3684', name: '林俊杰', cover: 'https://ne/jj.jpg' }]);
+  const nePlaylists = (await catalog(
+    'similarPlaylists',
+    'netease',
+    '186016',
+    1,
+    c,
+  )) as OnlinePlaylist[];
+  assert.deepEqual(nePlaylists, [
+    { id: '901', name: '华语金曲', cover: 'https://ne/pl.jpg', count: 50, owned: false },
+  ]);
+
+  const qqSongs = (await catalog('similarSongs', 'qq', '0039MnYb0qxYhV', 1, c)) as OnlineTrack[];
+  assert.equal(qqSongs.length, 1);
+  assert.equal(qqSongs[0]!.id, '0039MnYb0qxYhV');
+  const qqArtists = (await catalog(
+    'similarArtists',
+    'qq',
+    '0025NhlN2yWrP4',
+    1,
+    c,
+  )) as OnlineArtist[];
+  assert.deepEqual(qqArtists, [
+    {
+      id: '001BLpXF2DyJe2',
+      name: '林俊杰',
+      cover: 'https://y.gtimg.cn/music/photo_new/T001R800x800M000001BLpXF2DyJe2.jpg',
+    },
+  ]);
+  assert.deepEqual(await catalog('similarPlaylists', 'qq', '0039MnYb0qxYhV', 1, c), []);
+
+  const kgSongs = (await catalog('similarSongs', 'kugou', '64531905', 1, c)) as OnlineTrack[];
+  assert.equal(kgSongs.length, 1);
+  assert.equal(kgSongs[0]!.id, 'KG123');
+  const kgArtists = (await catalog('similarArtists', 'kugou', '3520', 1, c)) as OnlineArtist[];
+  assert.deepEqual(kgArtists, [{ id: '3521', name: '林俊杰', cover: 'https://kg/400.jpg' }]);
+  assert.deepEqual(await catalog('similarPlaylists', 'kugou', '64531905', 1, c), []);
 });

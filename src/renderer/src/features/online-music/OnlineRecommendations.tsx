@@ -1,7 +1,8 @@
+import ArtistPortrait from '@/components/common/ArtistPortrait';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
-import { IoPlay, IoShuffle } from 'react-icons/io5';
-import { AddToPlaylistIcon, AddToQueueIcon } from '@/components/common/PlaylistActionIcons';
+import type { MouseEvent, ReactNode } from 'react';
+import clsx from 'clsx';
+import { IoCheckmarkCircle, IoEllipseOutline, IoPlay } from 'react-icons/io5';
 import toast from 'react-hot-toast';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import SectionChevron from '@/components/common/SectionChevron';
@@ -10,10 +11,7 @@ import CoverImage from '@/components/common/CoverImage';
 import SharedCover from '@/components/common/SharedCover';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
-import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
-import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
-import { useLibraryStore } from '@/store/useLibraryStore';
 import {
   onlineMusicService,
   onlineTrackMetadata,
@@ -43,7 +41,15 @@ import { createRadioPlaybackController } from '@/features/online-music/startRadi
 import { sortAlbumSongs } from '@/utils/songSort';
 import RefreshButton from '@/components/common/RefreshButton';
 
-const SHELF_LIMIT = 12;
+import {
+  useCollectionActions,
+  useHighlightMenu,
+  artistsOf,
+} from '@/features/online-music/useRecommendationActions';
+export const SHELF_LIMIT = 12;
+function StationArtwork({ covers: [src, ...companions] }: { covers: string[] }) {
+  return <ArtistPortrait src={src} companions={companions} />;
+}
 
 function useRecommendation<T>(
   key: string,
@@ -112,7 +118,7 @@ export type PlayMode = 'play' | 'shuffle' | 'queue' | 'add';
 /** Hover overlay shared by every card: dims the cover and fades in its buttons. */
 const revealClass =
   'cover-reveal recommendation-cover-actions group-hover:reveal-cover-actions group-focus-within:reveal-cover-actions';
-function CollectionCard({
+export function CollectionCard({
   name,
   cover,
   onOpen,
@@ -162,7 +168,7 @@ function CollectionCard({
   );
 }
 /** One card of the highlights row: the best item of some shelf below, with why it was picked. */
-interface Highlight {
+export interface Highlight {
   key: string;
   reason: string;
   title: string;
@@ -173,12 +179,9 @@ interface Highlight {
   play: (mode: PlayMode) => void;
   /** A station is an endless stream rather than a fixed track list: it can only be played. */
   station?: boolean;
+  portraits?: string[];
 }
-const artistsOf = (tracks: OnlineTrack[]): string => {
-  const names = [...new Set(tracks.map((track) => track.artist).filter(Boolean))];
-  return names.length > 3 ? `${names.slice(0, 3).join('、')} 等` : names.join('、');
-};
-function HighlightCard({
+export function HighlightCard({
   item,
   onMenu,
 }: {
@@ -193,7 +196,7 @@ function HighlightCard({
         {...(!item.station && { layoutId })}
         data-shelf-cover
         role="presentation"
-        className={`recommendation-feature-cover ${typeof item.cover === 'number' ? `station-art-${item.cover}` : ''}`}
+        className={`recommendation-feature-cover ${!item.portraits && typeof item.cover === 'number' ? `station-art-${item.cover}` : ''}`}
         onContextMenu={(event) => {
           event.preventDefault();
           onMenu(item, event.clientX, event.clientY);
@@ -207,6 +210,7 @@ function HighlightCard({
           className="absolute inset-0"
           onClick={(event) => item.open(event.currentTarget)}
         />
+        {item.portraits && <StationArtwork covers={item.portraits} />}
         <div className="recommendation-feature-shade" />
         <div className={revealClass}>
           <div className="recommendation-feature-text">
@@ -221,6 +225,116 @@ function HighlightCard({
           </div>
         </div>
       </Cover>
+    </article>
+  );
+}
+
+export function StationCard({
+  item,
+  busy = false,
+  disabled = false,
+  setHighlightMenu,
+  selection,
+  onContextMenu,
+}: {
+  item: Highlight;
+  busy?: boolean;
+  disabled?: boolean;
+  setHighlightMenu: ReturnType<typeof useHighlightMenu>['setHighlightMenu'];
+  selection?: {
+    mode: boolean;
+    selected: boolean;
+    onToggle: () => void;
+  };
+  onContextMenu?: (event: MouseEvent) => void;
+}) {
+  const selectionMode = selection?.mode ?? false;
+  const isSelected = selection?.selected ?? false;
+  return (
+    <article
+      role="presentation"
+      className={clsx(
+        'recommendation-collection group',
+        selectionMode && 'cursor-pointer select-none',
+      )}
+      onClick={
+        selectionMode
+          ? (event) => {
+              event.stopPropagation();
+              selection?.onToggle();
+            }
+          : undefined
+      }
+      onContextMenu={
+        onContextMenu
+          ? (event) => {
+              onContextMenu(event);
+            }
+          : undefined
+      }
+    >
+      <div
+        data-shelf-cover
+        role="presentation"
+        className={clsx(
+          'recommendation-collection-cover recommendation-station',
+          !item.portraits && `station-art-${item.cover}`,
+        )}
+        onContextMenu={
+          onContextMenu
+            ? undefined
+            : (event) => {
+                event.preventDefault();
+                setHighlightMenu({
+                  item,
+                  x: event.clientX,
+                  y: event.clientY,
+                });
+              }
+        }
+      >
+        {item.portraits && <StationArtwork covers={item.portraits} />}
+        {!selectionMode && (
+          <button
+            aria-label={`播放${item.title}`}
+            aria-busy={busy}
+            disabled={disabled}
+            onClick={() => item.play('play')}
+            className="size-full"
+          />
+        )}
+        {isSelected && (
+          <div className="absolute inset-0 bg-black/30 z-10 transition-opacity duration-150" />
+        )}
+        {selectionMode && (
+          <div className="absolute top-2.5 left-2.5 z-20">
+            <div className="size-6 rounded-md bg-white/80 dark:bg-black/65 backdrop-blur-md flex items-center justify-center transition-colors">
+              {isSelected ? (
+                <IoCheckmarkCircle className="selection-accent text-primary text-xl" />
+              ) : (
+                <IoEllipseOutline className="text-on-surface/75 text-xl" />
+              )}
+            </div>
+          </div>
+        )}
+        {!selectionMode && (
+          <div className={revealClass}>
+            <CardPlayButton
+              variant="cover"
+              className="recommendation-station-play bottom-1/2! left-1/2! -translate-x-1/2 translate-y-1/2"
+              onClick={() => item.play('play')}
+            />
+          </div>
+        )}
+      </div>
+      <span
+        className={clsx(
+          'recommendation-collection-title',
+          isSelected && 'text-primary font-medium',
+        )}
+      >
+        {item.title}
+      </span>
     </article>
   );
 }
@@ -354,12 +468,9 @@ export default function OnlineRecommendations({
       active = false;
     };
   }, [provider, scope, collections.items, home.items, revision]);
-  const [highlightMenu, setHighlightMenu] = useState<{
-    item: Highlight;
-    x: number;
-    y: number;
-  } | null>(null);
-  const { playSong, playList, shufflePlay } = usePlaybackActions();
+  const { setHighlightMenu, menu } = useHighlightMenu();
+  const { playSong } = usePlaybackActions();
+  const playCollection = useCollectionActions();
   const recommendationContext = (id: string, name: string): QueueContext => ({
     type: 'online-music',
     name,
@@ -378,18 +489,7 @@ export default function OnlineRecommendations({
   const play = (tracks: OnlineTrack[], context: QueueContext, mode: PlayMode = 'play') => {
     if (!tracks.length) return;
     const songs = tracks.map(onlineTrackMetadata);
-    if (mode === 'add') {
-      useAddToPlaylistStore.getState().open(songs, { fromPlaylist: true });
-      return;
-    }
-    if (mode === 'queue') {
-      useLibraryStore.getState().addMultipleToNext(songs, true, context);
-      toast.success('已加入播放队列');
-      return;
-    }
-    void (mode === 'shuffle' ? shufflePlay : playList)({ songs, context }).catch((reason) =>
-      toast.error(reason instanceof Error ? reason.message : String(reason)),
-    );
+    playCollection(songs, context, mode);
   };
   /** Song collections open in the playlist page too, carrying their songs with them. */
   const open = (collection: OnlineRecommendationCollection, element: HTMLElement) => {
@@ -679,40 +779,16 @@ export default function OnlineRecommendations({
         </header>
         <HorizontalShelf label="专属电台" className="recommendation-collection-shelf" alignToCover>
           {radioStations[provider].map((station, index) => (
-            <article key={station.id} className="recommendation-collection group">
-              <div
-                data-shelf-cover
-                role="presentation"
-                className={`recommendation-collection-cover recommendation-station station-art-${station.id === 'FAMILIAR' ? 2 : station.id === 'EXPLORE' ? 1 : index}`}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  setHighlightMenu({
-                    item: stationHighlight(
-                      station,
-                      station.id === 'FAMILIAR' ? 2 : station.id === 'EXPLORE' ? 1 : index,
-                    ),
-                    x: event.clientX,
-                    y: event.clientY,
-                  });
-                }}
-              >
-                <button
-                  aria-label={`播放${station.name}`}
-                  aria-busy={tuning === `station:${station.id}`}
-                  disabled={!!tuning}
-                  onClick={() => void playStation(station)}
-                  className="size-full"
-                />
-                <div className={revealClass}>
-                  <CardPlayButton
-                    variant="cover"
-                    className="recommendation-station-play bottom-1/2! left-1/2! -translate-x-1/2 translate-y-1/2"
-                    onClick={() => void playStation(station)}
-                  />
-                </div>
-              </div>
-              <span className="recommendation-collection-title">{station.name}</span>
-            </article>
+            <StationCard
+              key={station.id}
+              item={stationHighlight(
+                station,
+                station.id === 'FAMILIAR' ? 2 : station.id === 'EXPLORE' ? 1 : index,
+              )}
+              busy={tuning === `station:${station.id}`}
+              disabled={!!tuning}
+              setHighlightMenu={setHighlightMenu}
+            />
           ))}
         </HorizontalShelf>
       </section>
@@ -789,50 +865,7 @@ export default function OnlineRecommendations({
           )}
         </section>
       )}
-      {highlightMenu && (
-        <SmartCursorContextMenu
-          x={highlightMenu.x}
-          y={highlightMenu.y}
-          menuGroups={[
-            highlightMenu.item.station
-              ? [
-                  {
-                    id: 'play',
-                    label: `播放“${highlightMenu.item.title}”`,
-                    icon: IoPlay,
-                    onClick: () => highlightMenu.item.play('play'),
-                  },
-                ]
-              : [
-                  {
-                    id: 'play',
-                    label: '播放',
-                    icon: IoPlay,
-                    onClick: () => highlightMenu.item.play('play'),
-                  },
-                  {
-                    id: 'shuffle',
-                    label: '随机播放',
-                    icon: IoShuffle,
-                    onClick: () => highlightMenu.item.play('shuffle'),
-                  },
-                  {
-                    id: 'queue',
-                    label: '加入播放队列',
-                    icon: AddToQueueIcon,
-                    onClick: () => highlightMenu.item.play('queue'),
-                  },
-                  {
-                    id: 'add-to',
-                    label: '添加到播放列表...',
-                    icon: AddToPlaylistIcon,
-                    onClick: () => highlightMenu.item.play('add'),
-                  },
-                ],
-          ]}
-          onClose={() => setHighlightMenu(null)}
-        />
-      )}
+      {menu}
     </div>
   );
 }

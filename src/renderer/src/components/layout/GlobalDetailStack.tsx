@@ -11,7 +11,10 @@ import OnlineDetailPage from '@/features/online-music/OnlineDetailPage';
 import OnlineReleasesPage from '@/features/online-music/OnlineReleasesPage';
 import OnlineFollowedArtistsPage from '@/features/online-music/OnlineFollowedArtistsPage';
 import OnlineSearchResults from '@/features/online-music/OnlineSearchResults';
-import OnlinePlaylistDetail from '@/features/online-music/OnlinePlaylistDetail';
+import OnlinePlaylistDetail, {
+  type PersonalPlaylistTarget,
+} from '@/features/online-music/OnlinePlaylistDetail';
+import PersonalDetail, { type PersonalGrid } from '@/features/home/components/PersonalDetail';
 import PlaylistDetail from '@/features/playlists/detail/PlaylistDetail';
 import {
   isOnlineDetailTarget,
@@ -208,6 +211,16 @@ function GlobalDetailStack({ suspendAlbumVideo }: { suspendAlbumVideo: boolean }
               <ErrorBoundary>
                 {(() => {
                   switch (activeView.type) {
+                    case 'personal_grid':
+                      return <PersonalDetail grid={activeView.data as PersonalGrid} />;
+                    case 'personal_playlist':
+                      return (
+                        <OnlinePlaylistDetail
+                          target={activeView.data as PersonalPlaylistTarget}
+                          active={isTopOverlay}
+                          transitionSource={activeView.transitionSource}
+                        />
+                      );
                     case 'recent_history':
                       return <RecentHistoryPage active={isTopOverlay} />;
                     case 'online_releases':

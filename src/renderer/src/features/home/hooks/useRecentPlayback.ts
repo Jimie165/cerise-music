@@ -18,12 +18,15 @@ import {
 } from '@/features/online-music/onlineNavigation';
 import { resolveSongsFromItems } from '@/utils/musicItemUtils';
 import { getRecentOnlineAlbum } from '@/utils/recentCollections';
+import { stationContext } from '@/utils/historyContext';
+import { usePlayerStore } from '@/store/usePlayerStore';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { QueueContext } from '@/utils/historyContext';
+import type { PersonalPlaylistTarget } from '@/features/online-music/OnlinePlaylistDetail';
 
 function openRecentDetail(item: RecentItem, card: HTMLElement): boolean {
   const { id, type, title, cover_path: cover } = item;
-  if (type === 'file' || type === 'folder' || !title.trim()) return false;
+  if (type === 'file' || type === 'folder' || item.station || !title.trim()) return false;
 
   const source = getCoverTransitionSource(card);
   const transitionSource = source?.images?.length ? source : undefined;
@@ -62,6 +65,25 @@ function openRecentDetail(item: RecentItem, card: HTMLElement): boolean {
 
   const { push } = useNavigationStore.getState();
   if (type === 'playlist') {
+    if (item.songs?.length) {
+      push({
+        type: 'personal_playlist',
+        data: {
+          id,
+          name: title,
+          songs: item.songs,
+          playlist: {
+            id,
+            name: title,
+            cover: cover ?? '',
+            count: item.songs.length,
+            owned: false,
+          },
+        } satisfies PersonalPlaylistTarget,
+        transitionSource,
+      });
+      return true;
+    }
     if (item.songs) return false;
     const rawId = id.replace(/^playlist:/, '');
     const playlistId = rawId === 'favorites' ? 'favorites' : Number.parseInt(rawId, 10);
@@ -216,7 +238,10 @@ export function useRecentPlayback() {
     const playListHelper = async (songs: SongMetadata[]) => {
       if (songs.length === 0) return;
       let context: QueueContext = { type: 'home', name: '主页', id: 'home' };
-      if (onlineAlbum) {
+      if (item.station) {
+        context = stationContext(item.title, item.station, songs.length);
+        if (context.radio) usePlayerStore.getState().setRepeatState('off');
+      } else if (onlineAlbum) {
         context = {
           type: 'online_album',
           name: onlineAlbum.name,

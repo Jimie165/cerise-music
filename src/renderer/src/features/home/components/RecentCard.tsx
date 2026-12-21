@@ -11,6 +11,8 @@ import { LazySmartMusicContextMenu } from '@/components/common/SmartMusicContext
 import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
 import CoverImage from '@/components/common/CoverImage';
 import ArtistPortrait from '@/components/common/ArtistPortrait';
+import { StationCard } from '@/features/online-music/OnlineRecommendations';
+import { useHighlightMenu } from '@/features/online-music/useRecommendationActions';
 import PlaylistCoverCollage from '@/components/common/PlaylistCoverCollage';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import SharedCover from '@/components/common/SharedCover';
@@ -18,6 +20,59 @@ import CustomTooltip from '@/components/common/CustomTooltip';
 import type { useRecentPlayback } from '@/features/home/hooks/useRecentPlayback';
 
 type RecentPlayback = ReturnType<typeof useRecentPlayback>;
+
+function RecentStation({
+  item,
+  playItem,
+  selectable,
+  isSelectionMode,
+  isSelected,
+  onToggleSelect,
+  onSelect,
+  onContextMenu,
+}: {
+  item: RecentItem;
+  playItem: RecentPlayback['playItem'];
+  selectable: boolean;
+  isSelectionMode: boolean;
+  isSelected: boolean;
+  onToggleSelect: () => void;
+  onSelect: () => void;
+  onContextMenu: (e: React.MouseEvent, item: RecentItem) => void;
+}) {
+  const { menu, setHighlightMenu } = useHighlightMenu({
+    onRemove: () => useLibraryStore.getState().removeFromRecent(item.id),
+    onSelect: selectable ? onSelect : undefined,
+    isSelected,
+  });
+  const play = () => void playItem(item).catch(console.error);
+  const station = item.station!;
+  return (
+    <>
+      <StationCard
+        item={{
+          key: item.id,
+          title: item.title,
+          reason: '',
+          subtitle: '',
+          station: true,
+          cover: station.art,
+          portraits: station.portraits,
+          open: play,
+          play,
+        }}
+        setHighlightMenu={setHighlightMenu}
+        selection={
+          selectable
+            ? { mode: isSelectionMode, selected: isSelected, onToggle: onToggleSelect }
+            : undefined
+        }
+        onContextMenu={isSelectionMode && isSelected ? (e) => onContextMenu(e, item) : undefined}
+      />
+      {menu}
+    </>
+  );
+}
 
 function PlaylistGridCover({ item }: { item: RecentItem }) {
   const [coverPaths, setCoverPaths] = useState<string[]>([]);
@@ -56,9 +111,7 @@ export default function RecentCard({
   const isSelectionMode = useSelectionStore((state) => selectable && state.isSelectionMode);
   const { handleItemClick, handleContextMenu, playItem } = playback;
   const isSelected = useSelectionStore((state) => selectable && state.selectedIds.has(item.id));
-  const sharedCover =
-    item.type === 'album' ||
-    (item.type === 'playlist' && (!item.songs || item.id.startsWith('online-playlist://')));
+  const sharedCover = item.type === 'album' || item.type === 'playlist';
   const Cover = sharedCover ? SharedCover : 'div';
   const description = `${item.description}${item.album ? ` · ${item.album}` : ''}`;
   const coverSong = useMemo<SongMetadata>(
@@ -74,6 +127,26 @@ export default function RecentCard({
     [item.title, item.artist, item.path, item.cover_path],
   );
 
+  if (item.station)
+    return (
+      <div data-history-target={item.id} data-history-position={index}>
+        <RecentStation
+          item={item}
+          playItem={playItem}
+          selectable={selectable}
+          isSelectionMode={isSelectionMode}
+          isSelected={isSelected}
+          onToggleSelect={() => toggleSelection(item.id, item.type, item)}
+          onSelect={() =>
+            isSelectionMode
+              ? toggleSelection(item.id, item.type, item)
+              : toggleSelectionMode({ id: item.id, type: item.type, data: item })
+          }
+          onContextMenu={handleContextMenu}
+        />
+      </div>
+    );
+
   return (
     <div
       data-history-target={item.id}
@@ -88,10 +161,7 @@ export default function RecentCard({
       <Cover
         data-shelf-cover
         {...(sharedCover && { layoutId: `recent-cover-${item.id}` })}
-        className={clsx(
-          'aspect-square w-full rounded-cover apple-lockup-shadow bg-surface-container overflow-hidden relative flex items-center justify-center',
-          isSelected && 'ring-2 ring-primary',
-        )}
+        className="aspect-square w-full rounded-cover apple-lockup-shadow bg-surface-container overflow-hidden relative flex items-center justify-center"
       >
         {item.type === 'folder' ? (
           <IoFolder className="text-5xl text-primary/75" />

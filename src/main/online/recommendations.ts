@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { catalog, neRequest, qqRequest, track } from '@main/online/catalog.js';
-import { cookie, field as f, str } from '@main/online/http.js';
+import { cookie, field as f, list, str } from '@main/online/http.js';
 import type { Json } from '@main/online/http.js';
 import { kugou, kugouClient, kugouRsa } from '@main/online/platforms.js';
 import type { Credentials } from '@main/online/platforms.js';
@@ -24,6 +24,9 @@ const kinds = [
   'newReleases',
   'homeRecommendations',
   'followedArtists',
+  'similarSongs',
+  'similarArtists',
+  'similarPlaylists',
 ] as const;
 type Kind = (typeof kinds)[number];
 export const isRecommendation = (method: string): method is Kind =>
@@ -113,6 +116,111 @@ export async function recommendations(
       throw new Error(`酷狗推荐读取失败（${str(f(v, 'error_code'))}）`);
     return v;
   };
+  if (kind === 'similarSongs') {
+    const id = value.trim();
+    if (!id) throw new Error('请输入有效歌曲标识');
+    if (provider === 'netease') {
+      const v = await ne('/api/v1/discovery/simiSong', { songid: id, limit: 30, offset: 0 });
+      return songs(provider, list(f(v, 'songs')));
+    }
+    if (provider === 'qq') {
+      let songId = /^\d+$/.test(id) ? Number(id) : 0;
+      if (!songId) {
+        const detail = await qq('music.pf_song_detail_svr', 'get_song_detail_yqq', {
+          song_mid: id,
+        });
+        songId = Number(f(detail, 'track_info', 'id')) || 0;
+      }
+      if (!Number.isSafeInteger(songId) || songId <= 0) return [];
+      const v = await qq('music.recommend.TrackRelationServer', 'GetSimilarSongs', {
+        songid: songId,
+        num: 20,
+      });
+      return songs(provider, list(f(v, 'vecSong') ?? f(v, 'songs') ?? f(v, 'songlist')));
+    }
+    const v = await kg(
+      '/youth/v1/song/single_card_recommend',
+      '',
+      {
+        card_id: '3014',
+        area_code: '1',
+        platform: 'ios',
+        module_id: '1',
+        ver: 'v2',
+        pagesize: '30',
+        clientver: '12500',
+      },
+      { tagid: '', u_info: '', source_mixsong: id },
+    );
+    return songs(
+      provider,
+      list(
+        f(v, 'data', 'songs') ??
+          f(v, 'data', 'song_list') ??
+          f(v, 'data', 'songlist') ??
+          f(v, 'data', 'list') ??
+          f(v, 'data'),
+      ),
+    );
+  }
+  if (kind === 'similarArtists') {
+    const id = value.trim();
+    if (!id) throw new Error('请输入有效艺人标识');
+    if (provider === 'netease') {
+      const v = await ne('/api/discovery/simiArtist', { artistid: id });
+      return list(f(v, 'artists'))
+        .map((x) => ({
+          id: str(f(x, 'id')),
+          name: str(f(x, 'name')),
+          cover: str(f(x, 'picUrl') ?? f(x, 'img1v1Url')),
+        }))
+        .filter((x) => x.id && x.name);
+    }
+    if (provider === 'qq') {
+      const v = await qq('music.SimilarSingerSvr', 'GetSimilarSingerList', {
+        singerMid: id,
+        number: 20,
+      });
+      return list(f(v, 'singerlist') ?? f(v, 'singerList') ?? f(v, 'list'))
+        .map((x) => {
+          const mid = str(f(x, 'singerMid') ?? f(x, 'mid') ?? f(x, 'singer_mid'));
+          return {
+            id: mid,
+            name: str(f(x, 'singerName') ?? f(x, 'name') ?? f(x, 'singer_name')),
+            cover: mid
+              ? `https://y.gtimg.cn/music/photo_new/T001R800x800M000${mid}.jpg`
+              : str(f(x, 'singerPic')),
+          };
+        })
+        .filter((x) => x.id && x.name);
+    }
+    const v = await kg('/v1/author/similar', 'kmr.service.kugou.com', { author_id: id });
+    return list(f(v, 'data', 'lists') ?? f(v, 'data', 'list') ?? f(v, 'data'))
+      .map((x) => ({
+        id: str(f(x, 'author_id') ?? f(x, 'singerid') ?? f(x, 'id')),
+        name: str(f(x, 'author_name') ?? f(x, 'singername') ?? f(x, 'name')),
+        cover: str(f(x, 'sizable_avatar') ?? f(x, 'avatar') ?? f(x, 'imgurl')).replace(
+          '{size}',
+          '400',
+        ),
+      }))
+      .filter((x) => x.id && x.name);
+  }
+  if (kind === 'similarPlaylists') {
+    const id = value.trim();
+    if (!id) throw new Error('请输入有效歌曲标识');
+    if (provider !== 'netease') return [];
+    const v = await ne('/api/discovery/simiPlaylist', { songid: id, limit: 20, offset: 0 });
+    return list(f(v, 'playlists'))
+      .map((x) => ({
+        id: str(f(x, 'id')),
+        name: str(f(x, 'name')),
+        cover: str(f(x, 'coverImgUrl')),
+        count: Number(f(x, 'trackCount')) || 0,
+        owned: false,
+      }))
+      .filter((x) => x.id && x.name);
+  }
   if (kind === 'newReleases') {
     // Recent albums of the artists that appear most in the user's playlists, newest first.
     const playlists: OnlinePlaylist[] = [];

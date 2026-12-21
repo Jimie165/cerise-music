@@ -392,6 +392,13 @@ await test('recent online albums keep their detail identity', async () => {
   const temporaryQueue = playlistSnapshotItem([track], { ...context, type: 'other' });
   assert.equal(temporaryQueue.type, 'playlist');
   assert.equal(getRecentOnlineAlbum(temporaryQueue), undefined);
+  const station = { art: 1, portraits: ['portrait-a', 'portrait-b'], mode: 'artist' };
+  const source = { ...context, type: 'recommendation', station };
+  const radio = playlistSnapshotItem([{ ...track, cover_path: 'album.jpg' }], source);
+  assert.deepEqual(Reflect.get(radio, 'station'), station);
+  assert.equal(radio.cover_path, undefined);
+  const radioAgain = playlistSnapshotItem([a], { ...source, id: 'different-decision-id' });
+  assert.equal(radioAgain.id, radio.id);
 });
 
 await test('the library toolbar shuffle records the selected track', async () => {

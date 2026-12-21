@@ -66,7 +66,8 @@ export function startRadioRuntime() {
     const queue = useLibraryStore.getState();
     const radio = queue.queueContext?.radio;
     if (!radio) return;
-    if (!useOnlineMusicSettings.getState().enabled) {
+    const online = useOnlineMusicSettings.getState().enabled;
+    if (!online && radio.provider !== 'personal') {
       stopRadioPlayback();
       return;
     }
@@ -85,22 +86,36 @@ export function startRadioRuntime() {
     const sessionId = radio.sessionId;
     const promise = Promise.resolve().then(async () => {
       try {
-        const tracks = await loadRecommendation(
-          `${radio.provider}:${radio.accountId}/radio:${radio.stationId}`,
-          () => onlineMusicService.radioNext(radio.provider, radio.stationId),
-          false,
-          true,
-        );
-        if (disposed) return;
+        const songs =
+          radio.provider === 'personal'
+            ? await (
+                await import('@/features/home/personalRadio')
+              ).personalRadioNext(
+                radio,
+                queue.playlist,
+                online,
+                () =>
+                  !disposed &&
+                  useLibraryStore.getState().queueContext?.radio?.sessionId === sessionId &&
+                  useOnlineMusicSettings.getState().enabled === online,
+              )
+            : (
+                await loadRecommendation(
+                  `${radio.provider}:${radio.accountId}/radio:${radio.stationId}`,
+                  () => onlineMusicService.radioNext(radio.provider, radio.stationId),
+                  false,
+                  true,
+                )
+              ).map(onlineTrackMetadata);
+        if (disposed || (online && !useOnlineMusicSettings.getState().enabled)) return;
         useLibraryStore.setState((state) => {
           const context = state.queueContext;
           if (context?.radio?.sessionId !== sessionId) return state;
           const seen = new Set(state.playlist.map((song) => song.path));
-          const additions = tracks.flatMap((track) => {
-            const path = `online://${track.provider}/${track.id}`;
-            if (seen.has(path)) return [];
-            seen.add(path);
-            return [onlineTrackMetadata(track)];
+          const additions = songs.filter((song) => {
+            if (seen.has(song.path)) return false;
+            seen.add(song.path);
+            return true;
           });
           const additionIds = additions.length ? createPlaylistIds(additions.length) : [];
           return {
@@ -119,7 +134,11 @@ export function startRadioRuntime() {
               radio: {
                 ...context.radio,
                 loading: false,
-                error: additions.length ? undefined : '平台暂未返回新的歌曲',
+                error: additions.length
+                  ? undefined
+                  : radio.provider === 'personal'
+                    ? '暂时没有新的推荐歌曲'
+                    : '平台暂未返回新的歌曲',
                 retryAfter: additions.length ? 0 : Date.now() + 60_000,
               },
             },
@@ -157,7 +176,12 @@ export function startRadioRuntime() {
   const unsubscribeQueue = useLibraryStore.subscribe(schedule);
   workers.add(schedule);
   const unsubscribeSettings = useOnlineMusicSettings.subscribe((state, previous) => {
-    if (!state.enabled && previous.enabled) stopRadioPlayback();
+    if (
+      !state.enabled &&
+      previous.enabled &&
+      useLibraryStore.getState().queueContext?.radio?.provider !== 'personal'
+    )
+      stopRadioPlayback();
     schedule();
   });
   const listener = listenDesktopEvent('online-music:account-changed', stopRadioPlayback);

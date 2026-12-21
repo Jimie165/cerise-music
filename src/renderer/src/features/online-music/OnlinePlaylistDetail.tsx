@@ -5,6 +5,7 @@ import { toast } from 'react-hot-toast';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import LoadingRing from '@/components/common/LoadingRing';
+import CoverImage from '@/components/common/CoverImage';
 import SharedCover from '@/components/common/SharedCover';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import SongListView from '@/features/library/components/SongListView';
@@ -44,18 +45,29 @@ const playlistTracks = (
       }
     : loadOnlinePlaylistTracks(provider, playlist, refresh);
 
+export interface PersonalPlaylistTarget {
+  id: string;
+  name: string;
+  songs: SongMetadata[];
+  playlist: OnlinePlaylist;
+  provider?: never;
+  tracks?: never;
+}
+
 export default function OnlinePlaylistDetail({
   target,
   active,
   transitionSource,
 }: {
-  target: OnlinePlaylistTarget;
+  target: OnlinePlaylistTarget | PersonalPlaylistTarget;
   active: boolean;
   transitionSource?: CoverTransitionSource;
 }) {
-  const { provider, tracks: snapshot } = target;
+  const { provider, tracks: onlineTracks } = target;
+  const personal = 'songs' in target ? target.songs : undefined;
+  const snapshot = personal ?? onlineTracks;
   const [playlist, setPlaylist] = useState(target.playlist ?? null);
-  const [tracks, setTracks] = useState<OnlineTrack[]>(snapshot ?? []);
+  const [tracks, setTracks] = useState<OnlineTrack[]>(onlineTracks ?? []);
   const [loading, setLoading] = useState(!snapshot);
   const [prefetching, setPrefetching] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -69,12 +81,14 @@ export default function OnlinePlaylistDetail({
     if (!playlist || adding) return;
     setAdding(true);
     try {
-      const all = await playlistTracks(provider, playlist, snapshot).all;
+      const all = provider
+        ? (await playlistTracks(provider, playlist, onlineTracks).all).map(onlineTrackMetadata)
+        : target.songs;
       if (!all.length) {
         toast.error('歌单中暂无歌曲');
         return;
       }
-      useAddToPlaylistStore.getState().open(all.map(onlineTrackMetadata), { fromPlaylist: true });
+      useAddToPlaylistStore.getState().open(all, { fromPlaylist: true });
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -85,6 +99,7 @@ export default function OnlinePlaylistDetail({
   useContentArtworkTheme(playlist?.cover, active);
 
   useEffect(() => {
+    if (!provider) return;
     let disposed = false;
     void (async () => {
       try {
@@ -93,7 +108,7 @@ export default function OnlinePlaylistDetail({
         if (disposed) return;
         if (!resolved) throw new Error('未找到该歌单，请刷新平台歌单后重试');
         if (!playlist) setPlaylist(resolved);
-        const entry = playlistTracks(provider, resolved, snapshot, reload > 0);
+        const entry = playlistTracks(provider, resolved, onlineTracks, reload > 0);
         const first = entry.complete ? entry.tracks : (await entry.first).items;
         if (disposed) return;
         setTracks(first);
@@ -113,18 +128,17 @@ export default function OnlinePlaylistDetail({
     return () => {
       disposed = true;
     };
-  }, [provider, target.id, playlist, snapshot, reload]);
+  }, [provider, target.id, playlist, onlineTracks, reload]);
 
+  const available = useMemo(() => personal ?? tracks.map(onlineTrackMetadata), [personal, tracks]);
   const songs = useMemo(() => {
     const keyword = query.trim().toLocaleLowerCase();
-    return tracks
-      .filter(
-        (track) =>
-          !keyword ||
-          `${track.title} ${track.artist} ${track.album}`.toLocaleLowerCase().includes(keyword),
-      )
-      .map(onlineTrackMetadata);
-  }, [tracks, query]);
+    return available.filter(
+      (track) =>
+        !keyword ||
+        `${track.title} ${track.artist} ${track.album}`.toLocaleLowerCase().includes(keyword),
+    );
+  }, [available, query]);
 
   // Recommendation cards may omit the total. Once loaded, the actual track list is authoritative.
   const trackCount = error
@@ -133,7 +147,7 @@ export default function OnlinePlaylistDetail({
       ? snapshot?.length || playlist?.count || undefined
       : prefetching
         ? Math.max(playlist?.count ?? 0, tracks.length)
-        : tracks.length;
+        : available.length;
 
   const refresh = () => {
     refreshFailedOnlineCovers();
@@ -145,9 +159,10 @@ export default function OnlinePlaylistDetail({
   };
 
   const context = {
-    type: snapshot ? 'online-music' : 'online_playlist',
+    type: personal ? 'recommendation' : snapshot ? 'online-music' : 'online_playlist',
     name: playlist?.name ?? target.name,
-    id: `${provider}/${target.id}`,
+    id: provider ? `${provider}/${target.id}` : target.id,
+    ...(personal && playlist?.cover && { cover: playlist.cover }),
   };
   const playTrack = async (
     index: number,
@@ -156,14 +171,15 @@ export default function OnlinePlaylistDetail({
   ) => {
     if (!playlist || playing) return;
     try {
-      const selection = playlistQueueFromSelection(queue, index, tracks);
+      const selection = playlistQueueFromSelection(queue, index, available);
       await playSong({
         song: selection.songs[selection.startIndex],
         playlist: selection.songs,
         index: selection.startIndex,
         options: { restartIfCurrent: true, ...options },
         context,
-        ...(!snapshot &&
+        ...(provider &&
+          !snapshot &&
           (prefetching || error) && {
             loadQueue: async () =>
               (await loadOnlinePlaylistTracks(provider, playlist).all).map(onlineTrackMetadata),
@@ -178,14 +194,17 @@ export default function OnlinePlaylistDetail({
     if (!playlist || playing) return;
     setPlaying(true);
     try {
-      const complete = await playlistTracks(provider, playlist, snapshot).all;
+      const complete = provider
+        ? (await playlistTracks(provider, playlist, onlineTracks).all).map(onlineTrackMetadata)
+        : target.songs;
       if (!complete.length) throw new Error('歌单中暂无歌曲');
       await (mode === 'shuffle' ? shufflePlay : playList)({
-        songs: complete.map(onlineTrackMetadata),
+        songs: complete,
         options: {
-          recentItem: snapshot
-            ? undefined
-            : onlinePlaylistItem(provider, { ...playlist, count: complete.length }),
+          recentItem:
+            !provider || snapshot
+              ? undefined
+              : onlinePlaylistItem(provider, { ...playlist, count: complete.length }),
         },
         context,
       });
@@ -231,14 +250,18 @@ export default function OnlinePlaylistDetail({
             source={transitionSource}
             className="aspect-square w-52 self-center overflow-hidden rounded-cover-lg shadow-[0_10px_30px_rgba(0,0,0,0.18)] ring-1 ring-black/5 sm:w-60 sm:self-auto lg:w-65 dark:ring-white/10"
           >
-            <OnlineMusicCover
-              path={playlist?.cover ?? ''}
-              provider={provider}
-              playlistId={target.id}
-              fallbackCover={tracks.find((track) => track.cover)?.cover ?? ''}
-              thumbnail={768}
-              className="size-full"
-            />
+            {provider ? (
+              <OnlineMusicCover
+                path={playlist?.cover ?? ''}
+                provider={provider}
+                playlistId={target.id}
+                fallbackCover={tracks.find((track) => track.cover)?.cover ?? ''}
+                thumbnail={768}
+                className="size-full"
+              />
+            ) : (
+              <CoverImage src={playlist?.cover} thumbnail={768} />
+            )}
           </SharedCover>
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="flex flex-1 flex-col justify-center pb-6 text-center sm:text-left">
@@ -261,7 +284,7 @@ export default function OnlinePlaylistDetail({
             <div className="mt-4 flex flex-wrap items-center justify-center gap-3 sm:justify-start">
               <button
                 type="button"
-                disabled={!tracks.length || playing || loading}
+                disabled={!available.length || playing || loading}
                 aria-busy={playing}
                 onClick={() => void play('play')}
                 className="flex items-center gap-2 px-6 py-2.5 bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary rounded-full hover:bg-primary/90 base-theme:dark:hover:bg-primary-container/80 transition-all font-medium shadow-xs hover:shadow-sm active:scale-95 disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none"
@@ -271,7 +294,7 @@ export default function OnlinePlaylistDetail({
               </button>
               <button
                 type="button"
-                disabled={!tracks.length || playing || loading}
+                disabled={!available.length || playing || loading}
                 onClick={() => void play('shuffle')}
                 className="flex items-center gap-2 btn-blur text-primary base-theme:bg-secondary-container base-theme:text-on-secondary-container base-theme:hover:bg-secondary-container/80 px-6 py-2.5 rounded-full font-medium transition-all hover:bg-surface-container-highest disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none"
               >

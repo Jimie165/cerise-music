@@ -178,10 +178,7 @@ export default function AlbumGridView({
                   data-history-target={`album:${id}`}
                   data-transition-cover={`${coverScope}-${id}`}
                   layoutId={`${coverScope}-${id}`}
-                  className={clsx(
-                    'aspect-square w-full rounded-cover apple-lockup-shadow bg-surface-container overflow-hidden relative',
-                    isSelected && 'ring-2 ring-primary',
-                  )}
+                  className="aspect-square w-full rounded-cover apple-lockup-shadow bg-surface-container overflow-hidden relative"
                 >
                   <CoverImage
                     song={album.songs[0]}

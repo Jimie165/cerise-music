@@ -56,7 +56,27 @@ export default function OnlineArtistCard({
     openOnlineDetail('artist', { provider, id: artist.id, name: artist.name });
   };
   return (
-    <article data-history-target={`${provider}:artist:${artist.id}`} className="search-artist">
+    <ArtistCard
+      artist={artist}
+      open={open}
+      framed={framed}
+      historyTarget={`${provider}:artist:${artist.id}`}
+    />
+  );
+}
+export function ArtistCard({
+  artist,
+  open,
+  framed,
+  historyTarget,
+}: {
+  artist: OnlineArtist;
+  open: () => void;
+  framed?: boolean;
+  historyTarget: string;
+}) {
+  return (
+    <article data-history-target={historyTarget} className="search-artist">
       <ArtistArtwork artist={artist} onOpen={open} framed={framed} />
       <button type="button" className="search-artist-name" onClick={open}>
         {artist.name}

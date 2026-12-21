@@ -11,8 +11,10 @@ await test(
     interface Radio {
       sessionId: string;
       provider: string;
-      accountId: string;
-      stationId: string;
+      accountId?: string;
+      stationId?: string;
+      mode?: string;
+      seedCount?: number;
       loading?: boolean;
       error?: string;
       disabled?: boolean;
@@ -54,6 +56,18 @@ await test(
     let repeat = 'one';
     let accountChanged = () => {};
     const bindings = {
+      invokeLocal: () =>
+        Promise.resolve({
+          songs: Array.from({ length: 24 }, (_, id) => ({
+            id,
+            path: 'local-' + id,
+            artist: 'A',
+            title: String(id),
+          })),
+          listens: Array.from({ length: 12 }, (_, song_id) => ({ song_id, plays: 1 })),
+          members: [],
+        }),
+      historyService: { dislikedSongs: () => Promise.resolve([{ path: 'local-0' }]) },
       onlineMusicService: {
         stationPreview: () => preview.promise,
         radioNext: () => {
@@ -105,6 +119,8 @@ await test(
     const globals = globalThis as unknown as Record<string, unknown>;
     globals['__radioModeTest'] = bindings;
     const exports: Record<string, string[]> = {
+      '@/services/localService': ['invokeLocal'],
+      '@/services/historyService': ['historyService'],
       '@/features/online-music/onlineMusicService': ['onlineMusicService', 'onlineTrackMetadata'],
       '@/hooks/playback/playbackActions': ['playbackActions'],
       '@/store/usePlayerStore': ['usePlayerStore'],
@@ -266,5 +282,29 @@ await test(
     accountChanged();
     await settle();
     assert.equal(state.queueContext?.radio, undefined);
+    for (const mode of ['personal', 'discovery', 'artist']) {
+      const song = { path: 'local-1', artist: 'A' };
+      update({
+        playlist: [song],
+        originalPlaylist: [song],
+        playlistIds: [otherId],
+        originalPlaylistIds: [otherId],
+        queueContext: {
+          type: 'recommendation',
+          name: mode,
+          radio: { sessionId: mode, provider: 'personal', mode, seedCount: 1 },
+        },
+      });
+      await Promise.resolve();
+      await waitForRadioRefill(mode);
+      assert.equal(state.playlist.length, 11);
+      assert.deepEqual(state.playlist, state.originalPlaylist);
+      assert.deepEqual(state.playlistIds, state.originalPlaylistIds);
+      assert.equal(new Set(state.playlist.map((s) => s.path)).size, 11);
+      assert.ok(!state.playlist.some((s) => s.path === 'local-0'));
+      const heard = state.playlist.slice(1).filter((s) => Number(s.path.slice(6)) < 12);
+      assert.equal(heard.length, mode === 'personal' ? 7 : 0);
+    }
+    stopRadioPlayback();
   },
 );

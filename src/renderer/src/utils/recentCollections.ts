@@ -49,7 +49,9 @@ export function playlistSnapshotItem(songs: SongMetadata[], context?: QueueConte
     context?.type === 'online_album' && onlineAlbumTarget(context.id ?? '', context.name);
   const id = album
     ? `online-album://${album.provider}/${encodeURIComponent(album.id)}`
-    : playlistSnapshotId(tracks, context);
+    : context?.type === 'recommendation' && context.name
+      ? `recommendation:${context.station ? 'station' : 'playlist'}:${context.name}`
+      : playlistSnapshotId(tracks, context);
   return {
     id,
     path: id,
@@ -57,7 +59,9 @@ export function playlistSnapshotItem(songs: SongMetadata[], context?: QueueConte
     title: context?.name ?? '播放列表',
     ...(album && { artist: tracks[0]?.artist }),
     description: `${tracks.length} 首歌曲`,
-    cover_path: tracks.find((song) => song.cover_path)?.cover_path,
+    ...(context?.station
+      ? { station: context.station }
+      : { cover_path: context?.cover || tracks.find((song) => song.cover_path)?.cover_path }),
     lastPlayed: Date.now(),
     songs: tracks,
   };

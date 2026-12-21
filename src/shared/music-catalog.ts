@@ -108,6 +108,11 @@ export const musicProviders: { id: MusicProvider; name: string }[] = [
   { id: 'kugou', name: '酷狗音乐' },
 ];
 export interface CatalogResults {
+  personalSongGenres: string[];
+  personalArtistCover: string;
+  personalStyleTags: { id: string; name: string; english: string }[];
+  personalStyleAlbums: OnlineAlbum[];
+  personalAlbumGenres: string[];
   dailySongs: OnlineTrack[];
   personalFm: OnlineTrack[];
   stationPreview: OnlineTrack[];
@@ -116,9 +121,13 @@ export interface CatalogResults {
   newReleases: OnlineAlbum[];
   homeRecommendations: OnlineRecommendationSection[];
   followedArtists: OnlineArtist[];
+  similarSongs: OnlineTrack[];
+  similarArtists: OnlineArtist[];
+  similarPlaylists: OnlinePlaylist[];
   search: OnlinePage<OnlineTrack>;
   searchArtists: OnlinePage<OnlineArtist>;
   searchAlbums: OnlinePage<OnlineAlbum>;
+  searchPlaylists: OnlinePage<OnlinePlaylist>;
   playlists: OnlinePage<OnlinePlaylist>;
   tracks: OnlinePage<OnlineTrack>;
   album: OnlineAlbumDetail;

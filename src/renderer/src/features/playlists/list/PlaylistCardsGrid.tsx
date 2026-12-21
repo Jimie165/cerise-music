@@ -93,10 +93,7 @@ export default function PlaylistCardsGrid({
               <SharedCover
                 data-transition-cover="playlist-cover-favorites"
                 layoutId="playlist-cover-favorites"
-                className={clsx(
-                  'relative aspect-square rounded-cover overflow-hidden bg-surface-container apple-lockup-shadow',
-                  isSelected && 'ring-2 ring-primary',
-                )}
+                className="relative aspect-square rounded-cover overflow-hidden bg-surface-container apple-lockup-shadow"
               >
                 <img
                   src={favoritesCover}
@@ -158,7 +155,7 @@ export default function PlaylistCardsGrid({
                 >
                   喜爱歌曲
                 </h3>
-                <div className="mt-[1px] flex items-center gap-2 text-[13px] leading-[1.35] text-on-surface-variant">
+                <div className="mt-px flex items-center gap-2 text-[13px] leading-[1.35] text-on-surface-variant">
                   <span>{favoritesCount} 首歌曲</span>
                 </div>
               </div>

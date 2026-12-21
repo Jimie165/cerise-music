@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useHomeAccounts } from '@/features/home/useHomeAccounts';
 import type { ReactNode } from 'react';
 import toast from 'react-hot-toast';
 import OnlineRecommendations from '@/features/online-music/OnlineRecommendations';
 import type { PlayMode } from '@/features/online-music/OnlineRecommendations';
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
-import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import {
+  isPersonalizedActive,
+  useOnlineMusicSettings,
+} from '@/features/online-music/useOnlineMusicSettings';
 import { PlatformMenu } from '@/features/search/SearchSourceSwitch';
 import {
-  onlineMusicService,
   onlineTrackMetadata,
   onlinePlaylistItem,
 } from '@/features/online-music/onlineMusicService';
@@ -16,16 +18,13 @@ import { loadOnlinePlaylistTracks } from '@/features/online-music/onlinePlaylist
 import { clearRecommendationCache } from '@/features/online-music/onlineRecommendationCache';
 import { openOnlinePlaylist } from '@/features/online-music/onlineNavigation';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
-import { listenDesktopEvent } from '@/services/eventService';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
-import type { OnlineAccount, OnlinePlaylist } from '@/features/online-music/types';
+import type { OnlinePlaylist } from '@/features/online-music/types';
 import RefreshButton from '@/components/common/RefreshButton';
+import PersonalHome from '@/features/home/components/PersonalHome';
 
-/**
- * Online recommendations for the home page. Recent history sits inside them as a shelf under the
- * highlights; without online music the plain recent grid takes the whole page as before.
- */
+/** Mount only the selected feed so the personal home never starts platform recommendations. */
 export default function HomeRecommendations({
   recentShelf,
   recentGrid,
@@ -34,38 +33,12 @@ export default function HomeRecommendations({
   recentGrid: ReactNode;
 }) {
   const enabled = useOnlineMusicSettings((state) => state.enabled);
+  const personalized = useOnlineMusicSettings(isPersonalizedActive);
   const preferred = useOnlineMusicSettings((state) => state.provider);
-  const [accounts, setAccounts] = useState<OnlineAccount[]>([]);
-  const [revision, setRevision] = useState(0);
+  const { accounts, revision, setRevision } = useHomeAccounts(enabled && !personalized);
   const { playList, shufflePlay } = usePlaybackActions();
-  useEffect(() => {
-    if (!enabled) return;
-    let active = true;
-    let request = 0;
-    const load = (refresh = false) => {
-      const id = ++request;
-      void onlineMusicService
-        .accounts()
-        .then((items) => {
-          if (active && id === request) {
-            if (refresh) clearRecommendationCache();
-            setAccounts(items);
-            if (refresh) setRevision((value) => value + 1);
-          }
-        })
-        .catch(console.error);
-    };
-    load();
-    const listener = listenDesktopEvent('online-music:account-changed', () => {
-      if (!active) return;
-      load(true);
-    });
-    return () => {
-      active = false;
-      void listener.then((stop) => stop()).catch(console.error);
-    };
-  }, [enabled]);
-  const connected = accounts.filter((account) => account.connected && !account.expired);
+  if (personalized) return <PersonalHome recent={recentShelf} empty={recentGrid} />;
+  const connected = (accounts ?? []).filter((account) => account.connected && !account.expired);
   const account = connected.find((item) => item.provider === preferred) ?? connected[0];
   if (!enabled || !account) return recentGrid;
   const provider = account.provider;

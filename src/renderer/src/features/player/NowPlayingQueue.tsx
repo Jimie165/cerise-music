@@ -506,7 +506,7 @@ export default function NowPlayingQueue({
                     ? ' · 正在续歌…'
                     : source.radio.error
                       ? ' · 续歌失败'
-                      : ' · 电台播放中'}
+                      : ' · 自动连播中'}
               </span>
             </CustomTooltip>
             {source.radio.error && (
@@ -525,7 +525,7 @@ export default function NowPlayingQueue({
                 aria-label={source.radio.disabled ? '开启自动连播' : '关闭自动连播'}
                 aria-pressed={!source.radio.disabled}
                 className={clsx(
-                  'group/toggle flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-cover p-1 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2',
+                  'group/toggle flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full p-1 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2',
                   isContent
                     ? '[&_svg]:opacity-100 hover:opacity-80'
                     : 'text-white [&:hover_svg[data-selected=false]]:opacity-60',

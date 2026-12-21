@@ -1,25 +1,50 @@
 import type { HistoryContextType } from '@shared/local-api';
 import type { MusicProvider } from '@shared/music-catalog';
 
-export interface RadioSession {
+export interface StationArtwork {
+  art: number;
+  portraits?: string[];
+  mode?: 'personal' | 'discovery' | 'artist';
+}
+
+export type RadioSession = {
   sessionId: string;
-  provider: MusicProvider;
-  accountId: string;
-  stationId: string;
   disabled?: boolean;
   loading?: boolean;
   error?: string;
   retryAfter?: number;
-}
+} & (
+  | { provider: MusicProvider; accountId: string; stationId: string }
+  | { provider: 'personal'; mode: NonNullable<StationArtwork['mode']>; seedCount: number }
+);
 
 /** Where a queue was started; also drives "go to source" navigation in the queue panel. */
 export interface QueueContext {
   type: string;
   name: string;
   id?: string;
+  cover?: string;
   /** Set when the queue was started from a search result, linking plays to that interaction. */
   searchInteractionId?: number | null;
   radio?: RadioSession;
+  station?: StationArtwork;
+}
+
+export function stationContext(
+  name: string,
+  station: StationArtwork,
+  seedCount: number,
+  id?: string,
+): QueueContext {
+  return {
+    type: 'recommendation',
+    name,
+    id,
+    station,
+    radio: station.mode
+      ? { sessionId: crypto.randomUUID(), provider: 'personal', mode: station.mode, seedCount }
+      : undefined,
+  };
 }
 
 const kinds: Record<string, HistoryContextType> = {
@@ -33,6 +58,7 @@ const kinds: Record<string, HistoryContextType> = {
   search: 'search',
   'online-music': 'search',
   home: 'recent',
+  recommendation: 'recent',
 };
 
 /** Maps the app's queue context onto the listening-history vocabulary. */
@@ -42,6 +68,8 @@ export function historyContext(context: QueueContext | null | undefined): {
 } {
   const type = context ? kinds[context.type] : undefined;
   if (!context || !type) return { context_type: null, context_ref: null };
+  if (context.type === 'recommendation')
+    return { context_type: type, context_ref: context.id ? `recommendation:${context.id}` : null };
   if (type === 'search')
     return {
       context_type: type,

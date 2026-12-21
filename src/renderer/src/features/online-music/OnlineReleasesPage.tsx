@@ -39,13 +39,14 @@ function formatGroupLabel(
   return year === currentYear ? `${month}月${day}日` : `${year}年${month}月${day}日`;
 }
 
+type SourcedAlbum = OnlineAlbum & { provider: MusicProvider };
 interface ReleaseGroup {
   key: string;
   label: string;
-  albums: OnlineAlbum[];
+  albums: SourcedAlbum[];
 }
 
-function groupReleasesByTime(albums: OnlineAlbum[]): ReleaseGroup[] {
+function groupReleasesByTime(albums: SourcedAlbum[]): ReleaseGroup[] {
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentWeekStart = getMondayStart(now.getTime());
@@ -81,13 +82,7 @@ function groupReleasesByTime(albums: OnlineAlbum[]): ReleaseGroup[] {
   return [...groups.values()];
 }
 
-function ReleaseSectionGrid({
-  albums,
-  provider,
-}: {
-  albums: OnlineAlbum[];
-  provider: MusicProvider;
-}) {
+function ReleaseSectionGrid({ albums }: { albums: SourcedAlbum[] }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const contentWidth = useMainContentWidth(
     getSparseGridBreakpoints(albums.length, 'large'),
@@ -100,7 +95,12 @@ function ReleaseSectionGrid({
         style={getSparseGridStyle(contentWidth, albums.length, 24, 'large')}
       >
         {albums.map((album) => (
-          <OnlineAlbumCard key={album.id} album={album} provider={provider} showArtists />
+          <OnlineAlbumCard
+            key={album.provider + album.id}
+            album={album}
+            provider={album.provider}
+            showArtists
+          />
         ))}
       </div>
     </div>
@@ -148,7 +148,7 @@ export default function OnlineReleasesPage({
     };
   }, [cacheKey, provider, retry]);
 
-  const groups = useMemo(() => groupReleasesByTime(albums), [albums]);
+  const items = useMemo(() => albums.map((a) => ({ ...a, provider })), [albums, provider]);
 
   return (
     <div className="online-detail">
@@ -178,22 +178,30 @@ export default function OnlineReleasesPage({
             </button>
           </div>
         )}
-        {!loading && !error && groups.length === 0 && (
-          <p className="detail-secondary">暂无最新发行</p>
-        )}
-        {groups.length > 0 && (
-          <div className="flex flex-col gap-10">
-            {groups.map((group) => (
-              <section key={group.key} aria-label={group.label}>
-                <h2 className="mb-(--section-heading-gap) text-[18px] font-bold leading-6 tracking-[-0.015em] text-on-surface">
-                  {group.label}
-                </h2>
-                <ReleaseSectionGrid albums={group.albums} provider={provider} />
-              </section>
-            ))}
-          </div>
-        )}
+        {!loading && !error && !albums.length && <p className="detail-secondary">暂无最新发行</p>}
+        <ReleaseGroups albums={items} />
       </div>
     </div>
+  );
+}
+
+export function ReleaseGroups({ albums }: { albums: SourcedAlbum[] }) {
+  const groups = useMemo(() => groupReleasesByTime(albums), [albums]);
+  return (
+    <>
+      {' '}
+      {groups.length > 0 && (
+        <div className="flex flex-col gap-10">
+          {groups.map((group) => (
+            <section key={group.key} aria-label={group.label}>
+              <h2 className="mb-(--section-heading-gap) text-[18px] font-bold leading-6 tracking-[-0.015em] text-on-surface">
+                {group.label}
+              </h2>
+              <ReleaseSectionGrid albums={group.albums} />
+            </section>
+          ))}
+        </div>
+      )}
+    </>
   );
 }

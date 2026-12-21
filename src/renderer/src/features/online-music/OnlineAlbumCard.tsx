@@ -30,12 +30,11 @@ export function OnlineAlbumCover({
   onInteract?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const layoutId = useId();
-  const coverButtonRef = useRef<HTMLButtonElement>(null);
+
   const { playList, shufflePlay } = usePlaybackActions();
-  const open = () => {
+  const open = (element?: HTMLElement) => {
     onInteract?.();
-    openOnlineAlbum(provider, album, coverButtonRef.current ?? undefined);
+    openOnlineAlbum(provider, album, element);
   };
   const play = async (action: 'play' | 'shuffle' | 'queue' | 'add' = 'play') => {
     if (busy) return;
@@ -70,6 +69,24 @@ export function OnlineAlbumCover({
       setBusy(false);
     }
   };
+  return <AlbumCover album={album} openAlbum={open} play={play} busy={busy} compact={compact} />;
+}
+export function AlbumCover({
+  album,
+  openAlbum,
+  play,
+  busy,
+  compact = false,
+}: {
+  album: Pick<OnlineAlbum, 'name' | 'cover'>;
+  openAlbum: (element?: HTMLElement) => void;
+  play: (mode?: 'play' | 'shuffle' | 'queue' | 'add') => Promise<void>;
+  busy: boolean;
+  compact?: boolean;
+}) {
+  const layoutId = useId();
+  const coverButtonRef = useRef<HTMLButtonElement>(null);
+  const open = () => openAlbum(coverButtonRef.current ?? undefined);
   return (
     <SharedCover
       data-shelf-cover

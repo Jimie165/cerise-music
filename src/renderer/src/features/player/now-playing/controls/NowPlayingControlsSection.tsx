@@ -39,6 +39,9 @@ export default function NowPlayingControlsSection({
   const favorite = useLibraryStore((state) =>
     metadata && state.favoritesLoaded ? state.isFavorite(metadata) : Boolean(metadata?.is_favorite),
   );
+  const isRadio = useLibraryStore((state) =>
+    Boolean(state.queueContext?.radio || state.queueContext?.station),
+  );
   const { canNavigate, handleOpenArtist, handleOpenAlbum } = useNowPlayingNavigation({
     metadata,
     onClose,
@@ -157,14 +160,17 @@ export default function NowPlayingControlsSection({
           纵向行中心距进度条中心 0.196 倍控制区宽度。上边距由此反推：
           0.196W − 半行高 0.07W − 控制区间距 0.017W − 时间行 0.04W − 时间行间距 0.013W − 滑块根节点半高。 */}
       <div className="relative w-full h-(--np-play-button-size) mt-[calc(var(--np-control-base)*0.056-var(--np-progress-active-height)/2)]">
-        <button
-          onClick={toggleShuffle}
-          className={clsx(
-            'absolute top-1/2 left-[3.7%] ml-[calc(-0.07*var(--np-control-base))] mt-[calc(-0.07*var(--np-control-base))] size-[calc(var(--np-control-base)*0.14)] flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
-          )}
-        >
-          <NowPlayingToggleIcon selected={isShuffling} icon="shuffle" />
-        </button>
+        {!isRadio && (
+          <button
+            onClick={toggleShuffle}
+            aria-label="随机播放"
+            className={clsx(
+              'absolute top-1/2 left-[3.7%] ml-[calc(-0.07*var(--np-control-base))] mt-[calc(-0.07*var(--np-control-base))] size-[calc(var(--np-control-base)*0.14)] flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            )}
+          >
+            <NowPlayingToggleIcon selected={isShuffling} icon="shuffle" />
+          </button>
+        )}
 
         <NowPlayingSkipButton
           direction="previous"
@@ -188,18 +194,21 @@ export default function NowPlayingControlsSection({
           iconClassName="w-[75%] h-[75%]"
         />
 
-        <button
-          onClick={toggleRepeat}
-          className={clsx(
-            'absolute top-1/2 left-[96.3%] ml-[calc(-0.07*var(--np-control-base))] mt-[calc(-0.07*var(--np-control-base))] size-[calc(var(--np-control-base)*0.14)] flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
-          )}
-        >
-          <NowPlayingToggleIcon
-            selected={repeatMode !== 'off'}
-            icon="repeat"
-            repeatOne={repeatMode === 'one'}
-          />
-        </button>
+        {!isRadio && (
+          <button
+            onClick={toggleRepeat}
+            aria-label="重复播放"
+            className={clsx(
+              'absolute top-1/2 left-[96.3%] ml-[calc(-0.07*var(--np-control-base))] mt-[calc(-0.07*var(--np-control-base))] size-[calc(var(--np-control-base)*0.14)] flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+            )}
+          >
+            <NowPlayingToggleIcon
+              selected={repeatMode !== 'off'}
+              icon="repeat"
+              repeatOne={repeatMode === 'one'}
+            />
+          </button>
+        )}
       </div>
     </div>
   );

@@ -1,7 +1,10 @@
 import { useMemo, type ReactNode } from 'react';
 import PageContainer from '@/components/layout/PageContainer';
 import { isOnlineRecentItem } from '@/features/online-music/onlineMusicService';
-import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import {
+  isPersonalizedActive,
+  useOnlineMusicSettings,
+} from '@/features/online-music/useOnlineMusicSettings';
 import OpenFileMenu from '@/features/home/components/OpenFileMenu';
 import HomeRecommendations from '@/features/home/components/HomeRecommendations';
 import EmptyState from '@/features/home/components/EmptyState';
@@ -27,6 +30,8 @@ function useVisibleRecentHistory() {
 
 function HomeRecentShelf({ playback, empty }: { playback: RecentPlayback; empty: ReactNode }) {
   const recentHistory = useVisibleRecentHistory();
+  const personalized = useOnlineMusicSettings(isPersonalizedActive);
+  if (personalized && !recentHistory.length) return null;
   return <RecentShelf items={recentHistory} playback={playback} empty={empty} />;
 }
 
@@ -51,6 +56,7 @@ function HomeRecentGrid({ playback, empty }: { playback: RecentPlayback; empty: 
 }
 
 export default function MusicGrid() {
+  const personalOnline = useOnlineMusicSettings((s) => isPersonalizedActive(s) && s.enabled);
   const playback = useRecentPlayback();
   const { handleOpenFolder, handleOpenFile } = playback;
   const openFile = () => {
@@ -72,6 +78,7 @@ export default function MusicGrid() {
       }
     >
       <HomeRecommendations
+        key={String(personalOnline)}
         recentShelf={<HomeRecentShelf playback={playback} empty={empty} />}
         recentGrid={<HomeRecentGrid playback={playback} empty={empty} />}
       />

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { PlaybackControlButtons } from '@/features/player/controls/PlaybackControlButtons';
@@ -68,6 +69,9 @@ export default function PlaybackControls({ mode, isSuspended }: PlaybackControls
   const repeatMode = usePlayerStore((state) => state.repeatMode);
   const toggleRepeat = usePlayerStore((state) => state.toggleRepeat);
   const setPlaybackTime = usePlayerStore((state) => state.setPlaybackTime);
+  const isRadio = useLibraryStore((state) =>
+    Boolean(state.queueContext?.radio || state.queueContext?.station),
+  );
 
   const { togglePlayback, toggleShuffle, seek, playNext, playPrev } = usePlaybackActions();
 
@@ -111,6 +115,7 @@ export default function PlaybackControls({ mode, isSuspended }: PlaybackControls
     <>
       <PlaybackControlButtons
         isMini={isMini}
+        isRadio={isRadio}
         metadata={metadata}
         isPlaying={isPlaying}
         isShuffling={isShuffling}

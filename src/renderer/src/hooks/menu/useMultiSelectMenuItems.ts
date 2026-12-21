@@ -17,6 +17,7 @@ export function getSelectionMenuContext({
   if (activeOverlay?.type === 'online_artist_detail') return 'artist_detail';
   if (activeOverlay?.type === 'playlist_detail') return 'playlist';
   if (
+    activeOverlay?.type === 'personal_playlist' ||
     activeOverlay?.type === 'online_playlist_detail' ||
     activeOverlay?.type === 'online_search_detail'
   )
@@ -39,6 +40,11 @@ export function filterMenuGroupsByContext(
   context: MusicMenuContext,
   items: MusicItem[],
 ): MenuItemData[][] {
+  if (context === 'recent' && items.some((item) => Boolean(getRecord(item).station))) {
+    return groups
+      .map((group) => group.filter((item) => item.id === 'delete'))
+      .filter((group) => group.length > 0);
+  }
   // Online items have no library entry to delete, but in recent playback "delete" only removes
   // the record, which works for any item.
   const recordDelete = context === 'recent' ? ['delete'] : [];

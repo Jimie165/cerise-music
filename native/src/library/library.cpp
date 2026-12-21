@@ -599,6 +599,29 @@ Json Library::history(std::string_view method, const Json& a) {
             return result;
         });
     }
+    if (method == "history.recommendationProfile") {
+        // Use the recorded local date for yearly mixes, even after a time zone change.
+        const auto online = a.at("online").get<bool>();
+        const auto enabled = historyEnabled();
+        auto listens = enabled
+                           ? query("SELECT e.song_id,strftime('%Y',e.started_at/1000+"
+                                   "e.tz_offset_min*60,'unixepoch') AS year,sum(o.counted) AS "
+                                   "plays,sum(o.skipped) AS skips,sum(o.counted AND "
+                                   "e.trigger='select') AS chosen,sum(o.counted AND "
+                                   "e.end_reason='completed') AS completed,max(e.started_at) AS "
+                                   "last FROM play_events e JOIN play_event_outcomes o ON "
+                                   "o.id=e.id WHERE e.song_id IS NOT NULL GROUP BY e.song_id,year")
+                           : Json::array();
+        auto items =
+            songs("SELECT id,path,data,status FROM songs WHERE status='active' AND "
+                  "(path NOT LIKE 'online://%' OR (? AND (json_extract(data,'$.is_favorite')=1 OR "
+                  "id IN (SELECT song_id FROM playlist_items) OR (? AND id IN "
+                  "(SELECT song_id FROM play_events))))) ORDER BY id",
+                  {online, enabled});
+        return Json{{"songs", std::move(items)},
+                    {"listens", std::move(listens)},
+                    {"members", query("SELECT DISTINCT playlist_id,song_id FROM playlist_items")}};
+    }
     if (method == "history.songStats") {
         // One aggregate pass for all songs; plays and skips follow play_event_outcomes.
         std::map<std::int64_t, Json> stats;

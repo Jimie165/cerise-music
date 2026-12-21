@@ -11,6 +11,7 @@ import type {
   OnlineAlbum,
   OnlineArtistLink,
   OnlinePage,
+  OnlinePlaylist,
 } from '@shared/music-catalog.js';
 const first = (v: Json, ...keys: string[]): string =>
   keys.map((k) => str(f(v, k))).find(Boolean) ?? '';
@@ -418,10 +419,94 @@ export async function catalog(
   )
     throw new Error('无效的在线查询参数');
   if (isRecommendation(method)) return recommendations(method, p, value, c, signal);
-  const search = method === 'search' || method === 'searchArtists' || method === 'searchAlbums';
+  const search =
+    method === 'search' ||
+    method === 'searchArtists' ||
+    method === 'searchAlbums' ||
+    method === 'searchPlaylists';
   if (method !== 'playlists' && !value.trim()) throw new Error('请输入有效查询条件');
   const offset = (page - 1) * 30;
   const ne = (path: string, data: Record<string, Json>) => neRequest(c, path, data, signal);
+  if (method === 'personalStyleTags' || method === 'personalStyleAlbums') {
+    if (p !== 'netease') throw new Error('当前平台不支持曲风专辑查询');
+    const timeout = AbortSignal.timeout(4500);
+    const abort = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    if (method === 'personalStyleTags') {
+      const response = await neRequest(c, '/api/tag/list/get', {}, abort);
+      const tags = list(f(response, 'data')).flatMap((tag) => [
+        tag,
+        ...list(f(tag, 'childrenTags')),
+      ]);
+      return tags
+        .map((tag) => ({
+          id: str(f(tag, 'tagId')),
+          name: str(f(tag, 'tagName')),
+          english: str(f(tag, 'enName')),
+        }))
+        .filter((tag) => tag.id && tag.name);
+    }
+    if (!/^\d{1,12}$/.test(value)) throw new Error('无效的曲风标识');
+    const response = await neRequest(
+      c,
+      '/api/style-tag/home/album',
+      { tagId: Number(value), cursor: 0, size: 50, sort: 0 },
+      abort,
+    );
+    return list(f(response, 'data', 'albums'))
+      .map((item) => album(p, item))
+      .filter((item) => item.id && item.name && item.artists.length);
+  }
+  if (method === 'personalSongGenres' || method === 'personalAlbumGenres') {
+    if (!/^[a-zA-Z0-9]{1,64}$/.test(value)) throw new Error('无效的曲风查询标识');
+    const timeout = AbortSignal.timeout(4500);
+    const abort = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    if (p === 'qq') {
+      if (method === 'personalAlbumGenres') {
+        const detail = await qqRequest(
+          c,
+          'music.musichallAlbum.AlbumInfoServer',
+          'GetAlbumDetail',
+          { albumMId: value },
+          false,
+          abort,
+        );
+        const info = f(detail, 'basicInfo');
+        const genres = list(f(info, 'genres'))
+          .map((g) => str(f(g, 'name')).trim())
+          .filter(Boolean);
+        const genre = str(f(info, 'genre')).trim();
+        return genres.length ? genres : genre ? [genre] : [];
+      }
+      const detail = await qqRequest(
+        c,
+        'music.pf_song_detail_svr',
+        'get_song_detail_yqq',
+        { song_mid: value },
+        false,
+        abort,
+      );
+      return list(f(detail, 'info', 'genre', 'content'))
+        .map((g) => str(f(g, 'value')).trim())
+        .filter(Boolean);
+    }
+    if (p === 'netease' && method === 'personalSongGenres') {
+      if (!/^\d+$/.test(value)) throw new Error('无效的网易云歌曲标识');
+      const wiki = await neRequest(c, '/api/song/play/about/block/page', { songId: value }, abort);
+      // Mood and activity tags also use melody_style. Only read the 曲风 group.
+      return list(f(wiki, 'data', 'blocks'))
+        .flatMap((b) => list(f(b, 'creatives')))
+        .filter(
+          (tag) =>
+            f(tag, 'creativeType') === 'songTag' &&
+            f(tag, 'uiElement', 'mainTitle', 'title') === '曲风',
+        )
+        .flatMap((tag) => list(f(tag, 'resources')))
+        .filter((r) => f(r, 'valid') !== false)
+        .map((r) => str(f(r, 'uiElement', 'mainTitle', 'title')).trim())
+        .filter(Boolean);
+    }
+    return [];
+  }
   const qq = (module: string, action: string, param: Json, mobile = false) =>
     qqRequest(c, module, action, param, mobile, signal);
   const kg = async (
@@ -444,18 +529,22 @@ export async function catalog(
       values: Json,
       total: number,
       next: Json = null;
-    const kind = method === 'search' ? 0 : method === 'searchArtists' ? 1 : 2;
+    const kind =
+      method === 'search' ? 0 : method === 'searchArtists' ? 1 : method === 'searchAlbums' ? 2 : 3;
     if (p === 'netease') {
       v = await ne('/api/cloudsearch/pc', {
         s: value,
-        type: [1, 100, 10][kind]!,
+        type: [1, 100, 10, 1000][kind]!,
         limit: 30,
         offset,
         total: true,
       });
-      const key = ['songs', 'artists', 'albums'][kind]!;
+      const key = ['songs', 'artists', 'albums', 'playlists'][kind]!;
       values = f(v, 'result', key);
-      total = num(f(v, 'result'), ['songCount', 'artistCount', 'albumCount'][kind]!);
+      total = num(
+        f(v, 'result'),
+        ['songCount', 'artistCount', 'albumCount', 'playlistCount'][kind]!,
+      );
     } else if (p === 'qq') {
       try {
         v = await qq(
@@ -493,7 +582,7 @@ export async function catalog(
           },
         };
       }
-      const key = ['song', 'singer', 'album'][kind]!;
+      const key = ['song', 'singer', 'album', 'songlist'][kind]!;
       const group = f(v, 'body', key);
       values = Array.isArray(group)
         ? group
@@ -502,7 +591,9 @@ export async function catalog(
       next = f(v, 'meta', 'nextpage');
     } else {
       v = await kg(
-        kind === 0 ? '/v2/search/song' : `/v1/search/${kind === 1 ? 'author' : 'album'}`,
+        kind === 0
+          ? '/v2/search/song'
+          : `/v1/search/${kind === 1 ? 'author' : kind === 2 ? 'album' : 'special'}`,
         'complexsearch.kugou.com',
         {
           keyword: value,
@@ -523,41 +614,76 @@ export async function catalog(
       values = f(v, 'data', 'lists') ?? f(v, 'data', 'info');
       total = num(f(v, 'data'), 'total', 'total_count');
     }
-    if (!Array.isArray(values)) throw new Error('平台搜索返回结构异常');
+    if (!Array.isArray(values)) {
+      if (values === null && total === 0) return { items: [], has_more: false };
+      throw new Error('平台搜索返回结构异常');
+    }
     const items =
       kind === 0
         ? tracks(values)
         : kind === 2
           ? values.map((x) => album(p, x))
-          : values.map((x) => {
-              const id = first(
-                x,
-                'singerMID',
-                'singerMid',
-                'singer_mid',
-                'mid',
-                'id',
-                'AuthorId',
-                'SingerId',
-              );
-              return {
-                id,
-                name: first(x, 'singerName', 'singer_name', 'name', 'AuthorName', 'SingerName'),
-                cover:
-                  p === 'qq'
-                    ? `https://y.gtimg.cn/music/photo_new/T001R800x800M000${id}.jpg`
-                    : first(x, 'picUrl', 'Avatar', 'SizableAvatar', 'imgurl').replace(
-                        '{size}',
-                        '800',
-                      ),
-              };
-            });
+          : kind === 3
+            ? values
+                .map((x): OnlinePlaylist => {
+                  if (p === 'netease') {
+                    return {
+                      id: str_id(x),
+                      name: str(f(x, 'name')),
+                      cover: str(f(x, 'coverImgUrl')),
+                      count: num(x, 'trackCount'),
+                      owned: false,
+                    };
+                  }
+                  if (p === 'qq') {
+                    return {
+                      id: first(x, 'dissid', 'tid', 'id'),
+                      name: first(x, 'dissname', 'title', 'name'),
+                      cover: first(x, 'imgurl', 'logo', 'cover'),
+                      count: num(x, 'song_count', 'songnum', 'song_cnt'),
+                      owned: false,
+                    };
+                  }
+                  return {
+                    id: first(x, 'gid', 'global_collection_id', 'specialid'),
+                    name: first(x, 'specialname', 'name'),
+                    cover: first(x, 'img', 'imgurl').replace('{size}', '400'),
+                    count: num(x, 'song_count', 'songcount'),
+                    owned: false,
+                  };
+                })
+                .filter((x) => x.id && x.name)
+            : values.map((x) => {
+                const id = first(
+                  x,
+                  'singerMID',
+                  'singerMid',
+                  'singer_mid',
+                  'mid',
+                  'id',
+                  'AuthorId',
+                  'SingerId',
+                );
+                const names = [...new Set([...aliases(x), str(f(x, 'trans'))].filter(Boolean))];
+                return {
+                  id,
+                  name: first(x, 'singerName', 'singer_name', 'name', 'AuthorName', 'SingerName'),
+                  ...(names.length ? { aliases: names } : {}),
+                  cover:
+                    p === 'qq'
+                      ? `https://y.gtimg.cn/music/photo_new/T001R800x800M000${id}.jpg`
+                      : first(x, 'picUrl', 'Avatar', 'SizableAvatar', 'imgurl').replace(
+                          '{size}',
+                          '800',
+                        ),
+                };
+              });
     return {
       items,
       has_more:
         items.length > 0 &&
         (next !== null ? Number(next) > page : total > 0 ? page * 30 < total : items.length >= 30),
-    } as CatalogResults['search'];
+    } as CatalogResults[typeof method];
   }
   if (method === 'playlists') {
     if (!c.user_id) throw new Error('请先连接账号');
@@ -767,7 +893,9 @@ export async function catalog(
       has_more: p === 'netease' ? f(v, 'more') === true : page * 30 < num(v, 'total'),
     };
   }
-  if (method === 'artist') {
+  if (method === 'artist' || method === 'personalArtistCover') {
+    const qqCover = `https://y.gtimg.cn/music/photo_new/T001R800x800M000${value}.jpg`;
+    if (method === 'personalArtistCover' && p === 'qq') return qqCover;
     const v =
       p === 'netease'
         ? await ne('/api/artist/head/info/get', { id: value })
@@ -787,14 +915,14 @@ export async function catalog(
         : p === 'qq'
           ? (list(f(v, 'singer_list'))[0] ?? null)
           : f(v, 'data');
+    const cover =
+      p === 'qq' ? qqCover : first(x, 'avatar', 'sizable_avatar').replace('{size}', '800');
+    if (method === 'personalArtistCover') return cover;
     const songs = (await catalog('artistSongs', p, value, 1, c)) as OnlinePage<OnlineTrack>;
     return {
       id: value,
       name: p === 'qq' ? str(f(x, 'basic_info', 'name')) : first(x, 'name', 'author_name'),
-      cover:
-        p === 'qq'
-          ? `https://y.gtimg.cn/music/photo_new/T001R800x800M000${value}.jpg`
-          : first(x, 'avatar', 'sizable_avatar').replace('{size}', '800'),
+      cover,
       // Kugou only publishes a square avatar.
       banner:
         p === 'netease'

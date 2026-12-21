@@ -42,10 +42,7 @@ export default function PlaylistCard({
       <SharedCover
         data-transition-cover={coverId}
         layoutId={coverId}
-        className={clsx(
-          'relative aspect-square overflow-hidden rounded-cover bg-surface-container apple-lockup-shadow',
-          selected && 'ring-2 ring-primary',
-        )}
+        className="relative aspect-square overflow-hidden rounded-cover bg-surface-container apple-lockup-shadow"
       >
         {cover}
         {children}

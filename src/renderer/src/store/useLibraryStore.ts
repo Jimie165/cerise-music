@@ -405,6 +405,14 @@ export const useLibraryStore = create<LibraryState>()(
           const safeItem = sanitizeRecentItem(item);
           const filtered = state.recentHistory.filter((i) => {
             if (i.id === safeItem.id) return false;
+            if (safeItem.station && i.station && i.title === safeItem.title) return false;
+            if (
+              safeItem.id.startsWith('recommendation:playlist:') &&
+              !i.station &&
+              i.id.startsWith('queue:') &&
+              i.title === safeItem.title
+            )
+              return false;
             if (safeItem.type !== 'album' || i.type !== 'album') return true;
             if (safeItem.id.startsWith('online-album://') || i.id.startsWith('online-album://'))
               return true;

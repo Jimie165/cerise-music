@@ -3,6 +3,10 @@ import { persist } from 'zustand/middleware';
 import type { MusicProvider, OnlineQuality } from '@/features/online-music/types';
 
 interface OnlineMusicSettings {
+  listeningHistory: boolean;
+  setListeningHistory: (value: boolean) => void;
+  personalized: boolean;
+  setPersonalized: (value: boolean) => void;
   enabled: boolean;
   autoSwitchSource: boolean;
   preferDolbyAtmos: boolean;
@@ -20,9 +24,17 @@ interface OnlineMusicSettings {
   qualityFor: (path: string) => OnlineQuality;
 }
 
+export const isPersonalizedActive = (
+  state: Pick<OnlineMusicSettings, 'listeningHistory' | 'personalized'>,
+) => state.listeningHistory && state.personalized;
+
 export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
   persist(
     (set, get) => ({
+      listeningHistory: true,
+      setListeningHistory: (listeningHistory) => set({ listeningHistory }),
+      personalized: false,
+      setPersonalized: (personalized) => set({ personalized }),
       enabled: true,
       autoSwitchSource: false,
       preferDolbyAtmos: false,
@@ -46,6 +58,8 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
     {
       name: 'online-music-settings',
       partialize: ({
+        listeningHistory,
+        personalized,
         enabled,
         autoSwitchSource,
         preferDolbyAtmos,
@@ -54,6 +68,8 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
         quality,
         trackQualities,
       }) => ({
+        listeningHistory,
+        personalized,
         enabled,
         autoSwitchSource,
         preferDolbyAtmos,
