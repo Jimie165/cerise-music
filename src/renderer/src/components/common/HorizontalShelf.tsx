@@ -108,8 +108,10 @@ export default function HorizontalShelf({
       geometryDirty = false;
       return () => {
         for (const [name, value] of properties) {
-          const pixels = `${value}px`;
-          if (shelf.style.getPropertyValue(name) !== pixels) shelf.style.setProperty(name, pixels);
+          // Layout rounding shifts the end bleed by a hair on every measurement. Writing that
+          // would restyle every card, as they inherit the property.
+          const current = parseFloat(shelf.style.getPropertyValue(name));
+          if (!(Math.abs(current - value) < 0.1)) shelf.style.setProperty(name, `${value}px`);
         }
         setEdges((current) =>
           current.previous === previous && current.next === next ? current : { previous, next },

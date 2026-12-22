@@ -1,18 +1,30 @@
-import { Activity, useState, useEffect } from 'react';
+import { Activity, useState, useEffect, useLayoutEffect } from 'react';
 import type { ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import ScrollArea from '@/components/common/ScrollArea';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
-import { pageMotion } from '@/utils/viewTransition';
+import { useCoveredPage } from '@/hooks/useCoveredPage';
+import { afterMountSettles, coveredPageExit, pageMotion } from '@/utils/viewTransition';
+
+// `inert` already blocks input. The inherited pointer-events of pageMotion would restyle every
+// element of the retained page a second time.
+const { pointerEvents: _enter, ...enter } = pageMotion.animate;
+const { pointerEvents: _leave, ...leave } = pageMotion.exit;
+const { pointerEvents: _leaveCovered, ...leaveCovered } = coveredPageExit;
+const wait = { ...pageMotion.initial, transition: { duration: 0 } };
+const variants = { wait, enter, leave, leaveCovered };
 
 export default function RetainedMediaPage({
   active,
+  upcoming = false,
   suspended = false,
   children,
   scrollKey,
   onExitComplete,
 }: {
   active: boolean;
+  /** Next to be shown, once the previous page has left. */
+  upcoming?: boolean;
   suspended?: boolean;
   children: ReactNode;
   scrollKey: number | undefined;
@@ -20,10 +32,22 @@ export default function RetainedMediaPage({
 }) {
   const [retainedScrollKey, setRetainedScrollKey] = useState(scrollKey);
   if (scrollKey !== undefined && scrollKey !== retainedScrollKey) setRetainedScrollKey(scrollKey);
+  const covered = useCoveredPage(active);
   const [visited, setVisited] = useState(active);
   const [exited, setExited] = useState(!active);
   if (active && !visited) setVisited(true);
   if (active && exited) setExited(false);
+  // Resuming a page can take longer than its entry animation. It starts behind the previous
+  // page's exit, which is composited by then, and the entry waits until it is done.
+  const [resumed, setResumed] = useState(false);
+  if (resumed && !upcoming) setResumed(false);
+  useEffect(() => (upcoming ? afterMountSettles(() => setResumed(true)) : undefined), [upcoming]);
+  const [settled, setSettled] = useState(active);
+  if (settled && !active) setSettled(false);
+  useLayoutEffect(
+    () => (active && !settled ? afterMountSettles(() => setSettled(true)) : undefined),
+    [active, settled],
+  );
   useEffect(() => {
     window.dispatchEvent(new Event('cerise:history-roots'));
     return () => {
@@ -37,11 +61,11 @@ export default function RetainedMediaPage({
       data-history-root
       data-retained-media-page
       initial={pageMotion.initial}
-      variants={{ enter: pageMotion.animate, leave: pageMotion.exit }}
-      animate={active ? 'enter' : 'leave'}
+      variants={variants}
+      animate={active ? (settled ? 'enter' : 'wait') : covered ? 'leaveCovered' : 'leave'}
       transition={pageMotion.transition}
       onAnimationComplete={(definition) => {
-        if (definition === 'leave' && !active) {
+        if ((definition === 'leave' || definition === 'leaveCovered') && !active) {
           setExited(true);
           onExitComplete?.();
         }
@@ -51,7 +75,9 @@ export default function RetainedMediaPage({
       style={{ zIndex: active ? 2 : 0 }}
       className="absolute inset-0 min-w-0 overflow-hidden bg-background"
     >
-      <Activity mode={suspended || (!active && exited) ? 'hidden' : 'visible'}>
+      <Activity
+        mode={suspended || (!active && !resumed && (exited || covered)) ? 'hidden' : 'visible'}
+      >
         <ScrollArea
           className="h-full"
           topOffset={48}

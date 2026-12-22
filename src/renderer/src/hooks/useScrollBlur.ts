@@ -7,8 +7,16 @@ type UseScrollBlurOptions = {
   root?: Element | null;
 };
 
+/** Stable, or the effect would look up the scroll parent again on every render. */
+const DEFAULT_THRESHOLD = [0];
+
 export function useScrollBlur(options: UseScrollBlurOptions = {}) {
-  const { threshold = [0], rootMargin = '0px', enabled = true, root = null } = options;
+  const {
+    threshold = DEFAULT_THRESHOLD,
+    rootMargin = '0px',
+    enabled = true,
+    root = null,
+  } = options;
   const topSentinelRef = useRef<HTMLDivElement>(null);
   const [isScrolled, setIsScrolled] = useState(false);
 

@@ -90,6 +90,9 @@ interface NavigationState {
   overlayStack: ViewState[];
   homeOverlayEntered: boolean;
   completeHomeOverlayEnter: (overlay: ViewState) => void;
+  /** The restored detail on top is still coming back. */
+  overlayRestoring: boolean;
+  completeOverlayRestore: () => void;
 
   lastLibraryTab: string;
   lastSettingsTab: string;
@@ -122,6 +125,15 @@ export function getCurrentPlaylistDetail({
   return activeOverlay?.type === 'playlist_detail'
     ? (activeOverlay.data as PlaylistDetailTarget)
     : activePlaylistDetail;
+}
+
+/** What the detail stack lies on. It changes with every navigation except into or out of a detail. */
+export function getStackDestination({
+  currentPage,
+  currentTab,
+  activePlaylistDetail: detail,
+}: Pick<NavigationState, 'currentPage' | 'currentTab' | 'activePlaylistDetail'>): string {
+  return [currentPage, currentTab, detail?.id, detail?.scrollKey].join(':');
 }
 
 const OVERLAY_PUSH_DEBOUNCE_MS = 260;
@@ -175,6 +187,7 @@ function showMainState(state: NavigationState, target: MainState): Partial<Navig
     playlistDetailEntered: false,
     overlayStack,
     homeOverlayEntered: false,
+    overlayRestoring: !!overlayStack.at(-1)?.restored,
     activeOverlay: overlayStack.at(-1) ?? null,
     hasOverlay: overlayStack.length > 0,
   };
@@ -329,6 +342,8 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         ? { homeOverlayEntered: true }
         : state,
     ),
+  overlayRestoring: false,
+  completeOverlayRestore: () => set({ overlayRestoring: false }),
   activeOverlay: null,
   hasOverlay: false,
   _lastPushedOverlayKey: null,
@@ -545,6 +560,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         scrollPositions: captureScrollPositions(state),
         nextScrollKey: state.nextScrollKey + 1,
         hasOverlay: true,
+        overlayRestoring: false,
         coverTransition: null,
         _lastPushedOverlayKey: incomingKey,
         _lastPushedAt: now,
@@ -575,6 +591,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         activeOverlay: newStack.length > 0 ? newStack[newStack.length - 1] : null,
         hasOverlay: newStack.length > 0,
         homeOverlayEntered: newStack.length > 0 && state.homeOverlayEntered,
+        overlayRestoring: false,
         coverTransition,
       };
     });

@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { motion, useAnimationControls, useIsPresent } from 'framer-motion';
 import type { HTMLMotionProps } from 'framer-motion';
 import clsx from 'clsx';
-import { detailTransition, getCoverFrame } from '@/utils/viewTransition';
+import { afterMountSettles, detailTransition, getCoverFrame } from '@/utils/viewTransition';
 import type { CoverTransitionFrame, CoverTransitionSource } from '@/utils/viewTransition';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useThemeStore } from '@/store/useThemeStore';
@@ -290,9 +290,11 @@ export function CoverTransitionOverlay() {
         cancel();
     };
     let lastTarget: CoverTransitionFrame | null = null;
+    // The cover sets off together with the detail layer, which waits for its mount to settle.
+    let started = direction === 'return';
     const updateLayout = () => {
       updateScroll();
-      if (disposed || cancelled) return;
+      if (disposed || cancelled || !started) return;
       const frame = relativeFrame(getCoverFrame(target));
       frame.left -= origin.left - viewport.scrollLeft;
       frame.top -= origin.top - viewport.scrollTop;
@@ -319,6 +321,12 @@ export function CoverTransitionOverlay() {
     };
     controls.set({ ...relativeFrame(from), opacity: 1 });
     updateLayout();
+    const cancelStart = started
+      ? undefined
+      : afterMountSettles(() => {
+          started = true;
+          updateLayout();
+        });
     const resize = new ResizeObserver(updateLayout);
     resize.observe(root);
     resize.observe(target);
@@ -332,6 +340,7 @@ export function CoverTransitionOverlay() {
     window.addEventListener('resize', updateLayout);
     return () => {
       disposed = true;
+      cancelStart?.();
       fadeAnimation?.cancel();
       targetLayer?.replaceChildren();
       controls.stop();

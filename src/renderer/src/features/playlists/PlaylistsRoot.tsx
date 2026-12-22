@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { getDetailMotion, pageMotion } from '@/utils/viewTransition';
+import { coveredPageExit, getDetailMotion, pageMotion } from '@/utils/viewTransition';
 import { AnimatePresence, motion as m } from 'framer-motion';
 import ArtworkThemeLayer from '@/components/layout/ArtworkThemeLayer';
 import ScrollArea from '@/components/common/ScrollArea';
@@ -40,10 +40,22 @@ export default function PlaylistsRoot({ isPageVisible }: { isPageVisible: boolea
 }
 
 /** Keep the source cards and their scroll position intact throughout the return transition. */
-export function PlaylistDetailOverlay({ isVisible }: { isVisible: boolean }) {
+export function PlaylistDetailOverlay({
+  isVisible,
+  pageEntered,
+}: {
+  isVisible: boolean;
+  /** Whether the page that was shown before has finished leaving. */
+  pageEntered: boolean;
+}) {
   const currentPage = useNavigationStore((state) => state.currentPage);
   const hasOverlay = useNavigationStore((state) => state.hasOverlay);
-  const detail = useNavigationStore((state) => state.activePlaylistDetail);
+  const activeDetail = useNavigationStore((state) => state.activePlaylistDetail);
+  const behindRestoring = useNavigationStore((state) => state.hasOverlay && state.overlayRestoring);
+  // Mounting the song list during the previous page's exit would stall that animation, and under
+  // a restored detail it would hold up a page that hides it anyway.
+  const ready = pageEntered && !behindRestoring;
+  const detail = ready ? activeDetail : null;
   const entered = useNavigationStore((state) => state.playlistDetailEntered);
   const coverTransition = useNavigationStore((state) => state.coverTransition);
   const moreTransitionsEnabled = useThemeStore((state) => state.moreTransitionsEnabled);
@@ -52,20 +64,21 @@ export function PlaylistDetailOverlay({ isVisible }: { isVisible: boolean }) {
     ? getDetailMotion(detail.transitionSource, undefined, moreTransitionsEnabled)
     : pageMotion;
   // Like page changes, a sidebar-opened detail enters only after what it replaces has faded out:
-  // another detail (AnimatePresence waits), or the previous page / playlist list (same duration).
+  // another detail (AnimatePresence waits), the previous page, or the playlist list (delayed).
   const pageSwap = !!detail && !detail.transitionSource;
-  const [shown, setShown] = useState(detail);
+  const shown = ready ? detail : 'previous-page';
+  const [previousShown, setPreviousShown] = useState(shown);
   const [enterDelay, setEnterDelay] = useState(0);
-  if (detail !== shown) {
-    setShown(detail);
-    setEnterDelay(pageSwap && !shown ? pageMotion.transition.duration : 0);
+  if (shown !== previousShown) {
+    setPreviousShown(shown);
+    setEnterDelay(pageSwap && !previousShown ? pageMotion.transition.duration : 0);
   }
 
   return (
     <AnimatePresence
       initial={false}
       mode={pageSwap ? 'wait' : 'sync'}
-      custom={{ page: currentPage, coverTransition }}
+      custom={{ page: currentPage, replaced: !!activeDetail, coverTransition }}
     >
       {detail && (
         <ArtworkThemeLayer
@@ -80,21 +93,27 @@ export function PlaylistDetailOverlay({ isVisible }: { isVisible: boolean }) {
             transitionEnd: { clipPath: 'none' },
           }}
           variants={{
-            exit: (context: { page: string; coverTransition: typeof coverTransition }) =>
-              context.page !== currentPage
-                ? {
-                    ...pageMotion.exit,
-                    x: '0%',
-                    clipPath: 'inset(0% 0% 0% 0% round 0px)',
-                    transition: pageMotion.transition,
-                  }
-                : detail.transitionSource
-                  ? getDetailMotion(
-                      detail.transitionSource,
-                      context.coverTransition,
-                      moreTransitionsEnabled,
-                    ).exit
-                  : pageMotion.exit,
+            exit: (context: {
+              page: string;
+              replaced: boolean;
+              coverTransition: typeof coverTransition;
+            }) =>
+              hasOverlay
+                ? coveredPageExit
+                : context.page !== currentPage || context.replaced
+                  ? {
+                      ...pageMotion.exit,
+                      x: '0%',
+                      clipPath: 'inset(0% 0% 0% 0% round 0px)',
+                      transition: pageMotion.transition,
+                    }
+                  : detail.transitionSource
+                    ? getDetailMotion(
+                        detail.transitionSource,
+                        context.coverTransition,
+                        moreTransitionsEnabled,
+                      ).exit
+                    : pageMotion.exit,
           }}
           exit="exit"
           onAnimationComplete={(definition) => {

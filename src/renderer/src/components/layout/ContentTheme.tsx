@@ -26,8 +26,9 @@ export function ContentTheme({ children }: { children: ReactNode }) {
     if (!root) return;
     // Avoid restarting descendant CSS transitions as pages hide, resume and inherit their palette.
     // Framer Motion owns the page transition; hover transitions resume once navigation settles.
+    // Removing the attribute restyles the whole page, so it waits until the entry is over.
     root.setAttribute('data-navigation-updating', '');
-    const timer = window.setTimeout(() => root.removeAttribute('data-navigation-updating'), 300);
+    const timer = window.setTimeout(() => root.removeAttribute('data-navigation-updating'), 800);
     return () => {
       window.clearTimeout(timer);
       root.removeAttribute('data-navigation-updating');

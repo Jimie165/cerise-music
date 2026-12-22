@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { motion, useIsPresent } from 'framer-motion';
 import type { HTMLMotionProps } from 'framer-motion';
@@ -6,21 +6,33 @@ import clsx from 'clsx';
 import { PageArtworkThemeContext } from '@/hooks/artworkThemeContexts';
 import type { ArtworkTheme } from '@/utils/artworkTheme';
 import { getArtworkThemeStyle } from '@/utils/artworkThemeStyle';
+import { afterMountSettles } from '@/utils/viewTransition';
 
 /** Keep the existing opaque page layer, including its palette, throughout the exit animation. */
 export default function ArtworkThemeLayer({
   children,
   className,
   style,
+  waiting = false,
   ...props
-}: Omit<HTMLMotionProps<'div'>, 'children'> & { children: ReactNode }) {
+}: Omit<HTMLMotionProps<'div'>, 'children'> & {
+  children: ReactNode;
+  /** Mounted ahead of time: the entry animation is held back. */
+  waiting?: boolean;
+}) {
   const [theme, setTheme] = useState<ArtworkTheme | null>(null);
   const [exitFinished, setExitFinished] = useState(false);
   const isPresent = useIsPresent();
+  const [settled, setSettled] = useState(props.initial === false);
+  useLayoutEffect(
+    () => (waiting ? undefined : afterMountSettles(() => setSettled(true))),
+    [waiting],
+  );
   return (
     <PageArtworkThemeContext.Provider value={setTheme}>
       <motion.div
         {...props}
+        animate={settled ? props.animate : undefined}
         onAnimationStart={(definition) => {
           if (isPresent) setExitFinished(false);
           props.onAnimationStart?.(definition);

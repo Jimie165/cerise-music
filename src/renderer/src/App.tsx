@@ -6,11 +6,12 @@ import {
   usePersonalHome,
 } from '@/features/home/usePersonalHome';
 import ContentBackButton from '@/components/layout/ContentBackButton';
-import { pageMotion } from '@/utils/viewTransition';
+import { coveredPageExit, pageMotion } from '@/utils/viewTransition';
 import { pageGlassTone } from '@/utils/liquidGlass';
 import { Activity, memo, useState, useEffect, useRef } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
+import { useCoveredPage } from '@/hooks/useCoveredPage';
 import { usePageAppearance } from '@/hooks/usePageAppearance';
 import { listenDesktopEvent } from '@/services/eventService';
 import { useThemeStore } from '@/store/useThemeStore';
@@ -21,7 +22,7 @@ import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useIsPresent } from 'framer-motion';
 
 import Sidebar from '@/components/layout/Sidebar';
 import {
@@ -79,10 +80,12 @@ const RetainedPlaylistsRoot = memo(PlaylistsRoot);
 
 function RetainedHomePage({
   active,
+  upcoming,
   scrollKey,
   onExitComplete,
 }: {
   active: boolean;
+  upcoming: boolean;
   scrollKey: number | undefined;
   onExitComplete: () => void;
 }) {
@@ -91,12 +94,27 @@ function RetainedHomePage({
   return (
     <RetainedMediaPage
       active={active}
+      upcoming={upcoming}
       suspended={active && homeOverlayEntered}
       scrollKey={scrollKey}
       onExitComplete={onExitComplete}
     >
       <PersonalHomeContext value={personalHome}>{pageContent.home}</PersonalHomeContext>
     </RetainedMediaPage>
+  );
+}
+
+function RoutedPage({ children }: { children: ReactNode }) {
+  const covered = useCoveredPage(useIsPresent());
+  return (
+    <motion.div
+      {...pageMotion}
+      exit={covered ? coveredPageExit : pageMotion.exit}
+      style={{ zIndex: 1 }}
+      className="absolute inset-0 min-w-0 overflow-hidden bg-background"
+    >
+      {children}
+    </motion.div>
   );
 }
 
@@ -195,9 +213,13 @@ function App() {
   const currentPage = useNavigationStore((state) => state.currentPage);
   const scrollKey = useNavigationStore((state) => state.scrollKey);
   const [displayedPage, setDisplayedPage] = useState(currentPage);
-  const completePageExit = (page: PageId): void => {
-    if (displayedPage === page) setDisplayedPage(currentPage);
-  };
+  // Resolved while rendering: a callback could still hold a page the user has since left, and one
+  // that is never shown never finishes leaving either.
+  const [exitedPage, completePageExit] = useState<PageId | null>(null);
+  if (exitedPage) {
+    if (exitedPage === displayedPage) setDisplayedPage(currentPage);
+    completePageExit(null);
+  }
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => window.innerWidth < COMPACT_SIDEBAR_BREAKPOINT,
@@ -294,11 +316,13 @@ function App() {
       <div className="flex-1 min-h-0 relative z-0 overflow-hidden">
         <RetainedHomePage
           active={currentPage === 'home' && displayedPage === 'home'}
+          upcoming={currentPage === 'home' && displayedPage !== 'home'}
           onExitComplete={() => completePageExit('home')}
           scrollKey={currentPage === 'home' ? scrollKey : undefined}
         />
         <RetainedMediaPage
           active={currentPage === 'library' && displayedPage === 'library'}
+          upcoming={currentPage === 'library' && displayedPage !== 'library'}
           onExitComplete={() => completePageExit('library')}
           scrollKey={currentPage === 'library' ? scrollKey : undefined}
         >
@@ -306,6 +330,7 @@ function App() {
         </RetainedMediaPage>
         <RetainedMediaPage
           active={currentPage === 'playlists' && displayedPage === 'playlists'}
+          upcoming={currentPage === 'playlists' && displayedPage !== 'playlists'}
           onExitComplete={() => completePageExit('playlists')}
           scrollKey={currentPage === 'playlists' ? scrollKey : undefined}
         >
@@ -318,12 +343,7 @@ function App() {
             (currentPage === 'settings' ||
               currentPage === 'search' ||
               currentPage === 'online-music') && (
-              <motion.div
-                key={currentPage}
-                {...pageMotion}
-                style={{ zIndex: 1 }}
-                className="absolute inset-0 min-w-0 overflow-hidden bg-background"
-              >
+              <RoutedPage key={currentPage}>
                 <ScrollArea className="h-full" topOffset={48} navigationScrollKey={scrollKey}>
                   <div className="relative">
                     <DetailScrollHeader className="-mb-8" />
@@ -332,13 +352,19 @@ function App() {
                     </div>
                   </div>
                 </ScrollArea>
-              </motion.div>
+              </RoutedPage>
             )}
         </AnimatePresence>
       </div>
 
-      <PlaylistDetailOverlay isVisible={!isBaseLayerFrozen} />
-      <GlobalDetailStack suspendAlbumVideo={isBaseLayerFrozen} />
+      <PlaylistDetailOverlay
+        isVisible={!isBaseLayerFrozen}
+        pageEntered={currentPage === displayedPage}
+      />
+      <GlobalDetailStack
+        suspendAlbumVideo={isBaseLayerFrozen}
+        pageEntered={currentPage === displayedPage}
+      />
     </div>
   );
 

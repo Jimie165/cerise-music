@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { resolve, join, dirname, basename } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -38,7 +38,7 @@ async function runDomScenario(
   );
   writeFileSync(
     join(directory, 'index.html'),
-    `<!doctype html><html><head><style>${styles.join('\n')}</style></head><body><div id="root"></div><script src="scenario.js"></script></body></html>`,
+    `<!doctype html><html><head><meta charset="utf-8"><style>${styles.join('\n')}</style></head><body><div id="root"></div><script src="scenario.js"></script></body></html>`,
   );
   writeFileSync(
     join(directory, 'main.cjs'),
@@ -51,6 +51,8 @@ app.disableHardwareAcceleration();
 app.whenReady().then(async()=>{
   const window=new BrowserWindow({show:false,webPreferences:{backgroundThrottling:false,offscreen:true}});
   await window.loadFile(${JSON.stringify(join(directory, 'index.html'))});
+  window.webContents.debugger.attach();
+  await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
   console.log(await window.webContents.executeJavaScript("runScenario().then(() => 'scenario-ok', String)"));
   app.exit(0);
 }).catch(error=>{console.error(error);app.exit(1);});`,
@@ -391,6 +393,408 @@ window.runScenario = async () => {
           return 'export const onlineMusicService = {tracks: () => Promise.resolve({items: []})};';
         return `export const ${name} = (selector) => selector({libraryVersion: 0, artworkBackgroundEnabled: false});`;
       },
+    },
+  });
+});
+
+// Resolves the application's own aliases, for scenarios that run on real modules.
+const resolveSourceAlias = (source: string): string | null => {
+  if (source.startsWith('@/'))
+    return (
+      ['.tsx', '.ts', '']
+        .map((extension) => resolve('src/renderer/src', source.slice(2) + extension))
+        .find((path) => existsSync(path)) ?? null
+    );
+  return source.startsWith('@shared/') ? resolve('src/shared', source.slice(8) + '.ts') : null;
+};
+const sourceAliases: Plugin = { name: 'source-aliases', resolveId: resolveSourceAlias };
+
+await test('changing pages neither measures the player title nor restyles the page', async (t) => {
+  await runDomScenario(t, {
+    name: 'page-change',
+    source: `import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import OverflowMarquee from ${component('common/OverflowMarquee')};
+import RetainedMediaPage from ${component('layout/RetainedMediaPage')};
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const settle = () => new Promise(resolve => setTimeout(resolve, 60));
+  let reads = 0;
+  const { get } = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth');
+  Object.defineProperty(Element.prototype, 'scrollWidth', { get() { reads++; return get.call(this); } });
+  const computed = window.getComputedStyle;
+  window.getComputedStyle = (...args) => { reads++; return computed(...args); };
+
+  // The utility classes that size the marquee's hidden measuring copy to its content.
+  document.head.append(Object.assign(document.createElement('style'), {textContent:
+    '.absolute { position: absolute } .w-max { width: max-content } .overflow-hidden { overflow: hidden }'}));
+  const root = createRoot(document.getElementById('root'));
+  const render = (active, title, song = 'a') => flushSync(() => root.render(createElement('div', null,
+    createElement('div', {style: {width: 200}}, createElement(OverflowMarquee, {resetToken: song},
+      createElement('span', {style: {whiteSpace: 'nowrap'}}, title))),
+    createElement(RetainedMediaPage, {active, scrollKey: 1}, 'page'))));
+  const masked = () => !!document.querySelector('[style*="mask-image"]');
+  const long = 'long title '.repeat(20);
+
+  render(true, 'title');
+  await settle();
+  check(!masked(), 'a short title fits');
+  reads = 0;
+  render(false, 'title');
+  check(reads === 0, 'leaving a page reads no layout or style while committing: ' + reads);
+  const page = document.querySelector('[data-retained-media-page]');
+  check(page.inert, 'the page takes no input as soon as it is left');
+  await settle();
+  check(!page.style.pointerEvents, 'the page does not pass pointer-events on to its content');
+  render(false, long);
+  await settle();
+  check(masked(), 'a title that changes within the song is still measured');
+  render(false, 'title', 'b');
+  check(!masked(), 'another song is measured at once');
+};`,
+    plugin: sourceAliases,
+  });
+});
+
+await test('a detail starts its entry animation only once its content has mounted', async (t) => {
+  await runDomScenario(t, {
+    name: 'detail-entry',
+    source: `import { createElement, useEffect } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import ArtworkThemeLayer from ${component('layout/ArtworkThemeLayer')};
+
+const block = ms => { const end = performance.now() + ms; while (performance.now() < end); };
+// Mounts its rows a frame after the page, as a virtual list does.
+function SlowList() {
+  useEffect(() => { const frame = requestAnimationFrame(() => block(120)); return () => cancelAnimationFrame(frame); }, []);
+  return null;
+}
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const frame = () => new Promise(requestAnimationFrame);
+  const root = createRoot(document.getElementById('root'));
+  flushSync(() => root.render(createElement(ArtworkThemeLayer, {
+    initial: {opacity: 0}, animate: {opacity: 1}, transition: {duration: 0.4, ease: 'linear'}, className: 'layer',
+  }, createElement(SlowList))));
+  const layer = document.querySelector('.layer');
+  await frame();
+  const seen = [];
+  for (let start = performance.now(); performance.now() - start < 1500 && !(seen.at(-1) >= 1); await frame())
+    seen.push(Number(getComputedStyle(layer).opacity));
+  check(seen.at(-1) === 1, 'the page finishes entering: ' + seen.at(-1));
+  check(seen[0] === 0, 'nothing is skipped while the content mounts: ' + seen[0]);
+  check(seen.some(value => value > 0 && value < 0.25), 'the start of the animation is shown: ' + seen.slice(0, 8));
+};`,
+    plugin: sourceAliases,
+  });
+});
+
+await test('a page covered by a detail does not show through while the detail leaves', async (t) => {
+  await runDomScenario(t, {
+    name: 'covered-exit',
+    source: `import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import RetainedMediaPage from ${component('layout/RetainedMediaPage')};
+import { useNavigationStore } from '@/store/useNavigationStore';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const frame = () => new Promise(requestAnimationFrame);
+  const root = createRoot(document.getElementById('root'));
+  let exited = 0;
+  const render = (active) => flushSync(() => root.render(createElement(RetainedMediaPage,
+    {active, scrollKey: 1, onExitComplete: () => { exited++; }}, 'page')));
+  const page = () => document.querySelector('[data-retained-media-page]');
+  const settle = () => new Promise(resolve => setTimeout(resolve, 400));
+  const leave = async () => {
+    exited = 0;
+    const start = performance.now(), seen = [];
+    flushSync(() => { useNavigationStore.setState({hasOverlay: false}); render(false); });
+    await frame(); await frame();
+    while (!exited && performance.now() - start < 1500) { seen.push(Number(getComputedStyle(page()).opacity)); await frame(); }
+    check(exited === 1, 'the next page is let in');
+    return {seen, duration: performance.now() - start};
+  };
+
+  render(true);
+  await settle();
+  const plain = await leave();
+  check(plain.seen.some(value => value > 0.05 && value < 0.95), 'an uncovered page fades out: ' + plain.seen);
+
+  render(true);
+  useNavigationStore.setState({hasOverlay: true});
+  await settle();
+  check(getComputedStyle(page()).opacity === '1', 'a covered page stays in place while it is active');
+  const covered = await leave();
+  check(covered.seen.every(value => value === 0), 'a covered page is gone at once: ' + covered.seen);
+  check(covered.duration > 150, 'the next page still waits for the detail to fade out: ' + covered.duration);
+};`,
+    plugin: sourceAliases,
+  });
+});
+
+await test('a retained page resumes behind the previous one and only then fades in', async (t) => {
+  await runDomScenario(t, {
+    name: 'page-resume',
+    source: `import { createElement, useLayoutEffect } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import RetainedMediaPage from ${component('layout/RetainedMediaPage')};
+
+// Resuming a hidden page runs its layout effects again, as a page full of shelves does.
+let resumes = 0;
+function SlowPage() {
+  useLayoutEffect(() => { resumes++; const end = performance.now() + 120; while (performance.now() < end); }, []);
+  return 'page';
+}
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const frame = () => new Promise(requestAnimationFrame);
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const root = createRoot(document.getElementById('root'));
+  let exited = 0;
+  const render = (state) => flushSync(() => root.render(createElement(RetainedMediaPage, {
+    active: state === 'active', upcoming: state === 'upcoming', scrollKey: 1, onExitComplete: () => { exited++; },
+  }, createElement(SlowPage))));
+  const opacity = () => Number(getComputedStyle(document.querySelector('[data-retained-media-page]')).opacity);
+  const enter = async () => {
+    const seen = [];
+    for (const start = performance.now(); performance.now() - start < 1500 && !(seen.at(-1) >= 1); await frame()) seen.push(opacity());
+    return seen;
+  };
+
+  render('active');
+  await wait(500);
+  render('hidden');
+  await wait(500);
+  check(exited === 1, 'the page left: ' + exited);
+
+  resumes = 0;
+  render('upcoming');
+  await wait(400);
+  check(resumes > 0, 'the page resumes while the previous one leaves');
+  check(opacity() === 0, 'it is not seen yet');
+  const before = resumes;
+  render('active');
+  const seen = await enter();
+  check(resumes === before, 'its content does not resume again when it is shown');
+  check(seen.at(-1) === 1 && seen.filter(value => value > 0 && value < 1).length > 3, 'it fades in: ' + seen);
+
+  render('hidden');
+  await wait(500);
+  render('active');
+  const direct = await enter();
+  check(direct.some(value => value > 0 && value < 0.4), 'a slow resume does not skip the start: ' + direct);
+
+  render('hidden');
+  await wait(500);
+  exited = 0;
+  render('active');
+  render('hidden');
+  await wait(600);
+  check(exited === 1, 'leaving before the entry has started still lets the next page in: ' + exited);
+};`,
+    plugin: sourceAliases,
+  });
+});
+
+await test('returning to a detail never shows the page under it', async (t) => {
+  await runDomScenario(t, {
+    name: 'restored-detail',
+    source: `import { createElement, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import RetainedMediaPage from ${component('layout/RetainedMediaPage')};
+import GlobalDetailStack from ${component('layout/GlobalDetailStack')};
+import { PlaylistDetailOverlay } from '@/features/playlists/PlaylistsRoot';
+import { useNavigationStore } from '@/store/useNavigationStore';
+import { useThemeStore } from '@/store/useThemeStore';
+
+// The page bookkeeping of App.
+function Host() {
+  const currentPage = useNavigationStore(state => state.currentPage);
+  const [displayedPage, setDisplayedPage] = useState(currentPage);
+  const page = id => createElement(RetainedMediaPage, {
+    key: id, active: currentPage === id && displayedPage === id,
+    upcoming: currentPage === id && displayedPage !== id, scrollKey: 1,
+    onExitComplete: () => setDisplayedPage(useNavigationStore.getState().currentPage),
+  }, id);
+  const pageEntered = currentPage === displayedPage;
+  return createElement('div', null, page('home'), page('playlists'),
+    createElement(PlaylistDetailOverlay, {isVisible: true, pageEntered}),
+    createElement(GlobalDetailStack, {suspendAlbumVideo: false, pageEntered}));
+}
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const frame = () => new Promise(requestAnimationFrame);
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const store = useNavigationStore.getState();
+  const opacity = element => element ? Number(getComputedStyle(element).opacity) : 0;
+  const layer = name => opacity(document.querySelector('[data-stub="' + name + '"]')?.closest('.absolute.inset-0.overflow-hidden'));
+  const page = index => opacity(document.querySelectorAll('[data-retained-media-page]')[index]);
+  const backdrop = () => opacity(document.querySelector('[data-detail-backdrop]'));
+  // How much of what lies under the detail, and of the page being left, is seen at each frame.
+  const open = async (navigate, block = 0) => {
+    const seen = [];
+    navigate();
+    const busy = performance.now() + 320;
+    (function work() {
+      for (const end = performance.now() + block; performance.now() < end; );
+      if (performance.now() < busy) requestAnimationFrame(work);
+    })();
+    for (const start = performance.now(); performance.now() - start < 1100; await frame())
+      seen.push({
+        detail: layer('PersonalDetail'),
+        playlist: layer('PlaylistDetail') * (1 - layer('PersonalDetail')) * (1 - backdrop()),
+        home: page(0) * layer('PersonalDetail'),
+      });
+    return seen;
+  };
+  const most = (seen, key) => Math.max(...seen.map(value => value[key]));
+  const detail = name => ({type: 'personal_grid', data: {id: name, name}});
+  const playlist = (id) => store.openPlaylistDetail({id, name: 'p' + id, root: true}, true);
+
+  useThemeStore.setState({keepScrollPosition: true});
+  store.navigate('home', undefined, undefined, true);
+  createRoot(document.getElementById('root')).render(createElement(Host));
+  await wait(300);
+  playlist(1);
+  await wait(900);
+  check(layer('PlaylistDetail') === 1, 'the playlist is open');
+  store.push(detail('a'));
+  await wait(900);
+  check(layer('PersonalDetail') === 1, 'the detail is open');
+
+  // A page as large as home keeps the main thread busy while it is left.
+  for (const block of [0, 60]) {
+    store.navigate('home', undefined, undefined, true);
+    await wait(900);
+    check(layer('PersonalDetail') === 0 && page(0) === 1, 'home is shown');
+    const seen = await open(() => playlist(1), block);
+    check(seen.at(-1).detail === 1, 'the detail is back');
+    check(layer('PlaylistDetail') === 1, 'the playlist is back under it');
+    check(seen.filter(value => value.detail > 0 && value.detail < 1).length > 3, 'the detail fades in');
+    check(most(seen, 'playlist') < 0.01, 'the playlist under it is seen: ' + most(seen, 'playlist') + ' after ' + block);
+    check(most(seen, 'home') < 0.01, 'the detail enters before home has left: ' + most(seen, 'home') + ' after ' + block);
+  }
+
+  // Going back still reveals the playlist at once.
+  useNavigationStore.getState().goBack();
+  await wait(100);
+  check(!document.querySelector('[data-detail-backdrop]') && layer('PlaylistDetail') === 1, 'going back reveals the playlist');
+  await wait(900);
+  check(!document.querySelector('[data-stub="PersonalDetail"]'), 'the detail is closed');
+
+  // Coming from a deeper stack is no return from it either.
+  store.push(detail('a'));
+  await wait(900);
+  store.navigate('home', undefined, undefined, true);
+  await wait(900);
+  store.push(detail('b'));
+  await wait(900);
+  store.push(detail('c'));
+  await wait(900);
+  const deeper = await open(() => playlist(1));
+  check(deeper.at(-1).detail === 1 && document.querySelectorAll('[data-stub="PersonalDetail"]').length === 1, 'only the saved detail is back');
+};`,
+    plugin: {
+      resolveId(source) {
+        // The layers are under test here, not what they show.
+        if (
+          /^@\/(features\/.*(Detail|DetailView|Page|Results|PlaylistList)|hooks\/playback\/usePlaybackActions)$/.test(
+            source,
+          )
+        )
+          return `\0stub:${source.split('/').at(-1)}`;
+        return (sourceAliases.resolveId as (source: string) => string | null)(source);
+      },
+      load(id) {
+        if (id === '\0stub:usePlaybackActions')
+          return 'export const usePlaybackActions = () => ({});';
+        if (!id.startsWith('\0stub:')) return null;
+        return `import { createElement } from 'react';
+export default () => createElement('div', {'data-stub': ${JSON.stringify(id.slice(6))}});`;
+      },
+    },
+  });
+});
+
+// Stores read the preload bridge while loading; a scenario replaces what it depends on.
+const bridgedSources: Omit<Plugin, 'name'> = {
+  resolveId: (source) => (source === 'fixture:bridge' ? '\0' + source : resolveSourceAlias(source)),
+  load: (id) =>
+    id === '\0fixture:bridge'
+      ? 'window.cerise = new Proxy(() => {}, {get: (_, key) => key === "then" ? undefined : window.cerise, apply: () => window.cerise});'
+      : null,
+};
+
+await test('home reloads at once when its recommendations no longer apply', async (t) => {
+  await runDomScenario(t, {
+    name: 'home-refresh',
+    source: `import 'fixture:bridge';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { usePersonalHome } from '@/features/home/usePersonalHome';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import { useNavigationStore } from '@/store/useNavigationStore';
+import { useLibraryStore } from '@/store/useLibraryStore';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const settle = (time = 100) => new Promise(resolve => setTimeout(resolve, time));
+  let loads = 0;
+  window.cerise = {local: {invoke: async method => {
+    if (method === 'history.recommendationProfile') loads++;
+    return [];
+  }}};
+  window.Worker = class {
+    postMessage() {
+      const lists = Object.fromEntries(['stations', 'dailyMixes', 'mixes', 'moods', 'shelves', 'releaseArtists'].map(name => [name, []]));
+      setTimeout(() => this.onmessage({data: {...lists, load: loads, personalMix: {songs: []}}}));
+    }
+    terminate() {}
+  };
+  let shown;
+  const Probe = () => { shown = usePersonalHome()?.feed?.picks.load; return null; };
+  const page = currentPage => flushSync(() => useNavigationStore.setState({currentPage}));
+  useOnlineMusicSettings.setState({personalized: true, enabled: false});
+  page('home');
+  flushSync(() => createRoot(document.getElementById('root')).render(createElement(Probe)));
+  await settle();
+  check(loads === 1 && shown === 1, 'a first visit loads: ' + [loads, shown]);
+
+  page('library');
+  flushSync(() => useLibraryStore.setState({dislikedPaths: new Set(['p1'])}));
+  await settle();
+  check(loads === 1, 'nothing loads during the page transition');
+  page('home');
+  await settle();
+  check(loads === 2 && shown === 2, 'coming back at once replaces what no longer applies: ' + [loads, shown]);
+
+  page('library');
+  flushSync(() => useLibraryStore.setState(state => ({favoritesVersion: state.favoritesVersion + 1})));
+  await settle();
+  page('home');
+  await settle(1100);
+  check(loads === 2 && shown === 2, 'recommendations that still apply stay as they are: ' + [loads, shown]);
+  page('library');
+  await settle(1100);
+  check(loads === 3, 'and refresh once the page has been left: ' + loads);
+};`,
+    plugin: {
+      ...bridgedSources,
+      // The scenario stands in for the ranking worker, so it is not bundled.
+      transform: (code, id) =>
+        id.endsWith('usePersonalHome.ts')
+          ? code.replaceAll("new URL('./personalRanking.worker.ts', import.meta.url)", "'ranking'")
+          : null,
     },
   });
 });

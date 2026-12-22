@@ -1,6 +1,8 @@
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 const DEFAULT_VIEWPORT_MULTIPLIER = 0.75;
+// Rows beyond the viewport mount after the page's entry animation instead of stalling it.
+const PRERENDER_DELAY_MS = 700;
 
 /** 让虚拟列表的预渲染范围随实际滚动视口高度变化。 */
 export function useViewportOverscan(
@@ -9,7 +11,7 @@ export function useViewportOverscan(
 ) {
   const [overscan, setOverscan] = useState(0);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!scrollParent) return;
 
     const update = () => {
@@ -17,10 +19,12 @@ export function useViewportOverscan(
       setOverscan((current) => (current === nextOverscan ? current : nextOverscan));
     };
 
-    update();
     const observer = new ResizeObserver(update);
-    observer.observe(scrollParent);
-    return () => observer.disconnect();
+    const timer = window.setTimeout(() => observer.observe(scrollParent), PRERENDER_DELAY_MS);
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+    };
   }, [scrollParent, viewportMultiplier]);
 
   return useMemo(() => ({ main: overscan, reverse: overscan }), [overscan]);

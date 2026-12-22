@@ -19,7 +19,7 @@ import {
 } from '@/features/home/personalCatalogCache';
 import { paused } from '@/features/home/personalRequests';
 import { recommendationEntry } from '@/features/online-music/onlineRecommendationCache';
-import { createContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useHomeAccounts } from '@/features/home/useHomeAccounts';
 import {
   isPersonalizedActive,
@@ -194,6 +194,8 @@ export function clearPersonalHome() {
 }
 export const PersonalHomeContext = createContext<ReturnType<typeof usePersonalHome>>(undefined);
 const offlineAccounts: OnlineAccount[] = [];
+/** Keeps the refresh that follows leaving the home page out of the page transition. */
+const LEAVE_REFRESH_DELAY = 1000;
 export function usePersonalHome() {
   const enabled = useOnlineMusicSettings(isPersonalizedActive);
   const online = useOnlineMusicSettings((s) => s.enabled);
@@ -697,35 +699,43 @@ export function usePersonalHome() {
           void storeHome({ accountKey, scope, feed: cache.items![0].feed });
       });
     }
-    pending.current = () => {
-      cancelled = true;
-      worker?.terminate();
-    };
-    void load()
-      .catch((reason: unknown) => {
-        if (active()) {
-          console.error('个性化推荐生成失败', reason);
-          if (onHome()) setError('无法生成个性化推荐');
-        }
-      })
-      .finally(() => {
+    const start = () => {
+      pending.current = () => {
+        cancelled = true;
         worker?.terminate();
-        if (!cancelled) {
-          pending.current = undefined;
-          setLoading(false);
-        }
-      });
+      };
+      void load()
+        .catch((reason: unknown) => {
+          if (active()) {
+            console.error('个性化推荐生成失败', reason);
+            if (onHome()) setError('无法生成个性化推荐');
+          }
+        })
+        .finally(() => {
+          worker?.terminate();
+          if (!cancelled) {
+            pending.current = undefined;
+            setLoading(false);
+          }
+        });
+    };
+    if (visible) {
+      start();
+      return;
+    }
+    // Coming back sooner runs this effect again, which decides whether home has to load.
+    const timer = window.setTimeout(start, LEAVE_REFRESH_DELAY);
+    return () => window.clearTimeout(timer);
   }, [ready, accounts, online, visible, revision, key, scope, accountKey, cache, preferred]);
   if (!ready && feed) setFeed(undefined);
-  if (!ready) return undefined;
-  return {
-    feed,
-    loading,
-    error,
-    refresh: () => {
-      manual.current = true;
-      homeCache().expiresAt = 0;
-      setRevision((r) => r + 1);
-    },
-  };
+  const refresh = useCallback(() => {
+    manual.current = true;
+    homeCache().expiresAt = 0;
+    setRevision((r) => r + 1);
+  }, []);
+  // Navigation re-renders this hook; a stable value keeps every shelf out of that render.
+  return useMemo(
+    () => (ready ? { feed, loading, error, refresh } : undefined),
+    [ready, feed, loading, error, refresh],
+  );
 }

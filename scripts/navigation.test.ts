@@ -41,13 +41,14 @@ registerHooks({
   },
 });
 
-const { useNavigationStore } = (await import(
+const { useNavigationStore, getStackDestination } = (await import(
   pathToFileURL(resolve('src/renderer/src/store/useNavigationStore.ts')).href
 )) as {
   useNavigationStore: {
     getState: () => Navigation;
     setState: (state: Navigation, replace: true) => void;
   };
+  getStackDestination: (state: Navigation) => string;
 };
 const initial = useNavigationStore.getState();
 const nav = () => useNavigationStore.getState();
@@ -148,4 +149,24 @@ await test('with the setting off every sidebar destination starts over', () => {
   sidebar('home');
   sidebar('library', 'artists');
   assert.equal(nav().hasOverlay, false);
+});
+
+await test('only going back keeps the destination under a detail', () => {
+  const leavesFor = (change: () => void) => {
+    const before = getStackDestination(nav());
+    change();
+    return getStackDestination(nav()) !== before;
+  };
+  nav().openPlaylistDetail({ id: 5, name: 'Five' }, true);
+  nav().push(artist('A'));
+  assert.equal(
+    leavesFor(() => nav().goBack()),
+    false,
+  );
+  nav().push(artist('B'));
+  assert.ok(leavesFor(() => nav().openPlaylistDetail({ id: 6, name: 'Six' }, true)));
+  nav().push(artist('C'));
+  assert.ok(leavesFor(() => sidebar('library', 'songs')));
+  nav().push(artist('D'));
+  assert.ok(leavesFor(() => sidebar('library', 'albums')));
 });

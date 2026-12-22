@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import type { RefObject } from 'react';
 
 const SCROLL_VIEWPORT_SELECTOR = '[data-scroll-viewport]';
@@ -11,7 +11,9 @@ function findScrollViewport(): HTMLElement | null {
 export function useScrollViewport(enabled = true, anchorRef?: RefObject<HTMLElement | null>) {
   const [scrollParent, setScrollParent] = useState<HTMLElement | null>(null);
 
-  useEffect(() => {
+  // Resolved before the first paint, so a list's rows mount together with its page instead of
+  // during the page's entry animation.
+  useLayoutEffect(() => {
     if (!enabled) {
       const frame = requestAnimationFrame(() => setScrollParent(null));
       return () => cancelAnimationFrame(frame);
@@ -32,6 +34,8 @@ export function useScrollViewport(enabled = true, anchorRef?: RefObject<HTMLElem
       setScrollParent(element);
       return true;
     };
+
+    if (resolve()) return;
 
     const retry = () => {
       if (resolve() || cancelled) return;

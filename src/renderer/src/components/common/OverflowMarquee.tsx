@@ -78,7 +78,9 @@ export default function OverflowMarquee({
     return () => {
       resizeObserver.disconnect();
     };
-  }, [children, gapPx]);
+    // The observer covers other content changes. Measuring on every render would force a
+    // synchronous restyle of the page behind the player whenever its shell re-renders.
+  }, [resetToken, gapPx]);
 
   useLayoutEffect(() => {
     let frame: number | null = null;

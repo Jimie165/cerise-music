@@ -1,7 +1,11 @@
 import { sortAlbumSongs } from '@/utils/songSort';
 import { memo, useMemo, useRef, useState } from 'react';
 import { useLoad } from '@/hooks/useLoad';
-import { useNavigationStore, type PlaylistDetailTarget } from '@/store/useNavigationStore';
+import {
+  getStackDestination,
+  useNavigationStore,
+  type PlaylistDetailTarget,
+} from '@/store/useNavigationStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { libraryService } from '@/services/libraryService';
@@ -28,7 +32,7 @@ import type { SongMetadata } from '@/types';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
-import { AnimatePresence } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import ScrollArea from '@/components/common/ScrollArea';
 import { MORE_BY_ARTIST_LIMIT } from '@/components/common/MoreByArtistShelf';
 import {
@@ -57,8 +61,15 @@ const restoredMotion = {
   transition: pageMotion.transition,
 };
 
-function GlobalDetailStack({ suspendAlbumVideo }: { suspendAlbumVideo: boolean }) {
-  const currentPage = useNavigationStore((state) => state.currentPage);
+function GlobalDetailStack({
+  suspendAlbumVideo,
+  pageEntered,
+}: {
+  suspendAlbumVideo: boolean;
+  /** Whether the page that was shown before has finished leaving. */
+  pageEntered: boolean;
+}) {
+  const destination = useNavigationStore(getStackDestination);
   const overlayStack = useNavigationStore((state) => state.overlayStack);
   const coverTransition = useNavigationStore((state) => state.coverTransition);
   const moreTransitionsEnabled = useThemeStore((state) => state.moreTransitionsEnabled);
@@ -69,13 +80,17 @@ function GlobalDetailStack({ suspendAlbumVideo }: { suspendAlbumVideo: boolean }
   };
   const [transitionState, setTransitionState] = useState<{
     stack: typeof overlayStack;
+    destination: string;
     direction: OverlayTransitionDirection;
-  }>({ stack: overlayStack, direction: 'idle' });
+  }>({ stack: overlayStack, destination, direction: 'idle' });
   if (transitionState.stack !== overlayStack) {
     setTransitionState({
       stack: overlayStack,
+      destination,
       direction:
-        overlayStack.length > transitionState.stack.length
+        overlayStack.length > transitionState.stack.length ||
+        // A stack restored elsewhere enters, however deep the one it replaces was.
+        (overlayStack.length > 0 && destination !== transitionState.destination)
           ? 'push'
           : overlayStack.length < transitionState.stack.length
             ? 'pop'
@@ -84,8 +99,7 @@ function GlobalDetailStack({ suspendAlbumVideo }: { suspendAlbumVideo: boolean }
   }
   const transitionDirection = transitionState.direction;
   const transitionContext: OverlayTransitionContext = {
-    page: currentPage,
-    depth: overlayStack.length,
+    destination,
     direction: transitionDirection,
     coverTransition,
     moreTransitionsEnabled,
@@ -94,6 +108,13 @@ function GlobalDetailStack({ suspendAlbumVideo }: { suspendAlbumVideo: boolean }
   // data and scroll position. Older detail layers can still be unmounted.
   const visibleOverlayCount = 2;
   const firstVisibleOverlayIndex = Math.max(0, overlayStack.length - visibleOverlayCount);
+  const topOverlay = overlayStack.at(-1);
+  // A restored detail comes back with the page under it, so like that page it waits for the
+  // previous one to leave.
+  const restoring = useNavigationStore((state) => state.hasOverlay && state.overlayRestoring);
+  const waiting = restoring && !pageEntered;
+  const [waitedOverlay, setWaitedOverlay] = useState<typeof topOverlay>();
+  if (waiting && waitedOverlay !== topOverlay) setWaitedOverlay(topOverlay);
   const visibleOverlays = overlayStack.slice(firstVisibleOverlayIndex);
 
   const handlePlaySong = async (
@@ -144,202 +165,225 @@ function GlobalDetailStack({ suspendAlbumVideo }: { suspendAlbumVideo: boolean }
 
   // Render the stack
   return (
-    <AnimatePresence
-      custom={transitionContext}
-      onExitComplete={() => {
-        const top = overlayStack.at(-1);
-        if (top && transitionDirection === 'pop')
-          useNavigationStore.getState().completeHomeOverlayEnter(top);
-        setTransitionState((current) =>
-          current.stack === overlayStack && current.direction === 'pop'
-            ? { ...current, direction: 'idle' }
-            : current,
-        );
-      }}
-    >
-      {visibleOverlays.map((activeView, visibleIndex) => {
-        const index = firstVisibleOverlayIndex + visibleIndex;
-        const detailMotion = activeView.restored
-          ? restoredMotion
-          : getDetailMotion(activeView.transitionSource, undefined, moreTransitionsEnabled);
-        const isTopOverlay = index === overlayStack.length - 1;
-        const isFrozenOverlay = !isTopOverlay && transitionDirection !== 'push';
-        const canLoadLocalDetails = isTopOverlay && transitionDirection === 'idle';
-        let key = `${activeView.type}-${index}-${activeView.scrollKey}`;
-        if (activeView.type === 'album_detail') key += `-${(activeView.data as AlbumData).name}`;
-        if (activeView.type === 'artist_detail') key += `-${(activeView.data as ArtistData).name}`;
+    <>
+      {topOverlay && restoring && !waiting && (
+        // The layers under a restored detail fade in along with it and would show through.
+        <motion.div
+          key={topOverlay.scrollKey}
+          data-detail-backdrop
+          aria-hidden
+          initial={waitedOverlay === topOverlay ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={pageMotion.transition}
+          className="pointer-events-none absolute inset-0 bg-background"
+          style={{ zIndex: 50 + overlayStack.length - 1 }}
+        />
+      )}
+      <AnimatePresence
+        custom={transitionContext}
+        onExitComplete={() => {
+          const top = overlayStack.at(-1);
+          if (top && transitionDirection === 'pop')
+            useNavigationStore.getState().completeHomeOverlayEnter(top);
+          setTransitionState((current) =>
+            current.stack === overlayStack && current.direction === 'pop'
+              ? { ...current, direction: 'idle' }
+              : current,
+          );
+        }}
+      >
+        {visibleOverlays.map((activeView, visibleIndex) => {
+          const index = firstVisibleOverlayIndex + visibleIndex;
+          const detailMotion = activeView.restored
+            ? restoredMotion
+            : getDetailMotion(activeView.transitionSource, undefined, moreTransitionsEnabled);
+          const isTopOverlay = index === overlayStack.length - 1;
+          const isFrozenOverlay = !isTopOverlay && transitionDirection !== 'push';
+          const canLoadLocalDetails = isTopOverlay && transitionDirection === 'idle';
+          let key = `${activeView.type}-${index}-${activeView.scrollKey}`;
+          if (activeView.type === 'album_detail') key += `-${(activeView.data as AlbumData).name}`;
+          if (activeView.type === 'artist_detail')
+            key += `-${(activeView.data as ArtistData).name}`;
 
-        return (
-          <ArtworkThemeLayer
-            key={key}
-            data-transition-layer={activeView.transitionSource?.coverId}
-            custom={transitionContext}
-            variants={{
-              initial: detailMotion.initial,
-              animate: { ...detailMotion.animate, transitionEnd: { clipPath: 'none' } },
-              exit: (context: OverlayTransitionContext) =>
-                getDetailStackExitMotion(index, currentPage, activeView.transitionSource, context),
-            }}
-            initial={transitionDirection === 'pop' ? false : 'initial'}
-            animate="animate"
-            exit="exit"
-            transition={detailMotion.transition}
-            onAnimationComplete={(definition) => {
-              if (definition !== 'animate' || !isTopOverlay) return;
-              if (transitionDirection !== 'pop')
-                useNavigationStore.getState().completeHomeOverlayEnter(activeView);
-              if (transitionDirection === 'push') {
-                setTransitionState((current) =>
-                  current.stack === overlayStack && current.direction === 'push'
-                    ? { ...current, direction: 'idle' }
-                    : current,
-                );
-              }
-            }}
-            className="absolute inset-0 bg-surface dark:bg-surface-container-low base-theme:bg-background shadow-xl z-50 overflow-hidden"
-            style={{
-              zIndex: 50 + index,
-              ...(isFrozenOverlay ? { contentVisibility: 'hidden', contain: 'strict' } : {}),
-            }}
-            inert={!isTopOverlay}
-            aria-hidden={!isTopOverlay}
-          >
-            <div
-              data-tauri-drag-region
-              className="absolute top-0 left-0 right-36 h-6 z-100 bg-transparent"
-            />
-            <ScrollArea
-              className="h-full"
-              topOffset={48}
-              navigationScrollKey={activeView.scrollKey}
-              navigationActive={isTopOverlay}
+          return (
+            <ArtworkThemeLayer
+              key={key}
+              data-transition-layer={activeView.transitionSource?.coverId}
+              custom={transitionContext}
+              waiting={waiting}
+              variants={{
+                initial: detailMotion.initial,
+                animate: { ...detailMotion.animate, transitionEnd: { clipPath: 'none' } },
+                exit: (context: OverlayTransitionContext) =>
+                  getDetailStackExitMotion(
+                    !isTopOverlay,
+                    destination,
+                    activeView.transitionSource,
+                    context,
+                  ),
+              }}
+              initial={transitionDirection === 'pop' ? false : 'initial'}
+              animate="animate"
+              exit="exit"
+              transition={detailMotion.transition}
+              onAnimationComplete={(definition) => {
+                if (definition !== 'animate' || !isTopOverlay) return;
+                if (restoring) useNavigationStore.getState().completeOverlayRestore();
+                if (transitionDirection !== 'pop')
+                  useNavigationStore.getState().completeHomeOverlayEnter(activeView);
+                if (transitionDirection === 'push') {
+                  setTransitionState((current) =>
+                    current.stack === overlayStack && current.direction === 'push'
+                      ? { ...current, direction: 'idle' }
+                      : current,
+                  );
+                }
+              }}
+              className="absolute inset-0 bg-surface dark:bg-surface-container-low base-theme:bg-background shadow-xl z-50 overflow-hidden"
+              style={{
+                zIndex: 50 + index,
+                ...(isFrozenOverlay ? { contentVisibility: 'hidden', contain: 'strict' } : {}),
+              }}
+              inert={!isTopOverlay}
+              aria-hidden={!isTopOverlay}
             >
-              <ErrorBoundary>
-                {(() => {
-                  switch (activeView.type) {
-                    case 'personal_grid':
-                      return <PersonalDetail grid={activeView.data as PersonalGrid} />;
-                    case 'personal_playlist':
-                      return (
-                        <OnlinePlaylistDetail
-                          target={activeView.data as PersonalPlaylistTarget}
-                          active={isTopOverlay}
-                          transitionSource={activeView.transitionSource}
-                        />
-                      );
-                    case 'recent_history':
-                      return <RecentHistoryPage active={isTopOverlay} />;
-                    case 'listening_stats':
-                      return <ListeningStatsPage />;
-                    case 'online_releases':
-                      return isOnlineRecommendationTarget(activeView.data) ? (
-                        <OnlineReleasesPage
-                          provider={activeView.data.provider}
-                          accountId={activeView.data.accountId}
-                        />
-                      ) : null;
-                    case 'online_followed_artists':
-                      return isOnlineFollowedArtistsTarget(activeView.data) ? (
-                        <OnlineFollowedArtistsPage
-                          provider={activeView.data.provider}
-                          artists={activeView.data.artists}
-                        />
-                      ) : null;
-                    case 'online_search_detail':
-                      return isOnlineDetailTarget(activeView.data) &&
-                        (activeView.tab === 'top' ||
-                          activeView.tab === 'artists' ||
-                          activeView.tab === 'albums' ||
-                          activeView.tab === 'songs') ? (
-                        <OnlineSearchResults
-                          provider={activeView.data.provider}
-                          query={activeView.data.name}
-                          section={activeView.tab}
-                          active={isTopOverlay}
-                        />
-                      ) : null;
-                    case 'playlist_detail':
-                      return (
-                        <PlaylistDetail
-                          {...(activeView.data as PlaylistDetailTarget)}
-                          transitionSource={activeView.transitionSource}
-                          isVisible={isTopOverlay}
-                          entered={canLoadLocalDetails}
-                        />
-                      );
-                    case 'online_playlist_detail':
-                      return isOnlineDetailTarget(activeView.data) ? (
-                        <OnlinePlaylistDetail
-                          target={activeView.data}
-                          active={isTopOverlay}
-                          transitionSource={activeView.transitionSource}
-                        />
-                      ) : null;
-                    case 'online_album_detail':
-                    case 'online_artist_detail':
-                      return isOnlineDetailTarget(activeView.data) ? (
-                        <OnlineDetailPage
-                          kind={activeView.type === 'online_album_detail' ? 'album' : 'artist'}
-                          target={activeView.data}
-                          initialArtist={
-                            (activeView.data as OnlineArtistCollectionTarget).artistSnapshot
-                          }
-                          active={isTopOverlay}
-                          playVideo={canLoadLocalDetails && !suspendAlbumVideo}
-                          transitionSource={activeView.transitionSource}
-                          section={
-                            activeView.tab === 'songs' || activeView.tab === 'albums'
-                              ? activeView.tab
-                              : undefined
-                          }
-                        />
-                      ) : null;
-                    case 'album_detail':
-                      return (
-                        <AlbumOverlay
-                          ready={canLoadLocalDetails}
-                          data={activeView.data as AlbumData}
-                          transitionSource={activeView.transitionSource}
-                          onPlaySong={(song, index, scopeSongs, options, context) => {
-                            void handlePlaySong(song, index, scopeSongs, options, context).catch(
-                              console.error,
-                            );
-                          }}
-                          onPlayCollection={playCollection}
-                          onOpenArtistByName={(artistName) => {
-                            void handleOpenArtistByName(artistName).catch(console.error);
-                          }}
-                        />
-                      );
-                    case 'artist_detail':
-                      return (
-                        <ArtistOverlay
-                          ready={canLoadLocalDetails}
-                          initialTab={activeView.tab}
-                          data={activeView.data as ArtistData}
-                          transitionSource={activeView.transitionSource}
-                          onPlaySong={(song, index, scopeSongs, options, context) => {
-                            void handlePlaySong(song, index, scopeSongs, options, context).catch(
-                              console.error,
-                            );
-                          }}
-                          onPlayCollection={playCollection}
-                          push={push}
-                          onOpenArtistByName={(artistName) => {
-                            void handleOpenArtistByName(artistName).catch(console.error);
-                          }}
-                        />
-                      );
-                    default:
-                      return null;
-                  }
-                })()}
-              </ErrorBoundary>
-            </ScrollArea>
-          </ArtworkThemeLayer>
-        );
-      })}
-    </AnimatePresence>
+              <div
+                data-tauri-drag-region
+                className="absolute top-0 left-0 right-36 h-6 z-100 bg-transparent"
+              />
+              <ScrollArea
+                className="h-full"
+                topOffset={48}
+                navigationScrollKey={activeView.scrollKey}
+                navigationActive={isTopOverlay}
+              >
+                <ErrorBoundary>
+                  {(() => {
+                    switch (activeView.type) {
+                      case 'personal_grid':
+                        return <PersonalDetail grid={activeView.data as PersonalGrid} />;
+                      case 'personal_playlist':
+                        return (
+                          <OnlinePlaylistDetail
+                            target={activeView.data as PersonalPlaylistTarget}
+                            active={isTopOverlay}
+                            transitionSource={activeView.transitionSource}
+                          />
+                        );
+                      case 'recent_history':
+                        return <RecentHistoryPage active={isTopOverlay} />;
+                      case 'listening_stats':
+                        return <ListeningStatsPage />;
+                      case 'online_releases':
+                        return isOnlineRecommendationTarget(activeView.data) ? (
+                          <OnlineReleasesPage
+                            provider={activeView.data.provider}
+                            accountId={activeView.data.accountId}
+                          />
+                        ) : null;
+                      case 'online_followed_artists':
+                        return isOnlineFollowedArtistsTarget(activeView.data) ? (
+                          <OnlineFollowedArtistsPage
+                            provider={activeView.data.provider}
+                            artists={activeView.data.artists}
+                          />
+                        ) : null;
+                      case 'online_search_detail':
+                        return isOnlineDetailTarget(activeView.data) &&
+                          (activeView.tab === 'top' ||
+                            activeView.tab === 'artists' ||
+                            activeView.tab === 'albums' ||
+                            activeView.tab === 'songs') ? (
+                          <OnlineSearchResults
+                            provider={activeView.data.provider}
+                            query={activeView.data.name}
+                            section={activeView.tab}
+                            active={isTopOverlay}
+                          />
+                        ) : null;
+                      case 'playlist_detail':
+                        return (
+                          <PlaylistDetail
+                            {...(activeView.data as PlaylistDetailTarget)}
+                            transitionSource={activeView.transitionSource}
+                            isVisible={isTopOverlay}
+                            entered={canLoadLocalDetails}
+                          />
+                        );
+                      case 'online_playlist_detail':
+                        return isOnlineDetailTarget(activeView.data) ? (
+                          <OnlinePlaylistDetail
+                            target={activeView.data}
+                            active={isTopOverlay}
+                            transitionSource={activeView.transitionSource}
+                          />
+                        ) : null;
+                      case 'online_album_detail':
+                      case 'online_artist_detail':
+                        return isOnlineDetailTarget(activeView.data) ? (
+                          <OnlineDetailPage
+                            kind={activeView.type === 'online_album_detail' ? 'album' : 'artist'}
+                            target={activeView.data}
+                            initialArtist={
+                              (activeView.data as OnlineArtistCollectionTarget).artistSnapshot
+                            }
+                            active={isTopOverlay}
+                            playVideo={canLoadLocalDetails && !suspendAlbumVideo}
+                            transitionSource={activeView.transitionSource}
+                            section={
+                              activeView.tab === 'songs' || activeView.tab === 'albums'
+                                ? activeView.tab
+                                : undefined
+                            }
+                          />
+                        ) : null;
+                      case 'album_detail':
+                        return (
+                          <AlbumOverlay
+                            ready={canLoadLocalDetails}
+                            data={activeView.data as AlbumData}
+                            transitionSource={activeView.transitionSource}
+                            onPlaySong={(song, index, scopeSongs, options, context) => {
+                              void handlePlaySong(song, index, scopeSongs, options, context).catch(
+                                console.error,
+                              );
+                            }}
+                            onPlayCollection={playCollection}
+                            onOpenArtistByName={(artistName) => {
+                              void handleOpenArtistByName(artistName).catch(console.error);
+                            }}
+                          />
+                        );
+                      case 'artist_detail':
+                        return (
+                          <ArtistOverlay
+                            ready={canLoadLocalDetails}
+                            initialTab={activeView.tab}
+                            data={activeView.data as ArtistData}
+                            transitionSource={activeView.transitionSource}
+                            onPlaySong={(song, index, scopeSongs, options, context) => {
+                              void handlePlaySong(song, index, scopeSongs, options, context).catch(
+                                console.error,
+                              );
+                            }}
+                            onPlayCollection={playCollection}
+                            push={push}
+                            onOpenArtistByName={(artistName) => {
+                              void handleOpenArtistByName(artistName).catch(console.error);
+                            }}
+                          />
+                        );
+                      default:
+                        return null;
+                    }
+                  })()}
+                </ErrorBoundary>
+              </ScrollArea>
+            </ArtworkThemeLayer>
+          );
+        })}
+      </AnimatePresence>
+    </>
   );
 }
 

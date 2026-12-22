@@ -28,6 +28,15 @@ export const pageMotion = {
   transition: { duration: 0.2, ease: 'easeOut' },
 } satisfies HTMLMotionProps<'div'>;
 
+/**
+ * Exit of a page that a detail covers: it takes as long as any page change, but is never seen
+ * through the detail fading out above it.
+ */
+export const coveredPageExit = {
+  ...pageMotion.exit,
+  transition: { ...pageMotion.transition, opacity: { duration: 0 } },
+};
+
 export const detailTransition: Transition = {
   type: 'tween',
   duration: 0.4,
@@ -35,6 +44,29 @@ export const detailTransition: Transition = {
 };
 
 const legacyDetailTransition: Transition = { type: 'spring', stiffness: 300, damping: 30 };
+
+const SMOOTH_FRAME_MS = 34;
+const MAX_MOUNT_WAIT_MS = 150;
+
+/**
+ * Run once a newly mounted page has painted and frames arrive on time again. Entry animations
+ * cover most of their distance in the first frames, so one started during the mount is skipped.
+ */
+export function afterMountSettles(callback: () => void): () => void {
+  const start = performance.now();
+  let previous = Infinity;
+  const tick = (now: number) => {
+    const elapsed = now - previous;
+    if ((elapsed > 0 && elapsed < SMOOTH_FRAME_MS) || now - start > MAX_MOUNT_WAIT_MS) {
+      callback();
+      return;
+    }
+    previous = now;
+    frame = requestAnimationFrame(tick);
+  };
+  let frame = requestAnimationFrame(tick);
+  return () => cancelAnimationFrame(frame);
+}
 
 export interface CoverTransitionFrame {
   left: number;
@@ -224,19 +256,20 @@ export function getDetailMotion(
 }
 
 export interface DetailStackExitContext {
-  page: string;
-  depth: number;
+  destination: string;
   coverTransition: CoverTransitionSource | null;
   moreTransitionsEnabled: boolean;
 }
 
 export function getDetailStackExitMotion(
-  index: number,
-  page: string,
+  covered: boolean,
+  destination: string,
   source: CoverTransitionSource | undefined,
   context: DetailStackExitContext,
 ) {
-  if (context.page !== page) {
+  // Only the top layer is seen leaving; the ones it covers must not show through it.
+  if (covered) return { opacity: 0, transition: { duration: 0 } };
+  if (context.destination !== destination) {
     return {
       ...pageMotion.exit,
       x: '0%',
@@ -250,8 +283,5 @@ export function getDetailStackExitMotion(
     returnSource,
     context.moreTransitionsEnabled,
   );
-  // Only evicting an older, still-covered layer should skip the exit animation.
-  return index < context.depth
-    ? { ...motion.animate, transition: { duration: 0 } }
-    : { ...motion.exit, transition: motion.transition };
+  return { ...motion.exit, transition: motion.transition };
 }
