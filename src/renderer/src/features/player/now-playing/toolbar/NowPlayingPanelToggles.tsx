@@ -1,12 +1,13 @@
 import clsx from 'clsx';
 import { IoCheckmark, IoChevronBack } from 'react-icons/io5';
-import { useId, useCallback, useState, useLayoutEffect, type CSSProperties } from 'react';
+import { useId, useCallback, useState, type CSSProperties } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Menu, MenuButton, MenuItems } from '@headlessui/react';
 import type { LyricsDocument } from '@/types';
 import AnimatedMenuBody from '@/components/common/AnimatedMenuBody';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 import { MenuEntries, MenuSurface } from '@/components/common/MenuSurface';
+import ResetSubmenuOnOpen from '@/components/common/ResetSubmenuOnOpen';
 import NowPlayingToggleIcon, {
   NowPlayingPanelGlyph,
 } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
@@ -108,14 +109,6 @@ function ShowPronunciationIcon({ className }: { className?: string }) {
 }
 function HidePronunciationIcon({ className }: { className?: string }) {
   return <TranslationMenuIcon pronunciation slashed className={className} />;
-}
-
-function ResetSubmenuOnOpen({ open, reset }: { open: boolean; reset: () => void }) {
-  useLayoutEffect(() => {
-    // Reset before the opening frame is painted; leave closing content untouched.
-    if (open) reset();
-  }, [open, reset]);
-  return null;
 }
 
 function TranslationLanguageIcon({ className }: { className?: string }) {

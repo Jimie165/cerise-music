@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import { IoChevronUp, IoChevronDown, IoChevronForward, IoSwapVertical } from 'react-icons/io5';
 import type { IconType } from 'react-icons';
 import clsx from 'clsx';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import MenuDismiss from '@/components/common/MenuDismiss';
+import ResetSubmenuOnOpen from '@/components/common/ResetSubmenuOnOpen';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import {
   dropdownItemClassName,
@@ -45,6 +47,12 @@ export default function SortMenu<T extends string>({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [showSort, setShowSort] = useState(false);
+  const [menuSession, setMenuSession] = useState(0);
+  const resetSubmenu = useCallback(() => {
+    setShowSort(false);
+    setMenuSession((session) => session + 1);
+  }, []);
+  const reducedMotion = useReducedMotion();
   const sortButton = useRef<HTMLButtonElement>(null);
   const submenu = useRef<HTMLDivElement>(null);
   const label = source ? '筛选和排序' : '排序方式';
@@ -115,6 +123,7 @@ export default function SortMenu<T extends string>({
     >
       {({ open, close }) => (
         <>
+          <ResetSubmenuOnOpen open={open} reset={resetSubmenu} />
           <MenuDismiss open={open} menuRef={menuRef} triggerRef={triggerRef} onClose={close} />
           <CustomTooltip
             text={label}
@@ -126,11 +135,7 @@ export default function SortMenu<T extends string>({
               disabled={disabled}
               ref={triggerRef}
               aria-label={label}
-              onClick={() => {
-                setShowSort(false);
-                setSuppressTooltip(true);
-              }}
-              onKeyDown={() => setShowSort(false)}
+              onClick={() => setSuppressTooltip(true)}
               onMouseLeave={() => setSuppressTooltip(false)}
               className={clsx(
                 dropdownTriggerClassName,
@@ -207,16 +212,22 @@ export default function SortMenu<T extends string>({
                       <IoChevronForward aria-hidden="true" />
                     </button>
                   </MenuItem>
-                  {showSort && (
-                    <div
-                      ref={submenu}
-                      role="menu"
-                      aria-label="排序方式"
-                      className="absolute right-full -top-1 w-36 max-h-[calc(100vh-11rem)] overflow-y-auto rounded-xl border border-outline-variant/40 bg-surface p-1 shadow-xl"
-                    >
-                      {sortOptions}
-                    </div>
-                  )}
+                  <AnimatePresence key={menuSession}>
+                    {showSort && (
+                      <motion.div
+                        ref={submenu}
+                        role="menu"
+                        aria-label="排序方式"
+                        initial={{ opacity: 0, scale: reducedMotion ? 1 : 0.9 }}
+                        animate={{ opacity: 1, scale: 1, pointerEvents: 'auto' }}
+                        exit={{ opacity: 0, scale: reducedMotion ? 1 : 0.9, pointerEvents: 'none' }}
+                        transition={{ duration: reducedMotion ? 0 : 0.16, ease: 'easeOut' }}
+                        className="absolute origin-top-right right-full -top-1 w-36 max-h-[calc(100vh-11rem)] overflow-y-auto rounded-xl border border-outline-variant/40 bg-surface p-1 shadow-xl"
+                      >
+                        {sortOptions}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               </>
             ) : (
