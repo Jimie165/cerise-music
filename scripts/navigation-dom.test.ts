@@ -860,6 +860,46 @@ const bridgedSources: Omit<Plugin, 'name'> = {
       : null,
 };
 
+await test('playing one song from the right-click menu starts the list like its row does', async (t) => {
+  await runDomScenario(t, {
+    name: 'list-menu',
+    source: `import 'fixture:bridge';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import SongListView from ${JSON.stringify(resolve('src/renderer/src/features/library/components/SongListView.tsx'))};
+import SortableSongList from ${JSON.stringify(resolve('src/renderer/src/features/playlists/songlist/SortableSongList.tsx'))};
+import { useSelectionStore } from ${JSON.stringify(resolve('src/renderer/src/store/useSelectionStore.ts'))};
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const settle = (time = 60) => new Promise(resolve => setTimeout(resolve, time));
+  const songs = [1, 2, 3].map(id => ({id, path: 'p' + id, title: 'T' + id, artist: 'A', album: 'B', duration: 60}));
+  const played = [];
+  const onPlay = (song, index) => played.push(song.title + '@' + index);
+  const root = createRoot(document.getElementById('root'));
+  const row = title => [...document.querySelectorAll('[data-history-target]')].find(item => item.textContent.includes(title));
+  const playFromMenu = async title => {
+    row(title).dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: 50, clientY: 50}));
+    await settle();
+    [...document.querySelectorAll('[data-menu-portal] button')].find(item => item.textContent === '播放').click();
+    await settle(400);
+  };
+  for (const [name, list] of [
+    ['library', () => createElement(SongListView, {songs, onPlay, context: 'library', disableSort: true})],
+    ['playlist', () => createElement(SortableSongList, {songs, onPlay, playlistId: 1, active: true})],
+  ]) {
+    played.length = 0;
+    flushSync(() => root.render(createElement('div', {key: name, 'data-scroll-viewport': true, style: {height: 500, overflow: 'auto'}}, list())));
+    await settle(200);
+    await playFromMenu('T2');
+    check(played.join() === 'T2@1', name + ' starts from the song: ' + played);
+  }
+};`,
+    plugin: bridgedSources,
+  });
+});
+
 await test('home reloads at once when its recommendations no longer apply', async (t) => {
   await runDomScenario(t, {
     name: 'home-refresh',

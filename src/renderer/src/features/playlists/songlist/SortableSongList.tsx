@@ -465,6 +465,7 @@ export default function SortableSongList({
         <SortableSongListContextMenu
           contextMenu={contextMenu}
           onClose={() => setContextMenu(null)}
+          onPlay={onPlay}
           toggleSelection={toggleSelection}
           toggleSelectionMode={toggleSelectionMode}
           isSelectionMode={isSelectionMode}

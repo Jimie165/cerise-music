@@ -16,6 +16,7 @@ export type ContextMenuState = {
 interface SortableSongListContextMenuProps {
   contextMenu: ContextMenuState;
   onClose: () => void;
+  onPlay: (song: SongMetadata, index: number, options?: { restartIfCurrent?: boolean }) => void;
   toggleSelection: (id: string, type: 'song', data: SongMetadata) => void;
   toggleSelectionMode: (item: { id: string; type: 'song'; data: SongMetadata }) => void;
   isSelectionMode: boolean;
@@ -35,6 +36,7 @@ export const SortableSongListContextMenu = memo(
   ({
     contextMenu,
     onClose,
+    onPlay,
     toggleSelection,
     toggleSelectionMode,
     isSelectionMode,
@@ -48,10 +50,16 @@ export const SortableSongListContextMenu = memo(
       return contextMenu.song ? [contextMenu.song] : [];
     }, [contextMenu]);
 
+    // Like the row's own menu, a single song starts the list from there.
+    const { song, index } = contextMenu;
     const { menuItems } = useSongOperations({
       items,
       context,
       playlistId,
+      onPlay:
+        song && index !== undefined
+          ? () => onPlay(song, index, { restartIfCurrent: true })
+          : undefined,
       isSelected:
         contextMenu?.type === 'batch'
           ? true

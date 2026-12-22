@@ -457,9 +457,10 @@ export default function SongListView({
           item={contextMenu.song}
           context={context}
           onPlay={
-            contextMenu.song.online && !(isSelectionMode && selectedIds.size > 1)
-              ? () => handlePlay(contextMenu.song, contextMenu.index, { restartIfCurrent: true })
-              : undefined
+            // Several selected songs play as they are; one song starts the list from there.
+            selectedIds.size > 1 && selectedIds.has(getMusicItemId(contextMenu.song))
+              ? undefined
+              : () => handlePlay(contextMenu.song, contextMenu.index, { restartIfCurrent: true })
           }
           onClose={() => setContextMenu(null)}
           isSelected={selectedIds.has(getMusicItemId(contextMenu.song))}
