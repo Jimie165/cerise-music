@@ -19,6 +19,7 @@ import VirtualizedGrid from '@/components/common/VirtualizedGrid';
 import { useMainContentWidth } from '@/hooks/useMainContentWidth';
 import { getSparseGridBreakpoints, getSparseGridStyle } from '@/utils/gridLayout';
 import { getMusicItemId } from '@/utils/musicItemUtils';
+import { getLibraryDeleteMessage } from '@/hooks/menu/menuActions';
 
 export interface AlbumData {
   name: string;
@@ -148,8 +149,8 @@ export default function AlbumGridView({
         isOpen={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         onConfirm={confirmDelete}
-        title="删除专辑"
-        description={`确定要删除专辑 "${albumToDelete?.name}" 及其所有歌曲吗？此操作将从音乐库中移除，不会删除本地文件。`}
+        title="从资料库删除"
+        description={albumToDelete ? getLibraryDeleteMessage([albumToDelete]) : ''}
         confirmText="删除"
         type="danger"
       />

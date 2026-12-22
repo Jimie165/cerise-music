@@ -16,6 +16,7 @@ import {
 } from '@/features/library/dialogs/album-edit/albumEditForm';
 import type { ArtworkFieldValues } from '@/features/library/dialogs/metadata-edit/artworkChanges';
 import MetadataEditDialogShell from '@/features/library/dialogs/metadata-edit/MetadataEditDialogShell';
+import { onlineTrackMetadata } from '@/features/online-music/onlineMusicService';
 import { fileService } from '@/services/fileService';
 import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -74,6 +75,8 @@ export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDia
     let cancelled = false;
     Promise.all(
       editableSongs.map(async (song) => {
+        if (song.online)
+          return [song.id, { ...onlineTrackMetadata(song.online), id: song.id }] as const;
         const original = await fileService.getOriginalMetadata(song.path);
         return [song.id, { ...song, ...original, id: song.id, path: song.path }] as const;
       }),

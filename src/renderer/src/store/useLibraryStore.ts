@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import toast from 'react-hot-toast';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { RecentItem, SongMetadata } from '@/types/index';
 import {
@@ -21,6 +22,7 @@ import {
   refreshFavoritesFn,
   toggleFavoriteFn,
 } from '@/store/actions/favoriteActions';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { libraryService } from '@/services/libraryService';
 import { historyService } from '@/services/historyService';
 import type { QueueContext } from '@/utils/historyContext';
@@ -89,6 +91,7 @@ interface LibraryState {
   recordPlaylistAddition: (playlistId: number) => void;
   lastAddedToPlaylists: Record<number, number>;
 
+  onlineLibraryIds: Map<string, number>;
   libraryVersion: number;
   triggerLibraryUpdate: () => void;
 
@@ -301,6 +304,8 @@ export const useLibraryStore = create<LibraryState>()(
             .map((item) => {
               if (item.type === 'file') {
                 const found = songMap.get(normalizePath(item.path));
+                if (!found && !item.online && item.isLibraryItem)
+                  return { ...item, isLibraryItem: false };
                 if (found) {
                   const title = found.title || item.title;
                   const artist = found.artist || item.artist;
@@ -357,10 +362,6 @@ export const useLibraryStore = create<LibraryState>()(
                 const rawId = item.id.replace('playlist:', '');
                 const playlistId = Number.parseInt(rawId, 10);
                 return Number.isInteger(playlistId) && playlistIds.has(playlistId);
-              }
-
-              if (item.type === 'file' && item.isLibraryItem) {
-                return songMap.has(normalizePath(item.path));
               }
 
               return true;
@@ -588,6 +589,7 @@ export const useLibraryStore = create<LibraryState>()(
           },
         })),
 
+      onlineLibraryIds: new Map(),
       libraryVersion: 0,
       triggerLibraryUpdate: () => set((state) => ({ libraryVersion: state.libraryVersion + 1 })),
 
@@ -596,11 +598,29 @@ export const useLibraryStore = create<LibraryState>()(
 
       toggleFavorite: async (song) => {
         try {
-          await toggleFavoriteFn(song, get, set);
+          if (!(await toggleFavoriteFn(song, get, set))) {
+            toast.error('请先将歌曲加入资料库再标记喜爱', { id: 'favorite-unavailable' });
+            return;
+          }
+          if (
+            song.online &&
+            useOnlineMusicSettings.getState().addFavoritesToLibrary &&
+            get().isFavorite(song) &&
+            !get().onlineLibraryIds.has(song.path!)
+          )
+            get().triggerLibraryUpdate();
           // Loving a song clears its "suggest less" mark in the library.
           if (song.path && get().dislikedPaths.has(song.path)) await get().refreshDisliked();
         } catch (error) {
+          if (
+            error instanceof Error &&
+            error.message.includes('NOT_FOUND: Song is not in the library')
+          ) {
+            toast.error('请先将歌曲加入资料库再标记喜爱', { id: 'favorite-unavailable' });
+            return;
+          }
           console.error('Failed to toggle favorite', error);
+          toast.error('更新喜爱状态失败，请重试');
         }
       },
 

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { IoShuffle } from 'react-icons/io5';
+import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import type { SongMetadata } from '@/types';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import type { ArtistData } from '@/features/library/utils/grouping';
@@ -44,7 +44,7 @@ export default function LibraryToolbar({
           }}
           className="flex size-8 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-menu-hover hover:text-on-surface active:scale-95"
         >
-          <IoShuffle className="text-[18px]" />
+          <ShuffleIcon className="text-[20px]" />
         </button>
       </CustomTooltip>
       {sortControl}

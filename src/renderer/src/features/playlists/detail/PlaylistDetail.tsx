@@ -2,7 +2,8 @@ import SharedCover from '@/components/common/SharedCover';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useIsPresent } from 'framer-motion';
-import { IoPlay, IoShuffle, IoPencil } from 'react-icons/io5';
+import { IoPlay, IoPencil } from 'react-icons/io5';
+import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import favoritesCover from '@/assets/favorites-cover.svg';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -590,7 +591,7 @@ export default function PlaylistDetail({
                 }}
                 className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-4 whitespace-nowrap bg-primary hover:opacity-90 text-on-primary rounded-full transition-all text-[14px] font-semibold active:scale-97"
               >
-                <IoShuffle className="text-[16px]" />
+                <ShuffleIcon className="text-[16px]" />
                 随机播放
               </button>
             </div>

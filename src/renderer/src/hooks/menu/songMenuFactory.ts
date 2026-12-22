@@ -1,8 +1,11 @@
 import SuggestLessIcon, { FilledSuggestLessIcon } from '@/components/common/SuggestLessIcon';
-import { AddToQueueIcon, AddToPlaylistIcon } from '@/components/common/PlaylistActionIcons';
+import {
+  AddToLibraryIcon,
+  AddToQueueIcon,
+  AddToPlaylistIcon,
+} from '@/components/common/PlaylistActionIcons';
 import {
   IoPlay,
-  IoShuffle,
   IoStar,
   IoStarOutline,
   IoTrashOutline,
@@ -14,6 +17,7 @@ import {
   IoPerson,
   IoRemoveCircleOutline,
 } from 'react-icons/io5';
+import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import type { IconType } from 'react-icons';
 import { canOpenSongAlbum, canOpenSongArtist, getMusicItemType } from '@/utils/musicItemUtils';
 import type { MusicItem } from '@/utils/musicItemUtils';
@@ -47,6 +51,7 @@ interface BuildSongMenuGroupsParams {
   handlePlay: () => void;
   handleShufflePlay: () => void;
   handleAddToQueue: () => void;
+  handleAddToLibrary?: () => void;
   handleAddToPlaylist: () => void;
   handleFavorite: () => void;
   handleProperties: () => void;
@@ -75,6 +80,7 @@ export function buildSongMenuGroups({
   handlePlay,
   handleShufflePlay,
   handleAddToQueue,
+  handleAddToLibrary,
   handleAddToPlaylist,
   handleFavorite,
   handleProperties,
@@ -90,7 +96,12 @@ export function buildSongMenuGroups({
   const firstType = firstItem ? getMusicItemType(firstItem) : 'song';
   const allowShuffle = !isSingle || ['playlist', 'album', 'artist', 'folder'].includes(firstType);
   if (allowShuffle) {
-    group1.push({ id: 'shuffle', label: '随机播放', icon: IoShuffle, onClick: handleShufflePlay });
+    group1.push({
+      id: 'shuffle',
+      label: '随机播放',
+      icon: ShuffleIcon,
+      onClick: handleShufflePlay,
+    });
   }
   group1.push({
     id: 'queue',
@@ -98,6 +109,15 @@ export function buildSongMenuGroups({
     icon: AddToQueueIcon,
     onClick: handleAddToQueue,
   });
+
+  if (handleAddToLibrary) {
+    group1.push({
+      id: 'add-library',
+      label: '添加到资料库',
+      icon: AddToLibraryIcon,
+      onClick: handleAddToLibrary,
+    });
+  }
 
   if (context !== 'folder' && canAddToPlaylist) {
     group1.push({
@@ -215,15 +235,6 @@ export function buildSongMenuGroups({
       onClick: handleDeleteOrRemove,
       variant: 'default',
     });
-
-    const deleteLabel = count > 1 ? `从音乐库删除 ${count} 项` : '从音乐库删除';
-    group3.push({
-      id: 'delete',
-      label: deleteLabel,
-      icon: IoTrashOutline,
-      onClick: handleDeleteFromLibrary,
-      variant: 'danger',
-    });
   } else if (context === 'queue') {
     const label = count > 1 ? `从播放队列移除 ${count} 项` : '从播放队列移除';
     group3.push({
@@ -233,8 +244,9 @@ export function buildSongMenuGroups({
       onClick: handleDeleteOrRemove,
       variant: 'default',
     });
-  } else {
-    let label = count > 1 ? `从音乐库删除 ${count} 项` : '从音乐库删除';
+  }
+  if (context !== 'queue' && (!handleAddToLibrary || context === 'recent')) {
+    let label = count > 1 ? `从资料库删除 ${count} 项` : '从资料库删除';
     if (context === 'recent') {
       label = count > 1 ? `删除 ${count} 条记录` : '删除记录';
     } else if (context === 'playlist_list') {
@@ -245,7 +257,7 @@ export function buildSongMenuGroups({
       id: 'delete',
       label,
       icon: IoTrashOutline,
-      onClick: handleDeleteOrRemove,
+      onClick: context === 'playlist' ? handleDeleteFromLibrary : handleDeleteOrRemove,
       variant: 'danger',
     });
   }

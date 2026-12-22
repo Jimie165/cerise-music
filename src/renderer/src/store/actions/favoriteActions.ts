@@ -68,7 +68,7 @@ export async function toggleFavoriteFn(
           favoritesVersion: number;
         }) => PlayerStoreUpdate),
   ) => void,
-): Promise<void> {
+): Promise<boolean> {
   if (song.online) {
     song = await libraryService.ensureSong(song);
     const normalized = song.path!.replace(/[\\\\/]/g, '/').toLowerCase();
@@ -84,28 +84,24 @@ export async function toggleFavoriteFn(
     songId = get().pathMap.get(normalizedPath);
 
     if (!songId) {
-      try {
-        const allSongs = await libraryService.getLibrarySongs();
-        const found = allSongs.find((item) => {
-          if (!item.path) return false;
-          const normalized = item.path.replace(/[\\/]/g, '/').toLowerCase();
-          return normalized === normalizedPath && typeof item.id === 'number';
+      const allSongs = await libraryService.getLibrarySongs();
+      const found = allSongs.find((item) => {
+        if (!item.path) return false;
+        const normalized = item.path.replace(/[\\/]/g, '/').toLowerCase();
+        return normalized === normalizedPath && typeof item.id === 'number';
+      });
+      if (found?.id && typeof found.id === 'number') {
+        songId = found.id;
+        set((state: { pathMap: Map<string, number> }) => {
+          const newMap = new Map(state.pathMap);
+          newMap.set(normalizedPath, found.id as number);
+          return { pathMap: newMap };
         });
-        if (found?.id && typeof found.id === 'number') {
-          songId = found.id;
-          set((state: { pathMap: Map<string, number> }) => {
-            const newMap = new Map(state.pathMap);
-            newMap.set(normalizedPath, found.id as number);
-            return { pathMap: newMap };
-          });
-        }
-      } catch {
-        return;
       }
     }
   }
 
-  if (!songId) return;
+  if (!songId) return false;
 
   if (!get().favoritesLoaded) await get().refreshFavorites();
   const newStatus = await libraryService.toggleFavorite(songId);
@@ -141,4 +137,5 @@ export async function toggleFavoriteFn(
   ) {
     usePlayerStore.getState().setMetadata({ ...playerMetadata, is_favorite: newStatus });
   }
+  return true;
 }

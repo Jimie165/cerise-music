@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import clsx from 'clsx';
 import { motion } from 'framer-motion';
+import type { IconBaseProps } from 'react-icons';
 
 const playbackCircle = 'M0 28a28 28 0 1 0 56 0a28 28 0 1 0-56 0Z';
 
@@ -114,6 +115,22 @@ export function NowPlayingGlyph({
       className={clsx('inline-block size-[1em] shrink-0', className)}
     >
       {icon === 'repeat' && repeatOne ? repeatOneGlyph : artwork.off}
+    </svg>
+  );
+}
+
+/** 随机播放图标，裁掉字形四周的留白，使同字号下与其他操作图标大小一致。 */
+export function ShuffleIcon(props: IconBaseProps) {
+  return (
+    <svg
+      width="1em"
+      height="1em"
+      viewBox="8 8.5 40 40"
+      fill="currentColor"
+      aria-hidden="true"
+      {...props}
+    >
+      {icons.shuffle.off}
     </svg>
   );
 }

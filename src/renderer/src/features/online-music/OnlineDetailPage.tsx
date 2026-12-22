@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { IoPlay, IoShuffle } from 'react-icons/io5';
+import { IoPlay } from 'react-icons/io5';
+import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import { toast } from 'react-hot-toast';
 import InfoDialog from '@/components/common/InfoDialog';
 import '@/features/online-music/OnlineDetailPage.css';
@@ -414,7 +415,7 @@ export default function OnlineDetailPage({
                   disabled={!metadata.length}
                   onClick={() => playAlbum(true)}
                 >
-                  <IoShuffle className="text-[16px]" />
+                  <ShuffleIcon className="text-[16px]" />
                   随机播放
                 </button>
               </>

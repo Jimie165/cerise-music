@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
-import { IoChevronUp, IoChevronDown, IoSwapVertical } from 'react-icons/io5';
+import { IoChevronUp, IoChevronDown, IoChevronForward, IoSwapVertical } from 'react-icons/io5';
+import type { IconType } from 'react-icons';
 import clsx from 'clsx';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import MenuDismiss from '@/components/common/MenuDismiss';
@@ -13,11 +14,20 @@ import {
   MenuGlass,
 } from '@/components/common/MenuSurface';
 
+const sources = [
+  { value: 'all', label: '全部音乐' },
+  { value: 'local', label: '本地音乐' },
+  { value: 'online', label: '在线音乐' },
+] as const;
+type Source = (typeof sources)[number]['value'];
+
 interface SortMenuProps<T extends string> {
   value: T;
   options: readonly { value: T; label: string; directional?: boolean }[];
   onChange: (value: T) => void;
   order?: { value: 'asc' | 'desc'; onChange: (value: 'asc' | 'desc') => void };
+  source?: { value: Source; onChange: (value: Source) => void };
+  icon?: IconType;
   className?: string;
 }
 
@@ -26,12 +36,76 @@ export default function SortMenu<T extends string>({
   options,
   onChange,
   order,
+  source,
+  icon: Icon = IoSwapVertical,
   className,
 }: SortMenuProps<T>) {
   const disabled = useSelectionStore((state) => state.isSelectionMode);
   const [suppressTooltip, setSuppressTooltip] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const [showSort, setShowSort] = useState(false);
+  const sortButton = useRef<HTMLButtonElement>(null);
+  const submenu = useRef<HTMLDivElement>(null);
+  const label = source ? '筛选和排序' : '排序方式';
+
+  const sortOptions = (
+    <>
+      {options.map((option) => (
+        <MenuItem key={option.value}>
+          <button
+            type="button"
+            aria-pressed={value === option.value}
+            aria-label={
+              !source && value === option.value && order && option.directional !== false
+                ? `${option.label}，${order.value === 'asc' ? '升序' : '降序'}，点击切换`
+                : option.label
+            }
+            onClick={() => {
+              if (!source && value === option.value && order && option.directional !== false) {
+                order.onChange(order.value === 'asc' ? 'desc' : 'asc');
+              } else if (!source || option.value !== value) {
+                onChange(option.value);
+              }
+            }}
+            className={clsx(dropdownItemClassName, 'ps-1.5')}
+          >
+            <span className="flex flex-1 items-center gap-1 text-left">
+              <MenuCheckmark checked={value === option.value} />
+              <span>{option.label}</span>
+            </span>
+            {!source &&
+              value === option.value &&
+              order &&
+              option.directional !== false &&
+              (order.value === 'asc' ? (
+                <IoChevronUp aria-hidden="true" className="shrink-0 text-base" />
+              ) : (
+                <IoChevronDown aria-hidden="true" className="shrink-0 text-base" />
+              ))}
+          </button>
+        </MenuItem>
+      ))}
+      {source && order && (
+        <>
+          <div className="my-1 h-px bg-on-surface/10" />
+          {(['asc', 'desc'] as const).map((direction) => (
+            <MenuItem key={direction}>
+              <button
+                type="button"
+                aria-pressed={order.value === direction}
+                onClick={() => order.onChange(direction)}
+                className={clsx(dropdownItemClassName, 'justify-start! gap-1! ps-1.5')}
+              >
+                <MenuCheckmark checked={order.value === direction} />
+                {direction === 'asc' ? '升序' : '降序'}
+              </button>
+            </MenuItem>
+          ))}
+        </>
+      )}
+    </>
+  );
 
   return (
     <Menu
@@ -43,7 +117,7 @@ export default function SortMenu<T extends string>({
         <>
           <MenuDismiss open={open} menuRef={menuRef} triggerRef={triggerRef} onClose={close} />
           <CustomTooltip
-            text="排序方式"
+            text={label}
             placement="bottom"
             disabled={open || disabled}
             show={suppressTooltip ? false : undefined}
@@ -51,8 +125,12 @@ export default function SortMenu<T extends string>({
             <MenuButton
               disabled={disabled}
               ref={triggerRef}
-              aria-label="排序方式"
-              onClick={() => setSuppressTooltip(true)}
+              aria-label={label}
+              onClick={() => {
+                setShowSort(false);
+                setSuppressTooltip(true);
+              }}
+              onKeyDown={() => setShowSort(false)}
               onMouseLeave={() => setSuppressTooltip(false)}
               className={clsx(
                 dropdownTriggerClassName,
@@ -61,10 +139,10 @@ export default function SortMenu<T extends string>({
                   : 'text-on-surface-variant hover:bg-menu-hover hover:text-on-surface',
               )}
             >
-              <IoSwapVertical
+              <Icon
                 className={clsx(
                   'text-[18px] transition-[scale] duration-200 motion-reduce:transition-none',
-                  open && 'scale-110',
+                  open && Icon === IoSwapVertical && 'scale-110',
                 )}
               />
             </MenuButton>
@@ -74,43 +152,76 @@ export default function SortMenu<T extends string>({
             modal={false}
             transition
             anchor="bottom end"
-            className={clsx('w-44', dropdownPanelClassName)}
+            className={clsx('w-44', dropdownPanelClassName, source && 'overflow-visible!')}
+            onKeyDownCapture={(event) => {
+              if (!source) return;
+              const active = menuRef.current?.querySelector('[data-focus]');
+              if (
+                active === sortButton.current &&
+                ['ArrowRight', 'Enter', ' '].includes(event.key)
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+                setShowSort(true);
+                requestAnimationFrame(() => submenu.current?.querySelector('button')?.focus());
+              } else if (showSort && (event.key === 'ArrowLeft' || event.key === 'Escape')) {
+                event.preventDefault();
+                event.stopPropagation();
+                setShowSort(false);
+                sortButton.current?.focus();
+              }
+            }}
           >
             <MenuGlass />
-            {options.map((option) => (
-              <MenuItem key={option.value}>
-                <button
-                  type="button"
-                  aria-pressed={value === option.value}
-                  aria-label={
-                    value === option.value && order && option.directional !== false
-                      ? `${option.label}，${order.value === 'asc' ? '升序' : '降序'}，点击切换`
-                      : option.label
-                  }
-                  onClick={() => {
-                    if (value === option.value && order && option.directional !== false) {
-                      order.onChange(order.value === 'asc' ? 'desc' : 'asc');
-                    } else {
-                      onChange(option.value);
-                    }
-                  }}
-                  className={clsx(dropdownItemClassName, 'ps-1.5')}
-                >
-                  <span className="flex flex-1 items-center gap-1 text-left">
-                    <MenuCheckmark checked={value === option.value} />
-                    <span>{option.label}</span>
-                  </span>
-                  {value === option.value &&
-                    order &&
-                    option.directional !== false &&
-                    (order.value === 'asc' ? (
-                      <IoChevronUp aria-hidden="true" className="shrink-0 text-base" />
-                    ) : (
-                      <IoChevronDown aria-hidden="true" className="shrink-0 text-base" />
-                    ))}
-                </button>
-              </MenuItem>
-            ))}
+            {source ? (
+              <>
+                {sources.map((item) => (
+                  <MenuItem key={item.value}>
+                    <button
+                      type="button"
+                      aria-pressed={source.value === item.value}
+                      onPointerEnter={() => setShowSort(false)}
+                      onClick={() => source.onChange(item.value)}
+                      className={clsx(dropdownItemClassName, 'justify-start! gap-1! ps-1.5')}
+                    >
+                      <MenuCheckmark checked={source.value === item.value} />
+                      {item.label}
+                    </button>
+                  </MenuItem>
+                ))}
+                <div className="my-1 h-px bg-on-surface/10" />
+                <div className="relative" onPointerEnter={() => setShowSort(true)}>
+                  <MenuItem>
+                    <button
+                      type="button"
+                      ref={sortButton}
+                      aria-haspopup="menu"
+                      aria-expanded={showSort}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        setShowSort(true);
+                      }}
+                      className={clsx(dropdownItemClassName, 'ps-5.5', showSort && 'bg-menu-hover')}
+                    >
+                      排序方式
+                      <IoChevronForward aria-hidden="true" />
+                    </button>
+                  </MenuItem>
+                  {showSort && (
+                    <div
+                      ref={submenu}
+                      role="menu"
+                      aria-label="排序方式"
+                      className="absolute right-full -top-1 w-36 max-h-[calc(100vh-11rem)] overflow-y-auto rounded-xl border border-outline-variant/40 bg-surface p-1 shadow-xl"
+                    >
+                      {sortOptions}
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              sortOptions
+            )}
           </MenuItems>
         </>
       )}

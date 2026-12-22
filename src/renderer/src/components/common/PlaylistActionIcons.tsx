@@ -1,5 +1,18 @@
 import type { IconBaseProps } from 'react-icons';
 
+export function AddToLibraryIcon(props: IconBaseProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M12 2.5v19M2.5 12h19"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export function AddToQueueIcon(props: IconBaseProps) {
   return (
     <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>

@@ -17,6 +17,12 @@ import PageContainer from '@/components/layout/PageContainer';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import { ContentBackground } from '@/components/layout/ContentSurface';
 import { useMainContentWidth } from '@/hooks/useMainContentWidth';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import {
+  SettingsGroup,
+  SettingsRow,
+  SettingsSwitch,
+} from '@/features/settings/components/SettingsControls';
 import AboutSection from '@/features/settings/components/AboutSection';
 import AppearanceSection from '@/features/settings/components/AppearanceSection';
 import AudioOutputSection from '@/features/settings/components/AudioOutputSection';
@@ -27,6 +33,31 @@ import IgnoredDirsSection from '@/features/settings/components/IgnoredDirsSectio
 import LibraryRefreshSection from '@/features/settings/components/LibraryRefreshSection';
 import MusicFoldersSection from '@/features/settings/components/MusicFoldersSection';
 import PersonalizationSection from '@/features/settings/components/PersonalizationSection';
+
+function AutoAddSettings() {
+  const favorites = useOnlineMusicSettings((s) => s.addFavoritesToLibrary);
+  const playlists = useOnlineMusicSettings((s) => s.addPlaylistSongsToLibrary);
+  const { setAddFavoritesToLibrary, setAddPlaylistSongsToLibrary } =
+    useOnlineMusicSettings.getState();
+  return (
+    <SettingsGroup title="在线歌曲自动添加到资料库">
+      <SettingsRow label="喜爱歌曲时">
+        <SettingsSwitch
+          label="喜爱歌曲时"
+          checked={favorites}
+          onChange={setAddFavoritesToLibrary}
+        />
+      </SettingsRow>
+      <SettingsRow label="添加到播放列表时">
+        <SettingsSwitch
+          label="添加到播放列表时"
+          checked={playlists}
+          onChange={setAddPlaylistSongsToLibrary}
+        />
+      </SettingsRow>
+    </SettingsGroup>
+  );
+}
 
 type SettingsTab = 'general' | 'appearance' | 'files' | 'personalization' | 'online' | 'about';
 
@@ -132,6 +163,7 @@ export default function Settings() {
             {activeTab === 'personalization' && <PersonalizationSection />}
             {activeTab === 'files' && (
               <>
+                <AutoAddSettings />
                 <MusicFoldersSection />
                 <IgnoredDirsSection />
                 <LibraryRefreshSection />

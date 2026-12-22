@@ -17,6 +17,13 @@ const FOLDER_PREVIEW_COUNT = 3;
 export default function MusicFoldersSection() {
   const libraryVersion = useLibraryStore((s) => s.libraryVersion);
   const triggerLibraryUpdate = useLibraryStore((s) => s.triggerLibraryUpdate);
+  const refreshViews = async () => {
+    const store = useLibraryStore.getState();
+    await store.refreshLibrarySnapshots();
+    await store.refreshFavorites();
+    triggerLibraryUpdate();
+    store.triggerPlaylistUpdate();
+  };
   const [musicFolders, setMusicFolders] = useState<LibraryFolder[]>([]);
   const [removeDialog, setRemoveDialog] = useState<{
     isOpen: boolean;
@@ -55,11 +62,11 @@ export default function MusicFoldersSection() {
         if (result.excluded_songs.length > 0) {
           setRestorePrompt({ isOpen: true, folderPath, songs: result.excluded_songs });
         } else {
-          toast('该文件夹已在音乐库中，没有可恢复的歌曲', { id: 'add-folder' });
+          toast('该文件夹已添加', { id: 'add-folder' });
         }
       } else {
-        triggerLibraryUpdate();
-        toast.success('已添加文件夹，正在后台扫描...', { id: 'add-folder' });
+        await refreshViews();
+        toast.success('已添加文件夹', { id: 'add-folder' });
       }
     } catch (e: unknown) {
       const msg = typeof e === 'string' ? e : e instanceof Error ? e.message : String(e);
@@ -74,7 +81,7 @@ export default function MusicFoldersSection() {
       setRemoveDialog((prev) => ({ ...prev, isOpen: false }));
       await libraryService.removeFolder(folder.path);
       await reloadFolders();
-      triggerLibraryUpdate();
+      await refreshViews();
       toast.success('已移除文件夹', { id: 'remove-folder' });
     } catch (e) {
       console.error(e);
@@ -85,12 +92,12 @@ export default function MusicFoldersSection() {
   const handleRestoreSongs = async (ids: number[]) => {
     try {
       const result = await libraryService.restoreExcludedSongs(ids);
-      triggerLibraryUpdate();
+      await refreshViews();
       const suffix = result.missing_count > 0 ? `，${result.missing_count} 首文件已不存在` : '';
-      toast.success(`已恢复 ${result.restored_count} 首歌曲${suffix}`, { id: 'restore-songs' });
+      toast.success(`已添加 ${result.restored_count} 首歌曲${suffix}`, { id: 'restore-songs' });
     } catch (e) {
-      const message = typeof e === 'string' ? e : e instanceof Error ? e.message : '恢复歌曲失败';
-      toast.error(message || '恢复歌曲失败', { id: 'restore-songs' });
+      const message = typeof e === 'string' ? e : e instanceof Error ? e.message : '添加失败';
+      toast.error(message || '添加失败', { id: 'restore-songs' });
       throw e;
     }
   };
@@ -104,7 +111,7 @@ export default function MusicFoldersSection() {
           if (removeDialog.folder) void handleRemoveFolder(removeDialog.folder);
         }}
         title="移除文件夹"
-        description={`确定移除 ${removeDialog.folder?.path ?? ''}？该目录下的歌曲及其收藏、播放列表引用会从资料库删除，原始文件会保留。`}
+        description={`确定要移除“${removeDialog.folder?.path ?? ''}”吗？其中的歌曲将不再显示，重新添加文件夹即可恢复。`}
         confirmText="移除"
       />
       <SettingsGroup title="音乐文件夹">

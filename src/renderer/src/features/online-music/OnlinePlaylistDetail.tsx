@@ -1,6 +1,7 @@
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { useEffect, useMemo, useState } from 'react';
-import { IoPlay, IoShuffle, IoAdd } from 'react-icons/io5';
+import { IoPlay, IoAdd } from 'react-icons/io5';
+import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import { toast } from 'react-hot-toast';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import CustomTooltip from '@/components/common/CustomTooltip';
@@ -298,7 +299,7 @@ export default function OnlinePlaylistDetail({
                 onClick={() => void play('shuffle')}
                 className="flex items-center gap-2 btn-blur text-primary base-theme:bg-secondary-container base-theme:text-on-secondary-container base-theme:hover:bg-secondary-container/80 px-6 py-2.5 rounded-full font-medium transition-all hover:bg-surface-container-highest disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none"
               >
-                <IoShuffle className="text-xl" />
+                <ShuffleIcon className="text-xl" />
                 随机播放
               </button>
               <CustomTooltip text={adding ? '正在读取歌单…' : '添加到播放列表'}>

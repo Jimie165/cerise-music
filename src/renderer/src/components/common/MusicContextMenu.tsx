@@ -4,7 +4,6 @@ import { Menu, MenuButton, MenuItems, Portal, Transition } from '@headlessui/rea
 import {
   IoEllipsisHorizontal,
   IoPlay,
-  IoShuffle,
   IoStar,
   IoStarOutline,
   IoTrashOutline,
@@ -14,6 +13,7 @@ import {
   IoDisc,
   IoPencil,
 } from 'react-icons/io5';
+import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import { MenuSurface, MenuEntries } from '@/components/common/MenuSurface';
 import { snapToDevicePixel } from '@/hooks/menu/menuPosition';
 import MoreIcon from '@/components/common/MoreIcon';
@@ -93,7 +93,7 @@ function getMusicMenuGroups(options: MusicMenuOptions): MenuItemData[][] {
   const group1: MenuItemData[] = [];
   if (onPlay) group1.push({ id: 'play', label: '播放', icon: IoPlay, onClick: onPlay });
   if (onShuffle)
-    group1.push({ id: 'shuffle', label: '随机播放', icon: IoShuffle, onClick: onShuffle });
+    group1.push({ id: 'shuffle', label: '随机播放', icon: ShuffleIcon, onClick: onShuffle });
   if (onAddToQueue)
     group1.push({
       id: 'queue',

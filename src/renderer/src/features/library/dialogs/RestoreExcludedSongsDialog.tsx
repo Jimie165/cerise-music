@@ -88,7 +88,7 @@ export default function RestoreExcludedSongsDialog({
                     </div>
                     <div className="min-w-0">
                       <DialogTitle className="text-lg font-medium text-on-surface">
-                        重新导入已删除歌曲
+                        重新添加歌曲
                       </DialogTitle>
                       <CustomTooltip text={folderPath} onlyWhenOverflow className="mt-0.5 block">
                         <p className="truncate text-xs text-on-surface-variant">{folderPath}</p>
@@ -96,7 +96,7 @@ export default function RestoreExcludedSongsDialog({
                     </div>
                   </div>
                   <p className="mt-3 text-sm text-on-surface-variant">
-                    这些歌曲仍在文件夹中。选择要重新加入音乐库的项目。
+                    这些歌曲之前已从资料库删除。
                   </p>
                 </div>
 
@@ -162,7 +162,7 @@ export default function RestoreExcludedSongsDialog({
                     disabled={selectedIds.size === 0 || restoring}
                     className="rounded-full bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container px-4 py-2 text-sm font-medium text-on-primary hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {restoring ? '正在恢复...' : `恢复选中 (${selectedIds.size})`}
+                    {restoring ? '正在添加…' : `添加 ${selectedIds.size} 首`}
                   </button>
                 </div>
               </DialogPanel>

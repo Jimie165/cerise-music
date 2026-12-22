@@ -6,7 +6,8 @@ import type { ReactNode } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import { useScrollViewport } from '@/hooks/useScrollViewport';
 import { useViewportOverscan } from '@/hooks/useViewportOverscan';
-import { IoPlay, IoShuffle, IoPerson } from 'react-icons/io5';
+import { IoPlay, IoPerson } from 'react-icons/io5';
+import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import { AnimatePresence, motion } from 'framer-motion';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import CoverImage from '@/components/common/CoverImage';
@@ -317,7 +318,7 @@ export default function ArtistDetailView({
               onClick={onShuffle}
               className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-4 whitespace-nowrap rounded-full bg-primary hover:opacity-90 text-on-primary text-[14px] font-semibold transition-all active:scale-97"
             >
-              <IoShuffle className="text-[16px]" />
+              <ShuffleIcon className="text-[16px]" />
               <span>随机播放</span>
             </button>
           </div>

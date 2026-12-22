@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { IoPlay, IoShuffle } from 'react-icons/io5';
+import { IoPlay } from 'react-icons/io5';
+import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import clsx from 'clsx';
 import CoverImage from '@/components/common/CoverImage';
 import OverlayScrollbar from '@/components/common/OverlayScrollbar';
@@ -173,7 +174,7 @@ export default function ArtistSplitView({
                 onClick={() => onShuffleArtist(selected)}
                 className={actionButtonClassName}
               >
-                <IoShuffle className="text-[16px]" />
+                <ShuffleIcon className="text-[16px]" />
                 随机播放
               </button>
             </div>

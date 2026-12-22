@@ -1,3 +1,4 @@
+import toast from 'react-hot-toast';
 import { DialogBackdrop, DialogPanel } from '@/components/common/DialogSurface';
 import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
 import { Dialog, Transition, TransitionChild, DialogTitle } from '@headlessui/react';
@@ -23,6 +24,8 @@ import {
 } from '@/features/playlists/dialogs/playlistDuplicateUtils';
 
 const noSongs: SongMetadata[] = [];
+const songIds = (songs: SongMetadata[]) =>
+  songs.flatMap((song) => (typeof song.id === 'number' ? [song.id] : []));
 
 function PlaylistSheetCover({ playlist, version }: { playlist: Playlist; version: string }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -128,26 +131,55 @@ export default function AddToPlaylistSheet() {
     setCreateDialogOpen(true);
   };
 
+  const resolveSongs = async () => {
+    const ordered = reversed ? songsToAdd.toReversed() : songsToAdd;
+    const songs = await Promise.all(ordered.map(libraryService.ensureSong));
+    return songs.some((song) => !song.id && song.path)
+      ? resolveSongsWithLibraryIds(songs, await libraryService.getLibrarySongs())
+      : songs;
+  };
+
+  const finishAdd = (playlistId: number, added: number, requested: number) => {
+    const library = useLibraryStore.getState();
+    library.recordPlaylistAddition(playlistId);
+    useSelectionStore.getState().clearSelection();
+    library.triggerLibraryUpdate();
+    library.triggerPlaylistUpdate();
+    if (added < requested) toast(`已添加 ${added} 首，跳过 ${requested - added} 首不可用的歌曲`);
+    close();
+  };
+
+  const reportFailure = (error: unknown) => {
+    if (error instanceof Error && error.message.includes('NOT_FOUND: No available songs to add')) {
+      toast.error('没有可添加的歌曲，请先将歌曲重新加入资料库');
+      return;
+    }
+    console.error('Failed to add songs to playlist', error);
+    toast.error('添加失败，请重试');
+  };
+
   const handleCreateConfirm = async (name: string, description?: string, coverPath?: string) => {
     try {
-      const newPl = await libraryService.createPlaylist(name);
+      const songs = await resolveSongs();
+      const playlist = await libraryService.createPlaylist(name, songIds(songs));
       try {
-        if (description) {
-          await libraryService.updatePlaylistInfo(newPl.id, name, description);
-        }
-        if (coverPath) {
-          await libraryService.updatePlaylistCover(newPl.id, coverPath);
-        }
-        await handleAddToPlaylist(newPl.id);
-      } finally {
-        // A creation still changes the list if adding songs fails and the sheet stays open.
-        if (useAddToPlaylistStore.getState().isOpen)
-          useLibraryStore.getState().triggerPlaylistUpdate();
+        if (description) await libraryService.updatePlaylistInfo(playlist.id, name, description);
+        if (coverPath) await libraryService.updatePlaylistCover(playlist.id, coverPath);
+      } catch (error) {
+        console.error('Failed to update playlist details', error);
+        toast.error('播放列表已创建，但未能保存完整的描述或封面');
       }
+      finishAdd(playlist.id, playlist.song_count, songs.length);
     } catch (error) {
-      console.error('Failed to create playlist', error);
+      reportFailure(error);
+      // The dialog stays open with its input when confirming fails.
       throw error;
     }
+  };
+
+  const addSongs = async (playlistId: number, songs: SongMetadata[], requested: number) => {
+    const added = await libraryService.batchAddToPlaylist(playlistId, songIds(songs));
+    finishAdd(playlistId, added, requested);
   };
 
   const handleAddToPlaylist = async (playlistId: number) => {
@@ -156,39 +188,16 @@ export default function AddToPlaylistSheet() {
     setAdding(true);
 
     try {
-      const orderedSongs = reversed ? songsToAdd.toReversed() : songsToAdd;
-      const inputSongs = await Promise.all(orderedSongs.map(libraryService.ensureSong));
-      const resolvedSongs = inputSongs.some((song) => !song.id && song.path)
-        ? resolveSongsWithLibraryIds(inputSongs, await libraryService.getLibrarySongs())
-        : inputSongs;
+      const songs = await resolveSongs();
       const existingSongs = await libraryService.getPlaylistSongs(playlistId);
-
-      const { duplicates, newSongs } = splitDuplicateSongs(resolvedSongs, existingSongs);
-
-      if (duplicates.length > 0) {
-        // Show dialog
-        setDuplicateDialogState({
-          isOpen: true,
-          playlistId,
-          songs: resolvedSongs,
-          duplicates,
-          newSongs,
-        });
+      const { duplicates, newSongs } = splitDuplicateSongs(songs, existingSongs);
+      if (duplicates.length) {
+        setDuplicateDialogState({ isOpen: true, playlistId, songs, duplicates, newSongs });
       } else {
-        // No duplicates, just add all
-        const allIds = resolvedSongs
-          .map((s) => s.id)
-          .filter((id): id is number => id !== undefined);
-        if (allIds.length > 0) {
-          await libraryService.batchAddToPlaylist(playlistId, allIds);
-          finishAdd(playlistId);
-        } else {
-          alert('无法添加：未找到歌曲的库ID，请先导入到音乐库');
-        }
+        await addSongs(playlistId, songs, songs.length);
       }
     } catch (error) {
-      console.error('Failed to check/add songs', error);
-      alert('操作失败');
+      reportFailure(error);
     } finally {
       addingRef.current = false;
       setAdding(false);
@@ -196,39 +205,22 @@ export default function AddToPlaylistSheet() {
   };
 
   const confirmAddDuplicates = async (includeDuplicates: boolean) => {
-    const { playlistId, songs, newSongs } = duplicateDialogState;
+    const { playlistId, songs, newSongs, duplicates } = duplicateDialogState;
     if (addingRef.current || playlistId === null) return;
     addingRef.current = true;
     setAdding(true);
 
     try {
-      // Both lists keep the chosen order of the songs being added.
-      const idsToAdd = (includeDuplicates ? songs : newSongs)
-        .map((s) => s.id)
-        .filter((id): id is number => id !== undefined);
-
-      if (idsToAdd.length > 0) {
-        await libraryService.batchAddToPlaylist(playlistId, idsToAdd);
-      }
-
-      finishAdd(playlistId);
+      const requested = includeDuplicates ? songs.length : songs.length - duplicates.length;
+      if (requested) await addSongs(playlistId, includeDuplicates ? songs : newSongs, requested);
+      else close();
     } catch (error) {
-      console.error('Failed to add songs after confirm', error);
-      alert('添加失败');
+      reportFailure(error);
     } finally {
       addingRef.current = false;
       setAdding(false);
       closeDuplicateDialog();
     }
-  };
-
-  const finishAdd = (playlistId: number) => {
-    const library = useLibraryStore.getState();
-    library.recordPlaylistAddition(playlistId);
-    useSelectionStore.getState().clearSelection();
-    library.triggerLibraryUpdate();
-    library.triggerPlaylistUpdate();
-    close();
   };
 
   const closeDuplicateDialog = () => {

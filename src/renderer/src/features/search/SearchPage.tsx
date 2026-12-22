@@ -1,6 +1,7 @@
 import { activityRecorder } from '@/services/activityService';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import type { SongMetadata } from '@/types';
+import { useLibraryStore } from '@/store/useLibraryStore';
 import { libraryService } from '@/services/libraryService';
 import PageContainer from '@/components/layout/PageContainer';
 import { type ArtistData } from '@/features/library/utils/grouping';
@@ -37,6 +38,7 @@ type TopSearchItem =
 export default function SearchPage() {
   const query = useNavigationStore((state) => state.searchQuery);
   const setSearchQuery = useNavigationStore((state) => state.setSearchQuery);
+  const libraryVersion = useLibraryStore((s) => s.libraryVersion);
   const onlineEnabled = useOnlineMusicSettings((state) => state.enabled);
   const provider = useOnlineMusicSettings((state) => state.provider);
   const searchSource = useNavigationStore((state) => state.searchSource);
@@ -62,6 +64,12 @@ export default function SearchPage() {
     return () => clearTimeout(timer);
   }, [online, query]);
 
+  // A library refresh updates results without creating another search interaction.
+  const searchRecorded = useRef(false);
+  useEffect(() => {
+    searchRecorded.current = false;
+  }, [query, online]);
+
   useEffect(() => {
     if (online) return;
     let isCancelled = false;
@@ -76,13 +84,13 @@ export default function SearchPage() {
 
       setError(null);
 
-      const record = await activityRecorder();
-      const searchId = crypto.randomUUID();
+      const record = searchRecorded.current ? null : await activityRecorder();
+      if (isCancelled) return;
       try {
         const songs = await libraryService.search(query);
-        if (!isCancelled)
+        if (!isCancelled && record)
           void record('search', {
-            search_id: searchId,
+            search_id: crypto.randomUUID(),
             query: query.trim(),
             scope: 'local',
             status: 'success',
@@ -95,17 +103,19 @@ export default function SearchPage() {
       } catch (err) {
         if (!isCancelled) {
           console.error('Search failed:', err);
-          void record('search', {
-            search_id: searchId,
-            query: query.trim(),
-            scope: 'local',
-            status: 'error',
-            message: String(err),
-          }).catch(console.error);
+          if (record)
+            void record('search', {
+              search_id: crypto.randomUUID(),
+              query: query.trim(),
+              scope: 'local',
+              status: 'error',
+              message: String(err),
+            }).catch(console.error);
           setError('搜索失败，请稍后重试');
         }
       } finally {
         if (!isCancelled) {
+          searchRecorded.current = true;
           setCompletedQuery(query);
         }
       }
@@ -119,7 +129,7 @@ export default function SearchPage() {
       isCancelled = true;
       clearTimeout(timer);
     };
-  }, [query, online]);
+  }, [query, online, libraryVersion]);
 
   const { matchingArtists, matchingAlbums, matchingSongs } = useMemo(() => {
     const lowerQuery = query.toLowerCase();

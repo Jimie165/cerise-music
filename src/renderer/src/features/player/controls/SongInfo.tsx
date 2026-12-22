@@ -9,6 +9,7 @@ import { useRef } from 'react';
 import type { SongMetadata } from '@/types';
 import CoverImage from '@/components/common/CoverImage';
 import OverflowMarquee from '@/components/common/OverflowMarquee';
+import { useLibraryStore } from '@/store/useLibraryStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { getLoadedCoverPreview } from '@/utils/viewTransition';
 
@@ -27,6 +28,9 @@ export default function SongInfo({
   isMini = false,
 }: SongInfoProps) {
   const metadata = activeSong ?? restoringSong;
+  const isFavorite = useLibraryStore((s) =>
+    metadata && s.favoritesLoaded ? s.isFavorite(metadata) : metadata?.is_favorite,
+  );
   const coverRef = useRef<HTMLButtonElement>(null);
   const push = useNavigationStore((state) => state.push);
   const canNavigate = !!metadata && (typeof metadata.id === 'number' || Boolean(metadata.online));
@@ -62,7 +66,7 @@ export default function SongInfo({
             >
               <span className="whitespace-nowrap">{metadata?.title || '未播放音乐'}</span>
             </OverflowMarquee>
-            {metadata?.is_favorite && <IoStar className="text-primary text-xs shrink-0" />}
+            {isFavorite && <IoStar className="text-primary text-xs shrink-0" />}
           </div>
           <OverflowMarquee
             className="w-full text-[12px] leading-3.75 font-medium text-on-surface-variant"

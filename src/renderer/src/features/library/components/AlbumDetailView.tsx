@@ -2,7 +2,8 @@ import AlbumDetailHeader from '@/features/library/components/AlbumDetailHeader';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useMemo } from 'react';
-import { IoPlay, IoShuffle } from 'react-icons/io5';
+import { IoPlay } from 'react-icons/io5';
+import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import SongListView from '@/features/library/components/SongListView';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
@@ -111,7 +112,7 @@ export default function AlbumDetailView({
               onClick={onShuffle}
               className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-4 whitespace-nowrap rounded-full bg-primary hover:opacity-90 text-on-primary text-[14px] font-semibold transition-all active:scale-97"
             >
-              <IoShuffle className="text-[16px]" />
+              <ShuffleIcon className="text-[16px]" />
               随机播放
             </button>
 

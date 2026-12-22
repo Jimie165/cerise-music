@@ -8,6 +8,10 @@ interface OnlineMusicSettings {
   personalized: boolean;
   setPersonalized: (value: boolean) => void;
   enabled: boolean;
+  addFavoritesToLibrary: boolean;
+  addPlaylistSongsToLibrary: boolean;
+  setAddFavoritesToLibrary: (value: boolean) => void;
+  setAddPlaylistSongsToLibrary: (value: boolean) => void;
   autoSwitchSource: boolean;
   preferDolbyAtmos: boolean;
   /** Legacy preference, retained for profiles that have not saved appearance settings yet. */
@@ -36,6 +40,11 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
       personalized: false,
       setPersonalized: (personalized) => set({ personalized }),
       enabled: true,
+      addFavoritesToLibrary: true,
+      addPlaylistSongsToLibrary: false,
+      setAddFavoritesToLibrary: (addFavoritesToLibrary) => set({ addFavoritesToLibrary }),
+      setAddPlaylistSongsToLibrary: (addPlaylistSongsToLibrary) =>
+        set({ addPlaylistSongsToLibrary }),
       autoSwitchSource: false,
       preferDolbyAtmos: false,
       setPreferDolbyAtmos: (preferDolbyAtmos) => set({ preferDolbyAtmos }),
@@ -61,6 +70,8 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
         listeningHistory,
         personalized,
         enabled,
+        addFavoritesToLibrary,
+        addPlaylistSongsToLibrary,
         autoSwitchSource,
         preferDolbyAtmos,
         videoCovers,
@@ -71,6 +82,8 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
         listeningHistory,
         personalized,
         enabled,
+        addFavoritesToLibrary,
+        addPlaylistSongsToLibrary,
         autoSwitchSource,
         preferDolbyAtmos,
         videoCovers,

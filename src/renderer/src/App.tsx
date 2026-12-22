@@ -16,6 +16,8 @@ import { listenDesktopEvent } from '@/services/eventService';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useAudioOutputStore } from '@/store/useAudioOutputStore';
 import { audioService } from '@/services/audioService';
+import { useLoad } from '@/hooks/useLoad';
+import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
@@ -101,6 +103,12 @@ function App() {
   useOnlineSession();
   useHistoryCollection();
   usePersonalGenreSync();
+  const libraryVersion = useLibraryStore((s) => s.libraryVersion);
+  useLoad(libraryVersion, libraryService.getOnlineLibraryEntries, (entries) => {
+    useLibraryStore.setState({
+      onlineLibraryIds: new Map(entries.map(({ path, id }) => [path, id])),
+    });
+  });
   useEffect(() => {
     window.addEventListener('cerise:history-changed', clearPersonalHome);
     return () => window.removeEventListener('cerise:history-changed', clearPersonalHome);
@@ -438,7 +446,8 @@ function App() {
       {!isFullScreen && <TitleBar />}
       <Toaster
         position="bottom-center"
-        containerStyle={{ bottom: isFullScreen ? 16 : 96 }}
+        // Above dialogs, which stay open when an action in them fails.
+        containerStyle={{ bottom: isFullScreen ? 16 : 96, zIndex: 10000 }}
         toastOptions={{
           style: {
             background: 'var(--md-sys-color-surface-container-high)',

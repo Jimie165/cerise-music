@@ -23,10 +23,12 @@ class Library {
     Json transaction(const std::function<Json()>& operation);
     Json playlists(bool includeOnline = true);
     Json playlistSongs(std::int64_t id);
+    std::size_t addPlaylistSongs(std::int64_t playlist, const Json& ids, bool addToLibrary);
     Json settings(std::string_view key, const Json& fallback);
     void setting(std::string_view key, const Json& value);
     Json scan(bool refresh, bool restore, const std::atomic_bool& stopping);
     Json upsert(Json item, std::optional<std::int64_t> folder);
+    void clearLocalMemberships(Json& item);
     void validPlaylist(std::int64_t id);
     bool historyEnabled();
     void feedback(const std::string& mediaPath, std::string_view type,

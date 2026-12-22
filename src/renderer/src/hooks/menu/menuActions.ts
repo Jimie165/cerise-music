@@ -1,15 +1,34 @@
 import { libraryService } from '@/services/libraryService';
 import { resolveSongsFromItems, getMusicItemId } from '@/utils/musicItemUtils';
 import type { MusicItem } from '@/utils/musicItemUtils';
+import type { SongMetadata } from '@/types';
 import { useLibraryStore } from '@/store/useLibraryStore';
 
 function getRecord(item: MusicItem): Record<string, unknown> {
   return item as unknown as Record<string, unknown>;
 }
 
+export function getLibraryDeleteMessage(items: MusicItem[]): string {
+  const songs = items.flatMap((item) =>
+    'songs' in item && Array.isArray(item.songs) ? item.songs : [item as SongMetadata],
+  );
+  const hasLocal = songs.some((song) => !song.online);
+  const hasOnline = songs.some((song) => song.online);
+  const { title, name } = getRecord(items[0]);
+  const target = items.length === 1 ? `“${String(title ?? name)}”` : `选中的 ${items.length} 项`;
+  let effect = '';
+  if (hasLocal && hasOnline) {
+    effect = '删除后会取消喜爱，部分歌曲还会从播放列表和播放队列中移除。';
+  } else if (hasLocal) {
+    effect = '删除后会取消喜爱，并从播放列表和播放队列中移除。';
+  } else if (songs.some((song) => useLibraryStore.getState().isFavorite(song))) {
+    effect = '删除后会取消喜爱。';
+  }
+  return `确定要删除${target}吗？${effect}`;
+}
+
 interface DeleteFromLibraryParams {
   items: MusicItem[];
-  count: number;
   clearSelection: () => void;
   openDeleteConfirm: (
     items: MusicItem[],
@@ -18,7 +37,6 @@ interface DeleteFromLibraryParams {
     title: string,
     confirmText: string,
   ) => void;
-  removeFromRecent: (id: string) => void;
   triggerLibraryUpdate: () => void;
   triggerPlaylistUpdate: () => void;
   onDeleted?: () => void;
@@ -26,10 +44,8 @@ interface DeleteFromLibraryParams {
 
 export function handleDeleteFromLibraryAction({
   items,
-  count,
   clearSelection,
   openDeleteConfirm,
-  removeFromRecent,
   triggerLibraryUpdate,
   triggerPlaylistUpdate,
   onDeleted,
@@ -42,42 +58,36 @@ export function handleDeleteFromLibraryAction({
       clearSelection();
 
       const songsToDelete = await resolveSongsFromItems(items);
-      const ids = songsToDelete
-        .map((song) => song.id)
-        .filter((id): id is number => typeof id === 'number');
       const store = useLibraryStore.getState();
-      if (ids.length > 0) {
-        store.markSongsAsOptimisticallyDeleted(ids);
-      }
+      const ids = songsToDelete
+        .map((song) => (song.online ? store.onlineLibraryIds.get(song.path!) : song.id))
+        .filter((id): id is number => typeof id === 'number');
+      const localIds = songsToDelete.flatMap((song) => (!song.online && song.id ? [song.id] : []));
+      if (localIds.length) store.markSongsAsOptimisticallyDeleted(localIds);
       if (ids.length > 0) {
         try {
           await libraryService.batchDeleteSongs(ids);
-          songsToDelete.forEach((song) => {
-            if (song.path) {
-              store.removeSongFromPlaylist(song.path);
-              removeFromRecent(song.path);
-            }
-          });
-          window.setTimeout(() => {
-            useLibraryStore.getState().clearOptimisticallyDeletedSongs(ids);
-          }, 1500);
+          for (const song of songsToDelete) {
+            if (!song.online && song.path) store.removeSongFromPlaylist(song.path);
+          }
+          if (localIds.length) await store.refreshLibrarySnapshots();
+          await store.refreshFavorites();
+          if (localIds.length)
+            window.setTimeout(() => {
+              useLibraryStore.getState().clearOptimisticallyDeletedSongs(localIds);
+            }, 1500);
         } catch (error) {
-          store.clearOptimisticallyDeletedSongs(ids);
+          store.clearOptimisticallyDeletedSongs(localIds);
           throw error;
         }
       }
-
-      items.forEach((item) => {
-        const id = getMusicItemId(item);
-        if (id) removeFromRecent(id);
-      });
 
       triggerLibraryUpdate();
       triggerPlaylistUpdate();
       onDeleted?.();
     },
-    `确定要从音乐库中删除选中的 ${count} 项吗？此操作不会删除本地文件。`,
-    '从音乐库删除',
+    getLibraryDeleteMessage(items),
+    '从资料库删除',
     '删除',
   );
 }

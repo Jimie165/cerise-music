@@ -8,6 +8,7 @@ import PageContainer from '@/components/layout/PageContainer';
 import SongListView from '@/features/library/components/SongListView';
 import AlbumGridView from '@/features/library/components/AlbumGridView';
 import ArtistSplitView from '@/features/library/components/ArtistSplitView';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import LibraryToolbar from '@/features/library/components/LibraryToolbar';
 import SortMenu from '@/components/common/SortMenu';
 
@@ -31,6 +32,19 @@ import {
 } from '@/features/library/utils/songListSorting';
 import type { SongListSorting } from '@/features/library/utils/songListSorting';
 
+function LibrarySortIcon({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" className={className} width="20" height="20" viewBox="0 0 20 20">
+      <path
+        d="M2.2 5.6h15.6M3.9 10h12.2M5.6 14.4h8.8"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export default function Library() {
   const currentTab = useNavigationStore((state) =>
     state.currentPage === 'library' ? state.currentTab : state.lastLibraryTab,
@@ -53,8 +67,14 @@ export default function Library() {
   const { playSong, playList, shufflePlay } = usePlaybackActions();
   const push = useNavigationStore((state) => state.push);
 
-  const [librarySongs, setLibrarySongs] = useState<SongMetadata[]>([]);
-  useLoad(libraryVersion, () => libraryService.getLibrarySongs(), setLibrarySongs, { defer: true });
+  const [allSongs, setAllSongs] = useState<SongMetadata[]>([]);
+  const [source, setSource] = useState<'all' | 'local' | 'online'>('all');
+  const onlineEnabled = useOnlineMusicSettings((s) => s.enabled);
+  const librarySongs = useMemo(() => {
+    if (activeTab !== 'songs' || !onlineEnabled || source === 'all') return allSongs;
+    return allSongs.filter((song) => Boolean(song.online) === (source === 'online'));
+  }, [allSongs, activeTab, onlineEnabled, source]);
+  useLoad(libraryVersion, () => libraryService.getLibrarySongs(), setAllSongs, { defer: true });
 
   const albums = useMemo(() => {
     if (activeTab !== 'albums') return [];
@@ -116,7 +136,7 @@ export default function Library() {
       options,
       context: {
         type: 'library',
-        name: '音乐库',
+        name: '资料库',
         id: 'library',
       },
     });
@@ -169,6 +189,7 @@ export default function Library() {
           sortControl={
             activeTab === 'albums' ? (
               <SortMenu
+                icon={LibrarySortIcon}
                 value={albumSortKey}
                 onChange={setAlbumSortKey}
                 order={{ value: albumSortOrder, onChange: setAlbumSortOrder }}
@@ -179,6 +200,8 @@ export default function Library() {
               />
             ) : activeTab === 'songs' ? (
               <SortMenu<SortKey>
+                icon={LibrarySortIcon}
+                source={onlineEnabled ? { value: source, onChange: setSource } : undefined}
                 value={songSorting.key ?? 'manual'}
                 onChange={(key) =>
                   handleSongSortingChange({ key: key === 'manual' ? null : key, order: 'asc' })
@@ -198,6 +221,7 @@ export default function Library() {
               />
             ) : (
               <SortMenu
+                icon={LibrarySortIcon}
                 value="name"
                 onChange={() => setArtistSortOrder('asc')}
                 order={{ value: artistSortOrder, onChange: setArtistSortOrder }}
@@ -211,7 +235,7 @@ export default function Library() {
               recordSelectedSong: true,
               context: {
                 type: 'library',
-                name: '音乐库',
+                name: '资料库',
                 id: 'library',
               },
             }).catch(console.error);
@@ -226,6 +250,7 @@ export default function Library() {
             <motion.div key="songs" {...pageMotion} className="h-full">
               <SongListView
                 songs={librarySongs}
+                showFavorites
                 onPlay={(song, index, options, songs) => {
                   void handlePlaySong(song, index, songs, options).catch(console.error);
                 }}

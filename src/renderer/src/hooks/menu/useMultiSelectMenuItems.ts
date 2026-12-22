@@ -45,8 +45,6 @@ export function filterMenuGroupsByContext(
       .map((group) => group.filter((item) => item.id === 'delete'))
       .filter((group) => group.length > 0);
   }
-  // Online items have no library entry to delete, but in recent playback "delete" only removes
-  // the record, which works for any item.
   const recordDelete = context === 'recent' ? ['delete'] : [];
   if (items.some((item) => String(getRecord(item).id).startsWith('online-playlist://'))) {
     const allowedIds = ['play', 'shuffle', 'queue', 'add-to', 'select', ...recordDelete];
@@ -66,10 +64,11 @@ export function filterMenuGroupsByContext(
       'favorite',
       'dislike',
       'add-to',
+      'add-library',
       'remove',
       'remove_queue',
       'select',
-      ...recordDelete,
+      'delete',
     ];
     return groups
       .map((group) => group.filter((item) => allowedIds.includes(item.id)))

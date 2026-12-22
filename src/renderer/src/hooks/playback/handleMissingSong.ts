@@ -12,36 +12,30 @@ const isMissingAudioFile = (error: unknown) =>
 export function handleMissingSong(error: unknown, song: SongMetadata): boolean {
   if (!isMissingAudioFile(error)) return false;
 
-  const canRemove = typeof song.id === 'number';
+  const { id, path } = song;
+  const canRemove = typeof id === 'number' && !!path && !song.online;
   useDialogStore.getState().openDeleteConfirm(
     [song],
     async () => {
-      if (typeof song.id !== 'number') return;
-      const songId = song.id;
-      const store = useLibraryStore.getState();
-      store.markSongsAsOptimisticallyDeleted([songId]);
+      if (!canRemove) return;
       try {
-        await libraryService.batchDeleteSongs([songId]);
-        if (song.path) {
-          store.removeSongFromPlaylist(song.path);
-          store.removeFromRecent(song.path);
-        }
+        if (!(await libraryService.deleteMissingSong(id, path))) return;
+        const store = useLibraryStore.getState();
+        store.removeSongFromPlaylist(path);
+        await store.refreshLibrarySnapshots();
+        await store.refreshFavorites();
         store.triggerLibraryUpdate();
         store.triggerPlaylistUpdate();
-        window.setTimeout(() => {
-          useLibraryStore.getState().clearOptimisticallyDeletedSongs([songId]);
-        }, 1500);
       } catch (removeError) {
-        store.clearOptimisticallyDeletedSongs([songId]);
         console.error('Failed to remove missing song', removeError);
-        toast.error('移除失败，请重试');
+        toast.error('删除失败，请重试');
       }
     },
     canRemove
-      ? `无法找到“${song.title}”的原始文件，文件可能已被删除或移动。是否将此歌曲从音乐库中移除？`
-      : `无法找到“${song.title}”的原始文件，文件可能已被删除或移动。请检查文件位置后重试。`,
+      ? `“${song.title}”的文件可能已被移动或删除。要从资料库删除这首歌吗？删除后会取消喜爱，并从播放列表和播放队列中移除。`
+      : `“${song.title}”的文件可能已被移动或删除，请检查后重试。`,
     '找不到歌曲文件',
-    canRemove ? '从音乐库移除' : '知道了',
+    canRemove ? '从资料库删除' : '知道了',
   );
   return true;
 }

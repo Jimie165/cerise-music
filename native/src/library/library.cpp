@@ -122,6 +122,11 @@ Library::Library(const fs::path& data, Emit emit) : media_(data), emit_(std::mov
     query("CREATE TABLE IF NOT EXISTS songs(id INTEGER PRIMARY KEY AUTOINCREMENT,path TEXT NOT "
           "NULL COLLATE "
           "NOCASE UNIQUE,data TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active')");
+    query("CREATE TABLE IF NOT EXISTS online_library(song_id INTEGER PRIMARY KEY "
+          "REFERENCES songs(id) ON DELETE CASCADE)");
+    query("CREATE TEMP VIEW library_songs AS SELECT id,path,data,status FROM songs "
+          "WHERE status='active' AND (path NOT LIKE 'online://%' OR id IN (SELECT song_id FROM "
+          "online_library))");
     query("CREATE TABLE IF NOT EXISTS folders(id INTEGER PRIMARY KEY AUTOINCREMENT,path TEXT NOT "
           "NULL COLLATE "
           "NOCASE UNIQUE,created_at TEXT NOT NULL)");
@@ -136,6 +141,7 @@ Library::Library(const fs::path& data, Emit emit) : media_(data), emit_(std::mov
           "NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,song_id INTEGER NOT NULL REFERENCES "
           "songs(id) ON DELETE CASCADE,position INTEGER NOT NULL,added_at INTEGER)");
     query("CREATE INDEX IF NOT EXISTS playlist_order ON playlist_items(playlist_id,position)");
+    query("CREATE INDEX IF NOT EXISTS playlist_song ON playlist_items(song_id)");
     query("CREATE TABLE IF NOT EXISTS queue(id INTEGER PRIMARY KEY AUTOINCREMENT,song_id INTEGER "
           "NOT NULL "
           "REFERENCES songs(id) ON DELETE CASCADE,position INTEGER NOT NULL)");
@@ -355,9 +361,9 @@ void Library::setting(std::string_view key, const Json& value) {
 Json Library::upsert(Json item, std::optional<std::int64_t> folder) {
     auto rows = songs("SELECT id,path,data,status FROM songs WHERE path=?", {item.at("path")});
     if (rows.empty() && item.contains("file_identity")) {
-        auto previous = songs(
-            "SELECT id,path,data,status FROM songs WHERE json_extract(data,'$.file_identity')=?",
-            {item.at("file_identity")});
+        auto previous = songs("SELECT id,path,data,status FROM songs WHERE status<>'excluded' AND "
+                              "json_extract(data,'$.file_identity')=?",
+                              {item.at("file_identity")});
         if (previous.size() == 1 && !fs::exists(path(previous[0].at("path").get<std::string>()))) {
             query("UPDATE songs SET path=? WHERE id=?", {item.at("path"), previous[0].at("id")});
             rows = std::move(previous);
@@ -485,8 +491,21 @@ Json Library::scan(bool refresh, bool restore, const std::atomic_bool& stopping)
     query("UPDATE songs SET status='archived' WHERE status='active' AND NOT EXISTS(SELECT 1 FROM "
           "song_folders f WHERE f.song_id=songs.id) AND path NOT LIKE 'online://%'");
     emit_("library_scan_complete", {{"scanned", scanned}, {"failed", failed}});
-    return songs("SELECT id,path,data,status FROM songs WHERE status='active' AND path NOT LIKE "
-                 "'online://%' ORDER BY id");
+    return songs("SELECT * FROM library_songs ORDER BY id");
+}
+// Keep the song ID for listening statistics. Removing membership must not erase past plays.
+void Library::clearLocalMemberships(Json& item) {
+    const auto& id = item.at("id");
+    if (item.value("is_favorite", false)) {
+        feedback(item.at("path"), "unfavorite");
+        item["is_favorite"] = false;
+        save(item);
+    }
+    query("UPDATE playlists SET updated_at=? WHERE id IN "
+          "(SELECT playlist_id FROM playlist_items WHERE song_id=?)",
+          {now(), id});
+    query("DELETE FROM playlist_items WHERE song_id=?", {id});
+    query("DELETE FROM queue WHERE song_id=?", {id});
 }
 void Library::validPlaylist(std::int64_t id) {
     if (query("SELECT id FROM playlists WHERE id=?", {id}).empty())
@@ -612,12 +631,12 @@ Json Library::history(std::string_view method, const Json& a) {
                                    "last FROM play_events e JOIN play_event_outcomes o ON "
                                    "o.id=e.id WHERE e.song_id IS NOT NULL GROUP BY e.song_id,year")
                            : Json::array();
-        auto items =
-            songs("SELECT id,path,data,status FROM songs WHERE status='active' AND "
-                  "(path NOT LIKE 'online://%' OR (? AND (json_extract(data,'$.is_favorite')=1 OR "
-                  "id IN (SELECT song_id FROM playlist_items) OR (? AND id IN "
-                  "(SELECT song_id FROM play_events))))) ORDER BY id",
-                  {online, enabled});
+        auto items = songs("SELECT id,path,data,status FROM songs WHERE status='active' AND "
+                           "(path NOT LIKE 'online://%' OR (? AND (id IN (SELECT song_id FROM "
+                           "online_library) OR json_extract(data,'$.is_favorite')=1 OR "
+                           "id IN (SELECT song_id FROM playlist_items) OR (? AND id IN "
+                           "(SELECT song_id FROM play_events))))) ORDER BY id",
+                           {online, enabled});
         return Json{{"songs", std::move(items)},
                     {"listens", std::move(listens)},
                     {"members", query("SELECT DISTINCT playlist_id,song_id FROM playlist_items")}};
@@ -810,6 +829,26 @@ Json Library::playlists(bool includeOnline) {
         "AS song_count FROM playlists p ORDER BY p.id",
         {includeOnline});
 }
+std::size_t Library::addPlaylistSongs(std::int64_t playlist, const Json& ids, bool addToLibrary) {
+    std::size_t added = 0;
+    const auto ref = std::format("playlist:{}", playlist);
+    for (const auto& songId : ids) {
+        const auto item = song(songId);
+        if (item.at("status") != "active")
+            continue;
+        query("INSERT INTO playlist_items(playlist_id,song_id,position,added_at) SELECT "
+              "?,?,coalesce(max(position)+1,0),? FROM playlist_items WHERE playlist_id=?",
+              {playlist, songId, nowMs(), playlist});
+        if (addToLibrary && item.contains("online"))
+            query("INSERT OR IGNORE INTO online_library VALUES(?)", {songId});
+        feedback(item.at("path"), "playlist_add", ref);
+        ++added;
+    }
+
+    if (!added)
+        throw Error("NOT_FOUND", "No available songs to add");
+    return added;
+}
 Json Library::playlistSongs(std::int64_t id) {
     validPlaylist(id);
     return songs(
@@ -876,7 +915,8 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         if (method == "file.originalMetadata")
             return media_.metadata(file);
         auto existing = songs("SELECT id,path,data,status FROM songs WHERE path=?", {utf8(file)});
-        return existing.empty() ? media_.metadata(file) : existing[0];
+        return existing.empty() || existing[0].at("status") != "active" ? media_.metadata(file)
+                                                                        : existing[0];
     }
     if (method == "file.readText")
         return Media::text(path(a.at("path")));
@@ -1104,9 +1144,18 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         return rows;
     }
     if (method == "library.getLibrarySongs")
-        return songs(
-            "SELECT id,path,data,status FROM songs WHERE status='active' AND path NOT LIKE "
-            "'online://%' ORDER BY id");
+        return songs("SELECT * FROM library_songs ORDER BY id");
+    if (method == "library.getOnlineLibraryEntries")
+        return query("SELECT id,path FROM online_library JOIN songs ON id=song_id");
+    if (method == "library.addOnlineSongs")
+        return transaction([&] {
+            for (const auto& songId : a.at("ids")) {
+                if (!song(songId).contains("online"))
+                    throw Error("INVALID_INPUT", "Expected an online song");
+                query("INSERT OR IGNORE INTO online_library VALUES(?)", {songId});
+            }
+            return Json{};
+        });
     if (method == "library.getSnapshotSongs") {
         const auto& paths = a.at("paths");
         if (!paths.is_array())
@@ -1136,21 +1185,38 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         auto all = old.empty() ? scan(false, false, stopping)
                                : dispatch("library.getLibrarySongs", {}, stopping);
         auto excluded = Json::array();
-        for (const auto& item :
-             songs("SELECT id,path,data,status FROM songs WHERE status='excluded'")) {
-            auto relative = path(item["path"]).lexically_relative(folder);
-            if (!relative.empty() && *relative.begin() != "..")
-                excluded.push_back(item);
-        }
+        if (!old.empty())
+            for (const auto& item :
+                 songs("SELECT id,path,data,status FROM songs WHERE status='excluded' AND "
+                       "substr(path,1,length(?1))=?1 COLLATE NOCASE",
+                       {utf8(folder / "")}))
+                if (fs::is_regular_file(path(item.at("path"))))
+                    excluded.push_back(item);
         return Json{
             {"songs", all}, {"existing_folder", !old.empty()}, {"excluded_songs", excluded}};
     }
     if (method == "library.removeFolder")
         return transaction([&] {
             const auto target = normal(path(a.at("folder")));
-            for (const auto& folder : query("SELECT id,path FROM folders"))
-                if (normal(path(folder.at("path"))) == target)
-                    query("DELETE FROM folders WHERE id=?", {folder.at("id")});
+            for (const auto& folder : query("SELECT id,path FROM folders")) {
+                if (normal(path(folder.at("path"))) != target)
+                    continue;
+                query("DELETE FROM folders WHERE id=?", {folder.at("id")});
+                // An excluded file may never have been scanned by a later overlapping root.
+                const auto remaining = query("SELECT path FROM folders");
+                for (const auto& item :
+                     query("SELECT id,path FROM songs WHERE status='excluded' AND "
+                           "substr(path,1,length(?1))=?1 COLLATE NOCASE",
+                           {utf8(path(folder.at("path")) / "")})) {
+                    const auto file = path(item.at("path"));
+                    if (std::ranges::none_of(remaining, [&](const Json& root) {
+                            const auto relative = file.lexically_relative(path(root.at("path")));
+                            return !relative.empty() && *relative.begin() != "..";
+                        }))
+                        query("UPDATE songs SET status='missing' WHERE id=?", {item.at("id")});
+                }
+                break;
+            }
             query("UPDATE songs SET status='missing' WHERE status<>'excluded' AND path NOT LIKE "
                   "'online://%' AND NOT "
                   "EXISTS(SELECT 1 FROM song_folders f WHERE f.song_id=songs.id)");
@@ -1190,18 +1256,44 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         }
         pattern += '%';
         return songs(
-            "SELECT id,path,data,status FROM songs WHERE status='active' AND path NOT LIKE "
-            "'online://%' AND "
+            "SELECT * FROM library_songs WHERE "
             "(json_extract(data,'$.title') LIKE ? ESCAPE '\\' OR json_extract(data,'$.artist') "
             "LIKE ? ESCAPE '\\' OR json_extract(data,'$.album') LIKE ? ESCAPE '\\') ORDER BY id",
             {pattern, pattern, pattern});
+    }
+    if (method == "library.deleteMissingSong") {
+        auto item = song(id());
+        if (item.contains("online") || item["status"] == "excluded" || item["status"] == "archived")
+            return false;
+        // A scan may have relocated the song while the playback dialog was open.
+        const auto file = path(item.at("path"));
+        if (normal(file) != normal(path(a.at("path"))) || fs::is_regular_file(file))
+            return false;
+        return transaction([&] {
+            clearLocalMemberships(item);
+            query("UPDATE songs SET status='missing' WHERE id=?", {id()});
+            return Json(true);
+        });
     }
     if (method == "library.deleteSong" || method == "library.batchDeleteSongs")
         return transaction([&] {
             const auto ids = method == "library.deleteSong" ? Json::array({id()}) : a.at("ids");
             for (const auto& songId : ids) {
-                song(songId);
-                query("UPDATE songs SET status='excluded' WHERE id=?", {songId});
+                auto item = song(songId);
+                if (item.at("path").get_ref<const std::string&>().starts_with("online://")) {
+                    if (query("DELETE FROM online_library WHERE song_id=? RETURNING song_id",
+                              {songId})
+                            .empty())
+                        continue;
+                    if (item.value("is_favorite", false)) {
+                        feedback(item.at("path"), "unfavorite");
+                        item["is_favorite"] = false;
+                        save(item);
+                    }
+                } else {
+                    clearLocalMemberships(item);
+                    query("UPDATE songs SET status='excluded' WHERE id=?", {songId});
+                }
             }
             return Json{};
         });
@@ -1227,10 +1319,15 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
             bool favorite = false;
             for (const auto& songId : ids) {
                 auto item = song(songId);
+                if (item.at("status") != "active")
+                    throw Error("NOT_FOUND", "Song is not in the library");
                 favorite = method == "library.toggleFavorite" ? !item.value("is_favorite", false)
                                                               : a.at("isFavorite").get<bool>();
-                if (item.value("is_favorite", false) != favorite)
+                if (item.value("is_favorite", false) != favorite) {
                     feedback(item.at("path"), favorite ? "favorite" : "unfavorite");
+                    if (favorite && a.value("addToLibrary", true) && item.contains("online"))
+                        query("INSERT OR IGNORE INTO online_library VALUES(?)", {songId});
+                }
                 // Loving a song withdraws any "suggest less" mark on it.
                 if (favorite)
                     setDisliked(item, false);
@@ -1334,12 +1431,17 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         const auto name = a.at("name").get<std::string>();
         if (name.empty())
             throw Error("INVALID_INPUT", "Playlist name cannot be empty");
-        query("INSERT INTO playlists(name,created_at,updated_at) VALUES(?,?,?)",
-              {name, now(), now()});
-        const auto created = sqlite3_last_insert_rowid(db_.get());
-        for (const auto& item : playlists())
-            if (item["id"] == created)
-                return item;
+        return transaction([&] {
+            query("INSERT INTO playlists(name,created_at,updated_at) VALUES(?,?,?)",
+                  {name, now(), now()});
+            const auto created = sqlite3_last_insert_rowid(db_.get());
+            if (a.contains("songIds"))
+                addPlaylistSongs(created, a.at("songIds"), a.value("addToLibrary", false));
+            return query("SELECT p.*, (SELECT count(*) FROM playlist_items WHERE playlist_id=p.id) "
+                         "AS song_count FROM playlists p WHERE p.id=?",
+                         {created})
+                .at(0);
+        });
     }
     if (method == "library.deletePlaylist") {
         validPlaylist(id());
@@ -1408,16 +1510,9 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
             validPlaylist(playlist);
             const auto ids =
                 method == "library.addToPlaylist" ? Json::array({a.at("songId")}) : a.at("songIds");
-            const auto ref = std::format("playlist:{}", playlist);
-            for (const auto& songId : ids) {
-                const auto item = song(songId);
-                query("INSERT INTO playlist_items(playlist_id,song_id,position,added_at) SELECT "
-                      "?,?,coalesce(max(position)+1,0),? FROM playlist_items WHERE playlist_id=?",
-                      {playlist, songId, nowMs(), playlist});
-                feedback(item.at("path"), "playlist_add", ref);
-            }
+            const auto added = addPlaylistSongs(playlist, ids, a.value("addToLibrary", false));
             query("UPDATE playlists SET updated_at=? WHERE id=?", {now(), playlist});
-            return Json{};
+            return method == "library.batchAddToPlaylist" ? Json(added) : Json{};
         });
     if (method == "library.removeFromPlaylist" || method == "library.batchRemoveFromPlaylist" ||
         method == "library.batchRemovePlaylistItems")
@@ -1480,7 +1575,9 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
             query("DELETE FROM queue");
             std::size_t index = 0;
             for (const auto& songId : a.at("songIds"))
-                query("INSERT INTO queue(song_id,position) VALUES(?,?)", {songId, index++});
+                query("INSERT INTO queue(song_id,position) SELECT id,? FROM songs "
+                      "WHERE id=? AND status='active'",
+                      {index++, songId});
             return Json{};
         });
     if (method == "library.getPlayQueue")

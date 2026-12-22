@@ -1,12 +1,7 @@
 import type { SongMetadata } from '@/types';
 import { useState } from 'react';
-import {
-  IoCheckmarkCircle,
-  IoEllipseOutline,
-  IoPlay,
-  IoShuffle,
-  IoTrashOutline,
-} from 'react-icons/io5';
+import { IoCheckmarkCircle, IoEllipseOutline, IoPlay, IoTrashOutline } from 'react-icons/io5';
+import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import { AddToPlaylistIcon, AddToQueueIcon } from '@/components/common/PlaylistActionIcons';
 import toast from 'react-hot-toast';
 import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
@@ -73,7 +68,7 @@ export function useHighlightMenu(options?: {
               {
                 id: 'shuffle',
                 label: '随机播放',
-                icon: IoShuffle,
+                icon: ShuffleIcon,
                 onClick: () => highlightMenu.item.play('shuffle'),
               },
               {

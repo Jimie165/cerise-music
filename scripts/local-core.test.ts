@@ -283,10 +283,11 @@ await test('local library: real scanning, identity, edits, duplicates and restar
     }),
   );
   assert.equal((await songs()).find((item) => item.id === song.id)?.artist, '编辑艺人');
+  const otherId = originalIds.find((id) => id !== song.id)!;
   const playlist = await invoke<{ id: number }>('library.createPlaylist', { name: '本地歌单' });
   await invoke('library.batchAddToPlaylist', {
     playlistId: playlist.id,
-    songIds: [song.id, originalIds[0], song.id],
+    songIds: [song.id, otherId, song.id],
   });
   let items = await invoke<Song[]>('library.getPlaylistSongs', { id: playlist.id });
   assert.equal(items.length, 3);
@@ -314,17 +315,38 @@ await test('local library: real scanning, identity, edits, duplicates and restar
     coverPath: join(root, 'cover.png'),
   });
   await invoke('library.markPlaylistAsPlayed', { id: playlist.id });
-  await invoke('library.savePlayQueue', { songIds: [song.id, song.id, originalIds[0]] });
+  await invoke('library.savePlayQueue', { songIds: [song.id, song.id, otherId] });
   assert.equal((await invoke<Song[]>('library.getPlayQueue')).length, 3);
   await invoke('library.deleteSong', { id: song.id });
   await invoke('library.scanLibrary');
   assert.equal((await songs()).length, 5);
+  const prompt = await invoke<{ existing_folder: boolean; excluded_songs: Song[] }>(
+    'library.addFolder',
+    { folder: nested },
+  );
+  assert.equal(prompt.existing_folder, true);
+  assert.deepEqual(
+    prompt.excluded_songs.map((item) => item.id),
+    [song.id],
+  );
   await invoke('library.restoreExcludedSongs', { ids: [song.id] });
   assert.equal((await songs()).length, 6);
   await core.close();
   core = new LocalCore(executable, data, () => undefined, true);
-  assert.equal((await invoke<Song[]>('library.getFavorites'))[0]?.id, song.id);
-  assert.equal((await invoke<Song[]>('library.getPlayQueue')).length, 3);
+  const assertRemoved = async () => {
+    assert.deepEqual(await invoke('library.getFavorites'), []);
+    assert.deepEqual(
+      (await invoke<Song[]>('library.getPlayQueue')).map((item) => item.id),
+      [otherId],
+    );
+    assert.deepEqual(
+      (await invoke<Song[]>('library.getPlaylistSongs', { id: playlist.id })).map(
+        (item) => item.id,
+      ),
+      [otherId],
+    );
+  };
+  await assertRemoved();
   assert.equal((await invoke<{ name: string }[]>('library.getPlaylists'))[0]?.name, '重命名');
   await invoke('library.removeFolder', { folder: music });
   assert.equal((await songs()).length, 6);
@@ -334,12 +356,40 @@ await test('local library: real scanning, identity, edits, duplicates and restar
   copyFileSync(song.path, join(ignored, 'ignored.flac'));
   await invoke('library.scanLibrary');
   assert.equal((await songs()).length, 6);
-  const movedPath = join(nested, 'moved' + song.path.slice(song.path.lastIndexOf('.')));
+  renameSync(song.path, `${song.path}.missing`);
+  await invoke('library.toggleFavorite', { id: song.id });
+  await invoke('library.batchAddToPlaylist', {
+    playlistId: playlist.id,
+    songIds: [song.id, song.id],
+  });
+  await invoke('library.savePlayQueue', { songIds: [otherId, song.id] });
+  const deleteMissing = () =>
+    invoke<boolean>('library.deleteMissingSong', { id: song.id, path: song.path });
+  assert.equal(await deleteMissing(), true);
+  const archived = await invoke<(Song & { status: string })[]>('library.getArchivedSongs');
+  assert.equal(archived.find((item) => item.id === song.id)?.status, 'missing');
+  assert.equal((await songs()).length, 5);
+  renameSync(`${song.path}.missing`, song.path);
+  await invoke('library.scanLibrary');
+  assert.equal((await songs()).find((item) => item.id === song.id)?.is_favorite, false);
+  await assertRemoved();
+  const otherFolder = join(root, 'other-library-folder');
+  mkdirSync(otherFolder);
+  await invoke('library.addFolder', { folder: otherFolder });
+  const movedPath = join(otherFolder, 'moved' + song.path.slice(song.path.lastIndexOf('.')));
+  assert.equal(await deleteMissing(), false);
   renameSync(song.path, movedPath);
+  assert.equal(await deleteMissing(), true);
   await invoke('library.scanLibrary');
   assert.equal((await songs()).find((item) => item.path === movedPath)?.id, song.id);
+  assert.equal(await deleteMissing(), false);
+  await assertRemoved();
   renameSync(movedPath, song.path);
   await invoke('library.scanLibrary');
+  await invoke('library.removeFolder', { folder: otherFolder });
+  await invoke('library.toggleFavorite', { id: song.id });
+  await invoke('library.addToPlaylist', { playlistId: playlist.id, songId: song.id });
+  const beforeMissing = await invoke<Song[]>('library.getPlaylistSongs', { id: playlist.id });
   renameSync(song.path, `${song.path}.missing`);
   await invoke('library.scanLibrary');
   assert.equal((await songs()).length, 5);
@@ -348,6 +398,11 @@ await test('local library: real scanning, identity, edits, duplicates and restar
       .missing_count,
     1,
   );
+  renameSync(`${song.path}.missing`, song.path);
+  await invoke('library.scanLibrary');
+  assert.equal((await invoke<Song[]>('library.getFavorites'))[0]?.id, song.id);
+  assert.deepEqual(await invoke('library.getPlaylistSongs', { id: playlist.id }), beforeMissing);
+  renameSync(song.path, `${song.path}.missing`);
   await invoke('library.clearPlayQueue');
   assert.equal((await invoke<Song[]>('library.getPlayQueue')).length, 0);
   await invoke('library.deletePlaylist', { id: playlist.id });
@@ -1042,6 +1097,36 @@ await test('online favorites and playlist membership survive scans and registrat
   assert.ok(restored.unique_id > 0); // Keep the real playlist-entry identity used for ordering.
   await invoke('library.toggleFavorite', { id: saved.id });
   assert.equal((await invoke<Song[]>('library.getFavorites')).length, 0);
+  assert.equal((await songs())[0]?.id, saved.id);
+  assert.equal(
+    (await invoke<Song[]>('library.search', { query: 'Updated Song' }))[0]?.id,
+    saved.id,
+  );
+  await invoke('library.toggleFavorite', { id: saved.id });
+  await invoke('library.batchDeleteSongs', { ids: [saved.id] });
+  assert.deepEqual(await songs(), []);
+  assert.deepEqual(await invoke('library.getFavorites'), []);
+  assert.equal(
+    (await invoke<Song[]>('library.getPlaylistSongs', { id: playlist.id }))[0]?.unique_id,
+    restored.unique_id,
+  );
+  await invoke('library.toggleFavorite', { id: saved.id, addToLibrary: false });
+  await invoke('library.addToPlaylist', { playlistId: playlist.id, songId: saved.id });
+  assert.deepEqual(await songs(), []);
+  await invoke('library.batchAddToPlaylist', {
+    playlistId: playlist.id,
+    songIds: [saved.id],
+    addToLibrary: true,
+  });
+  assert.deepEqual(await invoke('library.getOnlineLibraryEntries'), [
+    { id: saved.id, path: saved.path },
+  ]);
+  await invoke('library.batchRemoveFromPlaylist', { playlistId: playlist.id, songIds: [saved.id] });
+  assert.equal((await songs())[0]?.id, saved.id);
+  await invoke('library.deleteSong', { id: saved.id });
+  await invoke('library.addOnlineSongs', { ids: [saved.id, saved.id] });
+  assert.equal((await songs()).length, 1);
+  assert.deepEqual(await invoke('library.getFavorites'), []);
 });
 await test('listening history: v1 migration, end reasons, failures, feedback, switch, exit and crash', async (t) => {
   const { DatabaseSync } = await import('node:sqlite');
@@ -1266,6 +1351,11 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
     { play_count: 0, listen_count: 3, skip_count: 1, completed_count: 1 },
   );
   assert.equal((await statsFor(flac.id))?.skip_count, 1);
+  const previousStats = await statsFor(flac.id);
+  await invoke('library.deleteSong', { id: flac.id });
+  assert.deepEqual(await statsFor(flac.id), previousStats);
+  await invoke('library.restoreExcludedSongs', { ids: [flac.id] });
+  assert.deepEqual(await statsFor(flac.id), previousStats);
   // Hours follow the local time recorded with each listen, and both queries respect the range.
   const localTimes = history.play_events.map(
     (event) => event.started_at + event.tz_offset_min * 60_000,
@@ -1568,6 +1658,116 @@ await test('a crashed core restarts on the next request until it keeps crashing'
     );
   }
   await assert.rejects(invoke('audio.snapshot'), /Native core exited/);
+});
+
+await test('local exclusions survive offline deletion and removal of either overlapping root', async (t) => {
+  const parent = join(root, 'overlap');
+  const child = join(parent, 'nested');
+  mkdirSync(child, { recursive: true });
+  const file = join(child, 'track.wav');
+  ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=220:duration=1', file]);
+  core = new LocalCore(executable, join(root, 'overlap-db'), () => undefined, true);
+  t.after(() => core.close());
+  await invoke('library.addFolder', { folder: parent });
+  const [track] = await songs();
+  assert.ok(track);
+  renameSync(parent, parent + '.offline');
+  await invoke('library.batchDeleteSongs', { ids: [track.id] });
+  renameSync(parent + '.offline', parent);
+  await invoke('library.scanLibrary');
+  assert.deepEqual(await songs(), []);
+  for (const folder of [child, parent]) {
+    await invoke('library.addFolder', { folder: child });
+    await invoke('library.removeFolder', { folder });
+    await invoke('library.scanLibrary');
+    assert.deepEqual(await songs(), []);
+  }
+  await invoke('library.removeFolder', { folder: child });
+  await invoke('library.addFolder', { folder: parent });
+  assert.equal((await songs())[0]?.id, track.id);
+});
+
+await test('local deletion skips only the original path and resets on folder removal', async (t) => {
+  const folder = join(root, 'delete-local');
+  const secondFolder = join(root, 'delete-other');
+  mkdirSync(folder);
+  mkdirSync(secondFolder);
+  const first = join(folder, 'first.wav');
+  const second = join(folder, 'second.wav');
+  const separate = join(secondFolder, 'separate.wav');
+  ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=220:duration=1', first]);
+  copyFileSync(first, second);
+  copyFileSync(first, separate);
+  core = new LocalCore(executable, join(root, 'delete-db'), () => undefined, true);
+  t.after(() => core.close());
+  const add = (folder: string) =>
+    invoke<{ existing_folder: boolean; excluded_songs: Song[] }>('library.addFolder', { folder });
+  await add(folder);
+  await add(secondFolder);
+  const all = await songs();
+  const firstId = all.find((s) => s.path === first)!.id;
+  const secondId = all.find((s) => s.path === second)!.id;
+  const ids = all.map((s) => s.id);
+  await invoke('library.batchToggleFavorite', { ids, isFavorite: true });
+  await invoke('library.batchDeleteSongs', { ids });
+  await invoke('library.scanLibrary');
+  assert.deepEqual(await songs(), []);
+  await assert.rejects(invoke('library.toggleFavorite', { id: firstId }), /NOT_FOUND/);
+  await assert.rejects(
+    invoke('library.createPlaylist', { name: '全部失效', songIds: [firstId, secondId] }),
+    /NOT_FOUND/,
+  );
+  assert.deepEqual(await invoke('library.getPlaylists'), []);
+  const playlist = await invoke<{ id: number }>('library.createPlaylist', { name: '最近播放' });
+  await assert.rejects(
+    invoke('library.batchAddToPlaylist', { playlistId: playlist.id, songIds: [firstId] }),
+    /NOT_FOUND/,
+  );
+  assert.equal((await add(folder)).excluded_songs.length, 2);
+  assert.equal((await invoke<Song>('file.metadata', { path: first })).id, undefined);
+  await invoke('library.restoreExcludedSongs', { ids: [firstId] });
+  assert.deepEqual(await invoke('library.getPlaylistSongs', { id: playlist.id }), []);
+  await assert.rejects(
+    invoke('library.batchToggleFavorite', { ids: [firstId, secondId], isFavorite: true }),
+    /NOT_FOUND/,
+  );
+  assert.deepEqual(await invoke('library.getFavorites'), []);
+  assert.equal(
+    await invoke('library.batchAddToPlaylist', {
+      playlistId: playlist.id,
+      songIds: [firstId, secondId, firstId],
+    }),
+    2,
+  );
+  const created = await invoke<{ id: number; song_count: number }>('library.createPlaylist', {
+    name: '混合',
+    songIds: [secondId, firstId],
+  });
+  assert.equal(created.song_count, 1);
+  assert.deepEqual(
+    (await songs()).map((s) => s.id),
+    [firstId],
+  );
+  assert.deepEqual(
+    (await add(folder)).excluded_songs.map((s) => s.id),
+    [secondId],
+  );
+  await invoke('library.removeFolder', { folder });
+  const readded = await add(folder);
+  assert.equal(readded.existing_folder, false);
+  assert.deepEqual(readded.excluded_songs, []);
+  assert.equal((await songs()).length, 2);
+  assert.deepEqual(await invoke('library.getFavorites'), []);
+  const members = async (id: number) =>
+    (await invoke<Song[]>('library.getPlaylistSongs', { id })).map((item) => item.id);
+  assert.deepEqual(await members(playlist.id), [firstId, firstId]);
+  assert.deepEqual(await members(created.id), [firstId]);
+  assert.equal((await add(secondFolder)).excluded_songs.length, 1);
+  const moved = join(folder, 'moved.wav');
+  renameSync(separate, moved);
+  await invoke('library.scanLibrary');
+  assert.ok((await songs()).some((s) => s.path === moved && !s.is_favorite));
+  assert.deepEqual((await add(secondFolder)).excluded_songs, []);
 });
 
 await test('removing a music folder retains preference identity and readding restores it', async (t) => {

@@ -96,12 +96,16 @@ export const libraryService = {
     invokeLocal('library.refreshOnlineSong', { track: song.online }),
   getFolders: (): Promise<LibraryFolder[]> => invokeLocal('library.getFolders', {}),
   addFolder: (folder: string): Promise<AddLibraryFolderResult> =>
-    invokeLocal('library.addFolder', { folder }),
+    invokeLocal<AddLibraryFolderResult>('library.addFolder', { folder }).then((result) => ({
+      ...result,
+      songs: visibleSongs(result.songs),
+    })),
   removeFolder: (folder: string): Promise<LibraryFolder[]> =>
     invokeLocal('library.removeFolder', { folder }),
   scanLibrary: (forceRestore = false): Promise<SongMetadata[]> =>
-    invokeLocal('library.scanLibrary', { forceRestore }),
-  refreshLibrary: (): Promise<SongMetadata[]> => invokeLocal('library.refreshLibrary', {}),
+    invokeLocal<SongMetadata[]>('library.scanLibrary', { forceRestore }).then(visibleSongs),
+  refreshLibrary: (): Promise<SongMetadata[]> =>
+    invokeLocal<SongMetadata[]>('library.refreshLibrary', {}).then(visibleSongs),
   getIgnoredDirNames: (): Promise<string[]> => invokeLocal('library.getIgnoredDirNames', {}),
   setIgnoredDirNames: (names: string[]): Promise<string[]> =>
     invokeLocal('library.setIgnoredDirNames', { names }),
@@ -109,25 +113,41 @@ export const libraryService = {
     invokeLocal('library.getScopedIgnoredDirNames', {}),
   setScopedIgnoredDirNames: (names: ScopedIgnoredDirNames): Promise<ScopedIgnoredDirNames> =>
     invokeLocal('library.setScopedIgnoredDirNames', { names }),
+  getOnlineLibraryEntries: (): Promise<{ id: number; path: string }[]> =>
+    invokeLocal('library.getOnlineLibraryEntries', {}),
+  addOnlineSongs: (ids: number[]): Promise<void> => invokeLocal('library.addOnlineSongs', { ids }),
   getLibrarySongs: (): Promise<SongMetadata[]> =>
     invokeLocal<SongMetadata[]>('library.getLibrarySongs', {}).then(visibleSongs),
   getSnapshotSongs: (paths: string[]): Promise<SnapshotSong[]> =>
     invokeLocal('library.getSnapshotSongs', { paths }),
   getArchivedSongs: (): Promise<SongMetadata[]> => invokeLocal('library.getArchivedSongs', {}),
-  search: (query: string): Promise<SongMetadata[]> => invokeLocal('library.search', { query }),
+  search: (query: string): Promise<SongMetadata[]> =>
+    invokeLocal<SongMetadata[]>('library.search', { query }).then(visibleSongs),
+  deleteMissingSong: (id: number, path: string): Promise<boolean> =>
+    invokeLocal('library.deleteMissingSong', { id, path }),
   deleteSong: (id: number): Promise<void> => invokeLocal('library.deleteSong', { id }),
   restoreSong: (id: number): Promise<void> => invokeLocal('library.restoreSong', { id }),
   restoreExcludedSongs: (ids: number[]): Promise<RestoreExcludedSongsResult> =>
-    invokeLocal('library.restoreExcludedSongs', { ids }),
+    invokeLocal<RestoreExcludedSongsResult>('library.restoreExcludedSongs', { ids }).then(
+      (result) => ({ ...result, songs: visibleSongs(result.songs) }),
+    ),
   updateSongDetails: (request: UpdateSongDetailsRequest): Promise<SongMetadata> =>
     invokeLocal('library.updateSongDetails', { request }),
   updateAlbumDetails: (request: UpdateAlbumDetailsRequest): Promise<SongMetadata[]> =>
     invokeLocal('library.updateAlbumDetails', { request }),
   batchDeleteSongs: (ids: number[]): Promise<void> =>
     invokeLocal('library.batchDeleteSongs', { ids }),
-  toggleFavorite: (id: number): Promise<boolean> => invokeLocal('library.toggleFavorite', { id }),
+  toggleFavorite: (id: number): Promise<boolean> =>
+    invokeLocal('library.toggleFavorite', {
+      id,
+      addToLibrary: useOnlineMusicSettings.getState().addFavoritesToLibrary,
+    }),
   batchToggleFavorite: (ids: number[], isFavorite: boolean): Promise<void> =>
-    invokeLocal('library.batchToggleFavorite', { ids, isFavorite }),
+    invokeLocal('library.batchToggleFavorite', {
+      ids,
+      isFavorite,
+      addToLibrary: useOnlineMusicSettings.getState().addFavoritesToLibrary,
+    }),
   getFavorites: (sortOrder: 'asc' | 'desc' = 'asc'): Promise<SongMetadata[]> =>
     invokeLocal<SongMetadata[]>('library.getFavorites', { sortOrder }).then(visibleSongs),
   getFavoritesDates: (): Promise<FavoritesDates> => invokeLocal('library.getFavoritesDates'),
@@ -135,15 +155,29 @@ export const libraryService = {
     invokeLocal('library.getPlaylists', {
       includeOnline: useOnlineMusicSettings.getState().enabled,
     }),
-  createPlaylist: (name: string): Promise<Playlist> =>
-    invokeLocal('library.createPlaylist', { name }),
+  createPlaylist: (name: string, songIds?: number[]): Promise<Playlist & { song_count: number }> =>
+    invokeLocal('library.createPlaylist', {
+      name,
+      ...(songIds && {
+        songIds,
+        addToLibrary: useOnlineMusicSettings.getState().addPlaylistSongsToLibrary,
+      }),
+    }),
   deletePlaylist: (id: number): Promise<void> => invokeLocal('library.deletePlaylist', { id }),
   renamePlaylist: (id: number, name: string): Promise<void> =>
     invokeLocal('library.renamePlaylist', { id, name }),
   addToPlaylist: (playlistId: number, songId: number): Promise<void> =>
-    invokeLocal('library.addToPlaylist', { playlistId, songId }),
-  batchAddToPlaylist: (playlistId: number, songIds: number[]): Promise<void> =>
-    invokeLocal('library.batchAddToPlaylist', { playlistId, songIds }),
+    invokeLocal('library.addToPlaylist', {
+      playlistId,
+      songId,
+      addToLibrary: useOnlineMusicSettings.getState().addPlaylistSongsToLibrary,
+    }),
+  batchAddToPlaylist: (playlistId: number, songIds: number[]): Promise<number> =>
+    invokeLocal('library.batchAddToPlaylist', {
+      playlistId,
+      songIds,
+      addToLibrary: useOnlineMusicSettings.getState().addPlaylistSongsToLibrary,
+    }),
   removeFromPlaylist: (playlistId: number, songId: number): Promise<void> =>
     invokeLocal('library.removeFromPlaylist', { playlistId, songId }),
   batchRemoveFromPlaylist: (playlistId: number, songIds: number[]): Promise<void> =>

@@ -1,6 +1,7 @@
 import { toast } from 'react-hot-toast';
 import { useMemo, useCallback } from 'react';
 import type { ElementType, ReactNode } from 'react';
+import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
@@ -91,6 +92,11 @@ export function useSongOperations(options: UseSongOperationsOptions) {
   } = options;
 
   const isFavorite = useLibraryStore((state) => state.isFavorite);
+  const canAddToLibrary = useLibraryStore((s) =>
+    items.some(
+      (item) => 'online' in item && item.online && item.path && !s.onlineLibraryIds.has(item.path),
+    ),
+  );
   const triggerLibraryUpdate = useLibraryStore((state) => state.triggerLibraryUpdate);
   const triggerPlaylistUpdate = useLibraryStore((state) => state.triggerPlaylistUpdate);
   const removeFromRecent = useLibraryStore((state) => state.removeFromRecent);
@@ -231,6 +237,27 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     }
   }, [items, openAddToPlaylist]);
 
+  const handleAddToLibrary = useCallback(async () => {
+    try {
+      const songs = await resolveSongsFromItems(items);
+      const { onlineLibraryIds } = useLibraryStore.getState();
+      const ids = new Set<number>();
+      for (const song of songs) {
+        if (!song.online || onlineLibraryIds.has(song.path!)) continue;
+        const saved = await libraryService.ensureSong(song);
+        ids.add(saved.id!);
+      }
+      if (!ids.size) return;
+      await libraryService.addOnlineSongs([...ids]);
+      triggerLibraryUpdate();
+      clearSelection();
+      toast.success('已添加到资料库');
+    } catch (error) {
+      console.error(error);
+      toast.error('添加到资料库失败');
+    }
+  }, [items, triggerLibraryUpdate, clearSelection]);
+
   const handleFavorite = useCallback(async () => {
     const songs = await resolveSongsFromItems(items);
     if (songs.length === 0) return;
@@ -262,20 +289,16 @@ export function useSongOperations(options: UseSongOperationsOptions) {
   const handleDeleteFromLibrary = useCallback(() => {
     handleDeleteFromLibraryAction({
       items,
-      count,
       clearSelection,
       openDeleteConfirm,
-      removeFromRecent,
       triggerLibraryUpdate,
       triggerPlaylistUpdate,
       onDeleted,
     });
   }, [
     items,
-    count,
     clearSelection,
     openDeleteConfirm,
-    removeFromRecent,
     triggerLibraryUpdate,
     triggerPlaylistUpdate,
     onDeleted,
@@ -384,6 +407,11 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       onEdit: onEdit ?? (canDefaultEdit ? handleEdit : undefined),
       onShowProperties,
       canAddToPlaylist,
+      handleAddToLibrary: canAddToLibrary
+        ? () => {
+            void handleAddToLibrary();
+          }
+        : undefined,
       isAllFavorited,
       isAllDisliked,
       handleDislike: () => {
@@ -427,6 +455,8 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     handleShowArtist,
     handleDeleteOrRemove,
     handleEdit,
+    canAddToLibrary,
+    handleAddToLibrary,
     onSelect,
     onEdit,
     isSingle,
