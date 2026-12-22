@@ -366,6 +366,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
     <PageContainer
       title="播放列表"
       compactHeader
+      className="library-inset"
       actions={
         <PlaylistListActions
           setIsCreateOpen={(open) => {

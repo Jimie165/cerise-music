@@ -6,12 +6,14 @@
   color: var(--color-on-surface);
 }
 .online-detail-content {
-  --online-detail-gutter: clamp(20px, 4cqw, 56px);
+  /* The same margins as .page-content-inset. */
+  --online-detail-gutter-start: 30px;
+  --online-detail-gutter-end: clamp(20px, 4cqw, 40px);
   min-width: 0;
-  padding: 64px var(--online-detail-gutter) 0;
+  padding: 64px var(--online-detail-gutter-end) 0 var(--online-detail-gutter-start);
 }
 .online-detail-content:has(.horizontal-shelf) {
-  --online-detail-gutter: clamp(40px, 4cqw, 56px);
+  --online-detail-gutter-end: 40px;
 }
 .online-detail :is(button:not(:disabled), a[href], summary) {
   cursor: pointer;
@@ -161,8 +163,8 @@
 }
 /* Full bleed under the scroll header, floating sidebar and queue. */
 .online-artist-banner {
-  --banner-start: calc(var(--online-detail-gutter) + var(--navigation-inset, 0px));
-  --banner-end: calc(var(--online-detail-gutter) + var(--queue-inset, 0px));
+  --banner-start: calc(var(--online-detail-gutter-start) + var(--navigation-inset, 0px));
+  --banner-end: calc(var(--online-detail-gutter-end) + var(--queue-inset, 0px));
   /* Centre masks on the visible content area. */
   --banner-center: calc(50% + (var(--navigation-inset, 0px) - var(--queue-inset, 0px)) / 2);
   justify-content: flex-end;
@@ -178,10 +180,13 @@
   padding-top: 0;
 }
 .album-video-hero {
-  --hero-start: calc(var(--online-detail-gutter) + var(--navigation-inset, 0px));
-  --hero-end: calc(var(--online-detail-gutter) + var(--queue-inset, 0px));
+  --hero-start: calc(var(--online-detail-gutter-start) + var(--navigation-inset, 0px));
+  --hero-end: calc(var(--online-detail-gutter-end) + var(--queue-inset, 0px));
   /* 100cqw is the header width (AlbumDetailHeader's container). */
-  --hero-height: min((100cqw + 2 * var(--online-detail-gutter)) * 4 / 3, 620px);
+  --hero-height: min(
+    (100cqw + var(--online-detail-gutter-start) + var(--online-detail-gutter-end)) * 4 / 3,
+    620px
+  );
   margin-top: -40px;
   padding-top: calc(var(--hero-height) * 0.78);
 }
@@ -335,18 +340,18 @@
 .online-artist-favorite {
   position: absolute;
   top: 12px;
+}
+.online-artist-info {
   left: calc(50% - 86px);
+}
+.online-artist-favorite {
+  left: calc(50% + 50px);
 }
 .online-artist-overview {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
-}
-.online-artist-info {
   gap: 28px;
   margin-top: 8px;
-  .online-artist-favorite {
-    left: calc(50% + 50px);
-  }
 }
 .online-artist-overview-no-release {
   grid-template-columns: minmax(0, 1fr);

@@ -349,18 +349,20 @@ export default function OnlinePlaylistDetail({
           </p>
         )}
         {songs.length > 0 && (
-          <SongListView
-            songs={songs}
-            context="other"
-            enableDelete={false}
-            disableSort
-            showFavorites
-            footerSpacerClassName="h-0"
-            sortControl={{ value: { key: 'manual', order: 'asc' }, onChange: () => {} }}
-            onPlay={(song, index, options, orderedSongs) => {
-              if (song.path) void playTrack(index, orderedSongs, options);
-            }}
-          />
+          <div className="pl-1.5">
+            <SongListView
+              songs={songs}
+              context="other"
+              enableDelete={false}
+              disableSort
+              showFavorites
+              footerSpacerClassName="h-0"
+              sortControl={{ value: { key: 'manual', order: 'asc' }, onChange: () => {} }}
+              onPlay={(song, index, options, orderedSongs) => {
+                if (song.path) void playTrack(index, orderedSongs, options);
+              }}
+            />
+          </div>
         )}
       </section>
     </div>

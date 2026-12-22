@@ -94,13 +94,13 @@
   outline: 2px solid var(--color-primary);
   outline-offset: 3px;
 }
-.page-content-inset:has(.search-results) {
-  padding-inline: clamp(40px, 4%, 56px);
+.page-content-inset.search-page {
+  padding-inline: 30px 40px;
 }
 .search-results {
-  padding: 0 34px;
-  margin-inline: -34px;
-  width: calc(100% + 68px);
+  padding: 0 30px;
+  margin-inline: -30px;
+  width: calc(100% + 60px);
 }
 .search-sections {
   display: flex;

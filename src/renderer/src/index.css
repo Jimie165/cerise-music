@@ -13,8 +13,15 @@
   --section-heading-gap: calc(var(--section-heading-space) - 15px);
 }
 
+/* The content starts 10px beside the sidebar already, so pages sit 40px from it. The left side is
+   fixed: the stars of song lists hang into it and would end up under the sidebar in narrow
+   windows. */
 .page-content-inset {
-  padding-inline: clamp(16px, 3.5%, 40px);
+  padding-inline: 30px clamp(16px, 3.5%, 40px);
+}
+/* Grids and panes of the library fill more of the page, 20px from either side. */
+.page-content-inset.library-inset {
+  padding-inline: 10px 20px;
 }
 
 /* Keep the viewport and artwork full bleed; only inset the readable page content. */
@@ -37,17 +44,18 @@
   --compact-header-bottom: 5.25rem;
 }
 
+/* The artist header draws one background for itself and the page title above it. */
+[data-scroll-viewport]:has([data-artist-header])
+  [data-compact-page-header]
+  > .page-scroll-header-backdrop {
+  visibility: hidden;
+}
+
 .song-list-sticky-header {
   top: var(--compact-header-bottom, 3rem);
 }
 
 .local-song-header-backdrop {
-  visibility: hidden;
-}
-/* The artist header draws one background for itself and the page title above it. */
-[data-scroll-viewport]:has([data-artist-header])
-  [data-compact-page-header]
-  > .page-scroll-header-backdrop {
   visibility: hidden;
 }
 

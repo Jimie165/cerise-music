@@ -578,12 +578,12 @@ export default function PlaylistDetail({
             </div>
 
             {/* Actions */}
-            <div className="flex items-center gap-2.5 md:pt-4">
+            <div className="flex max-w-full items-center gap-2.5 md:pt-4">
               <button
                 onClick={() => {
                   void handlePlayAll().catch(console.error);
                 }}
-                className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-5 bg-primary hover:opacity-90 text-on-primary rounded-full transition-all text-[14px] font-semibold active:scale-97"
+                className="flex items-center justify-center gap-1.5 h-9 w-29 min-w-max px-5 bg-primary hover:opacity-90 text-on-primary rounded-full transition-all text-[14px] font-semibold active:scale-97"
               >
                 <IoPlay className="text-[18px]" />
                 播放
@@ -592,7 +592,7 @@ export default function PlaylistDetail({
                 onClick={() => {
                   void handleShuffle().catch(console.error);
                 }}
-                className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-4 whitespace-nowrap bg-primary hover:opacity-90 text-on-primary rounded-full transition-all text-[14px] font-semibold active:scale-97"
+                className="flex items-center justify-center gap-1.5 h-9 w-29 min-w-max px-4 whitespace-nowrap bg-primary hover:opacity-90 text-on-primary rounded-full transition-all text-[14px] font-semibold active:scale-97"
               >
                 <ShuffleIcon className="text-[16px]" />
                 随机播放
@@ -608,7 +608,7 @@ export default function PlaylistDetail({
           <div className="animate-spin rounded-full size-7 border-2 border-on-surface/15 border-t-primary"></div>
         </div>
       ) : (
-        <div className="page-content-inset relative z-10">
+        <div className="page-content-inset relative z-10 pl-9!">
           <SortableSongList
             active={isActive}
             songs={filteredSongs}

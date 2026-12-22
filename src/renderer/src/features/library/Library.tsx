@@ -3,6 +3,7 @@ import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { pageMotion } from '@/utils/viewTransition';
 import { useState, useMemo } from 'react';
 import { motion } from 'framer-motion';
+import clsx from 'clsx';
 
 import PageContainer from '@/components/layout/PageContainer';
 import SongListView from '@/features/library/components/SongListView';
@@ -64,8 +65,8 @@ export default function Library() {
   };
 
   const libraryVersion = useLibraryStore((state) => state.libraryVersion);
-  const { playSong, playList, shufflePlay } = usePlaybackActions();
   const favoriteArtists = useLibraryStore((state) => state.favoriteArtists);
+  const { playSong, playList, shufflePlay } = usePlaybackActions();
   const push = useNavigationStore((state) => state.push);
 
   const [allSongs, setAllSongs] = useState<SongMetadata[]>([]);
@@ -176,7 +177,6 @@ export default function Library() {
     }).catch(console.error);
   };
 
-  const pageTitle = activeTab === 'albums' ? '专辑' : activeTab === 'artists' ? '艺人' : '歌曲';
   const playShown = (shuffle: boolean): void => {
     const songs =
       activeTab === 'albums'
@@ -194,10 +194,14 @@ export default function Library() {
     ).catch(console.error);
   };
 
+  const pageTitle = activeTab === 'albums' ? '专辑' : activeTab === 'artists' ? '艺人' : '歌曲';
+
   return (
     <PageContainer
       title={pageTitle}
       compactHeader
+      // Songs keep room for the stars beside them.
+      className={clsx('library-inset', activeTab === 'songs' && 'pl-7!')}
       actions={
         <LibraryToolbar
           // Artists are played from the header of the selected one.
@@ -205,10 +209,10 @@ export default function Library() {
           sortControl={
             activeTab === 'albums' ? (
               <SortMenu
+                circle
                 icon={LibrarySortIcon}
                 value={albumSortKey}
                 onChange={setAlbumSortKey}
-                circle
                 order={{ value: albumSortOrder, onChange: setAlbumSortOrder }}
                 options={[
                   { value: 'name', label: '按名称' },
@@ -217,10 +221,10 @@ export default function Library() {
               />
             ) : activeTab === 'songs' ? (
               <SortMenu<SortKey>
+                circle
                 icon={LibrarySortIcon}
                 source={onlineEnabled ? { value: source, onChange: setSource } : undefined}
                 value={songSorting.key ?? 'manual'}
-                circle
                 onChange={(key) =>
                   handleSongSortingChange({ key: key === 'manual' ? null : key, order: 'asc' })
                 }
@@ -239,10 +243,10 @@ export default function Library() {
               />
             ) : (
               <SortMenu
+                circle
                 icon={LibrarySortIcon}
                 value="name"
                 onChange={() => setArtistSortOrder('asc')}
-                circle
                 order={{ value: artistSortOrder, onChange: setArtistSortOrder }}
                 options={[{ value: 'name', label: '名称' }]}
               />

@@ -2,8 +2,8 @@
   position: relative;
   min-width: 0;
   /* The viewport reaches under the floating sidebar and the queue panel so items scroll beneath them. */
-  --shelf-bleed: calc(34px + var(--navigation-inset, 0px));
-  --shelf-bleed-end: calc(34px + var(--queue-inset, 0px));
+  --shelf-bleed: calc(30px + var(--navigation-inset, 0px));
+  --shelf-bleed-end: calc(30px + var(--queue-inset, 0px));
   margin-inline: calc(-1 * var(--shelf-bleed)) calc(-1 * var(--shelf-bleed-end));
 }
 .horizontal-shelf-viewport {

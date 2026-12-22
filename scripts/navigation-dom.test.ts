@@ -4,12 +4,24 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, realpathSync
 import { resolve, join, dirname, basename } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import tailwindcss from '@tailwindcss/vite';
 import { build, type Plugin } from 'vite';
 
 /** Bundles `source` with the plugin's fixtures and awaits its `window.runScenario` in Electron. */
 async function runDomScenario(
   t: TestContext,
-  { name, source, plugin }: { name: string; source: string; plugin: Omit<Plugin, 'name'> },
+  {
+    name,
+    source,
+    plugin,
+    styled = false,
+  }: {
+    name: string;
+    source: string;
+    plugin: Omit<Plugin, 'name'>;
+    /** Builds the application's stylesheet, for scenarios that import it. */
+    styled?: boolean;
+  },
 ): Promise<void> {
   mkdirSync(resolve('build'), { recursive: true });
   const buildDirectory = realpathSync(resolve('build'));
@@ -24,8 +36,12 @@ async function runDomScenario(
   const output = await build({
     configFile: false,
     logLevel: 'silent',
+    root: resolve('src/renderer'),
     define: { 'process.env.NODE_ENV': JSON.stringify('development') },
-    plugins: [{ name: `${name}-fixtures`, enforce: 'pre', ...plugin }],
+    plugins: [
+      { name: `${name}-fixtures`, enforce: 'pre', ...plugin },
+      ...(styled ? [tailwindcss()] : []),
+    ],
     build: { write: false, minify: false, lib: { entry, formats: ['iife'], name: 'Scenario' } },
   });
   const bundle = Array.isArray(output) ? output[0] : output;
@@ -953,5 +969,110 @@ window.runScenario = async () => {
           ? code.replaceAll("new URL('./personalRanking.worker.ts', import.meta.url)", "'ranking'")
           : null,
     },
+  });
+});
+
+await test('the artist list stays in place while the page scrolls', async (t) => {
+  await runDomScenario(t, {
+    name: 'artist-panes',
+    source: `import '@/index.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import RetainedMediaPage from '@/components/layout/RetainedMediaPage';
+import Library from '@/features/library/Library';
+import { artistNameKey } from '@/features/library/utils/grouping';
+import { useLibraryStore } from '@/store/useLibraryStore';
+import { useNavigationStore } from '@/store/useNavigationStore';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const settle = (time = 300) => new Promise(resolve => setTimeout(resolve, time));
+  // The first two artists have more albums than fit, the third does not, and the rest are only loved.
+  const songs = Array.from({length: 40}, (_, index) => ({
+    id: index, path: 'p' + index, title: 't' + index, duration: 1,
+    artist: index < 20 ? 'Artist 00' : index < 38 ? 'Artist 01' : 'Artist 02',
+    album: 'Album ' + index,
+  }));
+  window.cerise = {local: {invoke: async method => method === 'library.getLibrarySongs' ? songs : []}};
+  const loved = Array.from({length: 20}, (_, index) => 'Loved ' + String(index).padStart(2, '0'));
+  useLibraryStore.setState({favoriteArtists: new Map(loved.map(name =>
+    [artistNameKey(name), {name, provider: 'netease', id: name, cover: null}]))});
+  useNavigationStore.setState({currentPage: 'library', currentTab: 'artists'});
+  document.getElementById('root').style.height = '100vh';
+  flushSync(() => createRoot(document.getElementById('root')).render(
+    createElement('div', {className: 'main-content-query relative h-screen', 'data-main-content-query': ''},
+      createElement(RetainedMediaPage, {active: true, scrollKey: 1}, createElement(Library)))));
+  await settle(800);
+  const view = document.querySelector('[data-scroll-viewport]');
+  const list = document.querySelector('nav');
+  const left = selector => document.querySelector(selector).getBoundingClientRect().left;
+  check(left('nav button > span') === left('h1'), 'portraits line up with the page title');
+  for (const [name, scrolls] of [['Artist 00', true], ['Artist 01', true], ['Artist 02', false], [loved[0], false]]) {
+    const row = [...list.querySelectorAll('button')].find(button => button.textContent.startsWith(name));
+    row.click();
+    await settle();
+    check(view.scrollTop === 0, name + ' starts at the top: ' + view.scrollTop);
+    const header = document.querySelector('[data-artist-header]');
+    check(!!header === !loved.includes(name), name + ' has a header with its albums');
+    const headerTop = header?.getBoundingClientRect().top;
+    const top = list.getBoundingClientRect().top;
+    for (const target of [10, 1e6]) {
+      view.scrollTop = target;
+      await settle(50);
+      check(view.scrollTop > 0 === scrolls, name + ' only scrolls when it does not fit: ' + view.scrollTop);
+      check(Math.abs(list.getBoundingClientRect().top - top) < 1, name + ' moves the list: ' + list.getBoundingClientRect().top);
+      check(!header || Math.abs(header.getBoundingClientRect().top - headerTop) < 1, name + ' keeps its name in place');
+    }
+    // At its end the page clears the floating player and nothing more.
+    const end = document.querySelector('section').getBoundingClientRect().bottom;
+    check(!scrolls || Math.abs(end - innerHeight) < 1, name + ' ends at the window edge: ' + end);
+  }
+};`,
+    plugin: sourceAliases,
+    styled: true,
+  });
+});
+
+await test('song list stars keep their distance from the sidebar at every width', async (t) => {
+  await runDomScenario(t, {
+    name: 'star-inset',
+    source: `import '@/index.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import RetainedMediaPage from '@/components/layout/RetainedMediaPage';
+import Library from '@/features/library/Library';
+import PlaylistDetail from '@/features/playlists/detail/PlaylistDetail';
+import { useNavigationStore } from '@/store/useNavigationStore';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const settle = (time = 500) => new Promise(resolve => setTimeout(resolve, time));
+  const songs = Array.from({length: 20}, (_, id) =>
+    ({id, path: 'p' + id, title: 't' + id, artist: 'A', album: 'B', duration: 60}));
+  window.cerise = {local: {invoke: async method =>
+    ['library.getLibrarySongs', 'library.getFavorites'].includes(method) ? songs : []}};
+  useNavigationStore.setState({currentPage: 'library', currentTab: 'songs'});
+  const root = createRoot(document.getElementById('root'));
+  const pages = {
+    library: createElement(Library),
+    playlist: createElement(PlaylistDetail, {id: 'favorites', name: 'F', isVisible: true, entered: true}),
+  };
+  for (const name of Object.keys(pages)) {
+    flushSync(() => root.render(createElement('div', {className: 'main-content-query relative h-screen', 'data-main-content-query': ''},
+      createElement(RetainedMediaPage, {key: name, active: true, scrollKey: 1}, pages[name]))));
+    const page = document.querySelector('.main-content-query');
+    const seen = [];
+    for (const width of [1400, 800, 420]) {
+      page.style.width = width + 'px';
+      await settle();
+      seen.push(document.querySelector('[data-history-target="p0"] button svg').getBoundingClientRect().left);
+    }
+    check(seen[0] > 0 && seen.every(left => left === seen[0]), name + ' stars move with the width: ' + seen);
+  }
+};`,
+    plugin: sourceAliases,
+    styled: true,
   });
 });

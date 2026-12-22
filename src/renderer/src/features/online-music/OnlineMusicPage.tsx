@@ -409,7 +409,12 @@ function PlatformPanel({
   );
 
   return (
-    <PageContainer title="在线音乐" compactHeader actions={actions} className="text-on-surface">
+    <PageContainer
+      title="在线音乐"
+      compactHeader
+      actions={actions}
+      className="library-inset text-on-surface"
+    >
       <AnimatePresence>
         {login && (
           <Dialog static open onClose={cancelLogin} className="relative z-10000">

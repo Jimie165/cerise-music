@@ -8,9 +8,9 @@ interface PageContainerProps {
   actions?: ReactNode;
   children: ReactNode;
   hideHeader?: boolean;
-  /** 资料库类页面使用紧凑标题栏：位于窗口标题栏下方，标题居中吸顶，操作靠右。 */
+  /** 资料库类页面使用紧凑标题栏：位于窗口标题栏下方，标题靠左吸顶，操作靠右。 */
   compactHeader?: boolean;
-  /** 紧凑标题栏中间区域的自定义内容，例如搜索框；提供时代替标题。 */
+  /** 紧凑标题栏中间区域的自定义内容，例如搜索框；提供时代替左侧的标题。 */
   headerCenter?: ReactNode;
   headerDivider?: boolean;
   className?: string;
@@ -57,13 +57,18 @@ export default function PageContainer({
                   isScrolled ? 'opacity-100' : 'opacity-0',
                 )}
               />
-              <div />
-              {headerCenter ??
-                (title && (
-                  <h1 className="truncate text-[17px] font-semibold tracking-[-0.01em] text-on-surface">
+              {headerCenter ? (
+                <>
+                  <div />
+                  {headerCenter}
+                </>
+              ) : (
+                title && (
+                  <h1 className="col-span-2 truncate text-[20px] font-bold tracking-[-0.015em] text-on-surface">
                     {title}
                   </h1>
-                ))}
+                )
+              )}
               <div
                 data-compact-page-actions
                 className="col-start-3 flex items-center justify-end gap-1"
