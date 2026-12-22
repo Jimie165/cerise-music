@@ -982,6 +982,33 @@ await test('online lyrics overrides persist and validate identities', async (t) 
     await assert.rejects(invoke('onlineLyrics.get', { path: bad }));
   await assert.rejects(invoke('onlineLyrics.save', { path, lyrics: '', offset_ms: 9000 }));
 });
+await test('favorite artists persist by name and can be removed', async () => {
+  const data = join(root, '收藏艺人');
+  const online = { name: 'Mira-Cra Park!', provider: 'qq', id: 'mid', cover: 'https://img/1' };
+  const local = { name: '本地艺人', provider: null, id: null, cover: null };
+  core = new LocalCore(executable, data, () => undefined, true);
+  await invoke('library.setArtistFavorite', { ...online, isFavorite: true });
+  await invoke('library.setArtistFavorite', { ...local, isFavorite: true });
+  await invoke('library.setArtistFavorite', { ...online, isFavorite: true });
+  await core.close();
+  core = new LocalCore(executable, data, () => undefined, true);
+  try {
+    const saved = await invoke<{ name: string }[]>('library.getFavoriteArtists');
+    assert.equal(saved.length, 2);
+    assert.deepEqual(
+      saved.find((artist) => artist.name === online.name),
+      online,
+    );
+    assert.deepEqual(
+      saved.find((artist) => artist.name === local.name),
+      local,
+    );
+    await invoke('library.setArtistFavorite', { ...online, isFavorite: false });
+    assert.deepEqual(await invoke('library.getFavoriteArtists'), [local]);
+  } finally {
+    await core.close();
+  }
+});
 await test('online favorites and playlist membership survive scans and registration is idempotent', async (t) => {
   core = new LocalCore(executable, join(root, '在线收藏数据库'), () => undefined, true);
   t.after(async () => {

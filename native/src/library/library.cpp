@@ -142,6 +142,9 @@ Library::Library(const fs::path& data, Emit emit) : media_(data), emit_(std::mov
           "songs(id) ON DELETE CASCADE,position INTEGER NOT NULL,added_at INTEGER)");
     query("CREATE INDEX IF NOT EXISTS playlist_order ON playlist_items(playlist_id,position)");
     query("CREATE INDEX IF NOT EXISTS playlist_song ON playlist_items(song_id)");
+    // Loved artists by name, with the online page they were loved on, if any.
+    query("CREATE TABLE IF NOT EXISTS favorite_artists(name TEXT PRIMARY KEY,provider TEXT,"
+          "artist_id TEXT,cover TEXT)");
     query("CREATE TABLE IF NOT EXISTS queue(id INTEGER PRIMARY KEY AUTOINCREMENT,song_id INTEGER "
           "NOT NULL "
           "REFERENCES songs(id) ON DELETE CASCADE,position INTEGER NOT NULL)");
@@ -1350,6 +1353,16 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         if (a.value("sortOrder", "asc") == "desc")
             std::ranges::reverse(list);
         return list;
+    }
+    if (method == "library.getFavoriteArtists")
+        return query("SELECT name,provider,artist_id AS id,cover FROM favorite_artists");
+    if (method == "library.setArtistFavorite") {
+        if (a.at("isFavorite").get<bool>())
+            query("INSERT OR REPLACE INTO favorite_artists VALUES(?,?,?,?)",
+                  {a.at("name"), a.at("provider"), a.at("id"), a.at("cover")});
+        else
+            query("DELETE FROM favorite_artists WHERE name=?", {a.at("name")});
+        return Json{};
     }
     // 静态封面（artwork_path）、方形动态封面（video_artwork_path）与竖版动态封面
     // （portrait_video_artwork_path）分别设置、互不覆盖。请求字段为 <类型>_source_path 与

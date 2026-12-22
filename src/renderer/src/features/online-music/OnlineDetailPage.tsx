@@ -597,6 +597,7 @@ export default function OnlineDetailPage({
               <>
                 <OnlineArtistHeader
                   artist={artist}
+                  provider={target.provider}
                   playable={!!metadata.length || songPagination.has_more}
                   busy={playingArtist}
                   onPlay={() => void playArtist()}

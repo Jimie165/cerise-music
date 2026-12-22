@@ -24,7 +24,7 @@ import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { buildAlbums, buildArtists } from '@/features/library/utils/grouping';
 import { albumRecentItem } from '@/utils/musicItemUtils';
 import { artistRecentItem } from '@/utils/recentCollections';
-import type { SortKey, SortOrder } from '@/utils/songSort';
+import { sortSongs, type SortKey, type SortOrder } from '@/utils/songSort';
 import {
   changeSongListSorting,
   persistSongListSorting,
@@ -65,6 +65,7 @@ export default function Library() {
 
   const libraryVersion = useLibraryStore((state) => state.libraryVersion);
   const { playSong, playList, shufflePlay } = usePlaybackActions();
+  const favoriteArtists = useLibraryStore((state) => state.favoriteArtists);
   const push = useNavigationStore((state) => state.push);
 
   const [allSongs, setAllSongs] = useState<SongMetadata[]>([]);
@@ -84,9 +85,10 @@ export default function Library() {
 
   const artists = useMemo(() => {
     if (activeTab !== 'artists') return [];
-    const list = buildArtists(librarySongs);
+    // A loved artist without library songs only leads online.
+    const list = buildArtists(librarySongs, onlineEnabled ? [...favoriteArtists.values()] : []);
     return artistSortOrder === 'desc' ? list.reverse() : list;
-  }, [activeTab, librarySongs, artistSortOrder]);
+  }, [activeTab, librarySongs, onlineEnabled, favoriteArtists, artistSortOrder]);
 
   const handleOpenArtist = (artist: ArtistData, transitionSource?: CoverTransitionSource): void => {
     useSelectionStore.getState().clearSelection();
@@ -175,6 +177,22 @@ export default function Library() {
   };
 
   const pageTitle = activeTab === 'albums' ? '专辑' : activeTab === 'artists' ? '艺人' : '歌曲';
+  const playShown = (shuffle: boolean): void => {
+    const songs =
+      activeTab === 'albums'
+        ? albums.flatMap((album) => album.songs)
+        : sortSongs(librarySongs, songSorting.key ?? 'manual', songSorting.order);
+    if (!songs.length) return;
+    void (
+      shuffle
+        ? shufflePlay({
+            songs,
+            recordSelectedSong: true,
+            context: { type: 'library', name: '资料库', id: 'library' },
+          })
+        : handlePlaySong(songs[0], 0, songs, { restartIfCurrent: true, disableShuffle: true })
+    ).catch(console.error);
+  };
 
   return (
     <PageContainer
@@ -182,16 +200,15 @@ export default function Library() {
       compactHeader
       actions={
         <LibraryToolbar
-          currentTab={activeTab}
-          librarySongs={librarySongs}
-          albums={albums}
-          artists={artists}
+          // Artists are played from the header of the selected one.
+          onPlay={activeTab === 'artists' ? undefined : playShown}
           sortControl={
             activeTab === 'albums' ? (
               <SortMenu
                 icon={LibrarySortIcon}
                 value={albumSortKey}
                 onChange={setAlbumSortKey}
+                circle
                 order={{ value: albumSortOrder, onChange: setAlbumSortOrder }}
                 options={[
                   { value: 'name', label: '按名称' },
@@ -203,6 +220,7 @@ export default function Library() {
                 icon={LibrarySortIcon}
                 source={onlineEnabled ? { value: source, onChange: setSource } : undefined}
                 value={songSorting.key ?? 'manual'}
+                circle
                 onChange={(key) =>
                   handleSongSortingChange({ key: key === 'manual' ? null : key, order: 'asc' })
                 }
@@ -224,22 +242,12 @@ export default function Library() {
                 icon={LibrarySortIcon}
                 value="name"
                 onChange={() => setArtistSortOrder('asc')}
+                circle
                 order={{ value: artistSortOrder, onChange: setArtistSortOrder }}
                 options={[{ value: 'name', label: '名称' }]}
               />
             )
           }
-          onShufflePlay={(songsToPlay) => {
-            void shufflePlay({
-              songs: songsToPlay,
-              recordSelectedSong: true,
-              context: {
-                type: 'library',
-                name: '资料库',
-                id: 'library',
-              },
-            }).catch(console.error);
-          }}
         />
       }
     >

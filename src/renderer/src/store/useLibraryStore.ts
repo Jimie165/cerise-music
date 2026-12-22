@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import toast from 'react-hot-toast';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import type { RecentItem, SongMetadata } from '@/types/index';
+import type { FavoriteArtist, RecentItem, SongMetadata } from '@/types/index';
 import {
   addMultipleToNextFn,
   advanceQueueIndexFn,
@@ -22,6 +22,7 @@ import {
   refreshFavoritesFn,
   toggleFavoriteFn,
 } from '@/store/actions/favoriteActions';
+import { artistNameKey } from '@/features/library/utils/grouping';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { libraryService } from '@/services/libraryService';
 import { historyService } from '@/services/historyService';
@@ -99,6 +100,11 @@ interface LibraryState {
   triggerPlaylistUpdate: () => void;
 
   toggleFavorite: (song: SongMetadata) => Promise<void>;
+
+  /** Loved artists by `artistNameKey`. */
+  favoriteArtists: Map<string, FavoriteArtist>;
+  refreshFavoriteArtists: () => Promise<void>;
+  toggleFavoriteArtist: (artist: FavoriteArtist) => Promise<void>;
 
   setPlaylistSettings: (id: string, settings: PlaylistSettings) => void;
   getPlaylistSettings: (id: string) => PlaylistSettings;
@@ -620,6 +626,30 @@ export const useLibraryStore = create<LibraryState>()(
             return;
           }
           console.error('Failed to toggle favorite', error);
+          toast.error('更新喜爱状态失败，请重试');
+        }
+      },
+
+      favoriteArtists: new Map(),
+      refreshFavoriteArtists: async () => {
+        const artists = await libraryService.getFavoriteArtists();
+        set({
+          favoriteArtists: new Map(artists.map((artist) => [artistNameKey(artist.name), artist])),
+        });
+      },
+      toggleFavoriteArtist: async (artist) => {
+        const key = artistNameKey(artist.name);
+        const stored = get().favoriteArtists.get(key);
+        try {
+          await libraryService.setArtistFavorite(stored ?? artist, !stored);
+          set((state) => {
+            const next = new Map(state.favoriteArtists);
+            if (stored) next.delete(key);
+            else next.set(key, artist);
+            return { favoriteArtists: next };
+          });
+        } catch (error) {
+          console.error('Failed to toggle favorite artist', error);
           toast.error('更新喜爱状态失败，请重试');
         }
       },

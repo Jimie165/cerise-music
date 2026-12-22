@@ -44,6 +44,8 @@ interface BuildSongMenuGroupsParams {
   onEdit?: () => void;
   onShowProperties?: () => void;
   canAddToPlaylist: boolean;
+  /** The menu of one library artist, whose love is the artist's own and not its songs'. */
+  isFavoriteArtistMenu: boolean;
   isAllFavorited: boolean;
   /** Undefined when some selected song is not in the library and cannot be marked. */
   isAllDisliked?: boolean;
@@ -74,6 +76,7 @@ export function buildSongMenuGroups({
   onEdit,
   onShowProperties,
   canAddToPlaylist,
+  isFavoriteArtistMenu,
   isAllFavorited,
   isAllDisliked,
   handleDislike,
@@ -129,11 +132,12 @@ export function buildSongMenuGroups({
   }
 
   const canFavorite =
-    items.length > 0 &&
-    items.every((i) => {
-      const t = getMusicItemType(i);
-      return t === 'song' || t === 'file';
-    });
+    isFavoriteArtistMenu ||
+    (items.length > 0 &&
+      items.every((i) => {
+        const t = getMusicItemType(i);
+        return t === 'song' || t === 'file';
+      }));
 
   if (canFavorite && canAddToPlaylist) {
     const isFav = isAllFavorited;

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { IoInformationCircleOutline, IoPlay } from 'react-icons/io5';
 import CoverImage from '@/components/common/CoverImage';
-import type { OnlineArtistDetail } from '@/features/online-music/types';
+import FavoriteArtistButton from '@/components/common/FavoriteArtistButton';
+import type { MusicProvider, OnlineArtistDetail } from '@/features/online-music/types';
 
 /**
  * A tiny pre-blurred copy drawn once and scaled up by the GPU. It stands in for a large CSS blur,
@@ -36,12 +37,14 @@ function BlurredArtwork({
 
 export default function OnlineArtistHeader({
   artist,
+  provider,
   playable,
   busy,
   onPlay,
   onInfo,
 }: {
   artist: OnlineArtistDetail;
+  provider: MusicProvider;
   playable: boolean;
   busy: boolean;
   onPlay: () => void;
@@ -73,6 +76,12 @@ export default function OnlineArtistHeader({
         >
           <IoPlay />
         </button>
+        <div className="online-artist-favorite">
+          <FavoriteArtistButton
+            artist={{ name: artist.name, provider, id: artist.id, cover: artist.cover }}
+            className="size-9 text-[18px]"
+          />
+        </div>
       </div>
     </>
   );

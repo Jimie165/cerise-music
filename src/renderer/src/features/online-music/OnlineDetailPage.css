@@ -331,7 +331,8 @@
 .online-artist-play > svg {
   margin-left: 3px;
 }
-.online-artist-info {
+.online-artist-info,
+.online-artist-favorite {
   position: absolute;
   top: 12px;
   left: calc(50% - 86px);
@@ -339,8 +340,13 @@
 .online-artist-overview {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+}
+.online-artist-info {
   gap: 28px;
   margin-top: 8px;
+  .online-artist-favorite {
+    left: calc(50% + 50px);
+  }
 }
 .online-artist-overview-no-release {
   grid-template-columns: minmax(0, 1fr);

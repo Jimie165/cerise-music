@@ -4,6 +4,7 @@ import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import { IoChevronUp, IoChevronDown, IoChevronForward, IoSwapVertical } from 'react-icons/io5';
 import type { IconType } from 'react-icons';
 import clsx from 'clsx';
+import { circleButtonClassName } from '@/components/common/circleButton';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import MenuDismiss from '@/components/common/MenuDismiss';
 import ResetSubmenuOnOpen from '@/components/common/ResetSubmenuOnOpen';
@@ -30,6 +31,8 @@ interface SortMenuProps<T extends string> {
   order?: { value: 'asc' | 'desc'; onChange: (value: 'asc' | 'desc') => void };
   source?: { value: Source; onChange: (value: Source) => void };
   icon?: IconType;
+  /** Draws the trigger as a tinted circle, beside other circle buttons. */
+  circle?: boolean;
   className?: string;
 }
 
@@ -40,6 +43,7 @@ export default function SortMenu<T extends string>({
   order,
   source,
   icon: Icon = IoSwapVertical,
+  circle = false,
   className,
 }: SortMenuProps<T>) {
   const disabled = useSelectionStore((state) => state.isSelectionMode);
@@ -138,10 +142,14 @@ export default function SortMenu<T extends string>({
               onClick={() => setSuppressTooltip(true)}
               onMouseLeave={() => setSuppressTooltip(false)}
               className={clsx(
-                dropdownTriggerClassName,
-                open
-                  ? 'bg-menu-highlight text-on-surface shadow-sm'
-                  : 'text-on-surface-variant hover:bg-menu-hover hover:text-on-surface',
+                circle
+                  ? [circleButtonClassName, 'size-7 [&_svg]:size-4.5']
+                  : dropdownTriggerClassName,
+                circle && open && 'bg-black/10! dark:bg-white/16!',
+                !circle &&
+                  (open
+                    ? 'bg-menu-highlight text-on-surface shadow-sm'
+                    : 'text-on-surface-variant hover:bg-menu-hover hover:text-on-surface'),
               )}
             >
               <Icon

@@ -44,6 +44,12 @@
 .local-song-header-backdrop {
   visibility: hidden;
 }
+/* The artist header draws one background for itself and the page title above it. */
+[data-scroll-viewport]:has([data-artist-header])
+  [data-compact-page-header]
+  > .page-scroll-header-backdrop {
+  visibility: hidden;
+}
 
 [data-local-song-header] .local-song-header-backdrop {
   visibility: visible;

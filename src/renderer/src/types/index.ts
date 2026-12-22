@@ -1,4 +1,4 @@
-import type { OnlineTrack } from '@/features/online-music/types';
+import type { MusicProvider, OnlineTrack } from '@/features/online-music/types';
 import type { QueueContext, StationArtwork } from '@/utils/historyContext';
 
 export interface SongMetadata {
@@ -121,6 +121,14 @@ export interface Playlist {
   last_played_at?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** A loved artist; the online fields are null when loved from the library. */
+export interface FavoriteArtist {
+  name: string;
+  provider: MusicProvider | null;
+  id: string | null;
+  cover: string | null;
 }
 
 export interface FavoritesDates {

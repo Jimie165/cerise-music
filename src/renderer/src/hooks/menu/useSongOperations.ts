@@ -11,6 +11,7 @@ import { getCurrentPlaylistDetail, useNavigationStore } from '@/store/useNavigat
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { resolveSongsFromItems, getMusicItemType } from '@/utils/musicItemUtils';
 import type { MusicItem } from '@/utils/musicItemUtils';
+import { artistNameKey, type ArtistData } from '@/features/library/utils/grouping';
 import type { SongMetadata } from '@/types';
 import type { QueueContext } from '@/utils/historyContext';
 import {
@@ -142,8 +143,14 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     if (items.length === 0 || !items.every(markable)) return undefined;
     return items.every((item) => state.dislikedPaths.has(pathOf(item) as string));
   });
-  const isAllFavorited = useLibraryStore(
-    (state) => items.length > 0 && items.every((item) => state.isFavorite(item as SongMetadata)),
+  const favoriteArtistName =
+    isSingle && context === 'library' && firstType === 'artist'
+      ? (firstItem as ArtistData).name
+      : undefined;
+  const isAllFavorited = useLibraryStore((state) =>
+    favoriteArtistName !== undefined
+      ? state.favoriteArtists.has(artistNameKey(favoriteArtistName))
+      : items.length > 0 && items.every((item) => state.isFavorite(item as SongMetadata)),
   );
 
   const handlePlay = useCallback(async () => {
@@ -259,6 +266,12 @@ export function useSongOperations(options: UseSongOperationsOptions) {
   }, [items, triggerLibraryUpdate, clearSelection]);
 
   const handleFavorite = useCallback(async () => {
+    if (favoriteArtistName !== undefined) {
+      await useLibraryStore
+        .getState()
+        .toggleFavoriteArtist({ name: favoriteArtistName, provider: null, id: null, cover: null });
+      return;
+    }
     const songs = await resolveSongsFromItems(items);
     if (songs.length === 0) return;
 
@@ -271,7 +284,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
         await toggleFavorite(s);
       }
     }
-  }, [items, isFavorite, toggleFavorite]);
+  }, [items, favoriteArtistName, isFavorite, toggleFavorite]);
 
   const handleDislike = useCallback(async () => {
     // Recent-playback entries resolve to their library or online song first.
@@ -412,6 +425,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
             void handleAddToLibrary();
           }
         : undefined,
+      isFavoriteArtistMenu: favoriteArtistName !== undefined,
       isAllFavorited,
       isAllDisliked,
       handleDislike: () => {
@@ -460,6 +474,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     onSelect,
     onEdit,
     isSingle,
+    favoriteArtistName,
     isAllFavorited,
     isAllDisliked,
     handleDislike,

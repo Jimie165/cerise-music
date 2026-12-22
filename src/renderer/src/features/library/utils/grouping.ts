@@ -1,4 +1,4 @@
-import type { SongMetadata } from '@/types';
+import type { FavoriteArtist, SongMetadata } from '@/types';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 
 export interface ArtistData {
@@ -22,6 +22,9 @@ const UNKNOWN_ALBUM = 'Unknown Album';
 const UNKNOWN_ARTIST = 'Unknown Artist';
 
 const normalize = (value: string) => value.trim().toLocaleLowerCase();
+
+/** Identifies an artist by name, as loved artists are matched with the library's. */
+export const artistNameKey = normalize;
 
 export function getAlbumDisplayArtist(songs: SongMetadata[]): string {
   const albumArtists = new Set(songs.map((song) => song.album_artist?.trim()).filter(Boolean));
@@ -84,7 +87,11 @@ export function buildAlbums(
   return list;
 }
 
-export function buildArtists(librarySongs: SongMetadata[]): ArtistData[] {
+/** Artists of the library songs, plus the loved artists that have none there. */
+export function buildArtists(
+  librarySongs: SongMetadata[],
+  favorites: readonly FavoriteArtist[] = [],
+): ArtistData[] {
   const map = new Map<string, ArtistData>();
   librarySongs.forEach((song) => {
     const artistName = song.artist || 'Unknown Artist';
@@ -111,6 +118,10 @@ export function buildArtists(librarySongs: SongMetadata[]): ArtistData[] {
     const artistAlbums = new Set(artist.songs.map((s) => s.album));
     artist.albumCount = artistAlbums.size;
   });
+  const names = new Set(list.map((artist) => artistNameKey(artist.name)));
+  for (const { name, cover } of favorites)
+    if (!names.has(artistNameKey(name)))
+      list.push({ name, cover, count: 0, albumCount: 0, songs: [] });
 
   list.sort((a, b) => compareAlphaNum(a.name, b.name));
   return list;

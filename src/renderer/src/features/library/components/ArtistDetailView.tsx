@@ -11,6 +11,7 @@ import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingTo
 import { AnimatePresence, motion } from 'framer-motion';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import CoverImage from '@/components/common/CoverImage';
+import FavoriteArtistButton from '@/components/common/FavoriteArtistButton';
 import clsx from 'clsx';
 import type { ArtistData } from '@/features/library/utils/grouping';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
@@ -321,6 +322,10 @@ export default function ArtistDetailView({
               <ShuffleIcon className="text-[16px]" />
               <span>随机播放</span>
             </button>
+            <FavoriteArtistButton
+              artist={{ name: artist.name, provider: null, id: null, cover: null }}
+              className="size-9 text-[18px]"
+            />
           </div>
         </div>
       </div>
