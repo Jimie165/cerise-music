@@ -622,15 +622,30 @@ Json Library::history(std::string_view method, const Json& a) {
                     {"listens", std::move(listens)},
                     {"members", query("SELECT DISTINCT playlist_id,song_id FROM playlist_items")}};
     }
+    if (method == "history.listeningHours") {
+        // Ranges and hours use the local wall clock recorded with each listen.
+        return Json{
+            {"first", query("SELECT min(started_at+tz_offset_min*60000) AS first FROM play_events")
+                          .at(0)
+                          .at("first")},
+            {"hours",
+             query("SELECT (started_at+tz_offset_min*60000)/3600000 AS hour,sum(listened_ms) AS "
+                   "listened_ms FROM play_events WHERE started_at+tz_offset_min*60000>=? AND "
+                   "started_at+tz_offset_min*60000<? GROUP BY hour ORDER BY hour",
+                   {a.at("from"), a.at("to")})}};
+    }
     if (method == "history.songStats") {
         // One aggregate pass for all songs; plays and skips follow play_event_outcomes.
+        // The range uses the same wall clock as history.listeningHours.
         std::map<std::int64_t, Json> stats;
         for (auto& row :
              query("SELECT e.song_id,sum(o.counted) AS play_count,count(*) AS listen_count,"
                    "sum(e.listened_ms) AS listened_ms,sum(o.skipped) AS skip_count,"
-                   "sum(e.end_reason='completed') AS completed_count,max(e.started_at) AS "
-                   "last_played_at FROM play_events e JOIN play_event_outcomes o ON o.id=e.id "
-                   "WHERE e.song_id IS NOT NULL GROUP BY e.song_id")) {
+                   "sum(e.end_reason='completed') AS completed_count FROM play_events e JOIN "
+                   "play_event_outcomes o ON o.id=e.id WHERE e.song_id IS NOT NULL AND "
+                   "e.started_at+e.tz_offset_min*60000>=? AND e.started_at+e.tz_offset_min*60000<? "
+                   "GROUP BY e.song_id",
+                   {a.at("from"), a.at("to")})) {
             const auto songId = row.at("song_id").get<std::int64_t>();
             row.erase("song_id");
             stats.emplace(songId, std::move(row));
@@ -638,7 +653,10 @@ Json Library::history(std::string_view method, const Json& a) {
         auto result = Json::array();
         for (auto& item : songs("SELECT id,path,data,status FROM songs WHERE id IN (SELECT "
                                 "song_id FROM play_events) ORDER BY id")) {
-            item["stats"] = stats.at(item.at("id").get<std::int64_t>());
+            const auto found = stats.find(item.at("id").get<std::int64_t>());
+            if (found == stats.end())
+                continue;
+            item["stats"] = std::move(found->second);
             result.push_back(std::move(item));
         }
         return result;

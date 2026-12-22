@@ -78,6 +78,7 @@ export const LOCAL_METHODS = [
   'history.setEnabled',
   'history.clear',
   'history.export',
+  'history.listeningHours',
   'history.songStats',
   'history.recommendationProfile',
   'history.getDisliked',

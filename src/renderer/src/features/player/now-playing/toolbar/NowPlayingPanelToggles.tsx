@@ -1,17 +1,10 @@
 import clsx from 'clsx';
 import { IoCheckmark, IoChevronBack } from 'react-icons/io5';
-import {
-  useId,
-  useCallback,
-  useState,
-  useRef,
-  useLayoutEffect,
-  type ReactNode,
-  type CSSProperties,
-} from 'react';
+import { useId, useCallback, useState, useLayoutEffect, type CSSProperties } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Menu, MenuButton, MenuItems } from '@headlessui/react';
 import type { LyricsDocument } from '@/types';
+import AnimatedMenuBody from '@/components/common/AnimatedMenuBody';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 import { MenuEntries, MenuSurface } from '@/components/common/MenuSurface';
 import NowPlayingToggleIcon, {
@@ -123,31 +116,6 @@ function ResetSubmenuOnOpen({ open, reset }: { open: boolean; reset: () => void 
     if (open) reset();
   }, [open, reset]);
   return null;
-}
-
-function AnimatedMenuBody({ children }: { children: ReactNode }) {
-  const contentRef = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState<number>();
-  const reducedMotion = useReducedMotion();
-  useLayoutEffect(() => {
-    const content = contentRef.current;
-    if (!content) return;
-    const update = () => setHeight(content.offsetHeight);
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(content);
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <motion.div
-      initial={false}
-      animate={{ height: height ?? 'auto' }}
-      transition={{ duration: reducedMotion ? 0 : 0.2, ease: 'easeOut' }}
-      className="overflow-hidden"
-    >
-      <div ref={contentRef}>{children}</div>
-    </motion.div>
-  );
 }
 
 function TranslationLanguageIcon({ className }: { className?: string }) {

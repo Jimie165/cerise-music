@@ -27,7 +27,7 @@
     "postinstall": "install-electron",
     "prepare": "simple-git-hooks",
     "native:deps": "node scripts/native-deps.ts",
-    "local:test": "node --test --test-concurrency=1 scripts/audio-pipeline.test.ts scripts/local-core.test.ts scripts/history-collection.test.ts",
+    "local:test": "node --test --test-concurrency=1 scripts/audio-pipeline.test.ts scripts/local-core.test.ts scripts/history-collection.test.ts scripts/listening-periods.test.ts",
     "online:test": "node --test scripts/online.test.ts scripts/recommendation-cache.test.ts scripts/personal-recommendations.test.ts scripts/radio-playback.test.ts",
     "history:dom:test": "node --test scripts/history-dom.test.ts",
     "playback:test": "node --test scripts/playback.test.ts scripts/queue-context.test.ts scripts/queue-actions.test.ts",

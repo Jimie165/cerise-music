@@ -41,6 +41,7 @@ import { artistRecentItem } from '@/utils/recentCollections';
 import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
 import ArtworkThemeLayer from '@/components/layout/ArtworkThemeLayer';
 import RecentHistoryPage from '@/features/home/RecentHistoryPage';
+import ListeningStatsPage from '@/features/settings/ListeningStatsPage';
 import { getDetailMotion, getDetailStackExitMotion } from '@/utils/viewTransition';
 import type { CoverTransitionSource, DetailStackExitContext } from '@/utils/viewTransition';
 
@@ -223,6 +224,8 @@ function GlobalDetailStack({ suspendAlbumVideo }: { suspendAlbumVideo: boolean }
                       );
                     case 'recent_history':
                       return <RecentHistoryPage active={isTopOverlay} />;
+                    case 'listening_stats':
+                      return <ListeningStatsPage />;
                     case 'online_releases':
                       return isOnlineRecommendationTarget(activeView.data) ? (
                         <OnlineReleasesPage

@@ -1074,6 +1074,8 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
     song_id: number | null;
     start_position_ms: number;
     listened_ms: number;
+    started_at: number;
+    tz_offset_min: number;
     details: string;
     seek_count: number;
     pause_count: number;
@@ -1254,7 +1256,9 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
     };
   }
   const statsFor = async (id: number) =>
-    (await invoke<StatsSong[]>('history.songStats')).find((song) => song.id === id)?.stats;
+    (await invoke<StatsSong[]>('history.songStats', { from: 0, to: Number.MAX_SAFE_INTEGER })).find(
+      (song) => song.id === id,
+    )?.stats;
   // Every listen is short of 2 s (half of these 4 s songs), so none is a counted play yet.
   const { play_count, listen_count, skip_count, completed_count } = (await statsFor(wav.id))!;
   assert.deepEqual(
@@ -1262,6 +1266,25 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
     { play_count: 0, listen_count: 3, skip_count: 1, completed_count: 1 },
   );
   assert.equal((await statsFor(flac.id))?.skip_count, 1);
+  // Hours follow the local time recorded with each listen, and both queries respect the range.
+  const localTimes = history.play_events.map(
+    (event) => event.started_at + event.tz_offset_min * 60_000,
+  );
+  const firstListen = Math.min(...localTimes);
+  const listeningHours = (from: number, to: number) =>
+    invoke<{ first: number | null; hours: { hour: number; listened_ms: number }[] }>(
+      'history.listeningHours',
+      { from, to },
+    );
+  const listening = await listeningHours(firstListen, Number.MAX_SAFE_INTEGER);
+  assert.equal(listening.first, firstListen);
+  assert.deepEqual(
+    listening.hours.map((row) => row.hour),
+    [...new Set(localTimes.map((time) => Math.floor(time / 3_600_000)))].sort((a, b) => a - b),
+  );
+  assert.ok(listening.hours.reduce((sum, row) => sum + row.listened_ms, 0) >= 1000);
+  assert.deepEqual(await listeningHours(0, firstListen), { first: firstListen, hours: [] });
+  assert.deepEqual(await invoke('history.songStats', { from: 0, to: firstListen }), []);
   const profile = () =>
     invoke<{ songs: Song[]; listens: { song_id: number; year: string; skips: number }[] }>(
       'history.recommendationProfile',

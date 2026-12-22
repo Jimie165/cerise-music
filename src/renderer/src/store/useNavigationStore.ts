@@ -17,7 +17,8 @@ export type ViewType =
   | 'online_search_detail'
   | 'online_releases'
   | 'online_followed_artists'
-  | 'recent_history';
+  | 'recent_history'
+  | 'listening_stats';
 
 export interface PlaylistDetailTarget {
   id: number | 'favorites';

@@ -1,25 +1,19 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { IoPlay } from 'react-icons/io5';
+import { IoChevronForward } from 'react-icons/io5';
 import { toast } from 'react-hot-toast';
 import {
   SettingsGroup,
   SettingsRow,
-  SettingsPopup,
   SettingsSwitch,
 } from '@/features/settings/components/SettingsControls';
 import CoverImage from '@/components/common/CoverImage';
-import CustomTooltip from '@/components/common/CustomTooltip';
-import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
-import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
-import { historyService, type SongListeningStats } from '@/services/historyService';
+import { historyService } from '@/services/historyService';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { useDialogStore } from '@/store/useDialogStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
+import { useNavigationStore } from '@/store/useNavigationStore';
 import type { SongMetadata } from '@/types';
-
-type StatsSong = SongMetadata & { stats: SongListeningStats };
-type SortKey = 'plays' | 'time' | 'recent';
 
 /** Songs shown at first and added by each "show more". */
 const PAGE = 10;
@@ -28,34 +22,7 @@ const buttonClass =
 const failure = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
 
-const sorters: Record<SortKey, (a: StatsSong, b: StatsSong) => number> = {
-  plays: (a, b) =>
-    b.stats.play_count - a.stats.play_count || b.stats.listened_ms - a.stats.listened_ms,
-  time: (a, b) => b.stats.listened_ms - a.stats.listened_ms,
-  recent: (a, b) => b.stats.last_played_at - a.stats.last_played_at,
-};
-
-function formatListened(ms: number): string {
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return '不到 1 分钟';
-  if (minutes < 60) return `${minutes} 分钟`;
-  const hours = Math.floor(minutes / 60);
-  return minutes % 60 ? `${hours} 小时 ${minutes % 60} 分钟` : `${hours} 小时`;
-}
-
-function formatLastPlayed(timestamp: number): string {
-  const date = new Date(timestamp);
-  const today = new Date();
-  if (date.toDateString() === today.toDateString())
-    return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-  return date.toLocaleDateString('zh-CN', {
-    ...(date.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }),
-    month: 'numeric',
-    day: 'numeric',
-  });
-}
-
-function ListeningHistoryGroup({ onCleared }: { onCleared: () => void }) {
+function ListeningHistoryGroup() {
   const openDeleteConfirm = useDialogStore((s) => s.openDeleteConfirm);
   const enabled = useOnlineMusicSettings((s) => s.listeningHistory);
   const setEnabled = useOnlineMusicSettings((s) => s.setListeningHistory);
@@ -102,7 +69,6 @@ function ListeningHistoryGroup({ onCleared }: { onCleared: () => void }) {
       async () => {
         try {
           await historyService.clear();
-          onCleared();
           toast.success('收听历史已清除');
         } catch (error) {
           toast.error(failure(error, '清除失败'));
@@ -141,6 +107,14 @@ function ListeningHistoryGroup({ onCleared }: { onCleared: () => void }) {
           </motion.div>
         )}
       </AnimatePresence>
+      <button
+        type="button"
+        onClick={() => useNavigationStore.getState().push({ type: 'listening_stats' })}
+        className="flex min-h-11 w-full items-center justify-between gap-4 px-3.5 py-2.5 text-left text-sm text-on-surface transition-colors hover:bg-on-surface/4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+      >
+        收听统计
+        <IoChevronForward aria-hidden="true" className="shrink-0 text-on-surface-variant" />
+      </button>
       <SettingsRow label="导出收听历史">
         <button
           type="button"
@@ -156,157 +130,6 @@ function ListeningHistoryGroup({ onCleared }: { onCleared: () => void }) {
           清除
         </button>
       </SettingsRow>
-    </SettingsGroup>
-  );
-}
-
-function Summary({ songs, action }: { songs: StatsSong[]; action: ReactNode }) {
-  const plays = songs.reduce((sum, song) => sum + song.stats.play_count, 0);
-  const listened = songs.reduce((sum, song) => sum + song.stats.listened_ms, 0);
-  const items = [
-    { label: '播放次数', value: String(plays) },
-    { label: '收听时长', value: formatListened(listened) },
-    { label: '听过的歌曲', value: `${songs.length} 首` },
-  ];
-  return (
-    <div className="flex items-center gap-3 px-3.5 py-3">
-      <dl className="grid min-w-0 flex-1 grid-cols-3">
-        {items.map((item) => (
-          <div key={item.label} className="min-w-0">
-            <dt className="text-xs text-on-surface-variant">{item.label}</dt>
-            <dd className="truncate text-[17px] font-semibold text-on-surface tabular-nums">
-              {item.value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      {action}
-    </div>
-  );
-}
-
-function StatsRow({ song, rank, onPlay }: { song: StatsSong; rank: number; onPlay: () => void }) {
-  const { stats } = song;
-  const detail = [
-    formatListened(stats.listened_ms),
-    stats.skip_count ? `跳过 ${stats.skip_count} 次` : null,
-    formatLastPlayed(stats.last_played_at),
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  return (
-    <div
-      data-music-context-target
-      className="group flex items-center gap-3 px-3.5 py-2"
-      onDoubleClick={onPlay}
-    >
-      <span className="w-6 shrink-0 text-right text-xs text-on-surface-variant tabular-nums">
-        {rank}
-      </span>
-      <div className="relative size-9 shrink-0 overflow-hidden rounded-cover-sm">
-        <CoverImage
-          song={song}
-          className="size-full"
-          iconClassName="text-base opacity-40"
-          thumbnail={128}
-        />
-        <button
-          type="button"
-          aria-label={`播放 ${song.title}`}
-          onClick={onPlay}
-          className="absolute inset-0 flex items-center justify-center bg-black/35 text-white opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-        >
-          <IoPlay aria-hidden="true" />
-        </button>
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-medium text-on-surface">{song.title}</p>
-        <p className="truncate text-xs text-on-surface-variant">
-          {song.artist} · {detail}
-        </p>
-      </div>
-      <CustomTooltip
-        text={`共收听 ${stats.listen_count} 次，完整播放 ${stats.completed_count} 次`}
-        className="shrink-0"
-      >
-        <span className="text-[13px] font-semibold text-on-surface tabular-nums">
-          {stats.play_count} 次
-        </span>
-      </CustomTooltip>
-      <SmartMusicContextMenu
-        items={song}
-        context="other"
-        hideSelect
-        variant="clean"
-        onPlay={onPlay}
-        tooltipText="更多操作"
-        buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary!"
-      />
-    </div>
-  );
-}
-
-function ListeningStatsGroup({ songs }: { songs: StatsSong[] | null }) {
-  const { playSong } = usePlaybackActions();
-  const [sort, setSort] = useState<SortKey>('plays');
-  const [visible, setVisible] = useState(PAGE);
-  const sorted = useMemo(() => (songs ? [...songs].sort(sorters[sort]) : []), [songs, sort]);
-
-  if (!songs) return null;
-  return (
-    <SettingsGroup title="收听统计" footer="播放次数只计入听满 30 秒或半首歌的播放。">
-      {songs.length === 0 ? (
-        <p className="px-3.5 py-6 text-center text-[13px] text-on-surface-variant">
-          还没有收听记录
-        </p>
-      ) : (
-        <>
-          <Summary
-            songs={songs}
-            action={
-              <SettingsPopup
-                label="排序方式"
-                value={sort}
-                onChange={(next) => {
-                  setSort(next);
-                  setVisible(PAGE);
-                }}
-                options={[
-                  { value: 'plays', label: '按播放次数' },
-                  { value: 'time', label: '按收听时长' },
-                  { value: 'recent', label: '按最近播放' },
-                ]}
-              />
-            }
-          />
-          {sorted.slice(0, visible).map((song, index) => (
-            <StatsRow
-              key={song.id}
-              song={song}
-              rank={index + 1}
-              onPlay={() => {
-                void playSong({
-                  song,
-                  index,
-                  playlist: sorted,
-                  options: { restartIfCurrent: true },
-                }).catch(console.error);
-              }}
-            />
-          ))}
-          {sorted.length > visible && (
-            <div className="flex justify-center px-3.5 py-2">
-              <button
-                type="button"
-                onClick={() => setVisible((count) => count + PAGE)}
-                className={buttonClass}
-              >
-                展开更多（还有 {sorted.length - visible} 首）
-              </button>
-            </div>
-          )}
-        </>
-      )}
     </SettingsGroup>
   );
 }
@@ -401,20 +224,9 @@ function SuggestLessGroup() {
 }
 
 export default function PersonalizationSection() {
-  const [songs, setSongs] = useState<StatsSong[] | null>(null);
-  const load = useCallback(() => {
-    historyService
-      .songStats()
-      // Only songs with at least one counted play are listed and summarised.
-      .then((all) => setSongs(all.filter((song) => song.stats.play_count > 0)))
-      .catch((error: unknown) => toast.error(failure(error, '读取收听统计失败')));
-  }, []);
-  useEffect(load, [load]);
-
   return (
     <>
-      <ListeningHistoryGroup onCleared={() => setSongs([])} />
-      <ListeningStatsGroup songs={songs} />
+      <ListeningHistoryGroup />
       <SuggestLessGroup />
     </>
   );

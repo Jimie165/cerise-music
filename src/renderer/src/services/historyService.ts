@@ -10,7 +10,19 @@ export interface SongListeningStats {
   listened_ms: number;
   skip_count: number;
   completed_count: number;
-  last_played_at: number;
+}
+
+/** Start inclusive, end exclusive, in wall-clock milliseconds (see wallClock). */
+export interface ListeningRange {
+  from: number;
+  to: number;
+}
+
+export interface ListeningHours {
+  /** Wall-clock time of the first recorded listen; null while there is none. */
+  first: number | null;
+  /** Hours with listening, as wall-clock milliseconds divided by 3,600,000. */
+  hours: { hour: number; listened_ms: number }[];
 }
 
 export interface SearchInteraction {
@@ -41,9 +53,14 @@ export const historyService = {
     await flushActivities();
     return invokeLocal('history.export');
   },
-  /** Library songs with at least one listen, each carrying its aggregated stats. */
-  songStats: (): Promise<(SongMetadata & { stats: SongListeningStats })[]> =>
-    invokeLocal('history.songStats'),
+  listeningHours: ({ from, to }: ListeningRange): Promise<ListeningHours> =>
+    invokeLocal('history.listeningHours', { from, to }),
+  /** Library songs listened to in the range, each carrying its aggregated stats. */
+  songStats: ({
+    from,
+    to,
+  }: ListeningRange): Promise<(SongMetadata & { stats: SongListeningStats })[]> =>
+    invokeLocal('history.songStats', { from, to }),
   /** Paths of songs marked "suggest less"; online songs are identified as online://… */
   getDisliked: (): Promise<string[]> => invokeLocal('history.getDisliked'),
   clearDisliked: (): Promise<void> => invokeLocal('history.clearDisliked'),
