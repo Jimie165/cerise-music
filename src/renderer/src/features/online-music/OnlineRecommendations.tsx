@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import { IoCheckmarkCircle, IoEllipseOutline, IoPlay } from 'react-icons/io5';
 import toast from 'react-hot-toast';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
+import NearbyShelf from '@/components/common/NearbyShelf';
 import SectionChevron from '@/components/common/SectionChevron';
 import SongShelf from '@/components/common/SongShelf';
 import CoverImage from '@/components/common/CoverImage';
@@ -609,15 +610,21 @@ export default function OnlineRecommendations({
             {headerActions?.(sources.some((source) => source.refreshing))}
           </header>
           {highlightsReady ? (
-            <HorizontalShelf label="专属精选" className="recommendation-feature-shelf" alignToCover>
-              {highlights.map((item) => (
-                <HighlightCard
-                  key={item.key}
-                  item={item}
-                  onMenu={(target, x, y) => setHighlightMenu({ item: target, x, y })}
-                />
-              ))}
-            </HorizontalShelf>
+            <NearbyShelf layout="featured">
+              <HorizontalShelf
+                label="专属精选"
+                className="recommendation-feature-shelf"
+                alignToCover
+              >
+                {highlights.map((item) => (
+                  <HighlightCard
+                    key={item.key}
+                    item={item}
+                    onMenu={(target, x, y) => setHighlightMenu({ item: target, x, y })}
+                  />
+                ))}
+              </HorizontalShelf>
+            </NearbyShelf>
           ) : (
             <div
               aria-label="正在加载推荐"
@@ -652,38 +659,42 @@ export default function OnlineRecommendations({
               )}
             </header>
             {!!tracks.length && (
-              <SongShelf
-                label={section.title}
-                subtitle="artist"
-                songs={tracks.map(onlineTrackMetadata)}
-                onPlay={(index) => playTrack(tracks, index, section.title)}
-              />
+              <NearbyShelf layout="songs">
+                <SongShelf
+                  label={section.title}
+                  subtitle="artist"
+                  songs={tracks.map(onlineTrackMetadata)}
+                  onPlay={(index) => playTrack(tracks, index, section.title)}
+                />
+              </NearbyShelf>
             )}
             {!!cards.length && (
-              <HorizontalShelf
-                label={section.title}
-                className="recommendation-collection-shelf"
-                alignToCover
-              >
-                {cards.map((item) =>
-                  item.kind === 'album' ? (
-                    <OnlineAlbumCard
-                      key={`album:${item.album.id}`}
-                      album={item.album}
-                      provider={provider}
-                      showArtists
-                    />
-                  ) : (
-                    <CollectionCard
-                      key={`playlist:${item.playlist.id}`}
-                      name={item.playlist.name}
-                      cover={item.playlist.cover}
-                      onOpen={(element) => onOpenPlaylist(item.playlist, element)}
-                      onPlay={(mode) => onPlayPlaylist(item.playlist, mode)}
-                    />
-                  ),
-                )}
-              </HorizontalShelf>
+              <NearbyShelf>
+                <HorizontalShelf
+                  label={section.title}
+                  className="recommendation-collection-shelf"
+                  alignToCover
+                >
+                  {cards.map((item) =>
+                    item.kind === 'album' ? (
+                      <OnlineAlbumCard
+                        key={`album:${item.album.id}`}
+                        album={item.album}
+                        provider={provider}
+                        showArtists
+                      />
+                    ) : (
+                      <CollectionCard
+                        key={`playlist:${item.playlist.id}`}
+                        name={item.playlist.name}
+                        cover={item.playlist.cover}
+                        onOpen={(element) => onOpenPlaylist(item.playlist, element)}
+                        onPlay={(mode) => onPlayPlaylist(item.playlist, mode)}
+                      />
+                    ),
+                  )}
+                </HorizontalShelf>
+              </NearbyShelf>
             )}
           </section>
         );
@@ -701,12 +712,14 @@ export default function OnlineRecommendations({
         </header>
         <SectionStatus {...daily} empty={!daily.items.length} retry={() => void daily.load()} />
         {!!daily.items.length && (
-          <SongShelf
-            label="每日推荐"
-            subtitle="artist"
-            songs={daily.items.map(onlineTrackMetadata)}
-            onPlay={(index) => playTrack(daily.items, index, '每日推荐')}
-          />
+          <NearbyShelf layout="songs">
+            <SongShelf
+              label="每日推荐"
+              subtitle="artist"
+              songs={daily.items.map(onlineTrackMetadata)}
+              onPlay={(index) => playTrack(daily.items, index, '每日推荐')}
+            />
+          </NearbyShelf>
         )}
       </section>
       <section aria-labelledby="fm-recommendations-title">
@@ -722,12 +735,14 @@ export default function OnlineRecommendations({
         </header>
         <SectionStatus {...fm} empty={!fm.items.length} retry={() => void fm.load()} />
         {!!fm.items.length && (
-          <SongShelf
-            label="猜你喜欢"
-            subtitle="artist"
-            songs={fm.items.map(onlineTrackMetadata)}
-            onPlay={(index) => playTrack(fm.items, index, '猜你喜欢')}
-          />
+          <NearbyShelf layout="songs">
+            <SongShelf
+              label="猜你喜欢"
+              subtitle="artist"
+              songs={fm.items.map(onlineTrackMetadata)}
+              onPlay={(index) => playTrack(fm.items, index, '猜你喜欢')}
+            />
+          </NearbyShelf>
         )}
       </section>
       {(collections.loading || !!collections.error || !!collections.items.length) && (
@@ -743,33 +758,36 @@ export default function OnlineRecommendations({
             retry={() => void collections.load()}
           />
           {!!collections.items.length && (
-            <HorizontalShelf
-              label="推荐精选"
-              className="recommendation-collection-shelf"
-              alignToCover
-            >
-              {collections.items.map((collection) => {
-                const playlist = collection.kind === 'playlist' ? collection.playlist : null;
-                const name = playlist?.name ?? (collection.kind === 'songs' ? collection.name : '');
-                const id = playlist?.id ?? (collection.kind === 'songs' ? collection.id : '');
-                const cover =
-                  playlist?.cover ??
-                  (collection.kind === 'songs' ? collection.tracks[0]?.cover : '');
-                return (
-                  <CollectionCard
-                    key={id}
-                    name={name}
-                    cover={cover}
-                    onOpen={(element) => open(collection, element)}
-                    onPlay={(mode) => {
-                      if (playlist) onPlayPlaylist(playlist, mode);
-                      else if (collection.kind === 'songs')
-                        play(collection.tracks, recommendationContext(collection.id, name), mode);
-                    }}
-                  />
-                );
-              })}
-            </HorizontalShelf>
+            <NearbyShelf>
+              <HorizontalShelf
+                label="推荐精选"
+                className="recommendation-collection-shelf"
+                alignToCover
+              >
+                {collections.items.map((collection) => {
+                  const playlist = collection.kind === 'playlist' ? collection.playlist : null;
+                  const name =
+                    playlist?.name ?? (collection.kind === 'songs' ? collection.name : '');
+                  const id = playlist?.id ?? (collection.kind === 'songs' ? collection.id : '');
+                  const cover =
+                    playlist?.cover ??
+                    (collection.kind === 'songs' ? collection.tracks[0]?.cover : '');
+                  return (
+                    <CollectionCard
+                      key={id}
+                      name={name}
+                      cover={cover}
+                      onOpen={(element) => open(collection, element)}
+                      onPlay={(mode) => {
+                        if (playlist) onPlayPlaylist(playlist, mode);
+                        else if (collection.kind === 'songs')
+                          play(collection.tracks, recommendationContext(collection.id, name), mode);
+                      }}
+                    />
+                  );
+                })}
+              </HorizontalShelf>
+            </NearbyShelf>
           )}
         </section>
       )}
@@ -777,20 +795,26 @@ export default function OnlineRecommendations({
         <header className="recommendation-heading">
           <h2 id="station-recommendations-title">专属电台</h2>
         </header>
-        <HorizontalShelf label="专属电台" className="recommendation-collection-shelf" alignToCover>
-          {radioStations[provider].map((station, index) => (
-            <StationCard
-              key={station.id}
-              item={stationHighlight(
-                station,
-                station.id === 'FAMILIAR' ? 2 : station.id === 'EXPLORE' ? 1 : index,
-              )}
-              busy={tuning === `station:${station.id}`}
-              disabled={!!tuning}
-              setHighlightMenu={setHighlightMenu}
-            />
-          ))}
-        </HorizontalShelf>
+        <NearbyShelf>
+          <HorizontalShelf
+            label="专属电台"
+            className="recommendation-collection-shelf"
+            alignToCover
+          >
+            {radioStations[provider].map((station, index) => (
+              <StationCard
+                key={station.id}
+                item={stationHighlight(
+                  station,
+                  station.id === 'FAMILIAR' ? 2 : station.id === 'EXPLORE' ? 1 : index,
+                )}
+                busy={tuning === `station:${station.id}`}
+                disabled={!!tuning}
+                setHighlightMenu={setHighlightMenu}
+              />
+            ))}
+          </HorizontalShelf>
+        </NearbyShelf>
       </section>
       {/* Followed artists may have nothing recent, so an empty shelf is left out. */}
       {(releases.loading || !!releases.error || !!releases.items.length) && (
@@ -817,15 +841,17 @@ export default function OnlineRecommendations({
             retry={() => void releases.load()}
           />
           {!!releases.items.length && (
-            <HorizontalShelf
-              label="最新发行"
-              className="recommendation-collection-shelf"
-              alignToCover
-            >
-              {releases.items.slice(0, SHELF_LIMIT).map((album) => (
-                <OnlineAlbumCard key={album.id} album={album} provider={provider} showArtists />
-              ))}
-            </HorizontalShelf>
+            <NearbyShelf>
+              <HorizontalShelf
+                label="最新发行"
+                className="recommendation-collection-shelf"
+                alignToCover
+              >
+                {releases.items.slice(0, SHELF_LIMIT).map((album) => (
+                  <OnlineAlbumCard key={album.id} album={album} provider={provider} showArtists />
+                ))}
+              </HorizontalShelf>
+            </NearbyShelf>
           )}
         </section>
       )}
@@ -853,15 +879,17 @@ export default function OnlineRecommendations({
             retry={() => void artists.load()}
           />
           {!!artists.items.length && (
-            <HorizontalShelf
-              label="喜爱的艺人"
-              className="recommendation-collection-shelf"
-              alignToCover
-            >
-              {artists.items.slice(0, SHELF_LIMIT).map((artist) => (
-                <OnlineArtistCard key={artist.id} artist={artist} provider={provider} framed />
-              ))}
-            </HorizontalShelf>
+            <NearbyShelf>
+              <HorizontalShelf
+                label="喜爱的艺人"
+                className="recommendation-collection-shelf"
+                alignToCover
+              >
+                {artists.items.slice(0, SHELF_LIMIT).map((artist) => (
+                  <OnlineArtistCard key={artist.id} artist={artist} provider={provider} framed />
+                ))}
+              </HorizontalShelf>
+            </NearbyShelf>
           )}
         </section>
       )}

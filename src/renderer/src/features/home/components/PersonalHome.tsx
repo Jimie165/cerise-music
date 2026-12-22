@@ -6,6 +6,7 @@ import {
 import { openPersonalAlbum, useAlbumActions } from '@/features/home/components/useAlbumActions';
 import type { ReactNode } from 'react';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
+import NearbyShelf from '@/components/common/NearbyShelf';
 import RefreshButton from '@/components/common/RefreshButton';
 import favoritesCover from '@/assets/favorites-cover.svg';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -183,13 +184,15 @@ function Shelf({
         </h2>
         {action}
       </header>
-      <HorizontalShelf
-        label={title}
-        className={featured ? 'recommendation-feature-shelf' : 'recommendation-collection-shelf'}
-        alignToCover
-      >
-        {children}
-      </HorizontalShelf>
+      <NearbyShelf layout={featured ? 'featured' : 'cards'}>
+        <HorizontalShelf
+          label={title}
+          className={featured ? 'recommendation-feature-shelf' : 'recommendation-collection-shelf'}
+          alignToCover
+        >
+          {children}
+        </HorizontalShelf>
+      </NearbyShelf>
     </section>
   );
 }
