@@ -88,6 +88,7 @@ export interface OnlinePlaylist {
   cover: string;
   count: number;
   owned: boolean;
+  revision?: string;
 }
 
 export interface OnlinePage<T> {
@@ -110,8 +111,6 @@ export const musicProviders: { id: MusicProvider; name: string }[] = [
 export interface CatalogResults {
   personalSongGenres: string[];
   personalArtistCover: string;
-  personalStyleTags: { id: string; name: string; english: string }[];
-  personalStyleAlbums: OnlineAlbum[];
   personalAlbumGenres: string[];
   dailySongs: OnlineTrack[];
   personalFm: OnlineTrack[];

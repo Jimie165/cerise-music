@@ -4,8 +4,6 @@ export type RetrievalChannel =
   | 'similar_song'
   | 'similar_artist'
   | 'playlist_cooccurrence'
-  | 'platform_fm'
-  | 'platform_daily'
   | 'artist_catalog';
 
 export interface RetrievalHit {
@@ -58,8 +56,6 @@ const CHANNEL_WEIGHTS: Record<RetrievalChannel, number> = {
   similar_song: 1.45,
   similar_artist: 1.3,
   playlist_cooccurrence: 1.1,
-  platform_fm: 0.35,
-  platform_daily: 0.45,
   artist_catalog: 0.55,
 };
 

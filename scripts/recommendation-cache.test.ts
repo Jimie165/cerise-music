@@ -157,3 +157,120 @@ await test('playlist loading repairs recent counts only after the full list succ
   await entry.all;
   assert.deepEqual(updates, [{ id: 'online-playlist://qq/123', description: '3 首歌曲' }]);
 });
+
+const cacheHooks = registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === '@/features/home/personalRequests')
+      return {
+        shortCircuit: true,
+        url: pathToFileURL(resolve('src/renderer/src/features/home/personalRequests.ts')).href,
+      };
+    return next(specifier, context);
+  },
+});
+const { readPersistentCache, peekCatalog, clearPersonalCatalog } = (await import(
+  pathToFileURL(resolve('src/renderer/src/features/home/personalCatalogCache.ts')).href
+)) as {
+  readPersistentCache: (
+    key: string,
+    ttl: number,
+    load: () => Promise<string[]>,
+    options: { provider: string; active: () => boolean; allowStale?: boolean; version?: string },
+  ) => Promise<string[]>;
+  peekCatalog: (key: string, version: string) => Promise<string[] | undefined>;
+  clearPersonalCatalog: () => void;
+};
+cacheHooks.deregister();
+const reader = { provider: 'qq', active: () => true };
+
+await test('catalogue serves stale metadata while a single background refresh updates the cache', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000000 });
+  let calls = 0;
+  const pending = Promise.withResolvers<string[]>();
+  const load = () => {
+    calls++;
+    return pending.promise;
+  };
+  const read = (stale = true) =>
+    readPersistentCache('qq:1/personal/artist/one', 100, load, { ...reader, allowStale: stale });
+  await readPersistentCache(
+    'qq:1/personal/artist/one',
+    100,
+    () => Promise.resolve(['old']),
+    reader,
+  );
+  t.mock.timers.tick(101);
+  const stale = read();
+  const fresh = read(false);
+  assert.deepEqual(await stale, ['old']);
+  assert.deepEqual(await read(), ['old']);
+  assert.equal(calls, 1);
+  pending.resolve(['new']);
+  assert.deepEqual(await fresh, ['new']);
+  assert.deepEqual(await read(), ['new']);
+  assert.equal(calls, 1);
+});
+
+await test('catalogue replaces playlist revisions, expires stale entries and isolates pending reads after logout', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000000 });
+  const key = 'qq:1/personal/tracks/5';
+  const read = (version: string) =>
+    readPersistentCache(key, 100, () => Promise.resolve([version]), {
+      ...reader,
+      allowStale: false,
+      version,
+    });
+  await read('1');
+  assert.equal(await peekCatalog(key, '2'), undefined);
+  await read('2');
+  assert.equal(await peekCatalog(key, '1'), undefined);
+  assert.deepEqual(await peekCatalog(key, '2'), ['2']);
+  // Expiry can evict the row between the initial lookup and the freshness check.
+  const reading = read('2');
+  t.mock.timers.tick(7 * 86400000 + 101);
+  assert.equal(await peekCatalog(key, '2'), undefined);
+  assert.deepEqual(await reading, ['2']);
+  const earlier = Promise.withResolvers<string[]>();
+  const late = readPersistentCache(key, 100, () => earlier.promise, {
+    ...reader,
+    allowStale: false,
+    version: '2@old',
+  });
+  await read('2@new');
+  earlier.resolve(['outdated']);
+  assert.deepEqual(await late, ['outdated']);
+  assert.deepEqual(await peekCatalog(key, '2@new'), ['2@new']);
+  assert.equal(await peekCatalog(key, '2@old'), undefined);
+
+  const pending = Promise.withResolvers<string[]>();
+  const started = Promise.withResolvers<void>();
+  const old = readPersistentCache(
+    key,
+    100,
+    () => {
+      started.resolve();
+      return pending.promise;
+    },
+    { ...reader, allowStale: false, version: '3' },
+  );
+  await started.promise;
+  clearPersonalCatalog();
+  await read('3');
+  pending.resolve(['old']);
+  assert.deepEqual(await old, []);
+  assert.deepEqual(await peekCatalog(key, '3'), ['3']);
+  const hit = read('3');
+  const peek = peekCatalog(key, '3');
+  clearPersonalCatalog();
+  assert.deepEqual(await hit, []);
+  assert.equal(await peek, undefined);
+  await read('3');
+  t.mock.timers.tick(101);
+  const stale = readPersistentCache(key, 100, () => Promise.resolve(['fresh']), {
+    ...reader,
+    version: '3',
+  });
+  clearPersonalCatalog();
+  assert.deepEqual(await stale, []);
+  assert.equal(await peekCatalog(key, '3'), undefined);
+});

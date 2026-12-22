@@ -33,7 +33,7 @@ void test('网易云限流暂停排队的个性化请求，其他平台继续，
     resumeTime: (provider: string) => number;
     genreInterval: (provider: string) => number;
   };
-  t.mock.timers.enable({ apis: ['Date'], now: 1000000 });
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000000 });
   const active = () => true;
   const limited = () =>
     Promise.reject(
@@ -41,10 +41,18 @@ void test('网易云限流暂停排队的个性化请求，其他平台继续，
     );
   let calls = 0;
   const fetch = () => Promise.resolve(++calls);
+  const first = Promise.withResolvers<number>();
+  const running = assert.rejects(
+    personalRequest('netease', active, () => first.promise),
+    /429/,
+  );
+  t.mock.timers.tick(900);
   await Promise.all([
     assert.rejects(personalRequest('netease', active, limited), /405/),
     assert.rejects(personalRequest('netease', active, fetch), paused),
   ]);
+  first.reject(new Error('HTTP 429'));
+  await running;
   assert.equal(calls, 0);
   assert.equal(resumeTime('netease') - Date.now(), 300000);
   assert.equal(await personalRequest('qq', active, fetch), 1);
@@ -59,6 +67,7 @@ void test('网易云限流暂停排队的个性化请求，其他平台继续，
   assert.equal(await personalRequest('kugou', active, fetch), 2);
   await assert.rejects(personalRequest('netease', active, limited), /405/);
   assert.equal(resumeTime('netease') - Date.now(), 600000);
+  assert.equal(genreInterval('netease'), 4000);
   t.mock.timers.tick(600000);
   assert.equal(await personalRequest('netease', active, fetch), 3);
 });
@@ -102,8 +111,7 @@ const { recommend } = (await import(
     related?: [string, string][],
     genreHints?: Map<string, string>,
     options?: {
-      genreAlbums?: Song[];
-      genreProvider?: string;
+      preferredProvider?: string;
       playlistGenres?: Map<string, string>;
       signals?: {
         path: string;
@@ -119,19 +127,71 @@ const { recommend } = (await import(
   ) => {
     releaseArtists: string[];
     playlistArtists: string[];
+    dailyMixes: (List & { lead: { key: string }; cover?: string })[];
     personalMix: List & { meta?: Record<string, { source: string; score: number }> };
     mixes: (List & { meta?: Record<string, { source: string; score: number }> })[];
     stations: (List & {
       portraits?: string[];
       meta?: Record<string, { source: string; score: number }>;
     })[];
-    shelves: (List & { anchor?: Song })[];
+    shelves: (List & { anchor?: Song; category: string })[];
     memories: List[];
     artists: Song[];
     moods: List[];
   };
 };
 const empty = { songs: [], members: [], listens: [] };
+
+await test('recording identity merges reordered credits, preserves cuts and shares feedback across sources', () => {
+  const make = (id: number, provider: string, artists: string[]) => ({
+    ...song(id),
+    title: 'Tune',
+    artist: artists.join(' / '),
+    path: 'online://' + provider + '/' + id,
+    online: {
+      provider,
+      id: String(id),
+      album_id: String(id),
+      artists: artists.map((name) => ({ name })),
+    },
+  });
+  const first = make(1, 'netease', ['A', 'B']);
+  const preferred = make(2, 'qq', ['B', 'A']);
+  const live = { ...make(3, 'kugou', ['A', 'B']), duration: 245 };
+  const profile = { ...empty, songs: [first], listens: [listen(1, 5)] };
+  const pick = (blocked: Song[] = [], local: Song[] = []) =>
+    recommend(profile, [preferred, live, ...local], blocked, now, 1, new Set(), [], new Map(), {
+      preferredProvider: 'qq',
+    });
+  const result = pick();
+  assert.equal(result.personalMix.songs.length, 2);
+  assert.equal(result.memories[0]?.songs[0]?.path, preferred.path);
+  assert.deepEqual(
+    result.mixes.find((m) => m.title === '音乐新发现')?.songs.map((s) => s.path),
+    [live.path],
+  );
+  assert.deepEqual(
+    pick([first]).personalMix.songs.map((s) => s.path),
+    [live.path],
+  );
+  const local = { ...song(4, 'A / B'), title: 'Tune' };
+  assert.equal(pick([], [local]).memories[0]?.songs[0]?.path, local.path);
+  const saved = recommend(
+    { ...empty, songs: [first] },
+    [preferred, live],
+    [],
+    now,
+    1,
+    new Set([first.path]),
+    [],
+    new Map(),
+    { preferredProvider: 'qq' },
+  );
+  assert.deepEqual(
+    saved.mixes.find((m) => m.title === '音乐新发现')?.songs.map((s) => s.path),
+    [live.path],
+  );
+});
 await test('cold start and single artist libraries need no account or listening history', () => {
   assert.deepEqual(recommend(empty, [], [], now, 1).personalMix.songs, []);
   const songs = Array.from({ length: 50 }, (_, i) => song(i));
@@ -179,7 +239,7 @@ await test('profile changes the artist ranking, mixes, year-by-year replay and a
     ['first', 'fourth'],
   ]);
   assert.equal(picks.artists[0]?.artist, 'First');
-  assert.ok(picks.stations.some((s) => s.title === 'First与类似艺人'));
+  assert.ok(!picks.stations.some((s) => s.title.startsWith('First')));
   assert.ok(picks.shelves.some((s) => s.title.includes('Album 1')));
   assert.ok(picks.moods.some((s) => s.title === '乐享悠闲'));
   assert.deepEqual(
@@ -286,9 +346,10 @@ await test('scarce new albums do not trigger unlimited familiar backfill', () =>
     now,
     1,
   );
-  const jazz = result.shelves.find((s) => s.title === '爵士')!;
-  assert.equal(jazz.songs.length, 3);
-  assert.ok(jazz.songs.slice(0, 2).every((s) => s.id >= 30));
+  assert.ok(result.shelves.every((row) => !['genre', 'decade_genre'].includes(row.category)));
+  const decade = result.shelves.find((s) => s.title === '2000 年代')!;
+  assert.equal(decade.songs.length, 3);
+  assert.ok(decade.songs.slice(0, 2).every((s) => s.id >= 30));
 });
 await test('similar works exclude saved and played releases across sources and album tracks', () => {
   const anchor = song(1, 'Anchor');
@@ -328,33 +389,6 @@ await test('similar works exclude saved and played releases across sources and a
     [6, 7],
   );
 });
-await test('genre shelves use direct tags instead of inferring QQ genres from the artist', () => {
-  const online = (id: number, artist: string) => ({
-    ...song(id, artist),
-    path: 'online://qq/' + id,
-    genre: '',
-    online: { album_id: String(id), provider: 'qq' },
-  });
-  const songs = [song(1, 'Tagged'), song(2, 'Mixed'), { ...song(3, 'Mixed'), genre: 'Rock' }];
-  const extra = [online(4, 'Tagged'), online(5, 'Mixed'), online(6, 'Playlist')];
-  const picks = recommend(
-    { ...empty, songs },
-    extra,
-    [],
-    now,
-    1,
-    new Set(),
-    [],
-    new Map([[extra[2]!.path, 'Jazz']]),
-  );
-  const jazz = picks.shelves.find((s) => s.title === '爵士')!;
-  assert.deepEqual(
-    jazz.songs.map((s) => s.id).sort((a, b) => a - b),
-    [1, 2, 6],
-  );
-  assert.equal(extra[0]!.genre, '');
-});
-
 await test('cross-platform matching rejects ambiguous releases, namesakes and alternate recordings', async () => {
   const { matchingAlbum, matchingRecording } = (await import(
     pathToFileURL(resolve('src/renderer/src/features/home/genreMatch.ts')).href
@@ -393,191 +427,77 @@ await test('cross-platform matching rejects ambiguous releases, namesakes and al
   ])
     assert.equal(matchingRecording(source, [{ ...copy, ...alt }]), undefined);
 });
-await test('preferred album replaces the original only in genre shelves', () => {
-  const songs = Array.from({ length: 5 }, (_, i) => ({
-    ...song(i + 1, 'Artist ' + i),
-    year: i === 4 ? 2016 : 2021,
-    online: { provider: 'netease', album_id: String(i + 1) },
-  }));
+await test('today checks engagement and recent plays across the whole album', () => {
+  const songs = [
+    { ...song(1), album: 'Shared', track_number: 1, track_total: 2 },
+    { ...song(2), album: 'Shared', genre: '', track_number: 2, track_total: 2 },
+    ...[3, 4, 5].map((id) => ({ ...song(id, 'Other' + id), track_number: 1, track_total: 1 })),
+  ];
+  const today = (listens: ReturnType<typeof listen>[]) =>
+    recommend({ ...empty, songs, listens }, [], [], now, 1).shelves.find(
+      (row) => row.category === 'recommended',
+    )!.songs;
+  assert.ok(today([listen(2, 3)]).some((s) => s.id === 1));
+  assert.ok(
+    !today([listen(1, 3), { ...listen(2, 1), last: now - 1000 }]).some((s) => s.album === 'Shared'),
+  );
+});
+
+await test('daily mixes leave a missing lead portrait open for background lookup', () => {
+  const songs = Array.from({ length: 6 }, (_, i) => song(i + 1, 'Lead'));
+  const mix = (artistCovers: Map<string, string>) =>
+    recommend(
+      { ...empty, songs, listens: [listen(1, 5), listen(2, 5)] },
+      [],
+      [],
+      now,
+      1,
+      undefined,
+      [['lead', 'guest']],
+      undefined,
+      { artistCovers },
+    ).dailyMixes[0]!;
+  const covers = new Map([['guest', 'guest.jpg']]);
+  assert.equal(mix(covers).lead.key, 'lead');
+  assert.equal(mix(covers).cover, undefined);
+  covers.set('lead', 'lead.jpg');
+  assert.equal(mix(covers).cover, 'lead.jpg');
+});
+
+await test('recommended albums count distinct tracks per disc and use available online editions', () => {
+  const track = (id: number, artist: string, disc: number) => ({
+    ...song(id, artist),
+    album: artist,
+    disc_number: disc,
+    disc_total: 2,
+    track_number: 1,
+    track_total: 1,
+  });
+  const songs = [
+    track(1, 'Missing', 1),
+    track(2, 'Missing', 1),
+    track(3, 'Full', 1),
+    track(4, 'Full', 2),
+    track(5, 'Other', 1),
+    track(6, 'Other', 2),
+  ];
+  const recommended = (extra: Song[]) =>
+    recommend({ ...empty, songs }, extra, [], now, 1).shelves.find(
+      (row) => row.category === 'recommended',
+    )!.songs;
+  assert.deepEqual(
+    recommended([])
+      .map((s) => s.artist)
+      .sort(),
+    ['Full', 'Other'],
+  );
   const copy = {
-    ...songs[0]!,
-    path: 'online://qq/album-rep/abc',
-    online: { provider: 'qq', album_id: 'abc' },
+    ...song(10, 'Missing'),
+    album: 'Missing',
+    path: 'online://qq/10',
+    online: { provider: 'qq', id: '10', album_id: '10' },
   };
-  const baseline = recommend({ ...empty, songs }, [], [], now, 1);
-  const picks = recommend({ ...empty, songs }, [], [], now, 1, new Set(), [], new Map(), {
-    genreAlbums: [copy],
-    genreProvider: 'qq',
-  });
-  assert.ok(picks.shelves.find((s) => s.title === '爵士')?.songs.some((s) => s.path === copy.path));
-  assert.deepEqual(picks.personalMix, baseline.personalMix);
-  assert.deepEqual(
-    picks.shelves.filter((s) => s.title.endsWith('年代')),
-    baseline.shelves.filter((s) => s.title.endsWith('年代')),
-  );
-});
-
-await test('style albums only enrich genre shelves and exclude known, disliked and duplicate releases', () => {
-  const item = (id: number, year = 2022) => ({
-    ...song(id, 'Artist ' + id),
-    year,
-    genre: 'ACG',
-    online: { provider: 'netease', album_id: String(id) },
-  });
-  const profile = {
-    ...empty,
-    songs: [item(1, 2018), item(2)],
-    listens: [listen(1, 3), listen(2, 2)],
-  };
-  const base = recommend(profile, [], [item(3)], now, 1);
-  const result = recommend(profile, [], [item(3)], now, 1, new Set(), [], new Map(), {
-    genreAlbums: [item(2), item(3), item(4), item(4), item(5), item(6), item(7, 2016)],
-  });
-  const { shelves } = result;
-  assert.deepEqual({ ...result, shelves: base.shelves }, base);
-  const genre = shelves.find((s) => s.title === '二次元音乐')!;
-  const decade = shelves.find((s) => s.title === '2020 年代二次元音乐专辑')!;
-  assert.deepEqual(
-    genre.songs
-      .filter((s) => s.id >= 3)
-      .map((s) => s.id)
-      .sort((a, b) => a - b),
-    [4, 5, 6, 7],
-  );
-  assert.deepEqual(
-    decade.songs
-      .filter((s) => s.id >= 3)
-      .map((s) => s.id)
-      .sort((a, b) => a - b),
-    [4, 5, 6],
-  );
-  assert.deepEqual(
-    shelves.filter((s) => s !== genre && s !== decade),
-    base.shelves,
-  );
-});
-
-await test('genre and decade-genre shelves require direct tags even for similar artists', () => {
-  const songs = ['Seed', 'A', 'B', 'C', 'D', 'E'].map((artist, i) => ({
-    ...song(i + 1, artist),
-    year: i === 0 ? 2016 : 2022,
-    genre: i === 5 ? 'Rock' : 'ACG',
-  }));
-  const target = { ...song(7, 'Taylor Swift'), year: 2022, genre: '' };
-  const fromPlaylist = { ...song(8, 'Other'), year: 2022, genre: '' };
-  const picks = recommend(
-    { ...empty, songs },
-    [target, fromPlaylist],
-    [],
-    now,
-    1,
-    new Set(),
-    [],
-    new Map(),
-    {
-      playlistGenres: new Map([[fromPlaylist.path, 'ACG']]),
-      signals: [
-        {
-          path: target.path,
-          channel: 'similar_artist',
-          provider: 'netease',
-          rank: 1,
-          seedArtist: 'seed',
-        },
-      ],
-    },
-  );
-  for (const title of ['二次元音乐', '2020 年代二次元音乐专辑']) {
-    const row = picks.shelves.find((s) => s.title === title);
-    assert.ok(row);
-    assert.ok(row.songs.every((s) => s.genre === 'ACG'));
-  }
-  assert.ok(picks.shelves.find((s) => s.title === '2020 年代')?.songs.some((s) => s.id === 7));
-});
-
-await test('genre updates keep empty categories and leave the visible feed untouched', async () => {
-  type Row = { category: string; title: string };
-  const { mergeGenres } = (await import(
-    pathToFileURL(resolve('src/renderer/src/features/home/personalSnapshot.ts')).href
-  )) as { mergeGenres: (previous: Row[], ranked: Row[], genresOnly: boolean) => Row[] };
-  const similar = { category: 'similar', title: 'old' };
-  const genre = { category: 'genre', title: 'Jazz' };
-  const decade = { category: 'decade_genre', title: '2020 Rock' };
-  const previous = [similar, genre, decade];
-  const updated = { category: 'genre', title: 'Folk' };
-  const other = { category: 'similar', title: 'new' };
-  assert.deepEqual(mergeGenres(previous, [other, updated], true), [similar, updated, decade]);
-  assert.deepEqual(mergeGenres(previous, [other], false), [other, genre, decade]);
-  assert.deepEqual(mergeGenres(previous, [], true), previous);
-  assert.deepEqual(previous, [similar, genre, decade]);
-});
-
-await test('genre shelves normalize cross-platform genre names and prioritize unseen albums', () => {
-  const familiarLocal = { ...song(1, 'LocalA'), genre: 'J-Pop', album: 'Local Album' };
-  const unseenNe = {
-    ...song(2, 'NeB'),
-    path: 'online://netease/2',
-    genre: '',
-    album: 'NE Album',
-    online: { provider: 'netease', id: '2', album_id: 'a2' },
-  };
-  const unseenQq = {
-    ...song(3, 'QqC'),
-    path: 'online://qq/3',
-    genre: '',
-    album: 'QQ Album',
-    online: { provider: 'qq', id: '3', album_id: 'a3' },
-  };
-  const picks = recommend(
-    { songs: [familiarLocal], listens: [listen(1, 12)], members: [{ playlist_id: 1, song_id: 1 }] },
-    [unseenNe, unseenQq],
-    [],
-    now,
-    1,
-    new Set(),
-    [],
-    new Map([
-      [unseenNe.path, '日语流行'],
-      [unseenQq.path, 'J-Pop'],
-    ]),
-  );
-  const jpop = picks.shelves.find((s) => s.title === 'J-Pop')!;
-  assert.equal(jpop.songs.length, 3);
-  // First two slots should prioritize the unseen albums over the already-familiar local album.
-  assert.deepEqual(
-    jpop.songs
-      .slice(0, 2)
-      .map((s) => s.id)
-      .sort((a, b) => a - b),
-    [2, 3],
-  );
-});
-await test('a liked genre with new albums gets a shelf ahead of familiar-only genres', () => {
-  const songs = ['Jazz', 'Jazz', 'Rock', 'Rock', 'J-Pop'].map((genre, i) => ({
-    ...song(i + 1),
-    genre,
-  }));
-  const extra = [6, 7].map((id) => ({ ...song(id), genre: 'J-Pop' }));
-  const result = recommend(
-    {
-      ...empty,
-      songs,
-      listens: songs.map((s) => listen(s.id, s.id === 5 ? 1 : 20)),
-    },
-    extra,
-    [],
-    now,
-    1,
-  );
-  const shelf = result.shelves.find((s) => s.title === 'J-Pop');
-  assert.ok(shelf);
-  assert.deepEqual(
-    shelf.songs
-      .slice(0, 2)
-      .map((s) => s.id)
-      .sort((a, b) => a - b),
-    [6, 7],
-  );
+  assert.equal(recommended([copy]).find((s) => s.artist === 'Missing')?.id, 10);
 });
 
 await test('a shared playlist, broad genre and year do not qualify unrelated albums', () => {
@@ -628,7 +548,7 @@ await test('multi-channel RRF consensus boosts cross-platform candidates and pop
     new Map(),
     {
       signals: [
-        { path: singleHit.path, channel: 'platform_fm', provider: 'netease', rank: 5 },
+        { path: singleHit.path, channel: 'artist_catalog', provider: 'netease', rank: 5 },
         {
           path: consensusHit.path,
           channel: 'similar_song',
@@ -657,7 +577,7 @@ await test('similar artist station prioritizes unfamiliar similar tracks over sa
   const seed = song(1, 'Seed');
   const savedTracks = Array.from({ length: 12 }, (_, i) => song(10 + i, 'Seed'));
   const freshSimilar = Array.from({ length: 10 }, (_, i) => ({
-    ...song(100 + i, 'Similar ' + i),
+    ...song(100 + i, 'Similar ' + (i % 2)),
     path: 'online://qq/' + (100 + i),
   }));
   const signals = freshSimilar.map((s, i) => ({
@@ -680,9 +600,17 @@ await test('similar artist station prioritizes unfamiliar similar tracks over sa
     new Set(),
     freshSimilar.map((s): [string, string] => ['seed', s.artist.toLowerCase()]),
     new Map(),
-    { signals },
+    {
+      signals,
+      artistCovers: new Map([
+        ['seed', 'https://img/seed'],
+        ['similar 0', 'https://img/0'],
+        ['similar 1', 'https://img/1'],
+      ]),
+    },
   );
   const station = picks.stations.find((s) => s.title === 'Seed与类似艺人')!;
+  assert.equal(new Set(station.songs.map((s) => s.artist)).size, 3);
   const freshCount = station.songs.filter((s) => s.id >= 100).length;
   assert.ok(freshCount >= 8, `expected >= 8 unfamiliar similar tracks, got ${freshCount}`);
 });
@@ -903,4 +831,434 @@ await test('casual test clicks and single-song artists do not pollute releaseArt
     1,
   );
   assert.deepEqual(picks.releaseArtists, ['core artist']);
+});
+
+await test('clusterTasteCommunities separates distinct artist clusters for Daily Mixes', async () => {
+  const { clusterTasteCommunities } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/home/personalGraph.ts')).href
+  )) as {
+    clusterTasteCommunities: (
+      edges: { from: string; to: string; weight: number }[],
+      artistWeights: Map<string, number>,
+      maxClusters?: number,
+    ) => string[][];
+  };
+  const clusters = clusterTasteCommunities(
+    [
+      // Cluster 1: Anime idols
+      { from: 'a:cerise', to: 'a:hasunosora', weight: 2 },
+      { from: 'a:cerise', to: 'a:aqours', weight: 1.5 },
+      { from: 'a:hasunosora', to: 'a:aqours', weight: 1.5 },
+      // Cluster 2: Mandopop
+      { from: 'a:jay', to: 'a:jj', weight: 2 },
+      { from: 'a:jay', to: 'a:eason', weight: 1.5 },
+      { from: 'a:jj', to: 'a:eason', weight: 1.5 },
+    ],
+    new Map([
+      ['cerise', 4],
+      ['hasunosora', 3],
+      ['jay', 4],
+      ['jj', 2],
+    ]),
+    4,
+  );
+  assert.equal(clusters.length, 2);
+  const hasAnime = clusters.some(
+    (c) => c.includes('cerise') && c.includes('hasunosora') && !c.includes('jay'),
+  );
+  const hasMando = clusters.some(
+    (c) => c.includes('jay') && c.includes('jj') && !c.includes('cerise'),
+  );
+  assert.ok(hasAnime);
+  assert.ok(hasMando);
+});
+
+await test('mix recall rewards distinct recordings, isolates groups and skips blocked and saved copies', async () => {
+  const { planMixRecall } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/home/personalMixRecall.ts')).href
+  )) as {
+    planMixRecall: (
+      groups: string[][],
+      providers: string[],
+      library: ReturnType<typeof track>[],
+      extra: ReturnType<typeof track>[],
+      blocked: ReturnType<typeof track>[],
+      round: number,
+    ) => (read: (seed: ReturnType<typeof track>) => ReturnType<typeof track>[] | undefined) => {
+      songs: { title: string }[];
+      signals: { provider: string; seedArtist: string }[];
+    };
+  };
+  const track = (provider: 'qq' | 'netease' | 'kugou', id: string, artist = 'A') => ({
+    provider,
+    id,
+    artist,
+    title: id,
+    album: 'Album',
+    duration: 180,
+    album_id: '1',
+    media_id: id,
+    cover: '',
+  });
+  const seeds = Array.from({ length: 5 }, (_, i) => [
+    track('qq', 'q' + i),
+    track('netease', 'n' + i),
+    track('kugou', 'k' + i, 'B'),
+  ])
+    .flat()
+    .map((online) => ({
+      ...online,
+      online,
+      path: 'online://' + online.provider + '/' + online.id,
+    }));
+  const plan = planMixRecall(
+    [['a'], ['b']],
+    ['netease', 'qq', 'kugou'],
+    [track('qq', 'owned')],
+    seeds,
+    [track('qq', 'blocked')],
+    0,
+  );
+  const calls: string[] = [];
+  const result = plan((seed) => {
+    calls.push(seed.id);
+    if (seed.provider === 'netease')
+      return [track('netease', 'blocked'), track('netease', 'owned')];
+    if (seed.provider === 'kugou') return [track('kugou', 'q0-0'), track('kugou', 'guest', 'B')];
+    return Array.from({ length: 10 }, (_, i) => track('qq', seed.id + '-' + i));
+  });
+  assert.deepEqual(calls.slice(0, 4), ['n0', 'q0', 'q1', 'q2']);
+  assert.equal(result.songs.length, 31);
+  assert.equal(result.signals.filter((s) => s.seedArtist === 'b').length, 1);
+  assert.ok(!result.songs.some((s) => s.title === 'owned' || s.title === 'blocked'));
+  const partial = plan((seed) =>
+    seed.provider === 'qq' ? undefined : [track(seed.provider, seed.id + '-new')],
+  );
+  assert.ok(partial.signals.some((s) => s.provider === 'kugou'));
+  assert.equal(partial.signals.filter((s) => s.provider === 'netease').length, 2);
+});
+
+await test('playback promotes shared lookups, survives cancellation and shares fresh results with mixes', async (t) => {
+  const { similarTracks, cachedSimilarTracks } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/home/personalMetadata.ts')).href
+  )) as {
+    similarTracks: (
+      provider: string,
+      id: string,
+      active: () => boolean,
+      priority?: string,
+    ) => Promise<string[]>;
+    cachedSimilarTracks: (provider: string, id: string) => string[] | undefined;
+  };
+  const { onlineMusicService } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/online-music/onlineMusicService.ts')).href
+  )) as {
+    onlineMusicService: { similarSongs: (provider: string, id: string) => Promise<string[]> };
+  };
+  const calls: string[] = [];
+  t.mock.method(onlineMusicService, 'similarSongs', (_provider: string, id: string) => {
+    calls.push(id);
+    return Promise.resolve([id + calls.length]);
+  });
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10000000 });
+  const active = () => true;
+  await similarTracks('qq', 'warm', active);
+  const other = similarTracks('qq', 'other', active, 'background');
+  let needed = true;
+  const queued = similarTracks('qq', 'shared', () => needed, 'background');
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  needed = false;
+  const playback = similarTracks('qq', 'shared', active);
+  t.mock.timers.tick(200);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(200);
+  await Promise.all([queued, other]);
+  assert.deepEqual(await playback, ['shared2']);
+  assert.deepEqual(calls, ['warm', 'shared', 'other']);
+  t.mock.timers.tick(7 * 86400000 + 1);
+  assert.equal(cachedSimilarTracks('qq', 'shared'), undefined);
+  assert.deepEqual(await similarTracks('qq', 'shared', active, 'background'), ['shared4']);
+  assert.deepEqual(cachedSimilarTracks('qq', 'shared'), ['shared4']);
+
+  const { clearPersonalCatalog } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/home/personalCatalogCache.ts')).href
+  )) as { clearPersonalCatalog: () => void };
+  // A stale hit keeps the queued refresh alive after playback ends, but not after logout.
+  needed = true;
+  assert.deepEqual(await similarTracks('qq', 'warm', () => needed), ['warm1']);
+  needed = false;
+  t.mock.timers.tick(200);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(cachedSimilarTracks('qq', 'warm'), ['warm5']);
+  assert.deepEqual(await similarTracks('qq', 'other', active), ['other3']);
+  const obsolete = assert.rejects(similarTracks('qq', 'reset', active, 'background'), /暂停/);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  clearPersonalCatalog();
+  const current = similarTracks('qq', 'reset', active, 'background');
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(200);
+  await obsolete;
+  assert.deepEqual(await current, ['reset6']);
+  assert.equal(cachedSimilarTracks('qq', 'other'), undefined);
+  assert.equal(calls.length, 6);
+
+  needed = true;
+  const cancelled = assert.rejects(
+    similarTracks('qq', 'retry', () => needed),
+    /暂停/,
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  needed = false;
+  t.mock.timers.tick(200);
+  // The queue has rejected, but the previous promise's finally has not run yet.
+  const retry = similarTracks('qq', 'retry', active);
+  await cancelled;
+  assert.deepEqual(await retry, ['retry7']);
+});
+
+await test('preferred copies only enqueue during initial ranking and do not invalidate ranking on completion', async (t) => {
+  const { createGenreCatalog } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/home/genreCatalog.ts')).href
+  )) as {
+    createGenreCatalog: (
+      db: Promise<null>,
+      label: () => undefined,
+      changed: () => void,
+    ) => {
+      read: (input: object) => Promise<unknown>;
+      startMixes: (groups: string[][], blocked: Song[], round: number) => void;
+      preferredCopies: (
+        provider: string,
+        songs: Song[],
+        enqueue: boolean,
+      ) => Map<string, { id: string }>;
+      recordingRevision: number;
+      stop: () => void;
+    };
+  };
+  const { onlineMusicService } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/online-music/onlineMusicService.ts')).href
+  )) as { onlineMusicService: { search: () => Promise<{ items: Song[] }> } };
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000000000 });
+  const globals = globalThis as unknown as Record<string, unknown>;
+  globals['window'] = {
+    setTimeout,
+    clearTimeout,
+    requestIdleCallback: (run: () => void) => {
+      run();
+      return 1;
+    },
+    cancelIdleCallback: () => {},
+  };
+  t.after(() => {
+    delete globals['window'];
+  });
+  const source = { ...song(1, 'Artist'), provider: 'netease', id: 'source' };
+  const songs = [
+    { ...song(1), online: source },
+    { ...song(2), online: { ...source, id: 'missing', title: 'Missing' } },
+  ];
+  const search = t.mock.method(onlineMusicService, 'search', () =>
+    Promise.resolve({ items: [{ ...source, provider: 'qq', id: 'copy' }] }),
+  );
+  let changes = 0;
+  const catalog = createGenreCatalog(
+    Promise.resolve(null),
+    () => undefined,
+    () => {
+      changes++;
+    },
+  );
+  await catalog.read({
+    profile: empty,
+    extra: [],
+    saved: new Set(),
+    providers: ['qq'],
+    seeds: [],
+    sources: [],
+  });
+  catalog.startMixes([], [], 0);
+  catalog.preferredCopies('qq', songs, true);
+  for (const delay of [0, 1000]) {
+    t.mock.timers.tick(delay);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  const more = { ...song(3), online: { ...source, id: 'another' } };
+  const matches = catalog.preferredCopies('qq', [...songs, more], false);
+  t.mock.timers.tick(5000);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  catalog.stop();
+  assert.equal(matches.get('local/1')?.id, 'copy');
+  assert.equal(matches.size, 1);
+  assert.equal(catalog.recordingRevision, 1);
+  assert.equal(changes, 0);
+  assert.equal(search.mock.callCount(), 2);
+});
+
+await test('playlist readers share queued work and an old scan cannot replace a newer directory', async (t) => {
+  type List = { id: string; revision: string };
+  type Directory = {
+    lists: List[];
+    current: () => boolean;
+    tracks: (list: List) => Promise<string[]>;
+  };
+  const { personalReader } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/home/personalCatalog.ts')).href
+  )) as {
+    personalReader: (
+      account: object,
+      active: () => boolean,
+      failed: () => void,
+      background: boolean,
+    ) => { owned: () => Promise<Directory> };
+  };
+  const { onlineMusicService } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/online-music/onlineMusicService.ts')).href
+  )) as {
+    onlineMusicService: { playlists: () => Promise<{ items: List[]; has_more: boolean }> };
+  };
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 2000000000 });
+  let revision = 'old';
+  const calls = t.mock.method(onlineMusicService, 'playlists', () =>
+    Promise.resolve({
+      items: [{ id: 'playlist', revision, owned: true, count: 1 }],
+      has_more: false,
+    }),
+  );
+  const trackCalls: string[] = [];
+  const oldTracks = Promise.withResolvers<string[]>();
+  const globals = globalThis as unknown as Record<string, unknown>;
+  globals['window'] = {
+    cerise: {
+      online: {
+        allTracks: () => {
+          trackCalls.push(revision);
+          return revision === 'old' ? oldTracks.promise : Promise.resolve(['latest']);
+        },
+      },
+    },
+  };
+  t.after(() => {
+    delete globals['window'];
+  });
+  const active = () => true;
+  let failures = 0;
+  const reader = (id: string, valid = active, background = false) =>
+    personalReader(
+      { provider: 'qq', user_id: id },
+      valid,
+      () => {
+        failures++;
+      },
+      background,
+    );
+  await reader('warm').owned();
+  let needed = true;
+  const obsolete = reader('user', () => needed).owned();
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  await settle();
+  needed = false;
+  const replacement = reader('user').owned();
+  t.mock.timers.tick(200);
+  const [, home] = await Promise.all([obsolete, replacement]);
+  assert.equal(home.lists[0]?.revision, 'old');
+  assert.equal(calls.mock.callCount(), 2);
+  assert.equal(failures, 0);
+
+  const scan = await reader('user', active, true).owned();
+  const pending = scan.tracks(scan.lists[0]!);
+  await settle();
+  t.mock.timers.tick(200);
+  await settle();
+  assert.deepEqual(trackCalls, ['old']);
+  t.mock.timers.tick(15 * 60000);
+  const renewed = await reader('user').owned();
+  assert.equal(scan.current(), true);
+  assert.equal(renewed.lists, scan.lists);
+  await reader('user').owned();
+  assert.equal(calls.mock.callCount(), 3);
+  t.mock.timers.tick(15 * 60000);
+  revision = 'new';
+  const latest = await reader('user').owned();
+  assert.equal(scan.current(), false);
+  const fresh = latest.tracks(latest.lists[0]!);
+  await settle();
+  t.mock.timers.tick(200);
+  assert.deepEqual(await fresh, ['latest']);
+  oldTracks.resolve(['old']);
+  await pending;
+  assert.deepEqual(await scan.tracks(scan.lists[0]!), []);
+  assert.deepEqual(await latest.tracks(latest.lists[0]!), ['latest']);
+  assert.deepEqual(trackCalls, ['old', 'new']);
+});
+
+await test('a playlist removed during artist recall invalidates the completed catalogue', async (t) => {
+  const { personalReader, personalCatalog } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/home/personalCatalog.ts')).href
+  )) as {
+    personalReader: (
+      account: object,
+      active: () => boolean,
+      failed: () => void,
+      background: boolean,
+    ) => { owned: () => Promise<{ lists: unknown[] }> };
+    personalCatalog: (
+      account: object,
+      seeds: string[],
+      playlist: string[],
+      discovery: string[],
+      round: number,
+      active: () => boolean,
+    ) => Promise<{ current: () => boolean; failed: boolean; saved: Set<string> }>;
+  };
+  const { onlineMusicService } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/online-music/onlineMusicService.ts')).href
+  )) as {
+    onlineMusicService: {
+      playlists: () => unknown;
+      followedArtists: () => unknown;
+      searchArtists: () => unknown;
+    };
+  };
+  let now = 3000000000;
+  t.mock.method(Date, 'now', () => (now += 1000));
+  const account = { provider: 'qq', user_id: 'during-recall' };
+  const active = () => true;
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<{ items: never[] }>();
+  let removed = false;
+  t.mock.method(onlineMusicService, 'playlists', () =>
+    Promise.resolve({
+      items: removed ? [] : [{ id: 'pl', name: 'abc', count: 1, owned: true, revision: '1' }],
+      has_more: false,
+    }),
+  );
+  t.mock.method(onlineMusicService, 'followedArtists', () => Promise.resolve([]));
+  t.mock.method(onlineMusicService, 'searchArtists', () => {
+    started.resolve();
+    return finish.promise;
+  });
+  const globals = globalThis as unknown as Record<string, unknown>;
+  globals['window'] = {
+    cerise: {
+      online: {
+        allTracks: () =>
+          Promise.resolve([{ provider: 'qq', id: '1', title: 'Old', artist: 'A', duration: 200 }]),
+      },
+    },
+  };
+  t.after(() => {
+    delete globals['window'];
+  });
+  const pending = personalCatalog(account, ['seed'], [], [], 1, active);
+  await started.promise;
+  now += 15 * 60000;
+  removed = true;
+  const latest = await personalReader(account, active, () => assert.fail(), true).owned();
+  assert.deepEqual(latest.lists, []);
+  finish.resolve({ items: [] });
+  const result = await pending;
+  assert.ok(result.saved.has('online://qq/1'));
+  assert.equal(result.current(), false);
+  assert.equal(result.failed, true);
 });

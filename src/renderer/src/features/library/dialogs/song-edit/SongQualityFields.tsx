@@ -133,7 +133,7 @@ export default function SongQualityFields({ value, changing, onChange }: SongQua
                 <span
                   aria-hidden="true"
                   className={clsx(
-                    'flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px]',
+                    'flex h-9 w-9 shrink-0 items-center justify-center rounded-cover-lg',
                     selected
                       ? 'bg-primary/10 text-primary'
                       : 'bg-on-surface/5 text-on-surface-variant',

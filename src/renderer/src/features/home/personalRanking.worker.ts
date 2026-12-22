@@ -18,8 +18,7 @@ export type RankingRequest =
   | Snapshot
   | {
       extra: SongMetadata[];
-      genreAlbums: SongMetadata[];
-      genreProvider: RecommendOptions['genreProvider'];
+      preferredProvider: RecommendOptions['preferredProvider'];
       genreHints: Map<string, string>;
       playlistGenres: Map<string, string>;
       saved: Set<string>;
@@ -47,8 +46,7 @@ self.onmessage = ({ data }: MessageEvent<RankingRequest>) => {
       catalog?.related,
       catalog?.genreHints,
       {
-        genreAlbums: catalog?.genreAlbums,
-        genreProvider: catalog?.genreProvider,
+        preferredProvider: catalog?.preferredProvider,
         playlistGenres: catalog?.playlistGenres,
         signals: catalog?.signals,
         weights: catalog?.weights ?? snapshot.weights,

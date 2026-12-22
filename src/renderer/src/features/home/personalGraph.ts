@@ -143,3 +143,105 @@ export function runPersonalizedPageRank(
     },
   };
 }
+
+/**
+ * Weighted Label Propagation on the local co-occurrence graph to partition the user's
+ * listened & related artists into distinct taste communities.
+ */
+export function clusterTasteCommunities(
+  edges: readonly GraphEdgeInput[],
+  artistWeights: ReadonlyMap<string, number>,
+  maxClusters = 4,
+): string[][] {
+  if (artistWeights.size === 0) return [];
+
+  const idOf = new Map<string, number>();
+  const keyOf: string[] = [];
+  const getId = (key: string) => {
+    let id = idOf.get(key);
+    if (id === undefined) {
+      id = keyOf.length;
+      idOf.set(key, id);
+      keyOf.push(key);
+    }
+    return id;
+  };
+
+  const adjMap: Map<number, number>[] = [];
+  const addUndirected = (u: number, v: number, w: number) => {
+    while (adjMap.length <= Math.max(u, v)) adjMap.push(new Map());
+    adjMap[u].set(v, (adjMap[u].get(v) ?? 0) + w);
+    adjMap[v].set(u, (adjMap[v].get(u) ?? 0) + w);
+  };
+
+  for (const edge of edges) {
+    if (!edge.from || !edge.to || edge.from === edge.to || edge.weight <= 0) continue;
+    addUndirected(getId(edge.from), getId(edge.to), edge.weight);
+  }
+  for (const artist of artistWeights.keys()) getId(`a:${artist}`);
+
+  const n = keyOf.length;
+  const nodeWeight = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const key = keyOf[i];
+    if (key.startsWith('a:')) nodeWeight[i] = artistWeights.get(key.slice(2)) ?? 0;
+  }
+
+  // Deterministic update order: lower-weight nodes update first so core seed artists anchor clusters.
+  const order = Array.from({ length: n }, (_, i) => i).sort(
+    (a, b) => nodeWeight[a] - nodeWeight[b] || (adjMap[a]?.size ?? 0) - (adjMap[b]?.size ?? 0),
+  );
+  const label = Int32Array.from({ length: n }, (_, i) => i);
+
+  for (let iter = 0; iter < 10; iter++) {
+    let changed = false;
+    for (const u of order) {
+      const neighbors = adjMap[u];
+      if (!neighbors || neighbors.size === 0) continue;
+      const votes = new Map<number, number>();
+      // Mild self-retention keeps distinct core artists from collapsing into one mega-cluster.
+      if (nodeWeight[u] > 0) votes.set(label[u], nodeWeight[u] * 0.85);
+      for (const [v, w] of neighbors) {
+        const l = label[v];
+        votes.set(l, (votes.get(l) ?? 0) + w * (1 + nodeWeight[v] * 0.25));
+      }
+      let bestLabel = label[u];
+      let bestScore = -1;
+      for (const [l, s] of votes) {
+        if (s > bestScore || (s === bestScore && l < bestLabel)) {
+          bestScore = s;
+          bestLabel = l;
+        }
+      }
+      if (bestLabel !== label[u]) {
+        label[u] = bestLabel;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+
+  const groups = new Map<number, { artists: string[]; totalWeight: number; coreCount: number }>();
+  for (let i = 0; i < n; i++) {
+    const key = keyOf[i];
+    if (!key.startsWith('a:')) continue;
+    const artistName = key.slice(2);
+    const w = nodeWeight[i];
+    const l = label[i];
+    const g = groups.get(l) ?? { artists: [], totalWeight: 0, coreCount: 0 };
+    g.artists.push(artistName);
+    g.totalWeight += w;
+    if (w > 0) g.coreCount += 1;
+    groups.set(l, g);
+  }
+
+  return [...groups.values()]
+    .filter((g) => g.coreCount > 0 && g.artists.length >= 2)
+    .sort((a, b) => b.totalWeight - a.totalWeight || b.artists.length - a.artists.length)
+    .slice(0, maxClusters)
+    .map((g) =>
+      g.artists.sort(
+        (a, b) => (artistWeights.get(b) ?? 0) - (artistWeights.get(a) ?? 0) || a.localeCompare(b),
+      ),
+    );
+}

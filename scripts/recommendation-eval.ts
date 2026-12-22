@@ -179,7 +179,7 @@ function buildScenario() {
     if (i < 15) {
       signals.push({
         path: song.path,
-        channel: 'platform_fm',
+        channel: 'artist_catalog',
         provider: 'kugou',
         rank: i + 10,
       });

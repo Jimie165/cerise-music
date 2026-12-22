@@ -1,7 +1,12 @@
+import { recordingIndex, albumIdentity } from '@/features/home/genreMatch';
 import type { MusicProvider } from '@shared/music-catalog';
 import type { SongMetadata } from '@/types';
 import type { Release } from '@/features/home/personalCatalog';
-import { runPersonalizedPageRank, type GraphEdgeInput } from '@/features/home/personalGraph';
+import {
+  clusterTasteCommunities,
+  runPersonalizedPageRank,
+  type GraphEdgeInput,
+} from '@/features/home/personalGraph';
 import {
   computeRrfScore,
   DEFAULT_RANKING_WEIGHTS,
@@ -45,7 +50,9 @@ export interface CandidateMeta {
   features: FeatureVector;
 }
 export interface Selection {
+  lead?: { key: string; name: string; provider?: MusicProvider; id?: string };
   portraits?: string[];
+  cover?: string;
   title: string;
   songs: SongMetadata[];
   meta?: Record<string, CandidateMeta>;
@@ -108,8 +115,7 @@ export const MOOD_SPECS = [
 ];
 
 export interface RecommendOptions {
-  genreAlbums?: SongMetadata[];
-  genreProvider?: MusicProvider;
+  preferredProvider?: MusicProvider;
   playlistGenres?: ReadonlyMap<string, string>;
   signals?: RetrievalHit[];
   weights?: RankingWeights;
@@ -149,9 +155,6 @@ const GENRE_RULES: [RegExp, string][] = [
   [/\bpop\b|ポップス|ポップ|流行/i, '流行'],
 ];
 
-// Overly broad catch-all genres yield to specific sub-genres when picking home genre shelves.
-const BROAD_GENRES = new Set(['流行', '原声音乐']);
-
 export function normalizeGenre(raw: string | undefined): string {
   const trimmed = raw?.normalize('NFKC').trim() ?? '';
   if (!trimmed) return '';
@@ -163,7 +166,11 @@ export function normalizeGenre(raw: string | undefined): string {
 const artistOf = (song: SongMetadata) => song.online?.artists?.[0]?.name || song.artist || '';
 export const artistKey = (song: SongMetadata) => normalize(artistOf(song));
 const albumKey = (song: SongMetadata) =>
-  normalize(song.album_artist || artistOf(song)) + '\n' + normalize(song.album || '');
+  albumIdentity(
+    song.album || '',
+    song.album_artist || song.artist || '',
+    song.album_artist ? undefined : song.online?.artists,
+  );
 // Discovery should also recognise the same release with different credits or subtitles.
 export function discoveryKeys(song: SongMetadata) {
   const artist = artistKey(song);
@@ -175,13 +182,6 @@ export function discoveryKeys(song: SongMetadata) {
   if (artist && song.title) keys.push('track:' + artist + '\n' + normalize(song.title));
   return keys;
 }
-
-export const recording = (song: SongMetadata) =>
-  song.title && song.artist
-    ? [normalize(song.title), normalize(song.artist), normalize(song.online?.subtitle || '')].join(
-        '\n',
-      )
-    : song.path;
 
 function group<T, K>(items: T[], key: (item: T) => K) {
   const groups = new Map<K, T[]>();
@@ -220,12 +220,22 @@ export function recommend(
     if (list) list.push(hit);
     else signalsByPath.set(hit.path, [hit]);
   }
+  const recording = recordingIndex([
+    ...profile.songs,
+    ...extra,
+    ...disliked,
+    ...Object.values(options.moodPools ?? {}).flatMap((pool) => pool.songs),
+  ]);
   const blocked = new Set(disliked.map(recording));
   const paths = new Set(disliked.map((s) => s.path));
   const history = group(profile.listens, (l) => l.song_id);
   const lists = group(profile.members, (m) => m.song_id);
   const items = [...profile.songs, ...extra].filter(
-    (s) => s.path && !paths.has(s.path) && !blocked.has(recording(s)),
+    (s) =>
+      s.path &&
+      !paths.has(s.path) &&
+      !blocked.has(recording(s)) &&
+      !(s.online?.id && !s.artist && !s.duration),
   );
   // Keep the registered ID for history, and any album tags supplied by the catalogue.
   const byPath = new Map<string, SongMetadata>();
@@ -263,8 +273,22 @@ export function recommend(
     return tags?.size === 1 ? [...tags][0] : '';
   }
   const tracks = Array.from(group([...byPath.values()], recording).values(), (copies) => {
-    const song = copies.find((s) => !s.online) ?? copies[0];
-    const directGenre = normalizeGenre(genreHints.get(song.path!)) || normalizeGenre(song.genre);
+    const song =
+      copies.find((s) => !s.online) ??
+      copies.find((s) => s.online?.provider === options.preferredProvider) ??
+      copies[0];
+    const tag = (s: SongMetadata) =>
+      normalizeGenre(genreHints.get(s.path!)) || normalizeGenre(s.genre);
+    const directGenre =
+      tag(song) ||
+      uniqueGenre(
+        new Set(
+          copies
+            .filter((copy) => copy.album && albumKey(copy) === albumKey(song))
+            .map(tag)
+            .filter(Boolean),
+        ),
+      );
     const years = new Map<string, number>();
     const playlists = new Set<number>();
     let last = 0,
@@ -329,8 +353,7 @@ export function recommend(
           (h) =>
             h.channel === 'similar_song' ||
             h.channel === 'similar_artist' ||
-            h.channel === 'playlist_cooccurrence' ||
-            h.channel === 'platform_fm',
+            h.channel === 'playlist_cooccurrence',
         )
           ? 1
           : 0,
@@ -346,7 +369,6 @@ export function recommend(
       features,
       shortTerm,
       artist: artistKey(song),
-      directGenre,
       genre:
         directGenre ||
         normalizeGenre(options.playlistGenres?.get(song.path!)) ||
@@ -688,11 +710,14 @@ export function recommend(
   if (discovery.songs.length && seeds.length) stations.push({ ...discovery, title: '探索电台' });
   const artistCovers = options.artistCovers;
   const artistStations: Selection[] = [];
-  for (const seed of artists.slice(0, 14)) {
+  for (const seed of artists) {
     if (artistStations.length >= 10) break;
     // Strict artist similarity: only real similar_artist/similar_song signals or explicit collaborators.
     // Never pull in unrelated artists just because they share a broad genre (e.g. Pop) or mixed playlist.
-    const strictRelated = playableRanked
+    const cover = artistCovers?.get(seed.artist);
+    if (!cover) continue;
+    const portraits = new Map([[seed.artist, cover]]);
+    const related = playableRanked
       .filter(
         (t) =>
           t.artist === seed.artist ||
@@ -711,70 +736,112 @@ export function recommend(
         );
         return directSimilar ? { ...t, score: t.score + 2.4 } : t;
       });
-    const similar = strictRelated.some((t) => t.artist !== seed.artist);
-    if (strictRelated.length > 1) {
-      const title = artistOf(seed.song) + (similar ? '与类似艺人' : '电台');
-      const freshSimilar = strictRelated.filter(
-        (t) =>
-          t.artist !== seed.artist && !t.last && !t.inPlaylist && !t.playlists.size && !t.favorite,
-      );
-      const stationMix =
-        freshSimilar.length >= 3
-          ? (() => {
-              const freshPool = mix(title, freshSimilar, 22, 0.68);
-              const familiarPool = mix(
-                title,
-                strictRelated
-                  .filter((t) => !freshSimilar.includes(t))
-                  .map((t) => (t.artist === seed.artist ? { ...t, score: t.score + 1.5 } : t)),
-                10,
-                0.75,
-              );
-              const songs: SongMetadata[] = [];
-              const meta: Record<string, CandidateMeta> = {
-                ...freshPool.meta,
-                ...familiarPool.meta,
-              };
-              let fIdx = 0,
-                aIdx = 0;
-              while (
-                songs.length < 30 &&
-                (fIdx < freshPool.songs.length || aIdx < familiarPool.songs.length)
-              ) {
-                // Keep ~70% unfamiliar similar-artist tracks and ~30% seed/familiar anchors.
-                if (
-                  aIdx === familiarPool.songs.length ||
-                  (fIdx < freshPool.songs.length && fIdx < Math.round((songs.length + 1) * 0.7))
-                )
-                  songs.push(freshPool.songs[fIdx++]);
-                else songs.push(familiarPool.songs[aIdx++]);
-              }
-              return { title, songs, meta };
-            })()
-          : mix(
-              title,
-              strictRelated.map((t) =>
-                t.artist === seed.artist ? { ...t, score: t.score + 1.5 } : t,
-              ),
-            );
-      // Build the 3-artist portrait collage strictly from the seed + top truly similar artists.
-      const portraits = new Map<string, string>();
-      if (similar) {
-        const addPortrait = (artistName: string, fallbackCover?: string | null) => {
-          if (!artistName || portraits.has(artistName) || portraits.size >= 3) return;
-          const cover = artistCovers?.get(artistName) || fallbackCover;
-          if (cover && ![...portraits.values()].includes(cover)) portraits.set(artistName, cover);
-        };
-        addPortrait(seed.artist, seed.song.cover_path);
-        // Prefer artists actually present in the final station mix, then remaining linked similar artists.
-        for (const song of stationMix.songs) addPortrait(artistKey(song), song.cover_path);
-        for (const other of collaborators.get(seed.artist) ?? []) addPortrait(other);
-      }
-      artistStations.push({
-        portraits: portraits.size ? [...portraits.values()] : undefined,
-        ...stationMix,
-      });
+    for (const t of related) {
+      const portrait = artistCovers?.get(t.artist);
+      if (!t.artist || !portrait || [...portraits.values()].includes(portrait)) continue;
+      portraits.set(t.artist, portrait);
+      if (portraits.size === 3) break;
     }
+    if (portraits.size !== 3) continue;
+    const strictRelated = related.filter((t) => portraits.has(t.artist));
+    const title = artistOf(seed.song) + '与类似艺人';
+    const freshSimilar = strictRelated.filter(
+      (t) =>
+        t.artist !== seed.artist && !t.last && !t.inPlaylist && !t.playlists.size && !t.favorite,
+    );
+    const stationMix =
+      freshSimilar.length >= 3
+        ? (() => {
+            const freshPool = mix(title, freshSimilar, 22, 0.68);
+            const familiarPool = mix(
+              title,
+              strictRelated
+                .filter((t) => !freshSimilar.includes(t))
+                .map((t) => (t.artist === seed.artist ? { ...t, score: t.score + 1.5 } : t)),
+              10,
+              0.75,
+            );
+            const songs: SongMetadata[] = [];
+            const meta: Record<string, CandidateMeta> = {
+              ...freshPool.meta,
+              ...familiarPool.meta,
+            };
+            let fIdx = 0,
+              aIdx = 0;
+            while (
+              songs.length < 30 &&
+              (fIdx < freshPool.songs.length || aIdx < familiarPool.songs.length)
+            ) {
+              // Keep ~70% unfamiliar similar-artist tracks and ~30% seed/familiar anchors.
+              if (
+                aIdx === familiarPool.songs.length ||
+                (fIdx < freshPool.songs.length && fIdx < Math.round((songs.length + 1) * 0.7))
+              )
+                songs.push(freshPool.songs[fIdx++]);
+              else songs.push(familiarPool.songs[aIdx++]);
+            }
+            return { title, songs, meta };
+          })()
+        : mix(
+            title,
+            strictRelated.map((t) =>
+              t.artist === seed.artist ? { ...t, score: t.score + 1.5 } : t,
+            ),
+          );
+    // Reserve a slot for each portrait even when one artist dominates the ranking.
+    const required = [...portraits.keys()].map(
+      (name) => strictRelated.find((t) => t.artist === name)!.song,
+    );
+    const missing = required.filter(
+      (song) => !stationMix.songs.some((s) => artistKey(s) === artistKey(song)),
+    );
+    for (const song of missing) {
+      if (stationMix.songs.length >= 30) {
+        const i = stationMix.songs.findLastIndex((s) =>
+          stationMix.songs.some((other) => other !== s && artistKey(other) === artistKey(s)),
+        );
+        stationMix.songs.splice(i, 1);
+      }
+      stationMix.songs.push(song);
+    }
+    artistStations.push({ ...stationMix, portraits: [...portraits.values()] });
+  }
+  // Top Mixes: partition the user's co-occurrence graph into up to 10 distinct
+  // taste communities without relying on noisy external genre tags, using the lead artist's
+  // portrait as the mix cover.
+  const coreArtistWeights = new Map<string, number>();
+  for (const name of releaseArtists) {
+    const w = artist(name);
+    if (w > 0) coreArtistWeights.set(name, w);
+  }
+  const tasteCommunities = clusterTasteCommunities(graphEdges, coreArtistWeights, 10);
+  const dailyMixes: Selection[] = [];
+  const usedMixTitles = new Set<string>();
+  for (const community of tasteCommunities) {
+    const memberSet = new Set(community);
+    const clusterPool = playableRanked.filter(
+      (t) =>
+        memberSet.has(t.artist) || t.hits.some((h) => h.seedArtist && memberSet.has(h.seedArtist)),
+    );
+    if (clusterPool.length < 6) continue;
+    const leadKey =
+      community.find((name) => clusterPool.some((t) => t.artist === name)) ?? clusterPool[0].artist;
+    const leadTrack = clusterPool.find((t) => t.artist === leadKey) ?? clusterPool[0];
+    const leadName = artistOf(leadTrack.song) || leadKey;
+    const baseTitle = `${leadName} 合辑`;
+    const title = usedMixTitles.has(baseTitle) ? `热门合辑 ${dailyMixes.length + 1}` : baseTitle;
+    usedMixTitles.add(title);
+    const cover = artistCovers?.get(leadKey);
+    dailyMixes.push({
+      ...balancedMix(title, clusterPool, 0.55, 30),
+      lead: {
+        key: leadKey,
+        name: leadName,
+        provider: leadTrack.song.online?.provider,
+        id: leadTrack.song.online?.artists?.[0]?.id,
+      },
+      ...(cover ? { cover } : {}),
+    });
   }
   const energyHint = (song: SongMetadata, energy: 'low' | 'mid' | 'high') => {
     const gain = song.online?.volume?.gain;
@@ -782,6 +849,7 @@ export function recommend(
     if (energy === 'high') return gain <= -7.5 ? 0.45 : gain >= -4.5 ? -0.35 : 0;
     return gain >= -4.5 ? 0.45 : gain <= -7.5 ? -0.35 : 0;
   };
+  const rankedByRecording = new Map(playableRanked.map((t) => [recording(t.song), t]));
   const moods: Selection[] = [];
   for (const spec of MOOD_SPECS) {
     const recalled = options.moodPools?.[spec.title];
@@ -803,6 +871,11 @@ export function recommend(
       if (!song.path || paths.has(song.path)) continue;
       const rec = recording(song) ?? song.path;
       if (blocked.has(rec) || poolByRec.has(rec)) continue;
+      const existing = rankedByRecording.get(rec);
+      if (existing) {
+        poolByRec.set(rec, existing);
+        continue;
+      }
       const artistName = artistKey(song);
       const consensus = consensusMap[song.path] ?? 1;
       const artistAff = artist(artistName);
@@ -834,7 +907,6 @@ export function recommend(
         },
         shortTerm: 0,
         genre: normalizeGenre(song.genre),
-        directGenre: normalizeGenre(song.genre),
         artist: artistName,
         album: albumKey(song),
         plays: isFamiliar ? 1 : 0,
@@ -856,24 +928,29 @@ export function recommend(
       (t) => t.album,
     ).values(),
   ];
-  const albums = albumGroups.map((g) => g.find((t) => t.genre) ?? g[0]);
-  // Genre shelves require a tag on the release itself, never a playlist or artist hint.
-  type TaggedAlbum = Pick<Track, 'song' | 'artist' | 'album' | 'directGenre'>;
-  const taggedAlbums: TaggedAlbum[] = albumGroups.flatMap((g) => {
-    const tagged = g.find((t) => t.directGenre);
-    return tagged
-      ? [
-          {
-            song: tagged.song,
-            artist: tagged.artist,
-            album: tagged.album,
-            directGenre: tagged.directGenre,
-          },
-        ]
-      : [];
-  });
+  const representative = (group: Track[]) => group.find((t) => t.genre) ?? group[0];
+  const albums = albumGroups.map(representative);
+  // Track numbers restart on each disc. Duplicate files cannot fill a missing slot.
+  const completeness = new Map<string, number>();
+  for (const [album, songs] of group(
+    profile.songs.filter((s) => !s.online && s.album),
+    albumKey,
+  )) {
+    const discs = group(songs, (s) => s.disc_number || 1);
+    const expected = Math.max(1, ...songs.map((s) => s.disc_total || s.disc_number || 1));
+    let status = discs.size < expected ? -1 : 1;
+    for (const tracks of discs.values()) {
+      const total = Math.max(...tracks.map((t) => t.track_total || 0));
+      const numbers = new Set(
+        tracks.map((t) => t.track_number).filter((n) => n && n > 0 && n <= total),
+      );
+      if (total && numbers.size < total) status = -1;
+      else if (!total && status > 0) status = 0;
+    }
+    completeness.set(album, status);
+  }
   type AlbumShelf = Selection & {
-    category: 'similar' | 'genre' | 'decade' | 'decade_genre';
+    category: 'similar' | 'recommended' | 'liked_albums' | 'decade';
     anchor?: SongMetadata;
   };
   const shelves: AlbumShelf[] = [];
@@ -896,41 +973,6 @@ export function recommend(
   const familiarAlbums = new Set<string>();
   for (const t of tracks)
     if (discoveryKeys(t.song).some((key) => familiarKeys.has(key))) familiarAlbums.add(t.album);
-  // Keep platform style results out of the general ranking and every other shelf.
-  if (options.genreAlbums?.length) {
-    const excluded = new Set([...familiarKeys, ...disliked.flatMap(discoveryKeys)]);
-    const preferred = new Map(
-      options.genreAlbums
-        .filter((song) => song.online?.provider === options.genreProvider)
-        .map((song) => [albumKey(song), song]),
-    );
-    for (const item of taggedAlbums) {
-      const match = preferred.get(item.album);
-      if (
-        match &&
-        item.song.online &&
-        item.song.online.provider !== options.genreProvider &&
-        !discoveryKeys(match).some((k) => excluded.has(k)) &&
-        normalizeGenre(match.genre) === item.directGenre
-      ) {
-        item.song = match;
-      }
-    }
-    for (const t of taggedAlbums) for (const key of discoveryKeys(t.song)) excluded.add(key);
-    for (const song of options.genreAlbums) {
-      const directGenre = normalizeGenre(song.genre);
-      const keys = discoveryKeys(song);
-      if (
-        !directGenre ||
-        !song.online?.album_id ||
-        !song.album ||
-        keys.some((k) => excluded.has(k))
-      )
-        continue;
-      taggedAlbums.push({ song, artist: artistKey(song), album: albumKey(song), directGenre });
-      for (const key of keys) excluded.add(key);
-    }
-  }
   const unseen = albums.filter((t) => !familiarAlbums.has(t.album));
   // Browse and radio may use broad affinity. An album match needs evidence tied to this release.
   function similarity(anchor: Track, t: Track) {
@@ -956,7 +998,7 @@ export function recommend(
       (!heardArtists.has(t.artist) ? 2 : 0)
     );
   }
-  function interleaveByArtist<T extends TaggedAlbum>(items: T[], maxPerArtist = 2): T[] {
+  function interleaveByArtist<T extends Track>(items: T[], maxPerArtist = 2): T[] {
     const groups = [...group(items, (t) => t.artist).values()];
     const result: T[] = [];
     for (let roundIdx = 0; roundIdx < maxPerArtist; roundIdx++) {
@@ -999,9 +1041,9 @@ export function recommend(
       addAlbums('similar', '更多相似作品 · ' + anchor.song.album, matches, anchor.song);
       for (const t of matches.slice(0, 12)) shown.add(t.album);
     }
-    if (anchors.size === 3) break;
+    if (anchors.size === 4) break;
   }
-  function prioritizeFreshAlbums<T extends TaggedAlbum>(pool: T[]): T[] {
+  function prioritizeFreshAlbums<T extends Track>(pool: T[]): T[] {
     const fresh = interleaveByArtist(
       pool.filter((t) => !familiarAlbums.has(t.album)),
       2,
@@ -1012,36 +1054,8 @@ export function recommend(
     );
     return fresh.concat(familiar.slice(0, Math.ceil(fresh.length / 5)));
   }
-  const genres = [...group(taggedAlbums, (t) => t.directGenre)]
-    .map(([name, pool]) => {
-      const freshCount = pool.filter((t) => !familiarAlbums.has(t.album)).length;
-      const specific = !BROAD_GENRES.has(name);
-      return {
-        name,
-        pool: prioritizeFreshAlbums(pool),
-        specific,
-        hasFresh: genre(name) > 0 && freshCount > 0,
-        enoughFresh: genre(name) > 0 && freshCount >= 3,
-        freshCount,
-      };
-    })
-    .sort(
-      (a, b) =>
-        Number(b.specific && b.enoughFresh) - Number(a.specific && a.enoughFresh) ||
-        Number(b.enoughFresh) - Number(a.enoughFresh) ||
-        Number(b.specific && b.hasFresh) - Number(a.specific && a.hasFresh) ||
-        Number(b.hasFresh) - Number(a.hasFresh) ||
-        genre(b.name) - genre(a.name) ||
-        b.freshCount - a.freshCount,
-    );
-  const validGenres = genres.filter(({ pool }) => pool.length >= 2);
-  const specificGenres = validGenres.filter(({ specific }) => specific);
-  const chosenGenres = (specificGenres.length > 0 ? specificGenres : validGenres).slice(0, 5);
-  for (const { name, pool } of chosenGenres) {
-    addAlbums('genre', name, pool);
-  }
   const yearNow = new Date(now).getFullYear();
-  const decadeOf = (t: TaggedAlbum) =>
+  const decadeOf = (t: Track) =>
     t.song.year && t.song.year >= 1900 && t.song.year <= yearNow
       ? Math.floor(t.song.year / 10) * 10
       : 0;
@@ -1068,32 +1082,131 @@ export function recommend(
   for (const [decade, pool] of decades.slice(0, 2)) {
     addAlbums('decade', decade + ' 年代', prioritizeFreshAlbums(pool));
   }
-  // Decade x Specific Genre cross-shelf (e.g. "2010 年代二次元音乐专辑").
-  const decadeGenres = [
-    ...group(
-      taggedAlbums.filter((t) => decadeOf(t) > 0 && !BROAD_GENRES.has(t.directGenre)),
-      (t) => `${decadeOf(t)}\n${t.directGenre}`,
-    ),
-  ]
-    .map(([key, pool]) => {
-      const [decStr, gName] = key.split('\n');
-      const dec = Number(decStr);
-      const ordered = prioritizeFreshAlbums(pool);
-      const freshCount = pool.filter((t) => !familiarAlbums.has(t.album)).length;
-      return { dec, gName, pool: ordered, freshCount };
-    })
-    .filter(({ pool }) => pool.length >= 3)
-    .sort(
-      (a, b) =>
-        Number(b.freshCount > 0) - Number(a.freshCount > 0) ||
-        (decadeAffinity.get(b.dec) ?? 0) +
-          genre(b.gName) * 2 -
-          ((decadeAffinity.get(a.dec) ?? 0) + genre(a.gName) * 2) ||
-        b.freshCount - a.freshCount,
-    );
-  if (decadeGenres[0]) {
-    const { dec, gName, pool } = decadeGenres[0];
-    addAlbums('decade_genre', `${dec} 年代${gName}专辑`, pool);
+  // Map album keys to preferred online album editions (always full tracklists) for completeness checks.
+  const onlineAlbumRep = new Map<string, SongMetadata>();
+  for (const s of byPath.values()) {
+    if (!s.online?.album_id || !s.album) continue;
+    const key = albumKey(s);
+    const existing = onlineAlbumRep.get(key);
+    if (!existing || s.online.provider === options.preferredProvider) onlineAlbumRep.set(key, s);
+  }
+  const completeAlbum = (t: Track): Track | null => {
+    const onlineSong = t.song.online?.album_id ? t.song : onlineAlbumRep.get(t.album);
+    if (onlineSong) return onlineSong === t.song ? t : { ...t, song: onlineSong };
+    return completeness.get(t.album) === 1 ? t : null;
+  };
+  // "Recommended for today" albums: complete albums mixing ~80% top-ranked unseen
+  // albums with ~20% familiar liked/played albums (not just played in the last 2 days).
+  const freshRecommended = interleaveByArtist(
+    unseen
+      .filter((t) => !shown.has(t.album))
+      .map(completeAlbum)
+      .filter((t): t is Track => t !== null),
+    2,
+  );
+  const familiarRecommended = interleaveByArtist(
+    albumGroups
+      .filter(
+        (group) =>
+          familiarAlbums.has(group[0].album) &&
+          !shown.has(group[0].album) &&
+          group.some((t) => t.favorite || t.plays > 0) &&
+          group.every((t) => !t.last || now - t.last > 2 * 86400000),
+      )
+      .map(representative)
+      .map(completeAlbum)
+      .filter((t): t is Track => t !== null),
+    1,
+  );
+  const recommendedAlbums: Track[] = [];
+  const maxFamiliar = Math.max(1, Math.ceil(freshRecommended.length * 0.25));
+  let fi = 0;
+  let mi = 0;
+  while (
+    recommendedAlbums.length < 60 &&
+    (fi < freshRecommended.length || (mi < familiarRecommended.length && mi < maxFamiliar))
+  ) {
+    if (
+      mi >= familiarRecommended.length ||
+      mi >= maxFamiliar ||
+      (fi < freshRecommended.length && fi < Math.round((recommendedAlbums.length + 1) * 0.8))
+    ) {
+      recommendedAlbums.push(freshRecommended[fi++]);
+    } else {
+      recommendedAlbums.push(familiarRecommended[mi++]);
+    }
+  }
+  if (recommendedAlbums.length >= 2) {
+    shelves.push({
+      category: 'recommended',
+      title: '今日推荐',
+      songs: recommendedAlbums.map((t) => t.song),
+    });
+  }
+  // "Albums featuring songs you like": only complete albums (online editions or
+  // confirmed-complete local albums) containing favorited or repeatedly completed tracks.
+  const likedAlbumCandidates = interleaveByArtist(
+    albumGroups
+      .map((g) => {
+        const favCount = g.filter((t) => t.favorite).length;
+        const completedCount = g.filter((t) => t.completed >= 2 && t.plays >= 2).length;
+        if (!favCount && !completedCount) return null;
+        const base = g.find((t) => t.favorite) ?? g[0];
+        const onlineSong =
+          g.find((t) => t.song.online?.album_id)?.song ?? onlineAlbumRep.get(base.album);
+        if (!onlineSong && completeness.get(base.album) !== 1) return null;
+        const rep = onlineSong ? { ...base, song: onlineSong } : base;
+        return { rep, score: favCount * 5 + completedCount * 2 + base.affinity };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+      .sort((a, b) => b.score - a.score)
+      .map(({ rep }) => rep),
+    2,
+  );
+  if (likedAlbumCandidates.length >= 2) {
+    shelves.push({
+      category: 'liked_albums',
+      title: '收录你喜爱歌曲的专辑',
+      songs: likedAlbumCandidates.slice(0, 30).map((t) => t.song),
+    });
+  }
+  // "More like [Artist]" (pure artist-card shelves): up to 2 shelves anchored on
+  // top core artists, surfacing strictly similar artists with circular portraits.
+  const similarArtistShelves: (Selection & { anchor?: SongMetadata })[] = [];
+  const usedSimilarAnchors = new Set<string>();
+  for (const seed of artists.slice(0, 6)) {
+    if (similarArtistShelves.length >= 2) break;
+    if (!seed.artist || usedSimilarAnchors.has(seed.artist)) continue;
+    const byArtist = new Map<string, { track: Track; priority: number }>();
+    for (const t of playableRanked) {
+      if (!t.artist || t.artist === seed.artist) continue;
+      const directSimilar = t.hits.some(
+        (h) =>
+          h.seedArtist === seed.artist &&
+          (h.channel === 'similar_artist' || h.channel === 'similar_song'),
+      );
+      const isCollab = collaborators.get(seed.artist)?.has(t.artist) ?? false;
+      if (!directSimilar && !isCollab) continue;
+      if (!artistCovers?.get(t.artist)) continue;
+      const isUnfamiliar = !releaseArtists.has(t.artist);
+      const priority = (isUnfamiliar ? 3 : 0) + (directSimilar ? 2.5 : 1) + t.score;
+      const existing = byArtist.get(t.artist);
+      if (!existing || priority > existing.priority) byArtist.set(t.artist, { track: t, priority });
+    }
+    const similarReps = [...byArtist.values()]
+      .sort((a, b) => b.priority - a.priority)
+      .slice(0, 12)
+      .map((entry) => entry.track.song);
+    if (similarReps.length >= 3) {
+      usedSimilarAnchors.add(seed.artist);
+      const anchorCover = artistCovers?.get(seed.artist);
+      similarArtistShelves.push({
+        title: `更多相似艺人 · ${artistOf(seed.song)}`,
+        songs: similarReps,
+        anchor: seed.song,
+        ...(anchorCover ? { cover: anchorCover } : {}),
+      });
+    }
   }
   const memories = [...new Set(profile.listens.map((l) => l.year))]
     .sort()
@@ -1129,9 +1242,12 @@ export function recommend(
     personalMix,
     stations: [...stations, ...artistStations],
     artistStations,
+    dailyMixes,
+    tasteCommunities,
     mixes,
     moods,
     shelves,
+    similarArtistShelves,
     memories,
     artists: artists.map((t) => t.song),
   };

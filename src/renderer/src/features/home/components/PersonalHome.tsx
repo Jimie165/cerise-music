@@ -13,7 +13,7 @@ import { useNavigationStore } from '@/store/useNavigationStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { libraryService } from '@/services/libraryService';
 import { stationContext } from '@/utils/historyContext';
-import { openOnlineAlbum } from '@/features/online-music/onlineNavigation';
+import { openOnlineAlbum, openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
 import OnlineAlbumCard from '@/features/online-music/OnlineAlbumCard';
 import { recordRecommendationDecision } from '@/services/activityService';
 import { useContext, useId } from 'react';
@@ -112,6 +112,7 @@ function ShelfTitle({ title, open }: { title: string; open?: (element: HTMLEleme
 
 function Shelf({
   anchor,
+  artistAnchor,
   open,
   title,
   children,
@@ -119,16 +120,26 @@ function Shelf({
   action,
 }: {
   anchor?: SongMetadata;
+  artistAnchor?: { song: SongMetadata; name: string; cover?: string };
   open?: () => void;
   title: string;
   children: ReactNode;
   featured?: boolean;
   action?: ReactNode;
 }) {
+  const openArtistAnchor = () => {
+    if (!artistAnchor) return;
+    if (artistAnchor.song.online) void openOnlineTrackDetail(artistAnchor.song.online, 'artist');
+    else
+      useNavigationStore.getState().push({
+        type: 'artist_detail',
+        data: { name: artistAnchor.name, cover: artistAnchor.cover },
+      });
+  };
   return (
     <section aria-label={title}>
       <header className="recommendation-heading">
-        <h2 className={anchor ? 'flex min-w-0 items-center gap-3.5' : undefined}>
+        <h2 className={anchor || artistAnchor ? 'flex min-w-0 items-center gap-3.5' : undefined}>
           {anchor ? (
             <>
               <span
@@ -147,6 +158,21 @@ function Shelf({
                 </span>
                 <span className="recommendation-heading-link leading-6">
                   <span className="truncate">{anchor.album}</span>
+                  <SectionChevron />
+                </span>
+              </button>
+            </>
+          ) : artistAnchor ? (
+            <>
+              <span aria-hidden="true" className="size-12.5 shrink-0 overflow-hidden rounded-full">
+                <CoverImage src={artistAnchor.cover} fallback="artist" thumbnail={128} />
+              </span>
+              <button type="button" className="min-w-0 text-left" onClick={openArtistAnchor}>
+                <span className="block text-[15px] leading-5 font-normal tracking-normal text-on-surface-variant">
+                  更多相似艺人
+                </span>
+                <span className="recommendation-heading-link leading-6">
+                  <span className="truncate">{artistAnchor.name}</span>
                   <SectionChevron />
                 </span>
               </button>
@@ -207,7 +233,17 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
         {loading ? recent : empty}
       </div>
     );
-  const { artistStations, stations, mixes, moods, shelves, artists, memories } = picks;
+  const {
+    artistStations,
+    stations,
+    dailyMixes,
+    mixes,
+    moods,
+    shelves,
+    similarArtistShelves,
+    artists,
+    memories,
+  } = picks;
   const { releases, cutoff, seeds } = feed;
 
   const push = useNavigationStore.getState().push;
@@ -251,8 +287,8 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
   }
   function collection(item: Selection, index = 0, reason = '专属推荐'): Highlight {
     const { title, songs } = item;
-    const squareCover = personalCoverArt(title, 'square', index);
-    const portraitCover = personalCoverArt(title, 'portrait', index);
+    const squareCover = item.cover || personalCoverArt(title, 'square', index);
+    const portraitCover = item.cover || personalCoverArt(title, 'portrait', index);
     return {
       key: 'mix:' + title,
       title,
@@ -380,16 +416,46 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
     });
   }
   const similar = shelves.filter((s) => s.category === 'similar');
-  const genres = shelves.filter((s) => s.category === 'genre');
+  const recommended = shelves.find((s) => s.category === 'recommended');
+  const likedAlbums = shelves.find((s) => s.category === 'liked_albums');
   const decades = shelves.filter((s) => s.category === 'decade');
-  const decadeGenre = shelves.find((s) => s.category === 'decade_genre');
   const albumRow = (s?: Selection & { anchor?: SongMetadata }) =>
     s && row({ ...s, kind: 'albums' }, s.anchor);
+  const artistRow = (s?: Selection & { anchor?: SongMetadata }) => {
+    if (!s) return undefined;
+    const anchor = s.anchor;
+    const anchorName = anchor
+      ? anchor.online?.artists?.[0]?.name || anchor.artist
+      : s.title.replace(/^更多相似艺人 · /, '');
+    const anchorCover =
+      (anchor?.path ? feed.artistSources?.[anchor.path]?.cover : undefined) || s.cover;
+    return row(
+      {
+        kind: 'artists',
+        title: s.title,
+        songs: s.songs,
+        artistSources: feed.artistSources,
+      },
+      undefined,
+      anchor ? { song: anchor, name: anchorName, cover: anchorCover } : undefined,
+    );
+  };
   const grid = (data: PersonalGrid) => () => push({ type: 'personal_grid', data });
-  function row(data: Exclude<PersonalGrid, { kind: 'releases' }>, anchor?: SongMetadata) {
-    const open = !anchor && data.songs.length > SHELF_LIMIT ? grid(data) : undefined;
+  function row(
+    data: Exclude<PersonalGrid, { kind: 'releases' }>,
+    anchor?: SongMetadata,
+    artistAnchor?: { song: SongMetadata; name: string; cover?: string },
+  ) {
+    const open =
+      !anchor && !artistAnchor && data.songs.length > SHELF_LIMIT ? grid(data) : undefined;
     return (
-      <Shelf key={data.title} title={data.title} anchor={anchor} open={open}>
+      <Shelf
+        key={data.title}
+        title={data.title}
+        anchor={anchor}
+        artistAnchor={artistAnchor}
+        open={open}
+      >
         <GridCards grid={{ ...data, songs: data.songs.slice(0, SHELF_LIMIT) }} />
       </Shelf>
     );
@@ -413,7 +479,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
               <CollectionCard
                 key={item.key}
                 name={item.title}
-                cover={personalCoverArt(item.title, 'square', index)}
+                cover={m.cover || personalCoverArt(item.title, 'square', index)}
                 subtitle={item.subtitle}
                 onOpen={item.open}
                 onPlay={item.play}
@@ -437,8 +503,10 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       </Shelf>
       {recent}
       {status}
-      {albumRow(genres[0])}
-      {collections('心情主场', moods, false)}
+      {collections('你的热门合辑', dailyMixes, false)}
+      {albumRow(recommended)}
+      {albumRow(likedAlbums)}
+      {artistRow(similarArtistShelves[0])}
       <Shelf title="专属电台推荐">
         {stations.map((m, i) => (
           <StationCard
@@ -448,8 +516,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
           />
         ))}
       </Shelf>
-      {albumRow(genres[1])}
-      {albumRow(genres[2])}
+      {albumRow(similar[0])}
       {collections(
         '专属推荐歌单',
         mixes.filter((m) => !moods.includes(m)),
@@ -473,14 +540,12 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
           ))}
         </Shelf>
       )}
-      {albumRow(decades[0])}
-      {albumRow(genres[3])}
-      {albumRow(similar[0])}
-      {albumRow(decadeGenre)}
-      {albumRow(decades[1])}
+      {artistRow(similarArtistShelves[1])}
       {albumRow(similar[1])}
-      {albumRow(genres[4])}
+      {collections('心情主场', moods, false)}
+      {albumRow(decades[0])}
       {albumRow(similar[2])}
+      {albumRow(similar[3])}
       {!!artists.length &&
         row({
           kind: 'artists',

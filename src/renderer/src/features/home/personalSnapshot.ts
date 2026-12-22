@@ -1,19 +1,5 @@
 import type { Feed } from '@/features/home/usePersonalHome';
 
-type Shelves = Feed['picks']['shelves'];
-
-export function mergeGenres(previous: Shelves, ranked: Shelves, genresOnly: boolean) {
-  const base = genresOnly ? previous : ranked;
-  const shelves = base.filter((row) => row.category !== 'genre' && row.category !== 'decade_genre');
-  for (const category of ['genre', 'decade_genre']) {
-    const updated = ranked.filter((row) => row.category === category);
-    shelves.push(
-      ...(updated.length ? updated : previous.filter((row) => row.category === category)),
-    );
-  }
-  return shelves;
-}
-
 // One last usable home per account combination, independent of the in-process catalogue expiry.
 const maxAge = 7 * 86400000;
 interface Snapshot {

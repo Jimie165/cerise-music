@@ -1,14 +1,13 @@
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import { recordingIndex } from '@/features/home/genreMatch';
 import type { SongMetadata } from '@/types';
 import type { RadioSession } from '@/utils/historyContext';
 import { invokeLocal } from '@/services/localService';
 import { historyService } from '@/services/historyService';
-import {
-  onlineMusicService,
-  onlineTrackMetadata,
-} from '@/features/online-music/onlineMusicService';
-import { loadRecommendation } from '@/features/online-music/onlineRecommendationCache';
-import { artistKey, recording, type Profile } from '@/features/home/personalRecommendations';
-import { paused, personalRequest } from '@/features/home/personalRequests';
+import { onlineTrackMetadata } from '@/features/online-music/onlineMusicService';
+import { similarTracks } from '@/features/home/personalMetadata';
+import { artistKey, type Profile } from '@/features/home/personalRecommendations';
+import { paused } from '@/features/home/personalRequests';
 
 export async function personalRadioNext(
   { mode, seedCount }: Extract<RadioSession, { provider: 'personal' }>,
@@ -25,20 +24,31 @@ export async function personalRadioNext(
   const artists = new Set(seeds.map(artistKey).filter(Boolean));
   const blocked = [...queue, ...disliked];
   const paths = new Set(blocked.map((song) => song.path));
+  const recording = recordingIndex([...blocked, ...profile.songs]);
   const seen = new Set(blocked.map(recording));
   const heard = new Set(profile.listens.filter((l) => l.last || l.plays).map((l) => l.song_id));
   const saved = new Set(profile.members.map((m) => m.song_id));
+  const playedKeys = new Set(
+    profile.songs.filter((s) => s.id !== undefined && heard.has(s.id)).map(recording),
+  );
+  const savedKeys = new Set(
+    profile.songs
+      .filter((s) => s.is_favorite || (s.id !== undefined && saved.has(s.id)))
+      .map(recording),
+  );
+  const preferred = useOnlineMusicSettings.getState().provider;
+  const sources = new Map<ReturnType<typeof recording>, SongMetadata>();
   const familiar: SongMetadata[] = [];
   const fresh: SongMetadata[] = [];
   const add = (song: SongMetadata, related: boolean) => {
     if (!song.path || paths.has(song.path) || (song.online && (!online || !song.online.id))) return;
     const key = recording(song);
+    const source = sources.get(key);
+    if (!source || (source.online && (!song.online || song.online.provider === preferred)))
+      sources.set(key, song);
     if (seen.has(key)) return;
-    const played = song.id !== undefined && heard.has(song.id);
-    if (
-      mode === 'discovery' &&
-      (played || song.is_favorite || (song.id !== undefined && saved.has(song.id)))
-    ) {
+    const played = playedKeys.has(key);
+    if (mode === 'discovery' && (played || savedKeys.has(key))) {
       seen.add(key);
       return;
     }
@@ -57,9 +67,7 @@ export async function personalRadioNext(
       const { provider, id } = tracks[(offset + i) % tracks.length];
       if (!active() || fresh.length - relatedStart >= 10) break;
       try {
-        const matches = await loadRecommendation(`personal/radio/${provider}/${id}`, () =>
-          personalRequest(provider, active, () => onlineMusicService.similarSongs(provider, id)),
-        );
+        const matches = await similarTracks(provider, id, active);
         for (const match of matches) add(onlineTrackMetadata(match), true);
       } catch (error) {
         if (error !== paused) console.warn('电台相似歌曲获取失败', error);
@@ -82,5 +90,5 @@ export async function personalRadioNext(
       result.push(next[recent++]);
     else result.push(familiar[old++]);
   }
-  return result;
+  return result.map((song) => sources.get(recording(song)) ?? song);
 }

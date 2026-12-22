@@ -53,51 +53,16 @@ const platforms = (await import(
   pathToFileURL(resolve('src/main/online/platforms.ts')).href
 )) as typeof Platforms;
 const reply = (data: unknown): Promise<Response> => Promise.resolve(Response.json(data));
-await test('personal styles read NetEase tags and dated albums without per-track requests', async (t) => {
-  const { catalog } = await import('@main/online/catalog.js');
-  const c = { cookie: '', user_id: '', nickname: '', device_id: 'test' };
-  const requests = t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
-    const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
-    if (path.endsWith('/tag/list/get'))
-      return reply({
-        code: 200,
-        data: [
-          {
-            tagId: 1000,
-            tagName: '流行',
-            childrenTags: [{ tagId: 1034, tagName: '日本流行', enName: 'J-Pop' }],
-          },
-        ],
-      });
-    assert.ok(path.endsWith('/style-tag/home/album'));
-    return reply({
-      code: 200,
-      data: {
-        albums: [
-          {
-            id: 42,
-            name: 'Release',
-            publishTime: 1602000000000,
-            artists: [{ id: 7, name: 'Artist' }],
-          },
-        ],
-      },
-    });
-  });
-  const tags = await catalog('personalStyleTags', 'netease', 'all', 1, c);
-  assert.ok(Array.isArray(tags));
-  assert.deepEqual(tags[1], { id: '1034', name: '日本流行', english: 'J-Pop' });
-  const albums = await catalog('personalStyleAlbums', 'netease', '1034', 1, c);
-  assert.ok(Array.isArray(albums));
-  assert.equal(http.field(albums[0] as unknown as Json, 'release_date'), '1602000000000');
-  await assert.rejects(catalog('personalStyleAlbums', 'netease', 'bad', 1, c));
-  assert.equal(requests.mock.callCount(), 2);
-});
 await test('personal artist cards fetch only the avatar, without artist songs or banners', async (t) => {
   const { catalog } = await import('@main/online/catalog.js');
   const c = { cookie: '', user_id: '', nickname: '', device_id: 'test' };
   const requests = t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
     const endpoint = new URL(input instanceof Request ? input.url : String(input));
+    if (endpoint.hostname === 'y.gtimg.cn')
+      return new Response(null, {
+        status: endpoint.pathname.endsWith('abc.jpg') ? 200 : 404,
+        headers: { 'content-type': 'image/jpeg' },
+      });
     assert.ok(endpoint.pathname.endsWith('/artist/head/info/get'));
     return reply({ code: 200, data: { artist: { avatar: 'portrait.jpg', cover: 'banner.jpg' } } });
   });
@@ -106,7 +71,8 @@ await test('personal artist cards fetch only the avatar, without artist songs or
     await catalog('personalArtistCover', 'qq', 'abc', 1, c),
     'https://y.gtimg.cn/music/photo_new/T001R800x800M000abc.jpg',
   );
-  assert.equal(requests.mock.callCount(), 1);
+  assert.equal(await catalog('personalArtistCover', 'qq', 'missing', 1, c), '');
+  assert.equal(requests.mock.callCount(), 3);
 });
 await test('personal genre queries isolate song styles from album types and mood tags', async (t) => {
   const { catalog } = await import('@main/online/catalog.js');

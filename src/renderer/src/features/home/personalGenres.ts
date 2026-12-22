@@ -111,6 +111,16 @@ const needsLookup = (track: Job) => {
 let revision = 0;
 let styles: ReturnType<typeof createGenreCatalog> | undefined;
 export const cachedGenreAlbums = (input: GenreInput) => styles?.read(input) ?? [];
+export const recordingRevision = () => styles?.recordingRevision ?? 0;
+export const preferredCopies = (
+  provider: OnlineTrack['provider'],
+  songs: SongMetadata[],
+  enqueue: boolean,
+) => styles?.preferredCopies(provider, songs, enqueue);
+export const startMixRecall = (groups: string[][], blocked: SongMetadata[], round: number) =>
+  styles?.startMixes(groups, blocked, round);
+export const mixMetadata = () => styles?.mixes;
+export const stationMetadata = () => styles?.stations;
 export const currentGenreAlbums = () => styles?.albums ?? [];
 export const candidateGenreRevision = () => revision;
 let enqueue: ((track: Job, priority?: boolean) => void) | undefined;
@@ -144,6 +154,8 @@ export function personalGenres(
 
 export function cachedGenreHints(songs: SongMetadata[], candidates: SongMetadata[]) {
   const result = new Map<string, string>();
+  for (const song of currentGenreAlbums())
+    if (song.path && song.genre) result.set(song.path, song.genre);
   for (const song of [...songs, ...candidates]) {
     const track = song.online;
     if (!track?.id || !song.path || track.provider === 'kugou') continue;
@@ -165,7 +177,10 @@ function startSync() {
     database,
     (track) => {
       const song = cached(songKey(track));
-      return track.provider === 'qq' && track.album_id && !song ? cached(albumKey(track)) : song;
+      const genre =
+        track.provider === 'qq' && track.album_id && !song ? cached(albumKey(track)) : song;
+      if (genre === undefined) add(track);
+      return genre;
     },
     () => {
       revision++;
@@ -192,7 +207,7 @@ function startSync() {
       timer = window.setTimeout(() => void step(), delay);
     }
     function add(track: Job, priority = false) {
-      if (stopped || !track.id || !needsLookup(track)) return;
+      if (stopped || !needsLookup(track)) return;
       const key = songKey(track);
       const job = { provider, id: track.id, album_id: track.album_id };
       if (priority) {
@@ -229,16 +244,21 @@ function startSync() {
         const album = cached(songKey(track)) === '';
         const key = album ? albumKey(track) : songKey(track);
         const job = track;
-        const values = await personalRequest(provider, active, () => {
-          lastStart = Date.now();
-          if (++requests % 20 === 0) batchResume = lastStart + 30000;
-          return window.cerise.online.catalog(
-            album ? 'personalAlbumGenres' : 'personalSongGenres',
-            job.provider,
-            album ? job.album_id : job.id,
-            1,
-          );
-        });
+        const values = await personalRequest(
+          provider,
+          active,
+          () => {
+            lastStart = Date.now();
+            if (++requests % 20 === 0) batchResume = lastStart + 30000;
+            return window.cerise.online.catalog(
+              album ? 'personalAlbumGenres' : 'personalSongGenres',
+              job.provider,
+              album ? job.album_id : job.id,
+              1,
+            );
+          },
+          'background',
+        );
         if (stopped) return;
         const genre = values[0] ?? '';
         const label = { genre, expires: Date.now() + (genre ? 180 : 14) * day };
@@ -286,12 +306,20 @@ function startSync() {
         (await onlineMusicService.accounts()).map(async (account) => {
           if (stopped) return;
           if (!account.connected || account.expired || account.provider === 'kugou') return;
-          const reader = personalReader(account, active, () => {
-            failed = true;
-          });
-          for (const list of await reader.owned()) {
-            if (stopped) return;
-            for (const track of await reader.tracks(list)) add(track);
+          const reader = personalReader(
+            account,
+            active,
+            () => {
+              failed = true;
+            },
+            true,
+          );
+          const directory = await reader.owned();
+          for (const list of directory.lists) {
+            if (!directory.current()) return;
+            const tracks = await directory.tracks(list);
+            if (!directory.current()) return;
+            for (const track of tracks) if (track.id) add(track);
           }
         }),
       );

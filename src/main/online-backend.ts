@@ -54,8 +54,6 @@ export async function setupOnlineBackend(): Promise<OnlineAccounts> {
           'similarPlaylists',
           'personalSongGenres',
           'personalArtistCover',
-          'personalStyleTags',
-          'personalStyleAlbums',
           'personalAlbumGenres',
           'searchArtists',
           'searchAlbums',

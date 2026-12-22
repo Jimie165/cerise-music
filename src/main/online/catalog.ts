@@ -402,6 +402,9 @@ export async function allTracks(
     expectedCount,
   );
 }
+const qqPortrait = (id: string) =>
+  `https://y.gtimg.cn/music/photo_new/T001R800x800M000${encodeURIComponent(id)}.jpg`;
+
 export async function catalog(
   method: keyof CatalogResults,
   p: MusicProvider,
@@ -427,35 +430,6 @@ export async function catalog(
   if (method !== 'playlists' && !value.trim()) throw new Error('请输入有效查询条件');
   const offset = (page - 1) * 30;
   const ne = (path: string, data: Record<string, Json>) => neRequest(c, path, data, signal);
-  if (method === 'personalStyleTags' || method === 'personalStyleAlbums') {
-    if (p !== 'netease') throw new Error('当前平台不支持曲风专辑查询');
-    const timeout = AbortSignal.timeout(4500);
-    const abort = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    if (method === 'personalStyleTags') {
-      const response = await neRequest(c, '/api/tag/list/get', {}, abort);
-      const tags = list(f(response, 'data')).flatMap((tag) => [
-        tag,
-        ...list(f(tag, 'childrenTags')),
-      ]);
-      return tags
-        .map((tag) => ({
-          id: str(f(tag, 'tagId')),
-          name: str(f(tag, 'tagName')),
-          english: str(f(tag, 'enName')),
-        }))
-        .filter((tag) => tag.id && tag.name);
-    }
-    if (!/^\d{1,12}$/.test(value)) throw new Error('无效的曲风标识');
-    const response = await neRequest(
-      c,
-      '/api/style-tag/home/album',
-      { tagId: Number(value), cursor: 0, size: 50, sort: 0 },
-      abort,
-    );
-    return list(f(response, 'data', 'albums'))
-      .map((item) => album(p, item))
-      .filter((item) => item.id && item.name && item.artists.length);
-  }
   if (method === 'personalSongGenres' || method === 'personalAlbumGenres') {
     if (!/^[a-zA-Z0-9]{1,64}$/.test(value)) throw new Error('无效的曲风查询标识');
     const timeout = AbortSignal.timeout(4500);
@@ -671,7 +645,7 @@ export async function catalog(
                   ...(names.length ? { aliases: names } : {}),
                   cover:
                     p === 'qq'
-                      ? `https://y.gtimg.cn/music/photo_new/T001R800x800M000${id}.jpg`
+                      ? qqPortrait(id)
                       : first(x, 'picUrl', 'Avatar', 'SizableAvatar', 'imgurl').replace(
                           '{size}',
                           '800',
@@ -700,6 +674,7 @@ export async function catalog(
           name: str(f(x, 'name')),
           cover: str(f(x, 'coverImgUrl')),
           count: num(x, 'trackCount'),
+          revision: first(x, 'trackUpdateTime', 'updateTime'),
           owned: str(f(x, 'creator', 'userId')) === c.user_id,
         })),
         has_more: f(v, 'more') === true,
@@ -726,6 +701,7 @@ export async function catalog(
           name: first(x, 'name', 'listname'),
           cover: first(x, 'pic', 'imgurl', 'cover', 'cover_url').replace('{size}', '600'),
           count: num(x, 'count', 'songcount'),
+          revision: first(x, 'list_update_time', 'update_time', 'mtime'),
           owned: first(x, 'list_create_userid', 'userid') === c.user_id,
         })),
         has_more: values.length >= 30,
@@ -775,6 +751,7 @@ export async function catalog(
             (id === 'dir:201' ? '我喜欢' : `歌单 ${id}`),
           cover,
           count: num(x, 'song_cnt', 'songnum', 'song_count', 'total_song_num', 'songNum'),
+          revision: first(x, 'modify_time', 'update_time', 'mtime', 'updateTime'),
           owned: index === 0,
         });
       }
@@ -894,8 +871,15 @@ export async function catalog(
     };
   }
   if (method === 'artist' || method === 'personalArtistCover') {
-    const qqCover = `https://y.gtimg.cn/music/photo_new/T001R800x800M000${value}.jpg`;
-    if (method === 'personalArtistCover' && p === 'qq') return qqCover;
+    if (method === 'personalArtistCover' && p === 'qq') {
+      const cover = qqPortrait(value);
+      const timeout = AbortSignal.timeout(4500);
+      const response = await fetch(cover, {
+        method: 'HEAD',
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      return response.ok && response.headers.get('content-type')?.startsWith('image/') ? cover : '';
+    }
     const v =
       p === 'netease'
         ? await ne('/api/artist/head/info/get', { id: value })
@@ -916,7 +900,9 @@ export async function catalog(
           ? (list(f(v, 'singer_list'))[0] ?? null)
           : f(v, 'data');
     const cover =
-      p === 'qq' ? qqCover : first(x, 'avatar', 'sizable_avatar').replace('{size}', '800');
+      p === 'qq'
+        ? qqPortrait(value)
+        : first(x, 'avatar', 'sizable_avatar').replace('{size}', '800');
     if (method === 'personalArtistCover') return cover;
     const songs = (await catalog('artistSongs', p, value, 1, c)) as OnlinePage<OnlineTrack>;
     return {

@@ -1,3 +1,4 @@
+import { clearPersonalHome } from '@/features/home/usePersonalHome';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
@@ -225,6 +226,7 @@ function PlatformPanel({
     try {
       cancelLogin();
       await onlineMusicService.disconnect(provider);
+      clearPersonalHome();
       request.current++;
       clearOnlinePlaylistCache(provider);
       setLoading(false);

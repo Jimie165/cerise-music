@@ -208,7 +208,7 @@ function foldedSilkBackground(title: string, width: number, height: number, inde
         <path d="M-40 -40 L380 -40 C300 180 220 320 -40 440 Z" fill="#04396c" opacity="0.75" filter="url(#b1)"/>
       </g>`;
   }
-  if (title.includes('能量') || index % 3 === 0) {
+  if (title.includes('能量') || index % 4 === 0) {
     // Fiery crimson-orange with glowing yellow silk core (matches 能量充电 / Replay '26 screenshot)
     return `
       <defs>
@@ -225,7 +225,7 @@ function foldedSilkBackground(title: string, width: number, height: number, inde
         <path d="M-40 120 C140 180 240 310 300 470 C190 540 60 560 -40 500 Z" fill="#b80000" opacity="0.65" filter="url(#b1)"/>
       </g>`;
   }
-  if (index % 3 === 1) {
+  if (index % 4 === 1) {
     return `
       <defs>
         <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
@@ -241,19 +241,35 @@ function foldedSilkBackground(title: string, width: number, height: number, inde
         <ellipse cx="140" cy="480" rx="230" ry="200" fill="#047857" opacity="0.65" filter="url(#b1)"/>
       </g>`;
   }
+  if (index % 4 === 2) {
+    return `
+      <defs>
+        <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#2563eb"/>
+          <stop offset="55%" stop-color="#4f46e5"/>
+          <stop offset="100%" stop-color="#7c3aed"/>
+        </linearGradient>
+        <filter id="b1" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="36"/></filter>
+      </defs>
+      <rect width="${width}" height="${height}" fill="url(#bg)"/>
+      <g transform="scale(${sx} ${sy})">
+        <ellipse cx="480" cy="130" rx="210" ry="200" fill="#22d3ee" opacity="0.72" filter="url(#b1)"/>
+        <ellipse cx="150" cy="490" rx="220" ry="200" fill="#581c87" opacity="0.68" filter="url(#b1)"/>
+      </g>`;
+  }
   return `
     <defs>
       <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#2563eb"/>
-        <stop offset="55%" stop-color="#4f46e5"/>
-        <stop offset="100%" stop-color="#7c3aed"/>
+        <stop offset="0%" stop-color="#ec4899"/>
+        <stop offset="55%" stop-color="#e11d48"/>
+        <stop offset="100%" stop-color="#9333ea"/>
       </linearGradient>
       <filter id="b1" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="36"/></filter>
     </defs>
     <rect width="${width}" height="${height}" fill="url(#bg)"/>
     <g transform="scale(${sx} ${sy})">
-      <ellipse cx="480" cy="130" rx="210" ry="200" fill="#22d3ee" opacity="0.72" filter="url(#b1)"/>
-      <ellipse cx="150" cy="490" rx="220" ry="200" fill="#581c87" opacity="0.68" filter="url(#b1)"/>
+      <ellipse cx="470" cy="150" rx="210" ry="190" fill="#fda4af" opacity="0.72" filter="url(#b1)"/>
+      <ellipse cx="150" cy="480" rx="220" ry="200" fill="#6b21a8" opacity="0.68" filter="url(#b1)"/>
     </g>`;
 }
 

@@ -1,9 +1,16 @@
+import { matchingRecording, recordingIndex } from '@/features/home/genreMatch';
+import { similarTracks } from '@/features/home/personalMetadata';
 import {
   fetchAllPlaylistTracks,
   onlineMusicService as catalog,
   onlineTrackMetadata,
 } from '@/features/online-music/onlineMusicService';
-import { loadRecommendation } from '@/features/online-music/onlineRecommendationCache';
+import {
+  isCurrentCatalog,
+  peekCatalog,
+  readPersistentCache,
+  type CatalogRequest,
+} from '@/features/home/personalCatalogCache';
 import {
   MOOD_SPECS,
   normalize,
@@ -12,13 +19,15 @@ import {
   type Profile,
 } from '@/features/home/personalRecommendations';
 import type { RetrievalChannel, RetrievalHit } from '@/features/home/personalRankingModel';
-import { paused, personalRequest } from '@/features/home/personalRequests';
+import { paused } from '@/features/home/personalRequests';
 import type {
   MusicProvider,
   OnlineAlbum,
   OnlineAccount,
   OnlineArtistLink,
+  OnlineArtist,
   OnlinePlaylist,
+  OnlineTrack,
 } from '@shared/music-catalog';
 import type { SongMetadata } from '@/types';
 
@@ -79,7 +88,7 @@ export async function personalMoodRecall(
   await Promise.all(
     [...assignments.entries()].map(async ([account, specs]) => {
       const { provider } = account;
-      const { request, readOptional } = personalReader(account, active, () => {});
+      const { readOptional } = personalReader(account, active, () => {});
       await Promise.all(
         specs.map(async (spec) => {
           if (!active()) return;
@@ -92,7 +101,8 @@ export async function personalMoodRecall(
           const query = prefix ? `${prefix} ${spec.query}` : spec.query;
           const playlists = await readOptional(
             'mood-playlists/' + query,
-            async () => (await request(() => catalog.searchPlaylists(provider, query, 1))).items,
+            async (request) =>
+              (await request(() => catalog.searchPlaylists(provider, query, 1))).items,
           );
           if (!playlists.length || !active()) return;
           // Prefer curated mood playlists (15–300 tracks) whose title explicitly mentions the mood.
@@ -107,7 +117,7 @@ export async function personalMoodRecall(
           const bucket = byMood.get(spec.title)!;
           const tracks = await readOptional(
             'mood-tracks/' + picked.id,
-            async () => (await request(() => catalog.tracks(provider, picked.id, 1))).items,
+            async (request) => (await request(() => catalog.tracks(provider, picked.id, 1))).items,
           );
           for (const [rank, track] of tracks.slice(0, 30).entries()) {
             const song = onlineTrackMetadata(track);
@@ -217,50 +227,114 @@ export function preferredStyles(
   return [...scores].sort((a, b) => b[1] - a[1]).map(([name]) => name);
 }
 
-export function personalReader(account: OnlineAccount, active: () => boolean, onError: () => void) {
+const DAY = 86400000;
+function persistentTtl(key: string): number {
+  if (key === 'owned-lists') return 15 * 60000;
+  if (key === 'followed') return 3600000;
+  if (key.startsWith('artist/')) return 90 * DAY;
+  if (key.startsWith('simi-artists/')) return 14 * DAY;
+  if (key.startsWith('songs/')) return 7 * DAY;
+  return DAY;
+}
+
+const trackKey = (list: OnlinePlaylist) => 'tracks/' + list.id;
+const trackVersion = (list: OnlinePlaylist) => list.count + '@' + (list.revision || '');
+export function personalReader(
+  account: OnlineAccount,
+  active: () => boolean,
+  onError: () => void,
+  background = false,
+) {
   const { provider } = account;
-  const request = <T>(fetch: () => Promise<T>) => personalRequest(provider, active, fetch);
-  async function read<T>(key: string, fetch: () => Promise<T[]>): Promise<T[]> {
-    if (!active()) return [];
+  const cacheKey = (key: string) => provider + ':' + account.user_id + '/personal/' + key;
+  const priority = background ? 'background' : 'foreground';
+  // A failed lookup has no directory snapshot to invalidate or retry.
+  const unavailable: never[] = [];
+  async function read<T>(
+    key: string,
+    fetch: (request: CatalogRequest, previous?: T[]) => Promise<T[]>,
+    {
+      optional = false,
+      list,
+      current = active,
+    }: { optional?: boolean; list?: OnlinePlaylist; current?: () => boolean } = {},
+  ): Promise<T[]> {
+    const ttl = list ? (list.revision ? 7 * DAY : 3600000) : persistentTtl(key);
     try {
-      return await loadRecommendation(provider + ':' + account.user_id + '/personal/' + key, fetch);
+      return await readPersistentCache(cacheKey(key), ttl, fetch, {
+        provider,
+        priority,
+        active: current,
+        allowStale: key !== 'owned-lists' && !list,
+        version: list && trackVersion(list),
+      });
     } catch (error) {
-      onError();
+      if (!optional) onError();
       if (error !== paused)
-        console.warn('个性化推荐曲库读取失败', provider, key.split('/')[0], error);
-      return [];
+        console.warn(
+          optional ? '个性化推荐召回通道跳过' : '个性化推荐曲库读取失败',
+          provider,
+          key.split('/')[0],
+          error,
+        );
+      return unavailable;
     }
   }
 
-  async function readOptional<T>(key: string, fetch: () => Promise<T[]>): Promise<T[]> {
-    if (!active()) return [];
-    try {
-      return await loadRecommendation(provider + ':' + account.user_id + '/personal/' + key, fetch);
-    } catch (error) {
-      if (error !== paused)
-        console.warn('个性化推荐召回通道跳过', provider, key.split('/')[0], error);
-      return [];
-    }
-  }
-
+  const directoryKey = cacheKey('owned-lists');
+  const isCurrent = (lists: OnlinePlaylist[]) => () =>
+    active() && (lists === unavailable || isCurrentCatalog(directoryKey, lists));
   return {
-    request,
     read,
-    readOptional,
-    owned: () =>
-      read('owned-lists', async () => {
+    readOptional: <T>(key: string, fetch: (request: CatalogRequest) => Promise<T[]>) =>
+      read(key, fetch, { optional: true }),
+    cachedTracks: async () => {
+      const lists = await peekCatalog<OnlinePlaylist>(directoryKey);
+      if (!lists) return;
+      const rows = await Promise.all(
+        lists.map((list) => peekCatalog<OnlineTrack>(cacheKey(trackKey(list)), trackVersion(list))),
+      );
+      return { tracks: rows.flatMap((row) => row ?? []), current: isCurrent(lists) };
+    },
+    owned: async () => {
+      const lists = await read<OnlinePlaylist>('owned-lists', async (request, previous) => {
         const owned = new Map<string, OnlinePlaylist>();
         for (let page = 1; ; page++) {
           const result = await request(() => catalog.playlists(provider, page));
           for (const list of result.items) if (list.owned && list.id) owned.set(list.id, list);
-          if (!result.has_more) return [...owned.values()];
+          if (!result.has_more) break;
           if (!result.items.length) throw new Error('歌单目录分页返回异常');
         }
-      }),
-    tracks: (list: OnlinePlaylist) =>
-      read('tracks/' + list.id, () =>
-        request(() => fetchAllPlaylistTracks(provider, list.id, undefined, list.count)),
-      ),
+        const next = [...owned.values()];
+        // Renew the TTL without interrupting scans when the ordered playlist inputs match.
+        if (
+          previous?.length === next.length &&
+          previous.every((list, i) => {
+            const other = next[i];
+            return (
+              list.id === other.id &&
+              list.name === other.name &&
+              trackVersion(list) === trackVersion(other)
+            );
+          })
+        )
+          return previous;
+        return next;
+      });
+      // A replacement directory invalidates the entire scan, including queued track pages.
+      const current = isCurrent(lists);
+      return {
+        lists,
+        current,
+        tracks: (list: OnlinePlaylist) =>
+          read(
+            trackKey(list),
+            (request) =>
+              request(() => fetchAllPlaylistTracks(provider, list.id, undefined, list.count)),
+            { list, current },
+          ),
+      };
+    },
   };
 }
 
@@ -274,6 +348,8 @@ export async function personalCatalog(
   active: () => boolean,
   seedTracks: SongMetadata[] = [],
   hasAlternateProviders = false,
+  excluded: SongMetadata[] = [],
+  preview?: (songs: SongMetadata[], saved: Set<string>, current: () => boolean) => void,
 ) {
   const { provider } = account;
   const songs: SongMetadata[] = [];
@@ -282,13 +358,7 @@ export async function personalCatalog(
   const genreHints = new Map<string, string>();
   const signals: RetrievalHit[] = [];
   let failed = false;
-  const {
-    request,
-    read,
-    readOptional,
-    owned,
-    tracks: loadTracks,
-  } = personalReader(account, active, () => {
+  const { read, readOptional, owned, cachedTracks } = personalReader(account, active, () => {
     failed = true;
   });
   function recordSignal(
@@ -306,12 +376,41 @@ export async function personalCatalog(
       ...extra,
     });
   }
-  const [followed, playlists] = await Promise.all([
-    read('followed', () => request(() => catalog.followedArtists(provider))),
+  if (preview) {
+    const first = seedTracks.find((s) => s.online?.provider === provider && s.online.id)?.online;
+    let cached: SongMetadata[] = [];
+    let current = active;
+    let early: SongMetadata[] = [];
+    const emit = () => {
+      if (current() && !songs.length && (cached.length || early.length))
+        preview([...cached, ...early], new Set(cached.map((s) => s.path!)), current);
+    };
+    void cachedTracks()
+      .then((snapshot) => {
+        if (!snapshot || !snapshot.current()) return;
+        current = snapshot.current;
+        cached = snapshot.tracks.map(onlineTrackMetadata);
+        emit();
+      })
+      .catch(console.warn);
+    if (first)
+      void similarTracks(provider, first.id, active)
+        .then((items) => {
+          early = items.map(onlineTrackMetadata);
+          emit();
+        })
+        .catch((error) => {
+          if (error !== paused) console.warn('首批相似歌曲获取失败', provider, error);
+        });
+  }
+  const [followed, directory] = await Promise.all([
+    read('followed', (request) => request(() => catalog.followedArtists(provider))),
     owned(),
   ]);
+  const { lists: playlists, tracks: loadTracks } = directory;
   const known = new Set([...seeds, ...followed.map((a) => a.name)].map(normalize).filter(Boolean));
   const links = new Map<string, OnlineArtistLink & { cover?: string }>();
+  for (const artist of followed) if (artist.id) links.set(normalize(artist.name), artist);
   const related: [string, string][] = [];
   const candidates = new Map<string, number>();
   function connect(source: string, other: OnlineArtistLink, collaboration: boolean) {
@@ -325,9 +424,9 @@ export async function personalCatalog(
   const eligible = new Set([...known, ...playlistArtists]);
   const onlinePlaylistArtists = new Map<string, number>();
   // Each full playlist already fetches track pages concurrently in the main process.
-  for (let i = 0; i < playlists.length && active(); i += 2) {
+  for (let i = 0; i < playlists.length && directory.current(); i += 2) {
     const pages = await Promise.all(playlists.slice(i, i + 2).map(loadTracks));
-    if (!active()) break;
+    if (!directory.current()) break;
     for (const [index, tracks] of pages.entries()) {
       // Only accept an explicit genre as the entire playlist name.
       const label = provider === 'kugou' ? playlists[i + index].name.trim() : '';
@@ -356,13 +455,14 @@ export async function personalCatalog(
         for (const artist of track.artists ?? []) {
           if (!artist.name || !artist.id) continue;
           const name = normalize(artist.name);
-          links.set(name, artist);
+          if (!links.get(name)?.cover) links.set(name, artist);
           members.set(name, artist);
         }
       }
       for (const source of [...members.keys()].filter((name) => known.has(name)).slice(0, 6))
         for (const artist of members.values()) connect(source, artist, false);
     }
+    if (i === 0 && songs.length) preview?.(songs, saved, directory.current);
   }
   // Only include online-playlist artists in New Releases if they appear on >=5 saved tracks.
   for (const [name, count] of [...onlinePlaylistArtists].sort((a, b) => b[1] - a[1])) {
@@ -385,7 +485,7 @@ export async function personalCatalog(
       matchArtist(
         await read(
           'artist/' + query,
-          async () => (await request(() => catalog.searchArtists(provider, query, 1))).items,
+          async (request) => (await request(() => catalog.searchArtists(provider, query, 1))).items,
         ),
         name,
       );
@@ -396,11 +496,11 @@ export async function personalCatalog(
     const [albums, tracks] = await Promise.all([
       read(
         'albums/' + artist.id,
-        async () => (await request(() => catalog.artistAlbums(provider, artist.id))).items,
+        async (request) => (await request(() => catalog.artistAlbums(provider, artist.id))).items,
       ),
       releasesOnly
         ? []
-        : read('songs/' + artist.id, async () => {
+        : read('songs/' + artist.id + (singlePage ? '/1' : '/2'), async (request) => {
             const first = await request(() => catalog.artistSongs(provider, artist.id));
             if (singlePage || !first.has_more) return first.items;
             const second = await request(() => catalog.artistSongs(provider, artist.id, 2));
@@ -461,69 +561,83 @@ export async function personalCatalog(
   }
 
   // Load top primary artists (offload NetEase when QQ/Kugou are also connected to stay fast & below 405).
-  const primaryLimit = lightNetease ? 6 : 10;
+  const primaryLimit = lightNetease ? 4 : 10;
   const primary = [...known].slice(0, primaryLimit);
+  const similarById = new Map<string, OnlineArtist[]>();
   const resolvedPrimary: (OnlineArtistLink | undefined)[] = [];
   for (let i = 0; i < primary.length && active(); i += 6)
     resolvedPrimary.push(
       ...(await Promise.all(primary.slice(i, i + 6).map((name) => loadArtist(name, false)))),
     );
 
-  // Run independent recall channels (A2A, I2I, S2P, FM, Daily) in parallel to cut wall-clock time.
+  preview?.(songs, saved, directory.current);
+  // Run independent recall channels (A2A, I2I, S2P) in parallel to cut wall-clock time.
   const similarArtistSeeds = new Map<string, string>();
   const topSimilarToLoad = new Map<string, string>();
   const providerSeeds: SongMetadata[] = [];
   const seenSeedArtists = new Set<string>();
-  for (const s of seedTracks) {
-    if (s.online?.provider !== provider || !s.online.id) continue;
-    const artistName = normalize(s.online.artists?.[0]?.name || s.artist || '');
+  const providerTracks = new Map<string, Map<string, OnlineTrack>>();
+  for (const { online } of songs) {
+    if (!online?.id) continue;
+    const key = normalize(online.title);
+    const tracks = providerTracks.get(key) ?? new Map<string, OnlineTrack>();
+    tracks.set(online.id, online);
+    providerTracks.set(key, tracks);
+  }
+  for (const seed of seedTracks) {
+    if (!seed.online?.id) continue;
+    const track =
+      seed.online.provider === provider
+        ? seed.online
+        : matchingRecording(
+            seed.online,
+            Array.from(providerTracks.get(normalize(seed.online.title))?.values() ?? []),
+          );
+    if (!track) continue;
+    const s = onlineTrackMetadata(track);
+    const artistName = normalize(track.artists?.[0]?.name || track.artist || '');
     if (artistName && seenSeedArtists.has(artistName)) continue;
     if (artistName) seenSeedArtists.add(artistName);
     providerSeeds.push(s);
     if (providerSeeds.length >= 4) break;
   }
-  const hasPlatformHistory =
-    playlists.length > 0 || followed.length > 0 || providerSeeds.length > 0;
-
   if (active()) {
     await Promise.all([
-      // Channel 1 (A2A): Similar artists (skip Kugou where upstream returns empty).
-      provider !== 'kugou'
+      Promise.all(
+        primary.slice(0, provider === 'kugou' ? 4 : primary.length).map(async (seedName, idx) => {
+          const artist = resolvedPrimary[idx];
+          if (!artist?.id || !active()) return;
+          const simi = await readOptional('simi-artists/' + artist.id, (request) =>
+            request(() => catalog.similarArtists(provider, artist.id)),
+          );
+          if (simi.length) similarById.set(artist.id, simi);
+          let pickedForSeed = 0;
+          for (const other of simi.slice(0, 12)) {
+            const otherName = normalize(other.name);
+            if (!otherName || otherName === seedName) continue;
+            if (other.id && !links.get(otherName)?.cover) links.set(otherName, other);
+            related.push([seedName, otherName]);
+            if (pickedForSeed < 2 && !topSimilarToLoad.has(otherName)) {
+              topSimilarToLoad.set(otherName, seedName);
+              pickedForSeed++;
+            }
+            if (!known.has(otherName)) {
+              candidates.set(otherName, (candidates.get(otherName) ?? 0) + 5);
+              if (!similarArtistSeeds.has(otherName)) similarArtistSeeds.set(otherName, seedName);
+            }
+          }
+        }),
+      ),
+      providerSeeds.length
         ? Promise.all(
-            primary.map(async (seedName, idx) => {
-              const artist = resolvedPrimary[idx];
-              if (!artist?.id || !active()) return;
-              const simi = await readOptional('simi-artists/' + artist.id, () =>
-                request(() => catalog.similarArtists(provider, artist.id)),
-              );
-              let pickedForSeed = 0;
-              for (const other of simi.slice(0, 12)) {
-                const otherName = normalize(other.name);
-                if (!otherName || otherName === seedName) continue;
-                if (other.id && !links.get(otherName)?.cover) links.set(otherName, other);
-                related.push([seedName, otherName]);
-                if (pickedForSeed < 2 && !topSimilarToLoad.has(otherName)) {
-                  topSimilarToLoad.set(otherName, seedName);
-                  pickedForSeed++;
-                }
-                if (!known.has(otherName)) {
-                  candidates.set(otherName, (candidates.get(otherName) ?? 0) + 5);
-                  if (!similarArtistSeeds.has(otherName))
-                    similarArtistSeeds.set(otherName, seedName);
-                }
-              }
-            }),
-          )
-        : Promise.resolve(),
-
-      // Channel 2 (I2I): Similar songs (QQ reliably returns 20 tracks; NetEase/Kugou return 0).
-      provider === 'qq' && providerSeeds.length
-        ? Promise.all(
-            providerSeeds.map(async (seed) => {
+            providerSeeds.slice(0, lightNetease ? 2 : 4).map(async (seed) => {
               const seedId = seed.online!.id;
               const seedArtist = normalize(seed.online!.artists?.[0]?.name || seed.artist || '');
-              const simiSongs = await readOptional('simi-songs/' + seedId, () =>
-                request(() => catalog.similarSongs(provider, seedId)),
+              const simiSongs = await similarTracks(provider, seedId, active).catch(
+                (error: unknown) => {
+                  if (error !== paused) console.warn('相似歌曲获取失败', provider, error);
+                  return [];
+                },
               );
               for (const [index, track] of simiSongs.entries()) {
                 const song = onlineTrackMetadata(track);
@@ -546,11 +660,11 @@ export async function personalCatalog(
       // Channel 3 (S2P): Playlist co-occurrence on NetEase (capped to stay fast & below 405).
       provider === 'netease' && providerSeeds.length
         ? (async () => {
-            const maxLists = lightNetease ? 3 : 5;
+            const maxLists = lightNetease ? 2 : 4;
             const listsPerSeed = await Promise.all(
-              providerSeeds.slice(0, 3).map(async (seed) => ({
+              providerSeeds.slice(0, lightNetease ? 1 : 3).map(async (seed) => ({
                 seed,
-                lists: await readOptional('simi-playlists/' + seed.online!.id, () =>
+                lists: await readOptional('simi-playlists/' + seed.online!.id, (request) =>
                   request(() => catalog.similarPlaylists(provider, seed.online!.id)),
                 ),
               })),
@@ -581,7 +695,7 @@ export async function personalCatalog(
                 if (!active()) return;
                 const plTracks = await readOptional(
                   'simi-playlist-tracks/' + id,
-                  async () => (await request(() => catalog.tracks(provider, id, 1))).items,
+                  async (request) => (await request(() => catalog.tracks(provider, id, 1))).items,
                 );
                 for (const [index, track] of plTracks.entries()) {
                   const song = onlineTrackMetadata(track);
@@ -595,27 +709,6 @@ export async function personalCatalog(
             );
           })()
         : Promise.resolve(),
-
-      // Channel 4 (Explore FM) & Channel 5 (Daily).
-      hasPlatformHistory
-        ? (async () => {
-            const fmMode = provider === 'netease' ? 'EXPLORE' : provider === 'kugou' ? 'small' : '';
-            const [fmTracks, dailyTracks] = await Promise.all([
-              readOptional('fm-explore', () => request(() => catalog.personalFm(provider, fmMode))),
-              readOptional('daily-songs', () => request(() => catalog.dailySongs(provider))),
-            ]);
-            for (const [index, track] of fmTracks.slice(0, 15).entries()) {
-              const song = onlineTrackMetadata(track);
-              songs.push(song);
-              recordSignal(song, 'platform_fm', index + 1);
-            }
-            for (const [index, track] of dailyTracks.slice(0, 15).entries()) {
-              const song = onlineTrackMetadata(track);
-              songs.push(song);
-              recordSignal(song, 'platform_daily', index + 1);
-            }
-          })()
-        : Promise.resolve(),
     ]);
   }
 
@@ -627,21 +720,28 @@ export async function personalCatalog(
     .map(([name]) => name);
   const start = round % Math.max(1, pool.length);
   const explore = [...pool.slice(start), ...pool.slice(0, start)].slice(0, 6);
-  const maxExplore = lightNetease ? 8 : provider === 'kugou' ? 8 : 14;
-  const exploreList = [...new Set<string>([...topSimilarToLoad.keys(), ...explore])].slice(
-    0,
-    maxExplore,
-  );
+  // Scale exploration by the number of distinct new recordings, retaining a hard request ceiling.
+  const maxExplore = lightNetease ? 4 : provider === 'kugou' ? 8 : 14;
+  const exploreList = [...new Set<string>([...topSimilarToLoad.keys(), ...explore])]
+    .filter((name) => !checked.has(links.get(name)?.id ?? ''))
+    .slice(0, maxExplore);
   const exploreSet = new Set(exploreList);
   const remaining = selected.slice(primary.length, lightNetease ? primary.length + 4 : undefined);
   for (let i = 0; i < remaining.length && active(); i += 6)
     await Promise.all(
       remaining.slice(i, i + 6).map((name) => loadArtist(name, !exploreSet.has(name))),
     );
-  for (let i = 0; i < exploreList.length && active(); i += 6)
+  const recording = recordingIndex([...songs, ...excluded]);
+  const ownedRecordings = new Set([...excluded, ...songs].map(recording));
+  const fresh = new Set<string>();
+  const batch = lightNetease ? 1 : 3;
+  let emptyBatches = 0;
+  for (let i = 0; i < exploreList.length && active() && fresh.size < 60; i += batch) {
+    const before = songs.length;
+    const previousCount = fresh.size;
     await Promise.all(
       exploreList
-        .slice(i, i + 6)
+        .slice(i, i + batch)
         .map((name) =>
           loadArtist(
             name,
@@ -653,12 +753,24 @@ export async function personalCatalog(
           ),
         ),
     );
+    for (const song of songs.slice(before)) {
+      if (!song.online?.id) continue;
+      const key = recording(song);
+      if (key && !ownedRecordings.has(key)) fresh.add(key);
+    }
+    emptyBatches = previousCount === fresh.size ? emptyBatches + 1 : 0;
+    if (emptyBatches >= 2) break;
+  }
+  if (import.meta.env?.DEV)
+    console.debug('[推荐探索]', provider, { fresh: fresh.size, candidates: songs.length });
   return {
     songs,
     saved,
     releases,
-    failed,
+    failed: failed || !directory.current(),
+    current: directory.current,
     selected,
+    similarById,
     related,
     genreHints,
     links,
