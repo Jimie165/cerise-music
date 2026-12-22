@@ -7,7 +7,7 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { libraryService } from '@/services/libraryService';
 import type { RecentItem, SongMetadata } from '@/types';
-import { LazySmartMusicContextMenu } from '@/components/common/SmartMusicContextMenu';
+import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
 import CoverImage from '@/components/common/CoverImage';
 import ArtistPortrait from '@/components/common/ArtistPortrait';
@@ -229,7 +229,7 @@ export default function RecentCard({
               }}
               className="bottom-2.5 left-2.5"
             />
-            <LazySmartMusicContextMenu
+            <SmartMusicContextMenu
               className="absolute bottom-2.5 right-2.5"
               variant="cover"
               tooltipText="更多"

@@ -7,8 +7,8 @@ import MoreIcon from '@/components/common/MoreIcon';
 
 import CoverImage from '@/components/common/CoverImage';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
-import CursorContextMenu from '@/components/common/CursorContextMenu';
 import { useSongOperations } from '@/hooks/menu/useSongOperations';
+import type { MenuItemData } from '@/hooks/menu/useSongOperations';
 import type { SongMetadata } from '@/types';
 
 interface QueueRowMenuProps {
@@ -17,20 +17,16 @@ interface QueueRowMenuProps {
   onNavigate?: () => void;
   appearance?: 'immersive' | 'content';
   onPlay?: () => void;
-  cursorPosition?: { x: number; y: number } | null;
-  onCursorClose?: () => void;
 }
 
-export function QueueRowMenu({
-  song,
-  onRemove,
-  onNavigate,
-  appearance = 'immersive',
-  onPlay,
-  cursorPosition,
-  onCursorClose,
-}: QueueRowMenuProps) {
-  const ops = useSongOperations({
+function QueueMenuGroups({
+  menu: { song, onRemove, onNavigate, onPlay, appearance },
+  render,
+}: {
+  menu: QueueRowMenuProps;
+  render: (groups: MenuItemData[][]) => React.ReactNode;
+}) {
+  const { menuItems } = useSongOperations({
     items: [song],
     context: 'queue',
     onDelete: onRemove,
@@ -38,42 +34,34 @@ export function QueueRowMenu({
     onPlay,
     hideSelect: appearance === 'content',
   });
-  const groups = onRemove
-    ? ops.menuItems
-    : ops.menuItems
-        .map((group) => group.filter((item) => item.id !== 'remove_queue'))
-        .filter((group) => group.length > 0);
+  return render(
+    onRemove
+      ? menuItems
+      : menuItems
+          .map((group) => group.filter((item) => item.id !== 'remove_queue'))
+          .filter((group) => group.length > 0),
+  );
+}
 
+export function QueueRowMenu(props: QueueRowMenuProps) {
+  const isContent = props.appearance === 'content';
   return (
-    <div data-music-menu-open={cursorPosition ? 'true' : undefined}>
-      <MusicContextMenu
-        groups={groups}
-        onOpen={onCursorClose}
-        variant="clean"
-        buttonClassName={clsx(
-          'group/queue-menu w-8 h-8 flex items-center justify-center transition-colors cursor-pointer',
-          appearance === 'content'
-            ? 'text-on-surface-variant hover:text-primary'
-            : 'text-white/50 hover:text-white',
-        )}
-      >
-        <MoreIcon
-          className={
-            appearance === 'content'
-              ? 'text-on-surface-variant group-hover/queue-menu:text-primary transition-colors'
-              : undefined
-          }
-        />
-      </MusicContextMenu>
-      {cursorPosition && onCursorClose && (
-        <CursorContextMenu
-          x={cursorPosition.x}
-          y={cursorPosition.y}
-          menuGroups={groups}
-          onClose={onCursorClose}
-        />
+    <MusicContextMenu
+      renderGroups={(render) => <QueueMenuGroups menu={props} render={render} />}
+      variant="clean"
+      buttonClassName={clsx(
+        'group/queue-menu w-8 h-8 flex items-center justify-center transition-colors cursor-pointer',
+        isContent ? 'text-on-surface-variant hover:text-primary' : 'text-white/50 hover:text-white',
       )}
-    </div>
+    >
+      <MoreIcon
+        className={
+          isContent
+            ? 'text-on-surface-variant group-hover/queue-menu:text-primary transition-colors'
+            : undefined
+        }
+      />
+    </MusicContextMenu>
   );
 }
 

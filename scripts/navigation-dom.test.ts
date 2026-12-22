@@ -804,6 +804,53 @@ window.runScenario = async () => {
   });
 });
 
+await test('a card menu exists only once it is about to be used', async (t) => {
+  await runDomScenario(t, {
+    name: 'card-menu',
+    source: `import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import MusicContextMenu from ${component('common/MusicContextMenu')};
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const settle = (time = 60) => new Promise(resolve => setTimeout(resolve, time));
+  let played = 0;
+  let rowClicks = 0;
+  flushSync(() => createRoot(document.getElementById('root')).render(['a', 'b', 'c'].map(id =>
+    createElement('div', {key: id, id, onClick: () => rowClicks++, 'data-music-context-target': true},
+      createElement(MusicContextMenu, {type: 'album', onPlay: () => played++, tooltipText: '更多'})))));
+  const button = id => document.querySelector('#' + id + ' button');
+  const created = () => document.querySelectorAll('[id^="headlessui-menu-button"]').length;
+  const menu = () => document.querySelector('[role="menu"]:not([inert])');
+  const close = async () => { window.dispatchEvent(new CustomEvent('app:close-cursor-menus')); await settle(400); };
+  check(created() === 0 && button('a').getAttribute('aria-haspopup') === 'menu', 'cards start with a plain button');
+
+  button('a').dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse'}));
+  check(created() === 1 && !menu(), 'pointing at a button prepares its menu');
+  button('a').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, pointerType: 'mouse', button: 0}));
+  await settle();
+  check(menu(), 'pressing it opens the menu');
+  menu().querySelector('[role="menuitem"]').click();
+  await settle(400);
+  check(played === 1 && !menu(), 'choosing an entry runs it and closes the menu');
+
+  button('b').click();
+  await settle();
+  check(menu() && rowClicks === 0, 'a click alone opens the menu without reaching the row');
+  await close();
+  check(!menu(), 'the menu closes');
+
+  button('c').focus();
+  check(created() === 3 && document.activeElement === button('c'), 'keyboard focus stays on the prepared button');
+  button('c').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+  await settle();
+  check(menu(), 'the keyboard opens the menu');
+};`,
+    plugin: sourceAliases,
+  });
+});
+
 // Stores read the preload bridge while loading; a scenario replaces what it depends on.
 const bridgedSources: Omit<Plugin, 'name'> = {
   resolveId: (source) => (source === 'fixture:bridge' ? '\0' + source : resolveSourceAlias(source)),

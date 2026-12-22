@@ -29,34 +29,25 @@ interface SmartMusicContextMenuProps {
   isSelected?: boolean;
 }
 
-/**
- * 智能菜单组件 (Three Dots)
- * 自动集成所有业务逻辑 (播放、队列、收藏、删除等)。
- */
-function useSmartMenuGroups({ items, ...options }: SmartMusicContextMenuProps) {
-  const { menuItems } = useSongOperations({
-    ...options,
-    items: Array.isArray(items) ? items : [items],
-  });
-  return menuItems;
-}
-
-export default function SmartMusicContextMenu(props: SmartMusicContextMenuProps) {
-  const groups = useSmartMenuGroups(props);
-  return <MusicContextMenu {...props} groups={groups} />;
-}
-
 function SmartMenuGroups({
-  menu,
+  menu: { items, ...options },
   render,
 }: {
   menu: SmartMusicContextMenuProps;
   render: (groups: MenuItemData[][]) => ReactNode;
 }) {
-  return render(useSmartMenuGroups(menu));
+  const { menuItems } = useSongOperations({
+    ...options,
+    items: Array.isArray(items) ? items : [items],
+  });
+  return render(menuItems);
 }
 
-export function LazySmartMusicContextMenu(props: SmartMusicContextMenuProps) {
+/**
+ * 智能菜单组件 (Three Dots)
+ * 自动集成所有业务逻辑 (播放、队列、收藏、删除等)，菜单打开时才计算选项。
+ */
+export default function SmartMusicContextMenu(props: SmartMusicContextMenuProps) {
   return (
     <MusicContextMenu
       {...props}

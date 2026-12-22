@@ -6,8 +6,7 @@ import clsx from 'clsx';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import type { SongMetadata } from '@/types';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
-import MusicContextMenu from '@/components/common/MusicContextMenu';
-import { useSongOperations } from '@/hooks/menu/useSongOperations';
+import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import type { MusicMenuContext } from '@/hooks/menu/useSongOperations';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { musicProviders } from '@/features/online-music/types';
@@ -50,26 +49,24 @@ const SongListItemMenu = memo(
     playlistId?: number;
     context?: MusicMenuContext;
   }) => {
-    const { menuItems } = useSongOperations({
-      items: [song],
-      context,
-      playlistId,
-      onPlay: onPlay ? () => onPlay(song, index, { restartIfCurrent: true }) : undefined,
-      onSelect: onSelect
-        ? () => {
-            if (isSelectionMode && toggleSelection) {
-              toggleSelection(getSongId(song, index), 'song', song);
-            } else if (onSelect) {
-              onSelect(song);
-            }
-          }
-        : undefined,
-      isSelected: selected,
-    });
-
     return (
-      <MusicContextMenu
-        groups={menuItems}
+      <SmartMusicContextMenu
+        items={song}
+        context={context}
+        playlistId={playlistId}
+        onPlay={onPlay ? () => onPlay(song, index, { restartIfCurrent: true }) : undefined}
+        onSelect={
+          onSelect
+            ? () => {
+                if (isSelectionMode && toggleSelection) {
+                  toggleSelection(getSongId(song, index), 'song', song);
+                } else {
+                  onSelect(song);
+                }
+              }
+            : undefined
+        }
+        isSelected={selected}
         onOpen={onMenuOpen}
         variant="clean"
         buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"

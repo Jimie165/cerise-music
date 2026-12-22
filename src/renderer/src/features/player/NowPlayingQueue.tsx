@@ -69,18 +69,11 @@ function CurrentQueueRow({
   onPlay: () => void;
   onNavigate?: () => void;
 }) {
-  const [cursorPosition, setCursorPosition] = useState<{ x: number; y: number } | null>(null);
-  const closeCursor = useCallback(() => setCursorPosition(null), []);
   return (
     <section className="pb-4">
       <div
+        data-music-context-target
         className="group flex items-center gap-3 rounded-md p-2 hover:bg-on-surface/5"
-        onContextMenu={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          window.dispatchEvent(new CustomEvent('app:close-cursor-menus'));
-          setCursorPosition({ x: event.clientX, y: event.clientY });
-        }}
       >
         <SongCoverOverlay
           song={song}
@@ -97,14 +90,7 @@ function CurrentQueueRow({
           </div>
         </div>
         <div className="p-1 -mr-2 opacity-0 group-hover:opacity-100 has-focus-visible:opacity-100 transition-opacity">
-          <QueueRowMenu
-            song={song}
-            appearance="content"
-            cursorPosition={cursorPosition}
-            onCursorClose={closeCursor}
-            onPlay={onPlay}
-            onNavigate={onNavigate}
-          />
+          <QueueRowMenu song={song} appearance="content" onPlay={onPlay} onNavigate={onNavigate} />
         </div>
       </div>
     </section>

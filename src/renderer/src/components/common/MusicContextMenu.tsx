@@ -1,5 +1,6 @@
 import { AddToQueueIcon, AddToPlaylistIcon } from '@/components/common/PlaylistActionIcons';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Menu, MenuButton, MenuItems, Portal, Transition } from '@headlessui/react';
 import {
   IoEllipsisHorizontal,
@@ -311,6 +312,9 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [cursorPosition, setCursorPosition] = useState<{ x: number; y: number } | null>(null);
   const closeCursor = useCallback(() => setCursorPosition(null), []);
+  // Every card and row has this menu, so until it is about to be used only its button exists.
+  const [armed, setArmed] = useState(false);
+  const arm = () => flushSync(() => setArmed(true));
   const hasItems = !!renderGroups || resolvedGroups.some((group) => group.length > 0);
   const withGroups = (render: (groups: MenuItemData[][]) => React.ReactNode) =>
     renderGroups ? renderGroups(render) : render(resolvedGroups);
@@ -412,54 +416,39 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
     return null;
   }
 
+  const triggerProps = {
+    ref: buttonRef,
+    'aria-label': tooltipText,
+    className: getButtonClass(),
+    onDoubleClick: (event: React.MouseEvent) => event.stopPropagation(),
+    onContextMenu: (event: React.MouseEvent) => {
+      const target = event.currentTarget.closest<HTMLElement>('[data-music-context-target]');
+      if (target && shelfContextMenus.has(target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    children:
+      props.children ||
+      (variant === 'cover' ? (
+        <IoEllipsisHorizontal className="cover-card-menu-icon" />
+      ) : (
+        <MoreIcon />
+      )),
+  };
+  const withTooltip = (trigger: React.ReactElement, open = false) =>
+    tooltipText ? (
+      <CustomTooltip text={tooltipText} disabled={open}>
+        {trigger}
+      </CustomTooltip>
+    ) : (
+      trigger
+    );
+
   return (
     <div ref={rootRef} className={className}>
-      <Menu as="div" className="relative">
-        {({ open, close }) => {
-          const trigger = (
-            <MenuButton
-              ref={buttonRef}
-              data-music-menu-open={open || cursorPosition !== null ? 'true' : undefined}
-              aria-label={tooltipText}
-              className={getButtonClass()}
-              onClick={(e) => {
-                // Stop propagation first to prevent event from triggering row click
-                e.stopPropagation();
-                setCursorPosition(null);
-
-                // Close any open right-click (cursor) context menus before opening this menu.
-                // Use a custom event so Headless UI's own outside-click listeners don't
-                // see a synthetic pointerdown and immediately close this menu again.
-                if (!suppressCloseEvent) {
-                  window.dispatchEvent(
-                    new CustomEvent('app:close-cursor-menus', { detail: buttonRef.current }),
-                  );
-                }
-
-                // Notify parent component that menu is opening
-                // This should close the right-click menu via setContextMenu(null)
-                onOpen?.();
-              }}
-              onDoubleClick={(e) => e.stopPropagation()}
-              onContextMenu={(event) => {
-                const target = event.currentTarget.closest<HTMLElement>(
-                  '[data-music-context-target]',
-                );
-                if (target && shelfContextMenus.has(target)) return;
-                event.preventDefault();
-                event.stopPropagation();
-              }}
-            >
-              {props.children ||
-                (variant === 'cover' ? (
-                  <IoEllipsisHorizontal className="cover-card-menu-icon" />
-                ) : (
-                  <MoreIcon />
-                ))}
-            </MenuButton>
-          );
-
-          return (
+      {armed ? (
+        <Menu as="div" className="relative">
+          {({ open, close }) => (
             <>
               <MenuLifecycleEffects
                 open={open}
@@ -467,12 +456,30 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
                 buttonRef={buttonRef}
                 menuRef={menuRef}
               />
-              {tooltipText ? (
-                <CustomTooltip text={tooltipText} disabled={open}>
-                  {trigger}
-                </CustomTooltip>
-              ) : (
-                trigger
+              {withTooltip(
+                <MenuButton
+                  {...triggerProps}
+                  data-music-menu-open={open || cursorPosition !== null ? 'true' : undefined}
+                  onClick={(e: React.MouseEvent) => {
+                    // Stop propagation first to prevent event from triggering row click
+                    e.stopPropagation();
+                    setCursorPosition(null);
+
+                    // Close any open right-click (cursor) context menus before opening this menu.
+                    // Use a custom event so Headless UI's own outside-click listeners don't
+                    // see a synthetic pointerdown and immediately close this menu again.
+                    if (!suppressCloseEvent) {
+                      window.dispatchEvent(
+                        new CustomEvent('app:close-cursor-menus', { detail: buttonRef.current }),
+                      );
+                    }
+
+                    // Notify parent component that menu is opening
+                    // This should close the right-click menu via setContextMenu(null)
+                    onOpen?.();
+                  }}
+                />,
+                open,
               )}
               <MenuContent
                 open={open}
@@ -486,9 +493,36 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
                 ))}
               </MenuContent>
             </>
-          );
-        }}
-      </Menu>
+          )}
+        </Menu>
+      ) : (
+        <div className="relative">
+          {withTooltip(
+            <button
+              {...triggerProps}
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={false}
+              data-music-menu-open={cursorPosition !== null ? 'true' : undefined}
+              // A mouse opens the menu on press, so it has to be there before that.
+              onPointerEnter={(event) => {
+                if (event.pointerType === 'mouse') arm();
+              }}
+              onFocus={(event) => {
+                if (!event.currentTarget.matches(':focus-visible')) return;
+                arm();
+                buttonRef.current?.focus({ preventScroll: true });
+              }}
+              // Touch and assistive technology come without either.
+              onClick={(event) => {
+                event.stopPropagation();
+                arm();
+                buttonRef.current?.click();
+              }}
+            />,
+          )}
+        </div>
+      )}
       {cursorPosition &&
         withGroups((items) => (
           <CursorContextMenu
