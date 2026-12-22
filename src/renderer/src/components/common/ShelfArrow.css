@@ -1,4 +1,4 @@
-/* Apple Music 风格的翻页箭头；尺寸可通过 --shelf-arrow-width / --shelf-arrow-height 调整。 */
+/* 翻页箭头；尺寸可通过 --shelf-arrow-width / --shelf-arrow-height 调整。 */
 .shelf-arrow {
   display: grid;
   place-items: center;

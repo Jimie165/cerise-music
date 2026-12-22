@@ -485,7 +485,7 @@ await test('native automix preserves the outgoing tail after handover and report
     b_entry: 3,
     duration: 4,
     handover: 2.6,
-    // B is reported as current before the bass handover, as Apple Music's now-playing switches.
+    // B is reported as current before the bass handover.
     announce: 1,
     incoming_gain: 0.5,
     lead_beat: true,

@@ -28,7 +28,7 @@ interface MusicSliderProps {
 }
 
 /**
- * MusicSlider - Apple Music 风格的滑动条
+ * MusicSlider - 滑动条
  * 特点：悬停时加粗，不显示滑块圆点 (Thumb)
  */
 export default function MusicSlider({

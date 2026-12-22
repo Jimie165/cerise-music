@@ -92,7 +92,7 @@ interface TtmlLineWindows {
 }
 
 // 主唱歌词的语义结束：最后词词尾优先，无词时回退 <p> 行尾。
-// Apple 的 <p> end 会覆盖背景和声尾部，
+// <p> 的 end 会覆盖背景和声尾部，
 // 用词尾判断重叠才不会让和声把主句拖到下一行结束。
 const getMainLyricEndMs = (line: LyricsLine): number | null => {
   const words = line.words;
@@ -339,8 +339,8 @@ function getTtmlActiveState(
     }
   }
 
-  // 焦点：激活行中已开始的最早者。重叠双亮时焦点保持在前一行（Apple：
-  // 合声/重叠期间高亮不来回切换，直到组内全部熄灭才推进）；lineIndices
+  // 焦点：激活行中已开始的最早者。重叠双亮时焦点保持在前一行：
+  // 合声/重叠期间高亮不来回切换，直到组内全部熄灭才推进。lineIndices
   // 按 start 排序，第一个匹配即最早。全部处于提前点亮窗口（未开始）时，
   // 从最近已开始行向链中下一行推进（a 失活时焦点切到 b 行）。
   let focusLineIndex = -1;

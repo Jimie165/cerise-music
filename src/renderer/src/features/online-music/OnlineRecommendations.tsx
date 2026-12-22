@@ -382,7 +382,7 @@ export default function OnlineRecommendations({
   revision: number;
   /** Receives whether any shelf is still fetching, so a refresh control can show progress. */
   headerActions?: (refreshing: boolean) => ReactNode;
-  /** Shown right below the highlights, as Apple Music does with recently played. */
+  /** Shown right below the highlights. */
   afterHighlights?: ReactNode;
   onOpenPlaylist: (playlist: OnlinePlaylist, card: HTMLElement, tracks?: OnlineTrack[]) => void;
   onPlayPlaylist: (playlist: OnlinePlaylist, mode: PlayMode) => void;

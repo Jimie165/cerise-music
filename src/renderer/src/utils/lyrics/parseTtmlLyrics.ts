@@ -270,7 +270,7 @@ function parseBackground(element: Element): TtmlBackground {
   };
 }
 
-// Apple sidecar（translations / transliterations）中的 <text for="L1">，可内嵌 x-bg 译文
+// sidecar（translations / transliterations）中的 <text for="L1">，可内嵌 x-bg 译文
 function parseSidecarContent(element: Element): TtmlSidecarText {
   let main = '';
   let background: string | null = null;
@@ -403,7 +403,7 @@ function parseBody(
   let hasWords = false;
   let internalIndex = 0;
 
-  // Apple Music 风格对唱识别：
+  // 对唱识别：
   // group 类型（合唱）永远非对唱且不参与交替；无 agent 行归为默认 v1；
   // 交替出现的不同 person agent 构成左右对唱，相同 agent 保持原侧。
   const agentById = new Map(agents.map((agent) => [agent.id, agent]));
@@ -441,7 +441,7 @@ function parseBody(
     const words = toLyricsWords(content.words, sidecarTransliteration?.mainWords);
     if (words.length > 0) hasWords = true;
 
-    // Apple 行模型（Lyrics.init 的 MSVLyricsLine.startTime/endTime）：行起止以 <p>
+    // 行模型：行起止以 <p>
     // 自身 begin/end 为准（含背景和声尾段），词时间仅用于逐词渐变；缺 <p> 时间时回退首/末词。
     // 注意：不把 <p> 整行文本回退成单 word——逐行 TTML 的行只该有行时序，
     // 单 word 会让渲染层误判为逐字（Karaoke 逐字渐变），与逐行 LRC（words=[]）不一致。

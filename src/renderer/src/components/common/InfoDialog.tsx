@@ -241,7 +241,7 @@ export default function InfoDialog({
                     {formatSampleRate(displayMeta?.sample_rate)}
                   </div>
 
-                  {/* Like Apple Music, an online track describes its format, not its file layout. */}
+                  {/* An online track describes its format, not its file layout. */}
                   {!displayMeta?.online && (
                     <>
                       <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">

@@ -334,8 +334,7 @@ body {
   .content-player-shell {
     --player-fill: #000;
     --player-track: rgba(0, 0, 0, 0.075);
-    /* 音量药丸沿用 Apple Music 网页版的半透明底色 + 60px 模糊。浅色玻璃在白底上呈纯白，比 Apple 的
-       浅灰播放栏更亮，底色取叠在白底上恰为 Apple 实测药丸色 rgb(245, 245, 247) 的值。 */
+    /* 音量药丸为半透明底色 + 60px 模糊，底色取叠在白底上恰为 rgb(245, 245, 247) 的值。 */
     --player-pill: rgba(238, 238, 242, 0.6);
     --player-cover-ring: rgba(0, 0, 0, 0.05);
     /* Snappy in, slow critically damped out. */

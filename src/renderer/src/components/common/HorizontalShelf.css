@@ -38,7 +38,7 @@
   transition: opacity 150ms;
 }
 .horizontal-shelf-previous {
-  /* As in Apple Music: 4px outside the content column on both sides, whatever the window size. */
+  /* 4px outside the content column on both sides, whatever the window size. */
   left: max(calc(var(--navigation-inset, 0px) + 2px), var(--shelf-arrow-start, 0px));
 }
 .horizontal-shelf-next {

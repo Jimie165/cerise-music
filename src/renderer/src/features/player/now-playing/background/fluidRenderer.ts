@@ -194,7 +194,7 @@ interface MeshState {
   pinch: PinchBuffers;
 }
 
-// 换封面时新背景先快速盖上大半（约 0.7s 达 85%），再用较长的尾段收稳，曲线取自 Apple Music 智能混音的背景切换。
+// 换封面时新背景先快速盖上大半（约 0.7s 达 85%），再用较长的尾段收稳。
 const easeOutCubic = (value: number) => 1 - (1 - value) ** 3;
 
 function compileProgram(
