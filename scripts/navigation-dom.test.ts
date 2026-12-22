@@ -725,7 +725,7 @@ export default () => createElement('div', {'data-stub': ${JSON.stringify(id.slic
   });
 });
 
-await test('home shelves exist only near the viewport and hold their place elsewhere', async (t) => {
+await test('home shelves near the viewport come first and none are removed while scrolling', async (t) => {
   await runDomScenario(t, {
     name: 'near-viewport',
     source: `import { Activity, createElement, useState } from 'react';
@@ -739,7 +739,7 @@ function Content() {
   useState(() => { mounts++; });
   return createElement('div', {'data-content': ''},
     createElement('div', {'data-shelf-cover': '', style: {height: 'var(--shelf-item-width)'}}),
-    createElement('div', {style: {height: 90}}, createElement('button')));
+    createElement('div', {style: {height: 90}}));
 }
 const Section = ({ id }) =>
   createElement('section', {id: 's' + id}, createElement(NearbyShelf, null, createElement(Content)));
@@ -747,7 +747,7 @@ const Section = ({ id }) =>
 window.runScenario = async () => {
   const check = (condition, message) => { if (!condition) throw Error(message); };
   const settle = () => new Promise(resolve => setTimeout(resolve, 120));
-  const ahead = () => new Promise(resolve => setTimeout(resolve, 900));
+  const idle = () => new Promise(resolve => setTimeout(resolve, 1200));
   const root = createRoot(document.getElementById('root'));
   let width = 40;
   const render = (mode) => flushSync(() => root.render(createElement(Activity, {mode},
@@ -763,16 +763,15 @@ window.runScenario = async () => {
   await settle();
   check(!document.querySelector('#s6 [data-content]'), 'far shelves are not created: ' + shown());
 
-  await ahead();
-  check(document.querySelector('#s3 [data-content]') && !document.querySelector('#s7 [data-content]'),
-    'more are created ahead of scrolling once the page has entered: ' + shown());
+  await idle();
+  const all = shown();
+  check(all === '0,1,2,3,4,5,6,7,8,9,10,11', 'the others follow once the page has entered: ' + all);
 
   viewport().scrollTop = 780;
-  await ahead();
-  check(!document.querySelector('#s0 [data-content]'), 'shelves left behind are removed: ' + shown());
-  check(document.getElementById('s0').offsetHeight === 130, 'and keep the height they had');
+  await settle();
+  check(shown() === all && mounts === 12, 'scrolling neither removes nor creates any: ' + shown());
 
-  const all = shown(), at = top('s6');
+  const at = top('s6');
   render('hidden');
   await settle();
   const kept = shown(), created = mounts;
@@ -780,6 +779,7 @@ window.runScenario = async () => {
   render('visible');
   await settle();
   check(shown() === kept && mounts === created, 'nothing is created while it returns: ' + shown());
+  check(document.getElementById('s0').offsetHeight === 130, 'an empty place keeps the height its shelf had');
   check(top('s6') === at, 'it returns to the same position: ' + top('s6') + ' was ' + at);
 
   width = 60;
@@ -789,16 +789,7 @@ window.runScenario = async () => {
 
   viewport().scrollTop = 0;
   await settle();
-  check(document.querySelector('#s0 [data-content]'), 'shelves come back when scrolled to: ' + shown());
-
-  document.querySelector('#s0 button').focus();
-  viewport().scrollTop = 1200;
-  await ahead();
-  check(document.activeElement.closest('#s0'), 'a shelf holding the focus stays when scrolled away from: ' + shown());
-  document.querySelector('#s9 button').focus({preventScroll: true});
-  await settle();
-  check(!document.querySelector('#s0 [data-content]') && document.activeElement.closest('#s9'),
-    'and is removed once the focus has moved on: ' + shown());
+  check(document.querySelector('#s0 [data-content]'), 'one that is scrolled to does not wait for its turn: ' + shown());
 };`,
     plugin: sourceAliases,
   });

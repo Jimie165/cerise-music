@@ -10,7 +10,7 @@ const layouts = {
   songs: { className: '', coverRatio: 0, rest: 208 },
 };
 
-/** Creates the horizontal shelf inside it only near the viewport, and holds its place elsewhere. */
+/** Creates the horizontal shelf inside it first near the viewport, and holds its place until then. */
 export default function NearbyShelf({
   layout = 'cards',
   children,
