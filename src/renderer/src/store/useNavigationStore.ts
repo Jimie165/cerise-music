@@ -40,6 +40,8 @@ export interface ViewState {
   type: ViewType;
   data?: unknown;
   transitionSource?: CoverTransitionSource;
+  /** Brought back by the sidebar: enters like a page change instead of from its source. */
+  restored?: boolean;
 }
 
 export type SearchSource = 'library' | 'online';
@@ -53,11 +55,15 @@ interface MainState {
   playlistDetail?: PlaylistDetailState | null;
 }
 
+interface RootState extends MainState {
+  mainHistory: MainState[];
+}
+
 interface NavigationState {
   scrollKey: number;
   nextScrollKey: number;
-  /** Scroll keys of sidebar destinations, reused so switching back restores their position. */
-  rootScrollKeys: Record<string, number>;
+  /** What each sidebar destination last showed, brought back when it is picked again. */
+  rootStates: Record<string, RootState>;
   scrollPositions: Record<number, number>;
   saveScrollPosition: (key: number, top: number) => void;
   searchQuery: string;
@@ -131,58 +137,91 @@ function captureScrollPositions(state: NavigationState): Record<number, number> 
   return positions;
 }
 
-/**
- * Hands out scroll keys; with keepScrollPosition on, a root id reuses the key its sidebar
- * destination had last time.
- */
-function scrollKeyAllocator(state: NavigationState) {
-  const keep = useThemeStore.getState().keepScrollPosition;
-  let nextScrollKey = state.nextScrollKey;
-  let rootScrollKeys = state.rootScrollKeys;
-  return {
-    take(rootId?: string, fresh = false): number {
-      if (!keep) return nextScrollKey++;
-      const existing = rootId === undefined || fresh ? undefined : rootScrollKeys[rootId];
-      if (existing !== undefined) return existing;
-      const key = nextScrollKey++;
-      if (rootId !== undefined) rootScrollKeys = { ...rootScrollKeys, [rootId]: key };
-      return key;
-    },
-    updates: () => ({ nextScrollKey, rootScrollKeys }),
-  };
-}
-
 function historyCover(source?: CoverTransitionSource): CoverTransitionSource | undefined {
   return source ? { ...source, images: undefined, flight: undefined } : undefined;
 }
 
-function appendMainHistory(state: NavigationState): MainState[] {
-  return [
-    ...state.mainHistory,
-    {
-      scrollKey: state.scrollKey,
-      searchQuery: state.searchQuery,
-      page: state.currentPage,
-      tab: state.currentTab,
-      overlayStack:
-        state.overlayStack.length > 0
-          ? state.overlayStack.map((view) => ({
-              ...view,
-              data:
-                view.data && typeof view.data === 'object'
-                  ? { ...view.data, songs: [] }
-                  : view.data,
-              transitionSource: historyCover(view.transitionSource),
-            }))
-          : undefined,
-      playlistDetail: state.activePlaylistDetail
-        ? {
-            ...state.activePlaylistDetail,
-            transitionSource: historyCover(state.activePlaylistDetail.transitionSource),
-          }
-        : null,
-    },
-  ];
+function captureMainState(state: NavigationState): MainState {
+  return {
+    scrollKey: state.scrollKey,
+    searchQuery: state.searchQuery,
+    page: state.currentPage,
+    tab: state.currentTab,
+    overlayStack: state.overlayStack.map((view) => ({
+      ...view,
+      transitionSource: historyCover(view.transitionSource),
+    })),
+    playlistDetail: state.activePlaylistDetail
+      ? {
+          ...state.activePlaylistDetail,
+          transitionSource: historyCover(state.activePlaylistDetail.transitionSource),
+        }
+      : null,
+  };
+}
+
+function showMainState(state: NavigationState, target: MainState): Partial<NavigationState> {
+  const overlayStack = target.overlayStack ?? [];
+  return {
+    scrollPositions: captureScrollPositions(state),
+    scrollKey: target.scrollKey,
+    searchQuery: target.searchQuery,
+    currentPage: target.page,
+    currentTab: target.tab || 'songs',
+    ...(target.page === 'library' ? { lastLibraryTab: target.tab || 'songs' } : {}),
+    ...(target.page === 'settings' ? { lastSettingsTab: target.tab || 'general' } : {}),
+    coverTransition: null,
+    activePlaylistDetail: target.playlistDetail ?? null,
+    playlistDetailEntered: false,
+    overlayStack,
+    homeOverlayEntered: false,
+    activeOverlay: overlayStack.at(-1) ?? null,
+    hasOverlay: overlayStack.length > 0,
+  };
+}
+
+function pageRootId(page: PageId, tab: string): string {
+  return page === 'library' ? `library:${tab}` : page;
+}
+
+/** The sidebar destinations the current view belongs to. */
+function currentRootIds(state: NavigationState): string[] {
+  const { currentPage, currentTab, activePlaylistDetail: detail } = state;
+  if (currentPage !== 'playlists' || !detail) return [pageRootId(currentPage, currentTab)];
+  const id = `playlist:${detail.id}`;
+  // A playlist opened from the list is also where the list was left.
+  return detail.root || detail.returnToPreviousPage ? [id] : [id, 'playlists'];
+}
+
+function captureRootStates(state: NavigationState): Record<string, RootState> {
+  if (!useThemeStore.getState().keepScrollPosition) return {};
+  const root = { ...captureMainState(state), mainHistory: state.mainHistory };
+  return {
+    ...state.rootStates,
+    ...Object.fromEntries(currentRootIds(state).map((id) => [id, root])),
+  };
+}
+
+/** Null when the destination has nothing saved, or is already current and should start over. */
+function restoreRoot(state: NavigationState, id: string): Partial<NavigationState> | null {
+  if (currentRootIds(state).includes(id)) return null;
+  const rootStates = captureRootStates(state);
+  const saved = rootStates[id];
+  if (!saved) return null;
+  return {
+    ...showMainState(state, {
+      ...saved,
+      overlayStack: saved.overlayStack?.map((view) => ({ ...view, restored: true })),
+      // Without a source cover the detail swaps in like any sidebar destination.
+      playlistDetail: saved.playlistDetail && {
+        ...saved.playlistDetail,
+        transitionSource: undefined,
+      },
+    }),
+    mainHistory: saved.mainHistory,
+    // The view is live again, so drop it from every destination it was saved under.
+    rootStates: Object.fromEntries(Object.entries(rootStates).filter(([, root]) => root !== saved)),
+  };
 }
 
 function getOverlayKey(view: ViewState): string {
@@ -201,8 +240,7 @@ function getOverlayKey(view: ViewState): string {
 export const useNavigationStore = create<NavigationState>()((set, get) => ({
   scrollKey: 0,
   nextScrollKey: 1,
-  // The startup page is a sidebar destination too.
-  rootScrollKeys: { 'home:songs': 0 },
+  rootStates: {},
   scrollPositions: {},
   saveScrollPosition: (key, top) =>
     set((state) =>
@@ -310,11 +348,10 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         !state.activePlaylistDetail
       ) {
         // Picking the current page again starts it over from the top.
-        const keys = scrollKeyAllocator(state);
         return {
           scrollPositions: captureScrollPositions(state),
-          scrollKey: keys.take(resetHistory ? `${page}:${state.currentTab}` : undefined, true),
-          ...keys.updates(),
+          scrollKey: state.nextScrollKey,
+          nextScrollKey: state.nextScrollKey + 1,
           activePlaylistDetail: null,
           playlistDetailEntered: false,
           overlayStack: [],
@@ -325,8 +362,6 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         };
       }
 
-      const newHistory = resetHistory ? [] : appendMainHistory(state);
-
       let targetTab = tab || 'songs';
       if (page === 'library') {
         targetTab = tab || state.lastLibraryTab;
@@ -334,15 +369,24 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         targetTab = tab || state.lastSettingsTab || 'general';
       }
 
-      const keys = scrollKeyAllocator(state);
+      const rootId = pageRootId(page, targetTab);
+      const restored = resetHistory ? restoreRoot(state, rootId) : null;
+      if (restored) return restored;
+
+      // Leaving a detail for the page under it keeps that page's position.
+      const keepScrollKey =
+        resetHistory &&
+        useThemeStore.getState().keepScrollPosition &&
+        currentRootIds(state).includes(rootId);
       const updates: Partial<NavigationState> = {
         scrollPositions: captureScrollPositions(state),
-        scrollKey: keys.take(resetHistory ? `${page}:${targetTab}` : undefined),
-        ...keys.updates(),
+        rootStates: captureRootStates(state),
+        scrollKey: keepScrollKey ? state.scrollKey : state.nextScrollKey,
+        nextScrollKey: state.nextScrollKey + 1,
         currentPage: page,
         searchQuery: page === 'search' ? (query ?? state.searchQuery) : state.searchQuery,
         currentTab: targetTab,
-        mainHistory: newHistory,
+        mainHistory: resetHistory ? [] : [...state.mainHistory, captureMainState(state)],
         coverTransition: null,
         activePlaylistDetail: null,
         overlayStack: [],
@@ -367,7 +411,9 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         };
       }
       const newHistory =
-        state.currentPage === 'settings' ? state.mainHistory : appendMainHistory(state);
+        state.currentPage === 'settings'
+          ? state.mainHistory
+          : [...state.mainHistory, captureMainState(state)];
 
       const updates: Partial<NavigationState> = {
         scrollPositions: captureScrollPositions(state),
@@ -404,15 +450,19 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
 
   openPlaylistDetail: (detail, resetHistory = false) =>
     set((state) => {
+      const restored = resetHistory ? restoreRoot(state, `playlist:${detail.id}`) : null;
+      if (restored) return restored;
+
       const root = resetHistory ? { root: true } : undefined;
-      const keys = scrollKeyAllocator(state);
+      const rootStates = captureRootStates(state);
+      const detailScrollKey = state.nextScrollKey;
       if (state.currentPage === 'playlists') {
-        const scrollKey = keys.take(resetHistory ? `playlist:${detail.id}` : undefined);
         return {
           ...(resetHistory ? { mainHistory: [] } : {}),
-          activePlaylistDetail: { ...detail, ...root, scrollKey },
+          activePlaylistDetail: { ...detail, ...root, scrollKey: detailScrollKey },
           scrollPositions: captureScrollPositions(state),
-          ...keys.updates(),
+          rootStates,
+          nextScrollKey: state.nextScrollKey + 1,
           playlistDetailEntered: false,
           coverTransition: null,
           overlayStack: [],
@@ -422,15 +472,14 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         };
       }
 
-      const scrollKey = keys.take(resetHistory ? 'playlists:songs' : undefined);
-      const detailScrollKey = keys.take(resetHistory ? `playlist:${detail.id}` : undefined);
       return {
         currentPage: 'playlists',
         scrollPositions: captureScrollPositions(state),
-        scrollKey,
-        ...keys.updates(),
+        rootStates,
+        scrollKey: rootStates['playlists']?.scrollKey ?? state.nextScrollKey + 1,
+        nextScrollKey: state.nextScrollKey + 2,
         currentTab: 'songs',
-        mainHistory: resetHistory ? [] : appendMainHistory(state),
+        mainHistory: resetHistory ? [] : [...state.mainHistory, captureMainState(state)],
         activePlaylistDetail: {
           ...detail,
           ...root,
@@ -551,31 +600,12 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
       return;
     }
 
-    if (mainHistory.length > 0) {
-      const newHistory = [...mainHistory];
-      const prevState = newHistory.pop();
-      if (prevState) {
-        set({
-          scrollPositions: captureScrollPositions(get()),
-          scrollKey: prevState.scrollKey,
-          searchQuery: prevState.searchQuery,
-          currentPage: prevState.page,
-          currentTab: prevState.tab || 'songs',
-          ...(prevState.page === 'library' ? { lastLibraryTab: prevState.tab || 'songs' } : {}),
-          ...(prevState.page === 'settings' ? { lastSettingsTab: prevState.tab || 'general' } : {}),
-          mainHistory: newHistory,
-          coverTransition: null,
-          activePlaylistDetail: prevState.playlistDetail ?? null,
-          playlistDetailEntered: false,
-          overlayStack: prevState.overlayStack ?? [],
-          homeOverlayEntered: false,
-          activeOverlay:
-            prevState.overlayStack && prevState.overlayStack.length > 0
-              ? prevState.overlayStack[prevState.overlayStack.length - 1]
-              : null,
-          hasOverlay: !!(prevState.overlayStack && prevState.overlayStack.length > 0),
-        });
-      }
+    const previous = mainHistory.at(-1);
+    if (previous) {
+      set((state) => ({
+        ...showMainState(state, previous),
+        mainHistory: mainHistory.slice(0, -1),
+      }));
     }
   },
 

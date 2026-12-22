@@ -2,6 +2,7 @@ import { useRef, useEffect, useLayoutEffect, useImperativeHandle } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import clsx from 'clsx';
 import { motion } from 'framer-motion';
+import { NavigationScrollKeyContext } from '@/components/common/navigationScrollKeyContext';
 import OverlayScrollbar from '@/components/common/OverlayScrollbar';
 import { useNavigationStore } from '@/store/useNavigationStore';
 
@@ -141,7 +142,9 @@ export default function ScrollArea({
         className="flex-1 w-full h-full overflow-y-auto overflow-x-hidden scrollbar-hidden"
       >
         <div ref={contentRef} className="relative isolate">
-          {children}
+          <NavigationScrollKeyContext value={navigationScrollKey}>
+            {children}
+          </NavigationScrollKeyContext>
         </div>
         <div ref={spacerRef} aria-hidden="true" />
       </motion.div>

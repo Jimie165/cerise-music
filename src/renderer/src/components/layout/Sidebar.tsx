@@ -143,6 +143,7 @@ export default function Sidebar({
   const currentTab = useNavigationStore((state) => state.currentTab);
   const activePlaylistDetail = useNavigationStore((state) => state.activePlaylistDetail);
   const openPlaylistDetail = useNavigationStore((state) => state.openPlaylistDetail);
+  const restoreOverlays = useNavigationStore((state) => state.restoreOverlays);
   const playlistVersion = useLibraryStore((state) => state.playlistVersion);
 
   const [userPlaylists, setUserPlaylists] = useState<Playlist[]>([]);
@@ -168,9 +169,13 @@ export default function Sidebar({
   };
 
   const handleOpenPlaylist = (id: number | 'favorites', name: string): void => {
-    // Already showing this playlist: reopening would replay the page transition.
-    if (!(activeId === 'playlists' && activePlaylistDetail?.id === id))
+    // Already in this playlist: return to it from a covering detail. Reopening it would replay
+    // the page transition.
+    if (activeId === 'playlists' && activePlaylistDetail?.id === id) {
+      if (useNavigationStore.getState().hasOverlay) restoreOverlays([]);
+    } else {
       openPlaylistDetail({ id, name }, true);
+    }
     if (isOverlay) {
       onRequestClose?.();
     }

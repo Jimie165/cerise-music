@@ -116,9 +116,12 @@ export default function GeneralSettingsSection() {
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title="浏览">
-        <SettingsRow label="保留滚动位置" description="通过侧栏切换页面时，回到上次浏览的位置">
+        <SettingsRow
+          label="保留浏览状态"
+          description="通过侧栏切换页面时，回到上次停留的界面和位置"
+        >
           <SettingsSwitch
-            label="保留滚动位置"
+            label="保留浏览状态"
             checked={keepScrollPosition}
             onChange={setKeepScrollPosition}
           />

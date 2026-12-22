@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { Children, useContext, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { NavigationScrollKeyContext } from '@/components/common/navigationScrollKeyContext';
 import ShelfArrow from '@/components/common/ShelfArrow';
 import { OverlayScrollbarScroll } from '@/components/common/overlayScrollbarScroll';
 import { shelfContextMenus } from '@/hooks/menu/shelfContextMenus';
@@ -8,6 +9,9 @@ import '@/components/common/ShelfItems.css';
 
 // The arrows never go closer than this to the sidebar or to the window/queue edge.
 const ARROW_EDGE = 6;
+
+/** Horizontal positions per page scroll key, so a shelf returns together with its page. */
+const shelfPositions = new Map<string, number>();
 
 function shelfScrollBehavior(): ScrollBehavior {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
@@ -45,6 +49,17 @@ export default function HorizontalShelf({
   const cancelShelfWheel = useRef<(() => void) | null>(null);
   const scheduleEdges = useRef<(() => void) | null>(null);
   const [edges, setEdges] = useState({ previous: false, next: false });
+  const scrollKey = useContext(NavigationScrollKeyContext);
+  // A section can hold a song shelf and a card shelf under the same label.
+  const positionKey = `${scrollKey}/${className}/${label}`;
+  const hasItems = Children.count(children) > 0;
+  useLayoutEffect(() => {
+    if (scrollKey === undefined || !hasItems) return;
+    viewport.current?.scrollTo({
+      left: shelfPositions.get(positionKey) ?? 0,
+      behavior: 'instant',
+    });
+  }, [scrollKey, positionKey, hasItems]);
   useLayoutEffect(() => {
     const element = viewport.current;
     const shelf = element?.parentElement;
@@ -225,7 +240,12 @@ export default function HorizontalShelf({
         ref={viewport}
         role="presentation"
         className="horizontal-shelf-viewport"
-        onScroll={() => scheduleEdges.current?.()}
+        onScroll={({ currentTarget }) => {
+          scheduleEdges.current?.();
+          // A page being hidden reads as scrolled to the start.
+          if (scrollKey !== undefined && currentTarget.clientWidth > 0)
+            shelfPositions.set(positionKey, currentTarget.scrollLeft);
+        }}
         onContextMenu={(event) => {
           if (event.defaultPrevented || !(event.target instanceof Element)) return;
           const target = event.target.closest<HTMLElement>('[data-music-context-target]');

@@ -42,13 +42,20 @@ import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
 import ArtworkThemeLayer from '@/components/layout/ArtworkThemeLayer';
 import RecentHistoryPage from '@/features/home/RecentHistoryPage';
 import ListeningStatsPage from '@/features/settings/ListeningStatsPage';
-import { getDetailMotion, getDetailStackExitMotion } from '@/utils/viewTransition';
+import { getDetailMotion, getDetailStackExitMotion, pageMotion } from '@/utils/viewTransition';
 import type { CoverTransitionSource, DetailStackExitContext } from '@/utils/viewTransition';
 
 type OverlayTransitionDirection = 'push' | 'pop' | 'idle';
 interface OverlayTransitionContext extends DetailStackExitContext {
   direction: OverlayTransitionDirection;
 }
+
+// The exit slides or shrinks a detail, so it needs a resting x to start from.
+const restoredMotion = {
+  initial: { ...pageMotion.initial, x: '0%' },
+  animate: { ...pageMotion.animate, x: '0%' },
+  transition: pageMotion.transition,
+};
 
 function GlobalDetailStack({ suspendAlbumVideo }: { suspendAlbumVideo: boolean }) {
   const currentPage = useNavigationStore((state) => state.currentPage);
@@ -152,11 +159,9 @@ function GlobalDetailStack({ suspendAlbumVideo }: { suspendAlbumVideo: boolean }
     >
       {visibleOverlays.map((activeView, visibleIndex) => {
         const index = firstVisibleOverlayIndex + visibleIndex;
-        const detailMotion = getDetailMotion(
-          activeView.transitionSource,
-          undefined,
-          moreTransitionsEnabled,
-        );
+        const detailMotion = activeView.restored
+          ? restoredMotion
+          : getDetailMotion(activeView.transitionSource, undefined, moreTransitionsEnabled);
         const isTopOverlay = index === overlayStack.length - 1;
         const isFrozenOverlay = !isTopOverlay && transitionDirection !== 'push';
         const canLoadLocalDetails = isTopOverlay && transitionDirection === 'idle';

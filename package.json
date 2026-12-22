@@ -31,6 +31,7 @@
     "online:test": "node --test scripts/online.test.ts scripts/recommendation-cache.test.ts scripts/personal-recommendations.test.ts scripts/radio-playback.test.ts",
     "history:dom:test": "node --test scripts/history-dom.test.ts",
     "playback:test": "node --test scripts/playback.test.ts scripts/queue-context.test.ts scripts/queue-actions.test.ts",
+    "navigation:test": "node --test scripts/navigation.test.ts scripts/navigation-dom.test.ts",
     "load:test": "node --test scripts/use-load.test.ts"
   },
   "dependencies": {

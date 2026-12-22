@@ -1,7 +1,7 @@
 import { useState, useEffect, useContext } from 'react';
 import { IoMusicalNote, IoPerson, IoVideocamOutline } from 'react-icons/io5';
 import clsx from 'clsx';
-import { resolveMediaPath } from '@/utils/mediaPath';
+import { knownMediaPath, resolveMediaPath } from '@/utils/mediaPath';
 import type { CoverThumbnailSize } from '@shared/online-artwork';
 import type { SongMetadata } from '@/types';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -53,7 +53,7 @@ export default function CoverImage({
   fallback = 'media',
   onImageLoad,
 }: CoverImageProps) {
-  const [imageSrc, setImageSrc] = useState<string | null>(null);
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
   const [imageIdentity, setImageIdentity] = useState<{ path: string; version: number } | null>(
     null,
   );
@@ -65,9 +65,12 @@ export default function CoverImage({
   const artworkCache = useContext(ArtworkColorCacheContext);
   const artworkBackgroundEnabled = useThemeStore((state) => state.artworkBackgroundEnabled);
   const originalPath = src || (fallbackToSongCover ? song?.cover_path : null);
+  const lookedUp = resolvedPath === (originalPath ?? null);
+  // A cover shown before keeps its last URL while the lookup checks it again.
+  const imageSrc = lookedUp ? resolvedSrc : knownMediaPath(originalPath, thumbnail || undefined);
   const { ref: coverRef, revision: retryRevision } = useOnlineCoverRetry(
     originalPath,
-    imageSrc !== null && resolvedPath === originalPath,
+    imageSrc !== null,
     thumbnail || undefined,
   );
 
@@ -78,7 +81,7 @@ export default function CoverImage({
       const url = await resolveMediaPath(originalPath, thumbnail || undefined);
       if (isMounted) {
         setImageIdentity(originalPath ? { path: originalPath, version: libraryVersion } : null);
-        setImageSrc(url);
+        setResolvedSrc(url);
         setResolvedPath(originalPath ?? null);
       }
     };
@@ -87,7 +90,7 @@ export default function CoverImage({
       console.error(error);
       // A failed lookup falls back to the placeholder icon instead of staying blank.
       if (isMounted) {
-        setImageSrc(null);
+        setResolvedSrc(null);
         setResolvedPath(originalPath ?? null);
       }
     });
@@ -97,7 +100,7 @@ export default function CoverImage({
     };
   }, [originalPath, libraryVersion, thumbnail, retryRevision]);
 
-  if (imageSrc && resolvedPath === originalPath) {
+  if (imageSrc) {
     return (
       <img
         ref={coverRef}
@@ -113,10 +116,14 @@ export default function CoverImage({
         data-cover-loaded={loadedSrc === imageSrc ? '' : undefined}
         onLoad={(event) => {
           setLoadedSrc(imageSrc);
-          if (imageIdentity?.path === originalPath && imageIdentity?.version === libraryVersion)
+          const identity =
+            lookedUp || !originalPath
+              ? imageIdentity
+              : { path: originalPath, version: libraryVersion };
+          if (identity?.path === originalPath && identity?.version === libraryVersion)
             onImageLoad?.(event.currentTarget);
-          if (artworkBackgroundEnabled && imageIdentity) {
-            artworkCache?.prime(imageIdentity.path, imageIdentity.version, event.currentTarget);
+          if (artworkBackgroundEnabled && identity) {
+            artworkCache?.prime(identity.path, identity.version, event.currentTarget);
           }
         }}
         onError={() => {
@@ -124,7 +131,7 @@ export default function CoverImage({
             void resolveMediaPath(originalPath)
               .then((url) => {
                 if (url && url !== imageSrc)
-                  setImageSrc((current) => (current === imageSrc ? url : current));
+                  setResolvedSrc((current) => (current === imageSrc ? url : current));
               })
               .catch(console.error);
         }}
@@ -133,7 +140,7 @@ export default function CoverImage({
   }
 
   // A cover that is still being looked up stays blank instead of flashing the placeholder icon.
-  if (originalPath && resolvedPath !== originalPath)
+  if (originalPath && !lookedUp)
     return <div ref={coverRef} data-cover-pending className={clsx('w-full h-full', className)} />;
 
   return (

@@ -108,11 +108,29 @@ export function resolveLocalPath(relativePath: string): Promise<string | null> {
   return relativePath ? window.cerise.local.resourceUrl(relativePath) : Promise.resolve(null);
 }
 
+/** Last resolved URLs, so a cover shown before can render without waiting for its lookup. */
+const resolvedMedia = new Map<string, string>();
+const mediaKey = (path: string, size?: CoverThumbnailSize) => `${size ?? ''}|${path}`;
+
+export function knownMediaPath(
+  path: string | null | undefined,
+  size?: CoverThumbnailSize,
+): string | null {
+  return (path && resolvedMedia.get(mediaKey(path, size))) || null;
+}
+
 export async function resolveMediaPath(
   path: string | null | undefined,
   size?: CoverThumbnailSize,
 ): Promise<string | null> {
   if (!path) return null;
+  const url = await lookupMediaPath(path, size);
+  if (url) resolvedMedia.set(mediaKey(path, size), url);
+  else resolvedMedia.delete(mediaKey(path, size));
+  return url;
+}
+
+async function lookupMediaPath(path: string, size?: CoverThumbnailSize): Promise<string | null> {
   const candidates = onlineArtworkCandidates(path, size, !online());
   if (candidates.length) {
     for (const url of candidates) {

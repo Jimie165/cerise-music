@@ -79,6 +79,8 @@ function playlistRecentItem(
  * its restored scroll position is not first shown at the top of an empty list.
  */
 const songsCache = new Map<number | 'favorites', SongMetadata[]>();
+/** Likewise for its name and cover, which would otherwise be blank until they load again. */
+const playlistInfoCache = new Map<number | 'favorites', Playlist | null>();
 
 export default function PlaylistDetail({
   id,
@@ -102,7 +104,9 @@ export default function PlaylistDetail({
     id: number | 'favorites';
     info: Playlist | null;
   } | null>(null);
-  const playlistInfo = playlistInfoResult?.id === id ? playlistInfoResult.info : null;
+  const loadedPlaylistInfo =
+    playlistInfoResult?.id === id ? playlistInfoResult.info : playlistInfoCache.get(id);
+  const playlistInfo = loadedPlaylistInfo ?? null;
   const [favoritesUpdatedAt, setFavoritesUpdatedAt] = useState<string | null>(null);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [dataRefreshVersion, setDataRefreshVersion] = useState(0);
@@ -198,14 +202,13 @@ export default function PlaylistDetail({
   useLoad(
     id !== 'favorites' ? metadataKey : null,
     () => libraryService.getPlaylists(),
-    (playlists) =>
-      setPlaylistInfoResult({ id, info: playlists.find((playlist) => playlist.id === id) ?? null }),
+    (playlists) => {
+      const info = playlists.find((playlist) => playlist.id === id) ?? null;
+      playlistInfoCache.set(id, info);
+      setPlaylistInfoResult({ id, info });
+    },
     {
-      onError: () =>
-        setPlaylistInfoResult((previous) => ({
-          id,
-          info: previous?.id === id ? previous.info : null,
-        })),
+      onError: () => setPlaylistInfoResult({ id, info: playlistInfoCache.get(id) ?? null }),
     },
   );
 
@@ -421,7 +424,7 @@ export default function PlaylistDetail({
       }
     }
   };
-  const playlistInfoReady = playlistInfoResult?.id === id;
+  const playlistInfoReady = loadedPlaylistInfo !== undefined;
   useContentArtworkTheme(sortedSongs[0]?.cover_path, isActive);
 
   return (

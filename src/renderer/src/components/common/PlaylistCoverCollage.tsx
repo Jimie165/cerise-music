@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { IoMusicalNote } from 'react-icons/io5';
 import clsx from 'clsx';
-import { resolveMediaPath } from '@/utils/mediaPath';
+import { knownMediaPath, resolveMediaPath } from '@/utils/mediaPath';
 import type { SongMetadata } from '@/types';
 import { useLibraryStore } from '@/store/useLibraryStore';
 
@@ -24,30 +24,33 @@ export default function PlaylistCoverCollage({
   iconClassName,
   coverPaths,
 }: PlaylistCoverCollageProps) {
-  const [coverUrls, setCoverUrls] = useState<(string | null)[]>([]);
+  const [resolved, setResolved] = useState<{ paths: string[]; urls: (string | null)[] }>({
+    paths: [],
+    urls: [],
+  });
   const libraryVersion = useLibraryStore((s) => s.libraryVersion);
   const blobUrlsRef = useRef<string[]>([]);
+
+  const paths = useMemo(() => {
+    const unique = Array.from(
+      new Set(
+        coverPaths?.length
+          ? coverPaths
+          : songs.map((song) => song.cover_path).filter((path): path is string => !!path),
+      ),
+    ).slice(0, 4);
+    return unique.length < 4 ? unique.slice(0, 1) : unique;
+  }, [songs, coverPaths]);
+  // Covers shown before render at once while their lookup checks them again.
+  const known = resolved.paths === paths ? [] : paths.map((path) => knownMediaPath(path, 512));
+  const coverUrls = known.length > 0 && known.every(Boolean) ? known : resolved.urls;
 
   useEffect(() => {
     let isMounted = true;
 
     const loadCovers = async () => {
-      const paths = Array.from(
-        new Set(
-          coverPaths?.length
-            ? coverPaths
-            : songs.map((song) => song.cover_path).filter((path): path is string => !!path),
-        ),
-      ).slice(0, 4);
-
-      if (paths.length === 0) {
-        if (isMounted) setCoverUrls([]);
-        return;
-      }
-
-      const selectedPaths = paths.length < 4 ? paths.slice(0, 1) : paths;
-      const urls = await Promise.all(selectedPaths.map((path) => resolveMediaPath(path, 512)));
-      if (isMounted) setCoverUrls(urls);
+      const urls = await Promise.all(paths.map((path) => resolveMediaPath(path, 512)));
+      if (isMounted) setResolved({ paths, urls });
     };
     void loadCovers().catch(console.error);
 
@@ -56,16 +59,16 @@ export default function PlaylistCoverCollage({
       blobUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
       blobUrlsRef.current = [];
     };
-  }, [songs, coverPaths, libraryVersion]);
+  }, [paths, libraryVersion]);
 
   useEffect(() => {
-    const nextBlobUrls = coverUrls.filter((u): u is string => !!u && u.startsWith('blob:'));
+    const nextBlobUrls = resolved.urls.filter((u): u is string => !!u && u.startsWith('blob:'));
     const prev = blobUrlsRef.current;
     prev.forEach((u) => {
       if (!nextBlobUrls.includes(u)) URL.revokeObjectURL(u);
     });
     blobUrlsRef.current = nextBlobUrls;
-  }, [coverUrls]);
+  }, [resolved.urls]);
 
   // 无封面：显示默认图标
   if (coverUrls.length === 0) {

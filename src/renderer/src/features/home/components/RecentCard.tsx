@@ -73,12 +73,18 @@ function RecentStation({
   );
 }
 
+/** Covers last loaded per playlist, so a reopened page shows them before they load again. */
+const playlistCoverPaths = new Map<number, string[]>();
+const noCoverPaths: string[] = [];
+
 function PlaylistGridCover({ item }: { item: RecentItem }) {
-  const [coverPaths, setCoverPaths] = useState<string[]>([]);
   const libraryVersion = useLibraryStore((state) => state.libraryVersion);
   const playlistVersion = useLibraryStore((state) => state.playlistVersion);
 
   const playlistId = Number.parseInt(item.id.replace('playlist:', ''), 10);
+  const [coverPaths, setCoverPaths] = useState(
+    () => playlistCoverPaths.get(playlistId) ?? noCoverPaths,
+  );
   useLoad(
     Number.isInteger(playlistId) ? `${playlistId}:${libraryVersion}:${playlistVersion}` : null,
     () =>
@@ -86,7 +92,10 @@ function PlaylistGridCover({ item }: { item: RecentItem }) {
         playlistId,
         useLibraryStore.getState().getPlaylistSettings(playlistId.toString()),
       ),
-    setCoverPaths,
+    (paths) => {
+      playlistCoverPaths.set(playlistId, paths);
+      setCoverPaths(paths);
+    },
   );
 
   return <PlaylistCoverCollage songs={[]} coverPaths={coverPaths} className="w-full h-full" />;

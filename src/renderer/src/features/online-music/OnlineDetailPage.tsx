@@ -29,6 +29,12 @@ import {
   openOnlineArtistCollection,
   type OnlineDetailPreview,
 } from '@/features/online-music/onlineNavigation';
+import {
+  mergeById,
+  onlineDetailSnapshot,
+  retainEqual,
+  saveOnlineDetailSnapshot,
+} from '@/features/online-music/onlineDetailCache';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import OnlineArtistHeader from '@/features/online-music/OnlineArtistHeader';
@@ -68,36 +74,42 @@ export default function OnlineDetailPage({
   playVideo: boolean;
 }) {
   const artistSnapshot = kind === 'artist' && section === 'songs' ? initialArtist : undefined;
-  const [album, setAlbum] = useState<OnlineAlbumDetail | null>(null);
-  const [artist, setArtist] = useState<OnlineArtistDetail | null>(artistSnapshot ?? null);
-  const [albums, setAlbums] = useState<OnlineAlbum[]>([]);
+  const cacheKey = `${target.provider}/${kind}/${target.id}/${section ?? ''}`;
+  // A page shown before opens with its last content, which the requests below then refresh.
+  const [cached] = useState(() => onlineDetailSnapshot(cacheKey));
+  const [album, setAlbum] = useState<OnlineAlbumDetail | null>(cached?.album ?? null);
+  const [artist, setArtist] = useState<OnlineArtistDetail | null>(() =>
+    artistSnapshot && cached?.artist
+      ? { ...artistSnapshot, songs: mergeById(artistSnapshot.songs, cached.artist.songs) }
+      : (artistSnapshot ?? cached?.artist ?? null),
+  );
+  const [albums, setAlbums] = useState<OnlineAlbum[]>(cached?.albums ?? []);
   const [page, setPage] = useState(1);
-  const [more, setMore] = useState(false);
-  const [loading, setLoading] = useState(!artistSnapshot);
+  const [albumPagination, setAlbumPagination] = useState(
+    cached?.albumPagination ?? { page: 0, has_more: false },
+  );
+  const more = albumPagination.has_more;
+  const albumsCached = !!cached?.albumPagination.page;
+  const [loading, setLoading] = useState(!artistSnapshot && !cached);
   const [error, setError] = useState('');
   const [albumsError, setAlbumsError] = useState('');
-  const [loadingAlbums, setLoadingAlbums] = useState(kind === 'artist' && section !== 'songs');
+  const [loadingAlbums, setLoadingAlbums] = useState(
+    kind === 'artist' && section !== 'songs' && !albumsCached,
+  );
   const albumEndRef = useRef<HTMLDivElement>(null);
   const [songPage, setSongPage] = useState(1);
-  const [songPagination, setSongPagination] = useState({
-    page: 1,
-    has_more: artistSnapshot?.songs_has_more ?? false,
-  });
+  const [songPagination, setSongPagination] = useState(
+    cached?.songPagination ?? { page: 1, has_more: artistSnapshot?.songs_has_more ?? false },
+  );
   const [loadingSongs, setLoadingSongs] = useState(false);
   const [playingArtist, setPlayingArtist] = useState(false);
   const [songsError, setSongsError] = useState('');
   const [songRetry, setSongRetry] = useState(0);
   const songRequestPending = useRef(false);
   const [retry, setRetry] = useState(0);
-  const [latestTrackCount, setLatestTrackCount] = useState<{ id: string; count: number } | null>(
-    null,
-  );
+  const [latestTrackCount, setLatestTrackCount] = useState(cached?.latestTrackCount ?? null);
   const [bioOpen, setBioOpen] = useState(false);
-  const [moreByArtist, setMoreByArtist] = useState<{
-    albumId: string;
-    items: OnlineAlbum[];
-    more: boolean;
-  } | null>(null);
+  const [moreByArtist, setMoreByArtist] = useState(cached?.moreByArtist ?? null);
   const { playSong, playList, shufflePlay } = usePlaybackActions();
   const metadata = useMemo(
     () =>
@@ -116,22 +128,56 @@ export default function OnlineDetailPage({
   );
 
   useEffect(() => {
+    if (!album && !artist) return;
+    saveOnlineDetailSnapshot(cacheKey, {
+      album,
+      artist,
+      albums,
+      albumPagination,
+      songPagination,
+      latestTrackCount,
+      moreByArtist,
+    });
+  }, [
+    cacheKey,
+    album,
+    artist,
+    albums,
+    albumPagination,
+    songPagination,
+    latestTrackCount,
+    moreByArtist,
+  ]);
+
+  useEffect(() => {
     if (artistSnapshot && retry === 0) return;
     let disposed = false;
     const load = async () => {
       try {
         if (kind === 'album') {
           const result = await onlineMusicService.album(target.provider, target.id);
-          if (!disposed) setAlbum(result);
+          if (!disposed) setAlbum((previous) => retainEqual(previous, result));
         } else {
           const result = await onlineMusicService.artist(target.provider, target.id);
           if (!disposed) {
-            setArtist(result);
-            setSongPagination({ page: 1, has_more: result.songs_has_more });
+            // The ranking may already hold later pages; the overview only has the first.
+            setArtist((previous) =>
+              retainEqual(
+                previous,
+                section === 'songs' && previous
+                  ? { ...result, songs: mergeById(result.songs, previous.songs) }
+                  : result,
+              ),
+            );
+            setSongPagination((previous) =>
+              previous.page > 1 ? previous : { page: 1, has_more: result.songs_has_more },
+            );
           }
         }
       } catch (error) {
-        if (!disposed) setError(message(error));
+        if (disposed) return;
+        if (cached) console.warn('Failed to refresh online detail', error);
+        else setError(message(error));
       } finally {
         if (!disposed) setLoading(false);
       }
@@ -140,7 +186,7 @@ export default function OnlineDetailPage({
     return () => {
       disposed = true;
     };
-  }, [kind, target.provider, target.id, retry, artistSnapshot]);
+  }, [kind, section, target.provider, target.id, retry, artistSnapshot, cached]);
 
   useEffect(() => {
     if (kind !== 'artist' || section === 'songs') return;
@@ -149,18 +195,20 @@ export default function OnlineDetailPage({
       .artistAlbums(target.provider, target.id, page)
       .then((result) => {
         if (disposed) return;
-        setAlbums((previous) =>
-          page === 1
-            ? result.items
-            : [
-                ...previous,
-                ...result.items.filter((item) => !previous.some((a) => a.id === item.id)),
-              ],
+        setAlbums((previous) => {
+          if (page > 1) return mergeById(previous, result.items);
+          return retainEqual(previous, section ? mergeById(result.items, previous) : result.items);
+        });
+        setAlbumPagination((previous) =>
+          previous.page > page
+            ? previous
+            : { page, has_more: result.has_more && result.items.length > 0 },
         );
-        setMore(result.has_more && result.items.length > 0);
       })
       .catch((error) => {
-        if (!disposed) setAlbumsError(message(error));
+        if (disposed) return;
+        if (albumsCached && page === 1) console.warn('Failed to refresh artist albums', error);
+        else setAlbumsError(message(error));
       })
       .finally(() => {
         if (!disposed) setLoadingAlbums(false);
@@ -168,7 +216,7 @@ export default function OnlineDetailPage({
     return () => {
       disposed = true;
     };
-  }, [kind, target.provider, target.id, page, retry, section]);
+  }, [kind, target.provider, target.id, page, retry, section, albumsCached]);
 
   useEffect(() => {
     if (kind !== 'artist' || section !== 'songs' || songPage === 1) return;
@@ -178,17 +226,7 @@ export default function OnlineDetailPage({
       .then((result) => {
         if (disposed) return;
         setArtist((previous) =>
-          previous
-            ? {
-                ...previous,
-                songs: [
-                  ...previous.songs,
-                  ...result.items.filter(
-                    (song) => !previous.songs.some((existing) => existing.id === song.id),
-                  ),
-                ],
-              }
-            : previous,
+          previous ? { ...previous, songs: mergeById(previous.songs, result.items) } : previous,
         );
         setSongPagination({ page: songPage, has_more: result.has_more });
       })
@@ -223,13 +261,13 @@ export default function OnlineDetailPage({
         if (!entries.some((entry) => entry.isIntersecting)) return;
         observer.disconnect();
         setLoadingAlbums(true);
-        setPage((value) => value + 1);
+        setPage(albumPagination.page + 1);
       },
       { root: sentinel.closest('[data-scroll-viewport]'), rootMargin: '0px 0px 240px 0px' },
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [active, loading, section, more, loadingAlbums, albumsError]);
+  }, [active, loading, section, more, albumPagination.page, loadingAlbums, albumsError]);
 
   const loadMoreSongs = () => {
     if (
@@ -243,7 +281,7 @@ export default function OnlineDetailPage({
       return;
     songRequestPending.current = true;
     setLoadingSongs(true);
-    setSongPage((value) => value + 1);
+    setSongPage(songPagination.page + 1);
   };
 
   const context = {

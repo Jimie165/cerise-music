@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { IoMusicalNote } from 'react-icons/io5';
 import clsx from 'clsx';
-import { resolveMediaPath } from '@/utils/mediaPath';
+import { knownMediaPath, resolveMediaPath } from '@/utils/mediaPath';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 import type { MusicProvider } from '@/features/online-music/types';
 import useOnlineCoverRetry from '@/hooks/useOnlineCoverRetry';
@@ -26,10 +26,13 @@ export default function OnlineMusicCover({
   const container = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [image, setImage] = useState<{ source: string; url: string; fallback: boolean } | null>(
-    null,
+    () => {
+      const url = knownMediaPath(path, thumbnail);
+      return url ? { source: path, url, fallback: false } : null;
+    },
   );
   const [failedSource, setFailedSource] = useState<string | null>(null);
-  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const [loadedUrl, setLoadedUrl] = useState(image?.url ?? null);
   const [fallbackSource, setFallbackSource] = useState<{ source: string; path: string } | null>(
     null,
   );
