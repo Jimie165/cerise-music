@@ -16,7 +16,6 @@ import { useHighlightMenu } from '@/features/online-music/useRecommendationActio
 import PlaylistCoverCollage from '@/components/common/PlaylistCoverCollage';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import SharedCover from '@/components/common/SharedCover';
-import CustomTooltip from '@/components/common/CustomTooltip';
 import type { useRecentPlayback } from '@/features/home/hooks/useRecentPlayback';
 
 type RecentPlayback = ReturnType<typeof useRecentPlayback>;
@@ -243,30 +242,18 @@ export default function RecentCard({
       </Cover>
 
       <div className="mt-1.5 flex flex-col min-w-0">
-        <CustomTooltip
-          text={item.title}
-          onlyWhenOverflow
-          className="inline-block w-fit max-w-full min-w-0 align-top"
+        <span
+          className={clsx(
+            'block w-fit max-w-full truncate text-[13px] leading-[1.35]',
+            isSelected ? 'text-primary font-medium' : 'text-on-surface font-normal',
+          )}
         >
-          <span
-            className={clsx(
-              'block truncate text-[13px] leading-[1.35]',
-              isSelected ? 'text-primary font-medium' : 'text-on-surface font-normal',
-            )}
-          >
-            {item.title}
-          </span>
-        </CustomTooltip>
+          {item.title}
+        </span>
         {description && (
-          <CustomTooltip
-            text={description}
-            onlyWhenOverflow
-            className="inline-block w-fit max-w-full min-w-0 align-top"
-          >
-            <span className="mt-px block truncate text-[13px] leading-[1.35] text-on-surface-variant">
-              {description}
-            </span>
-          </CustomTooltip>
+          <span className="mt-px block w-fit max-w-full truncate text-[13px] leading-[1.35] text-on-surface-variant">
+            {description}
+          </span>
         )}
       </div>
     </div>

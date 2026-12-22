@@ -169,11 +169,15 @@ function SongListRowImpl({
           {showArtistUnderTitle && song.artist && (
             <div className="truncate text-[12px] leading-4 text-on-surface-variant">
               {song.online?.artists?.length && !isSelectionMode ? (
-                <OnlineArtistLinks artists={song.online.artists} provider={song.online.provider} />
+                <OnlineArtistLinks
+                  artists={song.online.artists}
+                  provider={song.online.provider}
+                  linkClassName="max-w-full truncate align-bottom hover:text-primary"
+                />
               ) : artistLinked ? (
                 <button
                   type="button"
-                  className="cursor-pointer text-left transition-colors hover:text-primary"
+                  className="max-w-full truncate align-bottom cursor-pointer text-left transition-colors hover:text-primary"
                   onClick={(event) => {
                     event.stopPropagation();
                     if (song.online) void openOnlineTrackDetail(song.online, 'artist');
@@ -216,7 +220,11 @@ function SongListRowImpl({
           }}
         >
           {song.online?.artists?.length && !isSelectionMode ? (
-            <OnlineArtistLinks artists={song.online.artists} provider={song.online.provider} />
+            <OnlineArtistLinks
+              artists={song.online.artists}
+              provider={song.online.provider}
+              linkClassName="max-w-full truncate align-bottom hover:text-primary"
+            />
           ) : (
             song.artist
           )}

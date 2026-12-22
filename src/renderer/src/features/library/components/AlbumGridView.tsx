@@ -12,7 +12,6 @@ import { useDialogStore } from '@/store/useDialogStore';
 import type { SongMetadata } from '@/types';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import CardPlayButton from '@/components/common/CardPlayButton';
-import CustomTooltip from '@/components/common/CustomTooltip';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
 import VirtualizedGrid from '@/components/common/VirtualizedGrid';
@@ -242,42 +241,30 @@ export default function AlbumGridView({
                 </SharedCover>
 
                 <div className="mt-1.5 flex flex-col min-w-0">
-                  <CustomTooltip
-                    text={album.name}
-                    onlyWhenOverflow
-                    className="inline-block w-fit max-w-full min-w-0 align-top"
+                  <span
+                    className={clsx(
+                      'block w-fit max-w-full truncate text-[13px] leading-[1.35]',
+                      isSelected ? 'text-primary font-medium' : 'text-on-surface font-normal',
+                    )}
                   >
-                    <span
-                      className={clsx(
-                        'block truncate text-[13px] leading-[1.35]',
-                        isSelected ? 'text-primary font-medium' : 'text-on-surface font-normal',
-                      )}
-                    >
-                      {album.name}
-                    </span>
-                  </CustomTooltip>
+                    {album.name}
+                  </span>
                   {!hideArtist && (
-                    <CustomTooltip
-                      text={album.artist}
-                      onlyWhenOverflow
-                      className="inline-block w-fit max-w-full min-w-0 align-top"
+                    <span
+                      role="presentation"
+                      className={clsx(
+                        'mt-px block w-fit max-w-full truncate text-[13px] leading-[1.35] text-on-surface-variant',
+                        canOpenArtist && 'hover:text-primary hover:underline transition-colors',
+                      )}
+                      onClick={(e) => {
+                        if (canOpenArtist) {
+                          e.stopPropagation();
+                          onOpenArtist?.(album.artist);
+                        }
+                      }}
                     >
-                      <span
-                        role="presentation"
-                        className={clsx(
-                          'mt-px block truncate text-[13px] leading-[1.35] text-on-surface-variant',
-                          canOpenArtist && 'hover:text-primary hover:underline transition-colors',
-                        )}
-                        onClick={(e) => {
-                          if (canOpenArtist) {
-                            e.stopPropagation();
-                            onOpenArtist?.(album.artist);
-                          }
-                        }}
-                      >
-                        {album.artist}
-                      </span>
-                    </CustomTooltip>
+                      {album.artist}
+                    </span>
                   )}
                   {!hideYear && (
                     <span className="mt-0.5 truncate text-[11px] font-medium text-on-surface-variant/75">

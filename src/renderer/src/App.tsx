@@ -59,6 +59,7 @@ import AddToPlaylistSheet from '@/features/playlists/dialogs/AddToPlaylistSheet'
 import GlobalDialogLayer from '@/components/common/GlobalDialogLayer';
 import { Toaster } from 'react-hot-toast';
 import EditableContextMenu from '@/components/common/EditableContextMenu';
+import OverflowTooltip from '@/components/common/OverflowTooltip';
 import { PlaybackRuntime } from '@/features/player/runtime/usePlaybackRuntime';
 import { useAutoUpdateCheck } from '@/hooks/useAutoUpdateCheck';
 import { useOnlineSession } from '@/features/online-music/useOnlineSession';
@@ -433,6 +434,7 @@ function App() {
       <AddToPlaylistSheet />
       <GlobalDialogLayer />
       <EditableContextMenu />
+      <OverflowTooltip />
       <CoverTransitionOverlay />
 
       <NowPlayingView

@@ -148,7 +148,11 @@ export const SongListItem = memo(
     // Online artists link one by one; one without an id has no page and stays plain text.
     const artistName =
       song.online?.artists?.length && !isSelectionMode ? (
-        <OnlineArtistLinks artists={song.online.artists} provider={song.online.provider} />
+        <OnlineArtistLinks
+          artists={song.online.artists}
+          provider={song.online.provider}
+          linkClassName="max-w-full truncate align-bottom hover:text-primary"
+        />
       ) : (
         <span
           role="presentation"

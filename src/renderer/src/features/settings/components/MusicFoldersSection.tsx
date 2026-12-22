@@ -122,9 +122,7 @@ export default function MusicFoldersSection() {
             (folder) => (
               <div key={folder.id} className="group flex min-h-11 items-center gap-3 px-3.5 py-2">
                 <IoFolder className="shrink-0 text-lg text-primary" />
-                <CustomTooltip text={folder.path} onlyWhenOverflow className="block min-w-0 flex-1">
-                  <p className="truncate text-sm text-on-surface">{folder.path}</p>
-                </CustomTooltip>
+                <p className="min-w-0 flex-1 truncate text-sm text-on-surface">{folder.path}</p>
                 <CustomTooltip text="移除此文件夹">
                   <button
                     onClick={() => {

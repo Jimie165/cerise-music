@@ -85,6 +85,12 @@
   font-size: 12px;
   line-height: 18px;
 }
+.shelf-song-subtitle button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
 .album-card {
   display: flex;
   flex-direction: column;

@@ -202,6 +202,7 @@
 .search-artist-name {
   display: -webkit-box;
   -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
@@ -263,6 +264,7 @@
   }
   .search-artist-name {
     display: block;
+    -webkit-line-clamp: none;
     line-clamp: none;
   }
   .search-artist-grid {

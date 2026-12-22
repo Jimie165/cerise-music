@@ -4,7 +4,6 @@ import { Dialog, DialogTitle, Transition, TransitionChild } from '@headlessui/re
 import { IoRefreshCircleOutline } from 'react-icons/io5';
 
 import CoverImage from '@/components/common/CoverImage';
-import CustomTooltip from '@/components/common/CustomTooltip';
 import type { SongMetadata } from '@/types';
 
 interface RestoreExcludedSongsDialogProps {
@@ -90,9 +89,9 @@ export default function RestoreExcludedSongsDialog({
                       <DialogTitle className="text-lg font-medium text-on-surface">
                         重新添加歌曲
                       </DialogTitle>
-                      <CustomTooltip text={folderPath} onlyWhenOverflow className="mt-0.5 block">
-                        <p className="truncate text-xs text-on-surface-variant">{folderPath}</p>
-                      </CustomTooltip>
+                      <p className="mt-0.5 truncate text-xs text-on-surface-variant">
+                        {folderPath}
+                      </p>
                     </div>
                   </div>
                   <p className="mt-3 text-sm text-on-surface-variant">
