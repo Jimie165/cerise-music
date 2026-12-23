@@ -7,6 +7,7 @@ import { fileService } from '@/services/fileService';
 import { formatTime } from '@/utils/time';
 import type { SongMetadata } from '@/types';
 import CoverImage from '@/components/common/CoverImage';
+import { audioQualityLabel, dolbyName } from '@/features/online-music/audioQuality';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { musicProviders, type MusicProvider } from '@/features/online-music/types';
@@ -94,8 +95,7 @@ export default function InfoDialog({
   const onlineQuality = fullMetadata?.path === initialMetadata?.path ? fullMetadata?.quality : null;
   const quality = playingQuality || onlineQuality;
   // A Dolby source is labelled by how it plays; its format is Atmos either way.
-  const audioFormat =
-    quality && /^Dolby (?:Atmos|Audio) 输出$/.test(quality) ? '杜比全景声' : quality;
+  const audioFormat = dolbyName(quality) ? '杜比全景声' : quality && audioQualityLabel(quality);
   const sourceProvider =
     fullMetadata?.path === initialMetadata?.path ? fullMetadata?.source_provider : undefined;
   const sourcePath =

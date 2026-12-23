@@ -20,6 +20,9 @@ export interface OnlineTrack {
   volume?: { gain: number; peak: number };
 }
 
+/** Formats of the audio being played that need a translated name; player.cpp uses the same ids. */
+export type AudioQualityId = 'hires' | 'lossless' | 'dolbyAtmos' | 'dolbyAudio' | 'unknown';
+
 export interface OnlineAudioDetails {
   source_provider: MusicProvider;
   source_path: string;
@@ -29,6 +32,7 @@ export interface OnlineAudioDetails {
   sample_rate: number;
   channels: number;
   bit_depth: number | null;
+  /** An AudioQualityId, or display text such as "MP3 · 320 kbps". */
   quality: string;
 }
 

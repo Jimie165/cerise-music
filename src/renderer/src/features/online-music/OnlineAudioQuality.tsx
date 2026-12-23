@@ -2,11 +2,12 @@ import { usePlayerStore } from '@/store/usePlayerStore';
 import clsx from 'clsx';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { SiDolby } from 'react-icons/si';
+import { audioQualityLabel, dolbyName } from '@/features/online-music/audioQuality';
 import losslessIcon from '@/assets/lossless-icon.png';
 
 function badgeLabel(quality: string): string | null {
-  if (quality.startsWith('高解析度无损')) return '高解析度无损';
-  if (quality.startsWith('无损')) return '无损';
+  if (quality === 'hires') return '高解析度无损';
+  if (quality === 'lossless') return '无损';
   return null;
 }
 
@@ -33,24 +34,25 @@ export default function OnlineAudioQuality({
   const quality = usePlayerStore((state) =>
     state.playbackPath === path ? state.audioQuality : null,
   );
-  const dolby = quality ? /^Dolby (?:Atmos|Audio)(?= 输出$)/.exec(quality)?.[0] : undefined;
+  const dolby = dolbyName(quality);
   const shown = !!path && !!quality && (path.startsWith('online://') || !!dolby);
   if (variant === 'text')
     return shown ? (
-      <span aria-label={`当前播放音质：${quality}`} className={className}>
-        {quality}
+      <span aria-label={`当前播放音质：${audioQualityLabel(quality)}`} className={className}>
+        {audioQualityLabel(quality)}
       </span>
     ) : null;
 
   const label = shown && !dolby ? badgeLabel(quality) : null;
   const key = dolby ?? label;
+  const fullLabel = quality ? audioQualityLabel(quality) : '';
   return (
     <AnimatePresence mode="wait" initial={false}>
       {key && (
         <motion.span
           key={key}
           {...badgeMotion(reducedMotion)}
-          aria-label={dolby ? quality! : `当前播放音质：${quality}`}
+          aria-label={dolby ? fullLabel : `当前播放音质：${fullLabel}`}
           // Sized in em relative to surrounding time labels.
           className={clsx(
             'inline-flex font-medium leading-[1.45] whitespace-nowrap',

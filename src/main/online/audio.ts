@@ -12,7 +12,7 @@ export interface OnlineStream {
   loudness?: { lufs: number; peak: number };
 }
 
-export const dolbySourceQuality = 'Dolby Audio 输出';
+export const dolbySourceQuality = 'dolbyAudio';
 
 /** A platform audio address, or null when it is malformed or not HTTP(S). */
 function httpAddress(value: string, base?: string): URL | null {
@@ -213,9 +213,9 @@ export async function resolveAudio(
           ...(loudness && { loudness }),
           quality:
             str(f(data, 'level')) === 'hires'
-              ? '高解析度无损 · FLAC'
+              ? 'hires'
               : str(f(data, 'type')).toLowerCase() === 'flac'
-                ? '无损 · FLAC'
+                ? 'lossless'
                 : str(f(data, 'type')).toUpperCase() +
                   ' · ' +
                   Math.round(Number(f(data, 'br')) / 1000) +
@@ -303,9 +303,9 @@ export async function resolveAudio(
             ...(loudness && { loudness }),
             quality:
               prefix === 'RS01'
-                ? '高解析度无损 · FLAC'
+                ? 'hires'
                 : prefix === 'F000'
-                  ? '无损 · FLAC'
+                  ? 'lossless'
                   : prefix === 'M800'
                     ? 'MP3 · 320 kbps'
                     : prefix === 'M500'
@@ -448,11 +448,11 @@ export async function resolveAudio(
           quality:
             extension === 'flac'
               ? q === 'high' && returnedHash.toLowerCase() === hiresHash.toLowerCase()
-                ? '高解析度无损 · FLAC'
-                : '无损 · FLAC'
+                ? 'hires'
+                : 'lossless'
               : extension && kbps > 0
                 ? extension.toUpperCase() + ' · ' + kbps + ' kbps'
-                : '平台未提供音质信息',
+                : 'unknown',
         };
       }
     }

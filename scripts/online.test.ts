@@ -2683,12 +2683,21 @@ await test('online audio resolves QQ media filenames and probes the selected add
   assert.deepEqual((await audioModule.resolveAudio(searched, 'standard', c)).loudness, loudness);
   assert.equal(detailRequests, 1);
   filename = 'F000media.flac';
-  assert.deepEqual((await audioModule.resolveAudio(song, 'lossless', c)).loudness, {
-    lufs: -18 + 10.2,
-    peak: 0.98,
-  });
+  const lossless = await audioModule.resolveAudio(song, 'lossless', c);
+  assert.deepEqual(lossless.loudness, { lufs: -18 + 10.2, peak: 0.98 });
+  assert.equal(lossless.quality, 'lossless');
+  filename = 'RS01media.flac';
+  assert.equal((await audioModule.resolveAudio(song, 'hires', c)).quality, 'hires');
   filename = 'M500media.mp3';
   assert.deepEqual((await audioModule.resolveAudio(song, 'lossless', c)).loudness, loudness);
+});
+await test('quality ids get a name and lossy formats stay as they are', async () => {
+  const { audioQualityLabel } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/online-music/audioQuality.ts')).href
+  )) as { audioQualityLabel: (quality: string) => string };
+  assert.equal(audioQualityLabel('hires'), '高解析度无损 · FLAC');
+  assert.equal(audioQualityLabel('unknown'), '平台未提供音质信息');
+  assert.equal(audioQualityLabel('MP3 · 320 kbps'), 'MP3 · 320 kbps');
 });
 await test('online audio refuses trial-only tracks and unsafe track IDs', async (t) => {
   const c = { cookie: '', user_id: '', nickname: '', device_id: 'device' };
@@ -3948,7 +3957,7 @@ await test('Kugou Hi-Res uses its distinct resource hash and actual format', asy
     device_id: 'device',
   };
   const spec = await audioModule.resolveAudio(song, 'hires', c);
-  assert.equal(spec.quality, '高解析度无损 · FLAC');
+  assert.equal(spec.quality, 'hires');
   assert.deepEqual(spec.loudness, { lufs: -19.2, peak: 10 ** (-4.4 / 20) });
   volumePeak = 0;
   assert.deepEqual((await audioModule.resolveAudio(song, 'hires', c)).loudness, {

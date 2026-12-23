@@ -1,5 +1,6 @@
 import clsx from 'clsx';
 import { IoCheckmark } from 'react-icons/io5';
+import { audioQualityLabel } from '@/features/online-music/audioQuality';
 import type { OnlineQuality } from '@/features/online-music/types';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -69,7 +70,11 @@ export default function SongQualityFields({ value, changing, onChange }: SongQua
         <p aria-live="polite" className="mt-1 wrap-break-word text-sm font-medium">
           {changing
             ? '正在切换音质…'
-            : (actualQuality ?? (playingTitle ? '暂无音质信息' : '尚未播放歌曲'))}
+            : actualQuality
+              ? audioQualityLabel(actualQuality)
+              : playingTitle
+                ? '暂无音质信息'
+                : '尚未播放歌曲'}
         </p>
       </section>
 

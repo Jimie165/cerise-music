@@ -886,11 +886,11 @@ await test('downloaded online audio retains identity across load, resume and see
       identity,
       session,
       duration: 4,
-      quality: '无损 · FLAC',
+      quality: 'lossless',
       position: 1.5,
     },
   );
-  assert.equal(switched.quality, '无损 · FLAC');
+  assert.equal(switched.quality, 'lossless');
   assert.equal(switched.position, 1.5);
   assert.equal(switched.session_id, session);
   await invoke('audio.pause');
@@ -915,7 +915,7 @@ await test('online audio streams from the loopback proxy with seek and stream de
   platform.listen(0, '127.0.0.1');
   await once(platform, 'listening');
   const origin = `http://127.0.0.1:${(platform.address() as { port: number }).port}/audio.flac`;
-  const spec = { url: origin, referer: '', quality: '无损 · FLAC' };
+  const spec = { url: origin, referer: '', quality: 'lossless' };
   const server = await StreamServer.start();
   core = new LocalCore(executable, join(root, '在线流播放'), () => undefined, true);
   t.after(async () => {
@@ -935,10 +935,10 @@ await test('online audio streams from the loopback proxy with seek and stream de
     identity,
     session,
     duration: 4,
-    quality: '无损 · FLAC',
+    quality: 'lossless',
   });
   assert.equal(loaded.path, identity);
-  assert.equal(loaded.quality, '无损 · FLAC');
+  assert.equal(loaded.quality, 'lossless');
   await invoke('audio.metadata', { session, metadata: { title: '延迟封面' } });
   await assert.rejects(
     invoke('audio.metadata', { metadata: { title: '缺少会话' } }),

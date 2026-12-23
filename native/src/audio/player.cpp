@@ -15,8 +15,10 @@
 namespace cerise {
 namespace {
 constexpr ma_uint32 channels = AudioDecoder::channels;
+// Quality ids shared with AudioQualityId in music-catalog.ts.
 // The label of a platform Dolby candidate; only DD+ JOC may keep it.
-constexpr std::string_view dolbyAudioQuality = "Dolby Audio 输出";
+constexpr std::string_view dolbyAudioQuality = "dolbyAudio";
+constexpr std::string_view dolbyAtmosQuality = "dolbyAtmos";
 std::int64_t steadyMilliseconds() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
@@ -1139,7 +1141,7 @@ Json Player::snapshot() {
         {"spatial_next", hasSpatialNext()},
         {"mixing", spatialTail_ || pcmTail_.load() || fading_.load() != nullptr},
         {"duration", duration_ > 0 ? Json(duration_) : Json{}},
-        {"quality", spatial_ && spatial_->atmosActive() ? Json("Dolby Atmos 输出")
+        {"quality", spatial_ && spatial_->atmosActive() ? Json(dolbyAtmosQuality)
                     : quality_.empty()                  ? Json{}
                                                         : Json(quality_)},
         {"volume", volume_.load()},
