@@ -10,7 +10,7 @@ import { useThemeStore } from '@/store/useThemeStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { libraryService } from '@/services/libraryService';
 import AlbumDetailView from '@/features/library/components/AlbumDetailView';
-import ArtistDetailView from '@/features/library/components/ArtistDetailView';
+import ArtistAlbums from '@/features/library/components/ArtistAlbums';
 import OnlineDetailPage from '@/features/online-music/OnlineDetailPage';
 import OnlineReleasesPage from '@/features/online-music/OnlineReleasesPage';
 import OnlineFollowedArtistsPage from '@/features/online-music/OnlineFollowedArtistsPage';
@@ -352,19 +352,8 @@ function GlobalDetailStack({
                         return (
                           <ArtistOverlay
                             ready={canLoadLocalDetails}
-                            initialTab={activeView.tab}
                             data={activeView.data as ArtistData}
-                            transitionSource={activeView.transitionSource}
-                            onPlaySong={(song, index, scopeSongs, options, context) => {
-                              void handlePlaySong(song, index, scopeSongs, options, context).catch(
-                                console.error,
-                              );
-                            }}
                             onPlayCollection={playCollection}
-                            push={push}
-                            onOpenArtistByName={(artistName) => {
-                              void handleOpenArtistByName(artistName).catch(console.error);
-                            }}
                           />
                         );
                       default:
@@ -387,9 +376,8 @@ export default memo(GlobalDetailStack);
 
 interface OverlayProps {
   ready: boolean;
-  initialTab?: string;
   transitionSource?: CoverTransitionSource;
-  data: AlbumData | ArtistData;
+  data: AlbumData;
   onPlaySong: (
     song: SongMetadata,
     index: number,
@@ -401,11 +389,6 @@ interface OverlayProps {
     params: Parameters<ReturnType<typeof usePlaybackActions>['playList']>[0],
     shuffle?: boolean,
   ) => void;
-  push?: (view: {
-    type: 'album_detail';
-    data: AlbumData;
-    transitionSource?: CoverTransitionSource;
-  }) => void;
   onOpenArtistByName: (name: string) => void;
 }
 
@@ -553,7 +536,6 @@ function AlbumOverlay({
               useSelectionStore.getState().clearSelection();
               pushView({
                 type: 'artist_detail',
-                tab: 'albums',
                 data: {
                   name: albumData.artist,
                   songs: artistSongs,
@@ -573,13 +555,9 @@ function AlbumOverlay({
 function ArtistOverlay({
   ready,
   data: initialData,
-  transitionSource,
-  initialTab,
-  onPlaySong,
   onPlayCollection,
-  push,
-  onOpenArtistByName,
-}: OverlayProps) {
+}: Pick<OverlayProps, 'ready' | 'onPlayCollection'> & { data: ArtistData }) {
+  const pushView = useNavigationStore((state) => state.push);
   const libraryVersion = useLibraryStore((state) => state.libraryVersion);
   const artistInitialData = useMemo<ArtistData>(() => {
     const data = initialData as Partial<ArtistData>;
@@ -598,8 +576,9 @@ function ArtistOverlay({
     (state) =>
       state.activeOverlay?.type === 'artist_detail' && state.activeOverlay.data === initialData,
   );
+  // As for albums, links without songs start their read during entry.
   useLoad(
-    ready && isActive ? libraryVersion : null,
+    isActive && (ready || !artistInitialData.songs.length) ? libraryVersion : null,
     async () => {
       const allSongs = await libraryService.getLibrarySongs();
       return allSongs.filter(
@@ -618,65 +597,49 @@ function ArtistOverlay({
         cover: artistSongs[0]?.cover_path || null,
       });
     },
+    { defer: !artistInitialData.songs.length },
   );
-
-  // Correct usage of useMemo: It is now at the top level of this component
-  const artistAlbums = useMemo(() => {
-    return buildAlbums(artistData.songs || [], 'name');
-  }, [artistData.songs]);
 
   const handleOpenAlbum = (album: AlbumData, transitionSource?: CoverTransitionSource) => {
     useSelectionStore.getState().clearSelection();
-    push?.({ type: 'album_detail', data: album, transitionSource });
+    pushView({ type: 'album_detail', data: album, transitionSource });
   };
 
-  const handlePlayAlbum = (album: AlbumData) => {
-    onPlayCollection({
-      songs: album.songs,
-      options: {
-        recentItem: albumRecentItem(album.name, album.artist, album.songs, album.cover_path),
+  const playAlbum = (album: AlbumData, shuffle: boolean) => {
+    onPlayCollection(
+      {
+        songs: album.songs,
+        options: {
+          recentItem: albumRecentItem(album.name, album.artist, album.songs, album.cover_path),
+        },
+        context: { type: 'album_detail', name: album.name, id: album.name },
       },
-      context: { type: 'album_detail', name: album.name, id: album.name },
-    });
+      shuffle,
+    );
   };
 
-  const sortedSongs = useMemo(() => {
-    return [...(artistData.songs || [])].sort((a, b) => (b.year || 0) - (a.year || 0));
-  }, [artistData.songs]);
+  const playArtist = (shuffle: boolean) => {
+    if (!artistData.songs.length) return;
+    const songs = [...artistData.songs].sort((a, b) => (b.year || 0) - (a.year || 0));
+    onPlayCollection(
+      {
+        songs,
+        options: { recentItem: artistRecentItem(artistData.name, songs, artistData.cover) },
+        context: { type: 'artist_detail', name: artistData.name, id: artistData.name },
+      },
+      shuffle,
+    );
+  };
 
   return (
-    <ArtistDetailView
-      initialTab={initialTab}
-      transitionSource={transitionSource}
+    <ArtistAlbums
+      standalone
       artist={artistData}
-      albums={artistAlbums}
-      onShuffle={() => {
-        if (sortedSongs.length > 0) {
-          onPlayCollection(
-            {
-              songs: sortedSongs,
-              options: {
-                recentItem: artistRecentItem(artistData.name, sortedSongs, artistData.cover),
-              },
-              context: { type: 'artist_detail', name: artistData.name, id: artistData.name },
-            },
-            true,
-          );
-        }
-      }}
-      onPlayAlbum={handlePlayAlbum}
+      onPlay={() => playArtist(false)}
+      onShuffle={() => playArtist(true)}
+      onPlayAlbum={(album) => playAlbum(album, false)}
+      onShuffleAlbum={(album) => playAlbum(album, true)}
       onOpenAlbum={handleOpenAlbum}
-      onPlaySong={(song, idx, options) =>
-        onPlaySong(
-          song,
-          idx,
-          sortedSongs,
-          { ...options, disableShuffle: true },
-          { type: 'artist_detail', name: artistData.name, id: artistData.name },
-        )
-      }
-      onOpenArtistByName={onOpenArtistByName}
-      onOpenAlbumByName={() => {}}
     />
   );
 }

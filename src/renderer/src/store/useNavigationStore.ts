@@ -96,12 +96,10 @@ interface NavigationState {
 
   lastLibraryTab: string;
   lastSettingsTab: string;
-  lastArtistDetailTab: string;
 
   /** `resetHistory` makes the destination a top-level one, as when picked in the sidebar. */
   navigate: (page: PageId, tab?: string, query?: string, resetHistory?: boolean) => void;
   setTab: (tab: string) => void;
-  setArtistDetailTab: (tab: string) => void;
   openPlaylistDetail: (detail: PlaylistDetailState, resetHistory?: boolean) => void;
   completePlaylistDetailEnter: (detail: PlaylistDetailState) => void;
   closePlaylistDetail: () => void;
@@ -351,7 +349,6 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
 
   lastLibraryTab: 'songs',
   lastSettingsTab: 'general',
-  lastArtistDetailTab: 'songs',
 
   navigate: (page, tab, query, resetHistory = false) =>
     set((state) => {
@@ -452,17 +449,6 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
       return updates;
     }),
 
-  setArtistDetailTab: (tab) =>
-    set((state) => {
-      if (state.activeOverlay?.type !== 'artist_detail') return { lastArtistDetailTab: tab };
-      const view = { ...state.activeOverlay, tab };
-      return {
-        lastArtistDetailTab: tab,
-        activeOverlay: view,
-        overlayStack: [...state.overlayStack.slice(0, -1), view],
-      };
-    }),
-
   openPlaylistDetail: (detail, resetHistory = false) =>
     set((state) => {
       const restored = resetHistory ? restoreRoot(state, `playlist:${detail.id}`) : null;
@@ -551,7 +537,6 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
       const destination = {
         ...view,
         scrollKey: state.nextScrollKey,
-        tab: view.type === 'artist_detail' ? (view.tab ?? state.lastArtistDetailTab) : view.tab,
       };
       const newStack = [...state.overlayStack, destination];
       return {

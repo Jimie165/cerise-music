@@ -686,7 +686,7 @@ ${scenario}
       resolveId(source) {
         // The layers are under test here, not what they show.
         if (
-          /^@\/(features\/.*(Detail|DetailView|Page|Results|PlaylistList)|hooks\/playback\/usePlaybackActions)$/.test(
+          /^@\/(features\/.*(ArtistAlbums|Detail|DetailView|Page|Results|PlaylistList)|hooks\/playback\/usePlaybackActions)$/.test(
             source,
           )
         )
@@ -777,18 +777,18 @@ await test('restoring album and artist details hides the shared library page', a
     check(layer(target) === 1 && !backdrop(), label + ' finished restoring');
   };
   await checkRestore(() => library('albums'), 'albums tab', 'AlbumDetailView');
-  await checkRestore(() => library('artists'), 'artists tab', 'ArtistDetailView');
+  await checkRestore(() => library('artists'), 'artists tab', 'ArtistAlbums');
   store.push({type: 'online_album_detail', data: {provider: 'qq', id: '1', name: 'Online'}});
   await wait(500);
   store.navigate('home');
   await wait(600);
-  await checkRestore(() => store.goBack(), 'history', 'OnlineDetailPage', 'ArtistDetailView');
+  await checkRestore(() => store.goBack(), 'history', 'OnlineDetailPage', 'ArtistAlbums');
   store.goBack();
   await wait(550);
-  check(layer('ArtistDetailView') === 1 && !layer('OnlineDetailPage') && !backdrop(), 'back reveals the artist');
+  check(layer('ArtistAlbums') === 1 && !layer('OnlineDetailPage') && !backdrop(), 'back reveals the artist');
   store.goBack();
   await wait(550);
-  check(page(1) === 1 && !layer('ArtistDetailView') && !backdrop(), 'back reveals the library');
+  check(page(1) === 1 && !layer('ArtistAlbums') && !backdrop(), 'back reveals the library');
 `,
   );
 });
@@ -1133,7 +1133,7 @@ window.runScenario = async () => {
   });
 });
 
-await test('the artist list stays in place while the page scrolls', async (t) => {
+await test('the artist list stays in place while scrolling and opens the matching artist detail', async (t) => {
   await runDomScenario(t, {
     name: 'artist-panes',
     source: `import '@/index.css';
@@ -1159,7 +1159,14 @@ window.runScenario = async () => {
   const loved = Array.from({length: 20}, (_, index) => 'Loved ' + String(index).padStart(2, '0'));
   useLibraryStore.setState({favoriteArtists: new Map(loved.map(name =>
     [artistNameKey(name), {name, provider: 'netease', id: name, cover: null}]))});
-  useNavigationStore.setState({currentPage: 'library', currentTab: 'artists'});
+  for (const index of [19, 38, 39]) {
+    const song = songs[index];
+    song.path = 'online://qq/' + index;
+    song.online = {provider: 'qq', id: String(index), artist: song.artist,
+      artists: [{id: 'artist-' + index, name: song.artist}]};
+  }
+  const destinations = [];
+  useNavigationStore.setState({currentPage: 'library', currentTab: 'artists', push: view => destinations.push(view)});
   document.getElementById('root').style.height = '100vh';
   flushSync(() => createRoot(document.getElementById('root')).render(
     createElement('div', {className: 'main-content-query relative h-screen', 'data-main-content-query': ''},
@@ -1176,6 +1183,17 @@ window.runScenario = async () => {
     check(view.scrollTop === 0, name + ' starts at the top: ' + view.scrollTop);
     const header = document.querySelector('[data-artist-header]');
     check(!!header === !loved.includes(name), name + ' has a header with its albums');
+    if (name === 'Artist 00') {
+      row.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: 50, clientY: 50}));
+      await settle(100);
+      const action = [...document.querySelectorAll('[data-menu-portal] button')]
+        .find(button => button.textContent === '前往艺人');
+      check(action, 'artist context menu includes the artist action');
+      action.click();
+      await settle();
+      const target = destinations.pop();
+      check(target?.type === 'online_artist_detail' && target.data.id === 'artist-19', 'artist menu opens online');
+    }
     const headerTop = header?.getBoundingClientRect().top;
     const top = list.getBoundingClientRect().top;
     for (const target of [10, 1e6]) {
@@ -1188,7 +1206,79 @@ window.runScenario = async () => {
     // At its end the page clears the floating player and nothing more.
     const end = document.querySelector('section').getBoundingClientRect().bottom;
     check(!scrolls || Math.abs(end - innerHeight) < 1, name + ' ends at the window edge: ' + end);
+    if (header) {
+      const title = header.querySelector('h2 button');
+      if (name === 'Artist 01') {
+        check(!title, 'the name of an artist without a page online is no link');
+        row.dispatchEvent(new MouseEvent('dblclick', {bubbles: true}));
+        const view = destinations.pop();
+        check(view.type === 'artist_detail' && view.data.name === name, 'the list opens the library artist');
+      } else {
+        title.click();
+        const view = destinations.pop();
+        check(view.type === 'online_artist_detail' && view.data.provider === 'qq' &&
+          view.data.id === (name === 'Artist 00' ? 'artist-19' : 'artist-38'), name + ' opens online');
+      }
+    }
   }
+};`,
+    plugin: sourceAliases,
+    styled: true,
+  });
+});
+
+await test('a library artist fills its own page with local and online songs', async (t) => {
+  await runDomScenario(t, {
+    name: 'library-artist-page',
+    source: `import '@/index.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import GlobalDetailStack from '@/components/layout/GlobalDetailStack';
+import { useNavigationStore } from '@/store/useNavigationStore';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const wait = time => new Promise(resolve => setTimeout(resolve, time));
+  const songs = Array.from({length: 40}, (_, index) => ({id: index, path: 'p' + index, title: 't' + index,
+    artist: index < 39 ? 'Star' : 'Other', album: 'Album ' + index, duration: 1, year: 1980 + index}));
+  Object.assign(songs[0], {path: 'online://qq/0', online: {provider: 'qq', id: '0', artist: 'Star',
+    artists: [{id: 'star', name: 'Star'}]}});
+  window.cerise = {local: {invoke: async method => method === 'library.getLibrarySongs' ? songs : []}};
+  document.getElementById('root').style.height = '100vh';
+  createRoot(document.getElementById('root')).render(
+    createElement('div', {className: 'main-content-query relative h-screen', 'data-main-content-query': ''},
+      createElement(GlobalDetailStack, {suspendAlbumVideo: false, pageEntered: true})));
+  await wait(300);
+  const push = useNavigationStore.getState().push;
+  push({type: 'artist_detail', data: {name: 'Star'}});
+  await wait(1200);
+  const view = document.querySelector('[data-scroll-viewport]');
+  const text = () => document.querySelector('section').textContent;
+  const title = document.querySelector('section h2 button');
+  check(title, 'the name links online');
+  check(text().includes('Album 38') && !text().includes('Album 39'), 'lists the albums of this artist');
+  const labels = [...document.querySelectorAll('section header button')].map(button => button.textContent);
+  check(labels.join() === 'Star,播放,随机播放', 'the page has labelled buttons: ' + labels);
+  const checkLayout = width => {
+    const grid = document.querySelector('section .content-grid-large-host').getBoundingClientRect();
+    for (const selector of ['section header .rounded-full', 'section h2 button', 'section header .grid']) {
+      const box = document.querySelector(selector).getBoundingClientRect();
+      check(Math.abs(box.left + box.right - grid.left - grid.right) < 2, selector + ' is centred at ' + width);
+    }
+    const more = document.querySelector('section button[aria-label="更多"]').getBoundingClientRect();
+    check(Math.abs(more.right - grid.right) < 1 && more.top === 52, 'the menu sits in the top right corner at ' + width);
+  };
+  checkLayout('full width');
+  document.querySelector('[data-main-content-query]').style.width = '460px';
+  await wait(300);
+  checkLayout('460px');
+  view.scrollTop = 1e6;
+  await wait(600);
+  check(text().includes('Album 0'), 'online songs are listed too');
+  const pushed = [];
+  useNavigationStore.setState({push: view => pushed.push(view)});
+  title.click();
+  check(pushed[0]?.type === 'online_artist_detail' && pushed[0].data.id === 'star', 'the name opens online');
 };`,
     plugin: sourceAliases,
     styled: true,

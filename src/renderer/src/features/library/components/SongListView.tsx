@@ -62,8 +62,6 @@ interface SongListViewProps {
   hideArtist?: boolean;
   hideAlbum?: boolean;
   disableSort?: boolean;
-  virtualize?: boolean;
-  manageSelection?: boolean;
   onOpenArtist?: (artist: string) => void;
   onOpenAlbum?: (album: string) => void;
   context?: MusicMenuContext;
@@ -83,8 +81,6 @@ export default function SongListView({
   hideArtist = false,
   hideAlbum = false,
   disableSort = false,
-  virtualize = true,
-  manageSelection = true,
   onOpenArtist,
   onOpenAlbum,
   context = 'library',
@@ -205,7 +201,7 @@ export default function SongListView({
 
   // Update Selectable IDs
   useEffect(() => {
-    if (manageSelection && selectAllRequested && isSelectionMode) {
+    if (selectAllRequested && isSelectionMode) {
       const items = sortedSongs
         .map((song) => ({
           id: getMusicItemId(song),
@@ -216,19 +212,12 @@ export default function SongListView({
       selectAll(items, 'song');
       setSelectAllRequested(false);
     }
-  }, [
-    manageSelection,
-    selectAllRequested,
-    isSelectionMode,
-    sortedSongs,
-    selectAll,
-    setSelectAllRequested,
-  ]);
+  }, [selectAllRequested, isSelectionMode, sortedSongs, selectAll, setSelectAllRequested]);
 
   useEffect(() => {
-    if (!manageSelection || !isSelectionMode) return;
+    if (!isSelectionMode) return;
     setSelectableIds(sortedSongs.map((song) => getMusicItemId(song)).filter((id) => id !== ''));
-  }, [manageSelection, isSelectionMode, sortedSongs, setSelectableIds]);
+  }, [isSelectionMode, sortedSongs, setSelectableIds]);
 
   const handleSort = (key: SortKey) => {
     if (isSelectionMode) return;
@@ -428,26 +417,22 @@ export default function SongListView({
       </StickySongListHeader>
 
       {/* List Content */}
-      {virtualize ? (
-        scrollParent ? (
-          <Virtuoso
-            useWindowScroll={false}
-            customScrollParent={scrollParent}
-            data={sortedSongs}
-            itemContent={itemContent}
-            endReached={onEndReached}
-            overscan={overscan}
-            className="w-full"
-            context={{ footerSpacerClassName }}
-            components={{
-              Footer: SongListFooter,
-            }}
-          />
-        ) : (
-          <div className="flex flex-col opacity-0" />
-        )
+      {scrollParent ? (
+        <Virtuoso
+          useWindowScroll={false}
+          customScrollParent={scrollParent}
+          data={sortedSongs}
+          itemContent={itemContent}
+          endReached={onEndReached}
+          overscan={overscan}
+          className="w-full"
+          context={{ footerSpacerClassName }}
+          components={{
+            Footer: SongListFooter,
+          }}
+        />
       ) : (
-        <div className="w-full">{sortedSongs.map((song, index) => itemContent(index, song))}</div>
+        <div className="flex flex-col opacity-0" />
       )}
 
       {contextMenu && (

@@ -1,21 +1,17 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { IoPlay, IoRadio, IoStar } from 'react-icons/io5';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { IoRadio, IoStar } from 'react-icons/io5';
 import { toast } from 'react-hot-toast';
-import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import clsx from 'clsx';
-import { circleButtonClassName } from '@/components/common/circleButton';
 import CoverImage from '@/components/common/CoverImage';
 import OverlayScrollbar from '@/components/common/OverlayScrollbar';
 import CursorContextMenu from '@/components/common/CursorContextMenu';
-import CustomTooltip from '@/components/common/CustomTooltip';
 import FavoriteArtistButton from '@/components/common/FavoriteArtistButton';
 import SectionTitleButton from '@/components/common/SectionTitleButton';
 import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
-import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
-import AlbumGridView from '@/features/library/components/AlbumGridView';
+import ArtistAlbums from '@/features/library/components/ArtistAlbums';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import type { ArtistData } from '@/features/library/utils/grouping';
-import { artistNameKey, buildAlbums } from '@/features/library/utils/grouping';
+import { artistNameKey } from '@/features/library/utils/grouping';
 import { playArtistStation } from '@/features/home/artistStation';
 import { findOnlineArtist } from '@/features/online-music/findOnlineArtist';
 import { openOnlineDetail } from '@/features/online-music/onlineNavigation';
@@ -39,8 +35,6 @@ interface ArtistSplitViewProps {
   onOpenAlbum: (album: AlbumData, source?: CoverTransitionSource) => void;
 }
 
-const actionButtonClassName = clsx(circleButtonClassName, 'size-7');
-
 const showError = (error: unknown) => {
   console.error(error);
   toast.error(error instanceof Error ? error.message : '加载失败，请重试');
@@ -59,9 +53,6 @@ async function openLovedArtist(artist: FavoriteArtist) {
  * view (sidebar with keepScrollPosition, or going back) restores both panes like the page scroll.
  */
 const paneStates = new Map<number, { selectedName: string | null; listTop: number }>();
-
-const albumYear = (album: AlbumData) =>
-  album.songs.reduce((max, song) => Math.max(max, song.year ?? 0), 0);
 
 // 左侧艺人列表单独滚动，右侧随页面滚动展示所选艺人的专辑。
 export default function ArtistSplitView({
@@ -113,11 +104,6 @@ export default function ArtistSplitView({
     /** Set for a loved artist without library songs, which has a menu of its own. */
     loved?: FavoriteArtist;
   } | null>(null);
-
-  const albums = useMemo(() => {
-    if (!selected) return [];
-    return buildAlbums(selected.songs, 'name').sort((a, b) => albumYear(b) - albumYear(a));
-  }, [selected]);
 
   useLayoutEffect(() => {
     if (listRef.current) listRef.current.scrollTop = paneStates.get(paneKey)?.listTop ?? 0;
@@ -258,69 +244,14 @@ export default function ArtistSplitView({
       )}
 
       {!isNarrow && selected.songs.length > 0 && (
-        <section
-          aria-label={selected.name}
-          className="main-content-query min-w-0 flex-1 pb-24 pl-6"
-        >
-          <div
-            data-artist-header
-            className="sticky top-21 z-45 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-3 pb-4"
-          >
-            {/* Reaches up behind the page title, so the albums pass under a single blur. */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-21 -right-5 bottom-0 -left-6 -z-10 bg-background/70 backdrop-blur-xl"
-            />
-            <SectionTitleButton
-              onClick={() => onOpenArtist(selected)}
-              className="text-[26px] leading-7.5 font-bold tracking-[-0.02em] text-on-surface"
-            >
-              {selected.name}
-            </SectionTitleButton>
-            <div className="flex items-center gap-2">
-              <CustomTooltip text="播放">
-                <button
-                  type="button"
-                  aria-label={`播放 ${selected.name}`}
-                  onClick={() => onPlayArtist(selected)}
-                  className={actionButtonClassName}
-                >
-                  <IoPlay className="text-[14px]" />
-                </button>
-              </CustomTooltip>
-              <CustomTooltip text="随机播放">
-                <button
-                  type="button"
-                  aria-label={`随机播放 ${selected.name}`}
-                  onClick={() => onShuffleArtist(selected)}
-                  className={actionButtonClassName}
-                >
-                  <ShuffleIcon className="text-[15px]" />
-                </button>
-              </CustomTooltip>
-              <FavoriteArtistButton artist={selectedFavorite} className="size-7" />
-              <SmartMusicContextMenu
-                variant="clean"
-                buttonClassName={clsx(actionButtonClassName, 'text-primary! [&_svg]:size-4')}
-                tooltipText="更多"
-                items={selected}
-                context="library"
-                onPlay={() => onPlayArtist(selected)}
-                onShuffle={() => onShuffleArtist(selected)}
-                hideSelect
-              />
-            </div>
-          </div>
-          <AlbumGridView
-            key={selected.name}
-            coverScope="library-artist-albums"
-            albums={albums}
-            hideArtist
-            onPlayAlbum={onPlayAlbum}
-            onShuffleAlbum={onShuffleAlbum}
-            onOpenAlbum={onOpenAlbum}
-          />
-        </section>
+        <ArtistAlbums
+          artist={selected}
+          onPlay={() => onPlayArtist(selected)}
+          onShuffle={() => onShuffleArtist(selected)}
+          onPlayAlbum={onPlayAlbum}
+          onShuffleAlbum={onShuffleAlbum}
+          onOpenAlbum={onOpenAlbum}
+        />
       )}
 
       {contextMenu?.loved && (
