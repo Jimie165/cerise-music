@@ -68,8 +68,6 @@ interface SongListViewProps {
   footerSpacerClassName?: string;
   sortControl?: { value: SongListSorting; onChange: (value: SongListSorting) => void };
   onEndReached?: () => void;
-  /** Online-only lists hide the favorite column unless asked for. */
-  showFavorites?: boolean;
 }
 
 export default function SongListView({
@@ -87,12 +85,9 @@ export default function SongListView({
   footerSpacerClassName = 'h-12',
   sortControl,
   onEndReached,
-  showFavorites,
 }: SongListViewProps) {
   const gridGapClass = 'gap-2';
-  const showFavoriteColumn = showFavorites ?? songs.some((song) => !song.online);
-  const headerPaddingClass = showFavoriteColumn ? 'pr-2' : 'px-2';
-  const rowPaddingClass = headerPaddingClass;
+  const paddingClass = 'pr-2';
 
   // Header Blur / Context specific class - kept from original if any logic existed, seemingly generic sticky
 
@@ -304,7 +299,6 @@ export default function SongListView({
   const gridTemplateColumns = getSongListGridColumns({
     hideAlbum: effectiveHideAlbum,
     hideArtist: effectiveHideArtist,
-    showFavorite: showFavoriteColumn,
     showCover: !hideCover,
   });
   const gridStyle = useMemo(() => ({ gridTemplateColumns }), [gridTemplateColumns]);
@@ -352,7 +346,7 @@ export default function SongListView({
           song={song}
           gridStyle={gridStyle}
           gridGapClass={gridGapClass}
-          rowPaddingClass={rowPaddingClass}
+          rowPaddingClass={paddingClass}
           isSelectionMode={isSelectionMode}
           selected={selected}
           previousSelected={index > 0 && isSelected(getMusicItemId(sortedSongs[index - 1]))}
@@ -360,7 +354,6 @@ export default function SongListView({
             index + 1 < sortedSongs.length && isSelected(getMusicItemId(sortedSongs[index + 1]))
           }
           isFav={isFav}
-          showFavoriteColumn={showFavoriteColumn}
           hideCover={hideCover}
           hideArtist={effectiveHideArtist}
           showArtistUnderTitle={showArtistUnderTitle}
@@ -384,26 +377,19 @@ export default function SongListView({
   };
 
   return (
-    <div
-      ref={listRef}
-      className={clsx(
-        'relative select-none',
-        showFavoriteColumn ? '-ml-8 w-[calc(100%+40px)]' : '-ml-2 w-[calc(100%+16px)]',
-      )}
-    >
+    <div ref={listRef} className="relative -ml-8 w-[calc(100%+40px)] select-none">
       <StickySongListHeader
         scrollParent={scrollParent}
         style={gridStyle}
         className={clsx(
-          'relative grid select-none pt-2 pb-3 after:absolute after:bottom-0 after:right-2 after:border-b after:border-on-surface/10 after:pointer-events-none',
-          showFavoriteColumn ? 'after:left-8' : 'after:left-2',
+          'relative grid select-none pt-2 pb-3 after:absolute after:bottom-0 after:left-8 after:right-2 after:border-b after:border-on-surface/10 after:pointer-events-none',
           gridGapClass,
-          headerPaddingClass,
+          paddingClass,
           'text-[13px] text-on-surface-variant font-medium',
           hasMultipleDiscs && 'hidden',
         )}
       >
-        {showFavoriteColumn && <div />}
+        <div />
         {renderHeaderCell('标题', 'title', 'pl-0', !disableSort)}
         {!effectiveHideArtist && renderHeaderCell('艺人', 'artist', undefined, !disableSort)}
         {!effectiveHideAlbum && renderHeaderCell('专辑', 'album', undefined, !disableSort)}

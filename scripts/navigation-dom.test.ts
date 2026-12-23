@@ -1293,6 +1293,60 @@ window.runScenario = async () => {
   });
 });
 
+await test('online songs can be loved from every song list', async (t) => {
+  await runDomScenario(t, {
+    name: 'online-stars',
+    source: `import '@/index.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import GlobalDetailStack from '@/components/layout/GlobalDetailStack';
+import { useLibraryStore } from '@/store/useLibraryStore';
+import { useNavigationStore } from '@/store/useNavigationStore';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const wait = time => new Promise(resolve => setTimeout(resolve, time));
+  const tracks = [1, 2].map(id => ({provider: 'qq', id: String(id), title: 't' + id, artist: 'Star', album: 'Album',
+    album_id: 'album', artists: [{id: 'star', name: 'Star'}], duration: 60, cover: '', track_number: id, disc_number: 1}));
+  const songs = tracks.map((online, index) => ({...online, id: index + 1, path: 'online://qq/' + online.id, online}));
+  const album = {id: 'album', name: 'Album', cover: '', artists: tracks[0].artists, release_date: '2020-01-01',
+    company: '', description: '', kind: '', genre: '', language: '', count: 2};
+  window.cerise = {
+    local: {invoke: async method => method === 'library.getLibrarySongs' ? songs
+      : method === 'library.getFavorites' ? [songs[0]] : []},
+    online: {catalog: async kind => kind === 'album' ? {album, tracks}
+      : kind === 'artist' ? {id: 'star', name: 'Star', cover: '', banner: '', description: '', songs: tracks, songs_has_more: false}
+      : {items: ['search', 'artistSongs'].includes(kind) ? tracks : [], has_more: false}},
+  };
+  await useLibraryStore.getState().refreshFavorites();
+  createRoot(document.getElementById('root')).render(
+    createElement('div', {className: 'main-content-query relative h-screen', 'data-main-content-query': ''},
+      createElement(GlobalDetailStack, {suspendAlbumVideo: false, pageEntered: true})));
+  const pages = {
+    'library album': {type: 'album_detail', data: {name: 'Album', artist: 'Star', songs}},
+    'online album': {type: 'online_album_detail', data: {provider: 'qq', id: 'album', name: 'Album'}},
+    'artist ranking': {type: 'online_artist_detail', tab: 'songs', data: {provider: 'qq', id: 'star', name: 'Star'}},
+    'search results': {type: 'online_search_detail', tab: 'songs', data: {provider: 'qq', id: 't', name: 't'}},
+  };
+  for (const [name, view] of Object.entries(pages)) {
+    useNavigationStore.getState().push(view);
+    await wait(1200);
+    // The page below stays in the document.
+    const star = id => [...document.querySelectorAll('[data-history-target="online://qq/' + id + '"]')].at(-1)
+      .querySelector('button[class*="size-5"]');
+    check(star(1) && star(2), 'the ' + name + ' has stars');
+    check(getComputedStyle(star(1)).opacity === '1' && getComputedStyle(star(2)).opacity === '0',
+      'the ' + name + ' marks the loved song');
+    const { left, top, width, height } = star(1).getBoundingClientRect();
+    check(left >= 0 && star(1).contains(document.elementFromPoint(left + width / 2, top + height / 2)),
+      'the star of the ' + name + ' is within reach: ' + left);
+  }
+};`,
+    plugin: sourceAliases,
+    styled: true,
+  });
+});
+
 await test('song list stars keep their distance from the sidebar at every width', async (t) => {
   await runDomScenario(t, {
     name: 'star-inset',

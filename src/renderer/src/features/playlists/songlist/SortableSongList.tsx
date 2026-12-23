@@ -304,7 +304,6 @@ export default function SortableSongList({
     gridTemplateColumns: getSongListGridColumns({
       hideAlbum: shouldHideAlbum,
       hideArtist: shouldHideArtist,
-      showFavorite: true,
       showSource,
     }),
   };

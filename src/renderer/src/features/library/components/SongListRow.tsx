@@ -25,7 +25,6 @@ function SongListRowImpl({
   previousSelected = false,
   nextSelected = false,
   isFav,
-  showFavoriteColumn,
   hideCover,
   hideArtist,
   showArtistUnderTitle,
@@ -53,7 +52,6 @@ function SongListRowImpl({
   previousSelected?: boolean;
   nextSelected?: boolean;
   isFav: boolean;
-  showFavoriteColumn: boolean;
   hideCover: boolean;
   hideArtist: boolean;
   showArtistUnderTitle: boolean;
@@ -93,19 +91,8 @@ function SongListRowImpl({
       className={clsx(
         'group isolate grid items-center relative before:absolute before:inset-y-0 before:-z-10 before:pointer-events-none before:transition-colors before:duration-150 after:absolute after:bottom-0 after:right-2 after:border-b after:border-outline-variant/40 after:pointer-events-none after:transition-opacity after:duration-150 hover:after:opacity-0',
         'h-13.5',
-        'before:right-0',
-        showFavoriteColumn ? 'before:left-6' : 'before:left-0',
-        isLast
-          ? showFavoriteColumn
-            ? 'after:left-8'
-            : 'after:left-2'
-          : hideCover
-            ? showFavoriteColumn
-              ? 'after:left-18'
-              : 'after:left-12'
-            : showFavoriteColumn
-              ? 'after:left-22'
-              : 'after:left-16',
+        'before:left-6 before:right-0',
+        isLast ? 'after:left-8' : hideCover ? 'after:left-18' : 'after:left-22',
         gridGapClass,
         rowPaddingClass,
         selected
@@ -116,35 +103,29 @@ function SongListRowImpl({
         'cursor-default text-[14px]',
       )}
     >
-      {showFavoriteColumn && (
-        // Same position as the star in local playlists (SongListItem).
-        <div className="flex items-center justify-center">
-          <CustomTooltip text={isFav ? '取消喜爱' : '喜爱'} placement="top">
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleFavorite(song);
-              }}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-              }}
-              className={clsx(
-                'flex items-center justify-center size-5 rounded-full transition-all active:scale-95',
-                isFav
-                  ? 'text-primary hover:bg-primary/10 opacity-100'
-                  : 'text-on-surface-variant hover:text-primary hover:bg-on-surface/8 opacity-0 group-hover:opacity-100',
-              )}
-            >
-              {isFav ? (
-                <IoStar className="text-[11px]" />
-              ) : (
-                <IoStarOutline className="text-[11px]" />
-              )}
-            </button>
-          </CustomTooltip>
-        </div>
-      )}
+      {/* Same position as the star in local playlists (SongListItem). */}
+      <div className="flex items-center justify-center">
+        <CustomTooltip text={isFav ? '取消喜爱' : '喜爱'} placement="top">
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleFavorite(song);
+            }}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+            }}
+            className={clsx(
+              'flex items-center justify-center size-5 rounded-full transition-all active:scale-95',
+              isFav
+                ? 'text-primary hover:bg-primary/10 opacity-100'
+                : 'text-on-surface-variant hover:text-primary hover:bg-on-surface/8 opacity-0 group-hover:opacity-100',
+            )}
+          >
+            {isFav ? <IoStar className="text-[11px]" /> : <IoStarOutline className="text-[11px]" />}
+          </button>
+        </CustomTooltip>
+      </div>
 
       <div className="flex items-center gap-3 overflow-hidden">
         {!hideCover && (

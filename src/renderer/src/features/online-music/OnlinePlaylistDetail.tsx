@@ -362,7 +362,6 @@ export default function OnlinePlaylistDetail({
               context="other"
               enableDelete={false}
               disableSort
-              showFavorites
               footerSpacerClassName="h-0"
               sortControl={{ value: { key: 'manual', order: 'asc' }, onChange: () => {} }}
               onPlay={(song, index, options, orderedSongs) => {

@@ -259,7 +259,6 @@ export default function Library() {
             <motion.div key="songs" {...pageMotion} className="h-full">
               <SongListView
                 songs={librarySongs}
-                showFavorites
                 onPlay={(song, index, options, songs) => {
                   void handlePlaySong(song, index, songs, options).catch(console.error);
                 }}
