@@ -7,6 +7,7 @@ import type {
   Playlist,
   SongMetadata,
 } from '@/types';
+import type { OnlineTrack } from '@shared/music-catalog';
 import type { SortKey, SortOrder } from '@/utils/songSort';
 import { sortSongs } from '@/utils/songSort';
 
@@ -49,6 +50,7 @@ export interface UpdateAlbumSongDetails {
   track_total?: AlbumFieldUpdate<number>;
   disc_number?: AlbumFieldUpdate<number>;
   disc_total?: AlbumFieldUpdate<number>;
+  online?: AlbumFieldUpdate<OnlineTrack>;
   metadata_overridden?: boolean;
 }
 

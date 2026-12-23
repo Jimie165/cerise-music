@@ -7,7 +7,10 @@ import { pathToFileURL } from 'node:url';
 interface Song {
   id: number;
   year?: number;
+  disc_number?: number;
+  track_number?: number;
   online?: {
+    id?: string;
     provider: string;
     album_id: string;
     artist?: string;
@@ -37,7 +40,7 @@ registerHooks({
 const song = (id: number, provider: string, album_id: string, year?: number): Song => ({
   id,
   ...(year && { year }),
-  online: { provider, album_id },
+  online: { id: `s${id}`, provider, album_id },
 });
 const songs: Song[] = [
   song(1, 'qq', 'date'),
@@ -56,6 +59,7 @@ const dates: Record<string, string> = {
   zero: '0',
   dated: '1970',
 };
+const albumTracks: Record<string, object[]> = {};
 const paused = new Error('paused');
 let online = false;
 let refreshes = 0;
@@ -74,7 +78,10 @@ globals['window'] = {
         // The user enters a year by hand while the album is being looked up.
         if (id === 'date') songs[1]!.year = 1980;
         return id in dates
-          ? Promise.resolve({ album: { release_date: dates[id] }, tracks: Array(id.length) })
+          ? Promise.resolve({
+              album: { release_date: dates[id] },
+              tracks: albumTracks[id] ?? Array.from(id, (_, index) => ({ id: `${id}${index}` })),
+            })
           : Promise.reject(new Error('missing album'));
       },
     },
@@ -87,8 +94,13 @@ globals['__onlineYears'] = {
   useOnlineMusicSettings: { getState: () => ({ enabled: true }) },
   libraryService: {
     getLibrarySongs: () => Promise.resolve(structuredClone(songs)),
-    updateAlbumDetails: ({ updates }: { updates: { id: number; year: { value: number } }[] }) => {
-      for (const { id, year } of updates) songs.find((each) => each.id === id)!.year = year.value;
+    updateAlbumDetails: ({ updates }: { updates: { id: number }[] }) => {
+      for (const { id, ...fields } of updates)
+        for (const [key, { value }] of Object.entries<{ value: unknown }>(fields))
+          Object.assign(
+            songs.find((each) => each.id === id)!,
+            { [key]: value },
+          );
       return Promise.resolve([]);
     },
   },
@@ -132,6 +144,80 @@ await test('online songs in the library take the year of their album', async (t)
     songs.slice(-2).map(({ year }) => year),
     [2003, 2020],
   );
+});
+
+await test('online songs in the library take the numbers of their album', async () => {
+  const { fillOnlineYears } = (await import(source('features/library/onlineYears'))) as {
+    fillOnlineYears: () => Promise<void>;
+  };
+  const numbered = (
+    id: number,
+    provider: string,
+    album_id: string,
+    disc: number,
+    track: number,
+  ) => ({
+    ...song(id, provider, album_id, 2000),
+    disc_number: disc,
+    track_number: track,
+    online: { id: `s${id}`, provider, album_id, disc_number: disc, track_number: track },
+  });
+  songs.length = 0;
+  songs.push(
+    numbered(20, 'qq', 'discs', 1, 1),
+    numbered(21, 'qq', 'discs', 1, 14),
+    { ...numbered(22, 'qq', 'discs', 1, 15), track_number: 3 },
+    numbered(23, 'kugou', 'sorted', 1, 0),
+    numbered(24, 'kugou', 'sorted', 1, 0),
+  );
+  dates['discs'] = dates['sorted'] = '2000';
+  albumTracks['discs'] = [
+    { id: 's20', disc_number: 1, track_number: 1 },
+    { id: 's21', disc_number: 2, track_number: 14 },
+    { id: 's22', disc_number: 2, track_number: 15 },
+  ];
+  albumTracks['sorted'] = [{ id: 'S23', disc_number: 2, track_number: 3 }];
+  refreshes = 0;
+  await fillOnlineYears();
+  assert.deepEqual(
+    songs.map((each) => [each.disc_number, each.track_number]),
+    [
+      [1, 1],
+      [2, 14],
+      [2, 3],
+      [2, 3],
+      [1, 0],
+    ],
+    'a number entered by hand and a song missing from the album stay as they are',
+  );
+  assert.deepEqual(
+    songs.map(({ online }) => [online!.disc_number, online!.track_number]),
+    [
+      [1, 1],
+      [2, 14],
+      [2, 15],
+      [2, 3],
+      [1, 0],
+    ],
+  );
+  assert.equal(songs[3]!.online!.id, 's23');
+  assert.equal(refreshes, 1);
+
+  lookups = [];
+  refreshes = 0;
+  const added: Song = numbered(25, 'kugou', 'sorted', 1, 0);
+  delete added.year;
+  songs.push(added);
+  albumTracks['sorted'].push({ id: 's25', disc_number: 2, track_number: 4 });
+  await fillOnlineYears();
+  assert.deepEqual(lookups, []);
+  const { year, disc_number, track_number } = songs.at(-1)!;
+  assert.deepEqual(
+    [year, disc_number, track_number],
+    [2000, 2, 4],
+    'a song added after the lookup of its album is filled in too',
+  );
+  assert.equal(refreshes, 1);
 });
 
 await test('an online album is incomplete until the library has all its songs', async () => {

@@ -1066,6 +1066,22 @@ await test('online favorites and playlist membership survive scans and registrat
   assert.equal(updated.lyrics_text, 'saved lyrics');
   assert.equal(updated.lyrics_offset_ms, 125);
   assert.deepEqual(updated.online, fresh.online);
+  const numbered = { ...fresh.online, disc_number: 2, track_number: 18 };
+  await invoke('library.updateAlbumDetails', {
+    request: {
+      ids: [],
+      updates: [
+        {
+          id: saved.id,
+          online: { value: numbered },
+          disc_number: { value: 2 },
+          track_number: { value: 18 },
+        },
+      ],
+    },
+  });
+  const [stored] = await invoke<Record<string, unknown>[]>('library.getLibrarySongs');
+  assert.deepEqual(stored, { ...updated, online: numbered, disc_number: 2, track_number: 18 });
   const refreshedItems = await invoke<Song[]>('library.getPlaylistSongs', { id: playlist.id });
   assert.equal(refreshedItems.length, 1);
   assert.equal(refreshedItems[0]?.id, saved.id);
