@@ -1,4 +1,8 @@
 import AlbumDetailHeader from '@/features/library/components/AlbumDetailHeader';
+import {
+  findIncompleteOnlineAlbum,
+  useOnlineAlbumSizes,
+} from '@/features/library/onlineAlbumSizes';
 import { findOnlineArtistTrack } from '@/features/library/utils/grouping';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
@@ -17,6 +21,7 @@ import MoreByArtistShelf from '@/components/common/MoreByArtistShelf';
 import CoverImage from '@/components/common/CoverImage';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import SharedCover from '@/components/common/SharedCover';
+import SectionTitleButton from '@/components/common/SectionTitleButton';
 
 interface AlbumDetailViewProps {
   transitionSource?: CoverTransitionSource;
@@ -55,6 +60,7 @@ export default function AlbumDetailView({
 }: AlbumDetailViewProps) {
   const openEditAlbum = useDialogStore((state) => state.openEditAlbum);
   const clearSelection = useSelectionStore((state) => state.clearSelection);
+  const albumSizes = useOnlineAlbumSizes((state) => state.sizes);
 
   const totalDuration = useMemo(() => {
     if (!album || !album.songs) return 0;
@@ -64,6 +70,7 @@ export default function AlbumDetailView({
   if (!album) return null;
 
   const track = findOnlineArtistTrack(album.songs, album.artist);
+  const incompleteAlbum = findIncompleteOnlineAlbum(album.songs, albumSizes);
 
   const formatDuration = (sec: number) => {
     const h = Math.floor(sec / 3600);
@@ -153,6 +160,14 @@ export default function AlbumDetailView({
             {album.songs.length} 首歌曲、{formatDuration(totalDuration)}
           </p>
         </footer>
+        {incompleteAlbum && (
+          <SectionTitleButton
+            className="mt-8 text-[13px] leading-4.5 font-semibold text-on-surface-variant"
+            onClick={() => void openOnlineTrackDetail(incompleteAlbum, 'album', clearSelection)}
+          >
+            显示完整专辑
+          </SectionTitleButton>
+        )}
       </div>
 
       {moreAlbums.length > 0 && (

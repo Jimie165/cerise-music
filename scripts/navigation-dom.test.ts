@@ -206,6 +206,7 @@ window.runScenario = async () => {
         const component = `import {createElement} from 'react'; const fixture = ({children, songs, onEndReached}) => createElement('div', {'data-component':${JSON.stringify(name)}, 'data-songs':songs?.map(song => song.id).join()}, children, onEndReached && createElement('button', {'data-more':'', onClick:onEndReached})); export default fixture;`;
         if (id.endsWith('react-hot-toast')) return 'export const toast = {};';
         if (id.endsWith('-css')) return '';
+        if (name === 'onlineAlbumSizes') return 'export const refreshOnlineAlbumSize = () => {};';
         if (name === 'usePlaybackActions') return 'export const usePlaybackActions = () => ({});';
         if (name === 'useContentArtworkTheme')
           return 'export const useContentArtworkTheme = () => {};';
@@ -1052,7 +1053,7 @@ window.runScenario = async () => {
   });
 });
 
-await test('library album headings open the credited online artist or the local artist', async (t) => {
+await test('library albums link to their online album and to the credited online or local artist', async (t) => {
   await runDomScenario(t, {
     name: 'library-album-artists',
     source: `import { createElement } from 'react';
@@ -1061,6 +1062,7 @@ import { flushSync } from 'react-dom';
 import AlbumDetailView from '@/features/library/components/AlbumDetailView';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
+import { saveOnlineAlbumSizes } from '@/features/library/onlineAlbumSizes';
 
 window.runScenario = async () => {
   const root = createRoot(document.getElementById('root'));
@@ -1083,6 +1085,16 @@ window.runScenario = async () => {
   };
   render(track.artist, track)[1].click();
   checkOnline('b');
+  const fullAlbum = () => [...document.querySelectorAll('button')]
+    .find(button => button.textContent === '显示完整专辑');
+  fullAlbum().click();
+  const opened = destinations.pop();
+  if (opened?.type !== 'online_album_detail' || opened.data.provider !== 'qq' || opened.data.id !== 'album')
+    throw Error('wrong online album: ' + JSON.stringify(opened));
+  flushSync(() => saveOnlineAlbumSizes({'qq/album': 1}));
+  if (fullAlbum()) throw Error('a complete album still links to its online album');
+  flushSync(() => saveOnlineAlbumSizes({'qq/album': 2}));
+  if (!fullAlbum()) throw Error('an incomplete album has no link to its online album');
   const goToArtist = async () => {
     document.querySelector('button[aria-label="更多"]').click();
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -1100,6 +1112,7 @@ window.runScenario = async () => {
   checkOnline('a');
   render('A')[0].click();
   if (destinations.pop()?.name !== 'A') throw Error('local artist did not open');
+  if (fullAlbum()) throw Error('local album links to an online album');
   await goToArtist();
   if (destinations.pop()?.type !== 'artist_detail') throw Error('local album menu did not open local artist');
 };`,

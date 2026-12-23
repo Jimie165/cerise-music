@@ -7,6 +7,7 @@ import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import LoadingRing from '@/components/common/LoadingRing';
 import SongListView from '@/features/library/components/SongListView';
+import { refreshOnlineAlbumSize } from '@/features/library/onlineAlbumSizes';
 import AlbumDetailHeader from '@/features/library/components/AlbumDetailHeader';
 import { usePlaybackActions, type PlayOptions } from '@/hooks/playback/usePlaybackActions';
 import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
@@ -155,6 +156,10 @@ export default function OnlineDetailPage({
       try {
         if (kind === 'album') {
           const result = await onlineMusicService.album(target.provider, target.id);
+          refreshOnlineAlbumSize(
+            { provider: target.provider, album_id: target.id },
+            result.tracks.length,
+          );
           if (!disposed) setAlbum((previous) => retainEqual(previous, result));
         } else {
           const result = await onlineMusicService.artist(target.provider, target.id);
