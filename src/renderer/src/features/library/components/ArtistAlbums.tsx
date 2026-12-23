@@ -68,11 +68,18 @@ export default function ArtistAlbums({
   }
 
   const title = openOnline ? (
-    <SectionTitleButton onClick={openOnline} className={titleClassName}>
+    <SectionTitleButton onClick={openOnline} className={titleClassName} twoLines={!standalone}>
       {name}
     </SectionTitleButton>
   ) : (
-    <span className={clsx('block truncate', titleClassName)}>{name}</span>
+    <span
+      className={clsx(
+        standalone ? 'block truncate' : 'line-clamp-2 pb-[0.05em] wrap-anywhere',
+        titleClassName,
+      )}
+    >
+      {name}
+    </span>
   );
   const favoriteAndMore = (
     <>
@@ -128,15 +135,15 @@ export default function ArtistAlbums({
       ) : (
         <div
           data-artist-header
-          className="sticky top-21 z-45 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-3 pb-4"
+          className="sticky top-21 z-45 flex items-start justify-between gap-x-4 pt-3 pb-4"
         >
           {/* Reaches up behind the page title, so the albums pass under a single blur. */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -top-21 -right-5 bottom-0 -left-6 -z-10 bg-background/70 backdrop-blur-xl"
           />
-          <h2 className="min-w-0 max-w-full">{title}</h2>
-          <div className="flex items-center gap-2">
+          <h2 className="min-w-0">{title}</h2>
+          <div className="mt-px flex shrink-0 items-center gap-2">
             <CustomTooltip text="播放">
               <button
                 type="button"

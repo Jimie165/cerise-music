@@ -1155,6 +1155,9 @@ window.runScenario = async () => {
     artist: index < 20 ? 'Artist 00' : index < 38 ? 'Artist 01' : 'Artist 02',
     album: 'Album ' + index,
   }));
+  const longNames = ['Zoë and the Extraordinarily Long Named Orchestra '.repeat(4).trim(), '很长的艺人名字'.repeat(12)];
+  songs.push(...longNames.map((artist, index) => ({id: 50 + index, path: 'long' + index, title: 'long', duration: 1, artist, album: 'Long'})));
+  songs.at(-1).online = {provider: 'qq', id: 'long', artist: longNames[1], artists: [{id: 'long', name: longNames[1]}]};
   window.cerise = {local: {invoke: async method => method === 'library.getLibrarySongs' ? songs : []}};
   const loved = Array.from({length: 20}, (_, index) => 'Loved ' + String(index).padStart(2, '0'));
   useLibraryStore.setState({favoriteArtists: new Map(loved.map(name =>
@@ -1220,6 +1223,20 @@ window.runScenario = async () => {
           view.data.id === (name === 'Artist 00' ? 'artist-19' : 'artist-38'), name + ' opens online');
       }
     }
+  }
+  const actions = async name => {
+    [...list.querySelectorAll('button')].find(button => button.textContent.startsWith(name)).click();
+    await settle();
+    const buttons = [...document.querySelectorAll('[data-artist-header] > div:last-child button')];
+    check(buttons.length === 4, name + ' has four buttons: ' + buttons.length);
+    return buttons.map(button => { const { left, top } = button.getBoundingClientRect(); return left + ',' + top; }).join(' ');
+  };
+  const place = await actions('Artist 00');
+  const lineHeight = document.querySelector('[data-artist-header] h2').offsetHeight;
+  for (const name of longNames) {
+    check(await actions(name) === place, 'a long name leaves the buttons in place');
+    const height = document.querySelector('[data-artist-header] h2').offsetHeight;
+    check(height > lineHeight * 1.5 && height < lineHeight * 2.5, 'a long name takes two lines: ' + height + ' ' + lineHeight);
   }
 };`,
     plugin: sourceAliases,
