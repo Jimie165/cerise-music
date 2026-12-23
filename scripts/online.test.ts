@@ -2398,6 +2398,57 @@ await test('catalog retains translated song titles, artist aliases, and version 
   assert.deepEqual(fallback.fallbackCandidates({ ...fallbackTrack, title: 'Song' }, [qq]), []);
 });
 
+await test('tracks keep their disc and number on every platform', () => {
+  const place = (provider: MusicProvider, input: Json) => {
+    const { disc_number, track_number } = catalogModule.track(provider, input);
+    return [disc_number, track_number];
+  };
+  // QQ counts discs from zero and numbers the tracks on across them.
+  assert.deepEqual(place('qq', { songInfo: { mid: 'a', index_cd: 0, index_album: 17 } }), [1, 17]);
+  assert.deepEqual(place('qq', { songInfo: { mid: 'b', index_cd: 1, index_album: 18 } }), [2, 18]);
+  assert.deepEqual(place('qq', { songInfo: { mid: 'c', index_cd: 2, index_album: 31 } }), [3, 31]);
+  assert.deepEqual(place('qq', { mid: 'd' }), [1, 0]);
+  assert.deepEqual(place('netease', { id: 1, cd: '01', no: 13 }), [1, 13]);
+  assert.deepEqual(place('netease', { id: 2, cd: '2', no: 1 }), [2, 1]);
+
+  const kugou = (extend?: Json) => ({
+    base: { album_audio_id: 1, audio_name: 'Song', album_id: 2 },
+    audio_info: { hash: 'hash', duration: 1000 },
+    ...(extend !== undefined && { extend }),
+  });
+  assert.deepEqual(place('kugou', kugou({ disc: 1, sort: 13 })), [1, 13]);
+  assert.deepEqual(place('kugou', kugou({ disc: 2, sort: 1 })), [2, 1]);
+  assert.deepEqual(place('kugou', kugou()), [1, 0]);
+  // Elsewhere, a sort is not a place in the album.
+  assert.deepEqual(place('kugou', { hash: 'hash', songname: 'Song', sort: 5 }), [1, 0]);
+});
+
+await test('refreshing a Kugou track keeps its place in the same album', async (t) => {
+  t.mock.method(globalThis, 'fetch', () =>
+    reply({
+      status: 1,
+      error_code: 0,
+      data: { lists: [{ FileHash: 'HASH', SongName: 'Song', AlbumID: '2' }], total: 1 },
+    }),
+  );
+  const refresh = async (album_id: string) => {
+    const { id, disc_number, track_number } = await catalogModule.refreshTrack(
+      {
+        ...fallbackTrack,
+        provider: 'kugou',
+        id: 'hash',
+        album_id,
+        disc_number: 2,
+        track_number: 3,
+      },
+      { cookie: '', user_id: '', nickname: '', device_id: '' },
+    );
+    return [id, disc_number, track_number];
+  };
+  assert.deepEqual(await refresh('2'), ['hash', 2, 3]);
+  assert.deepEqual(await refresh('1'), ['hash', 1, 0]);
+});
+
 await test('catalog searches send requests and normalize results for all three providers', async (t) => {
   const c = { cookie: '', user_id: '', nickname: '', device_id: 'device' };
   t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {

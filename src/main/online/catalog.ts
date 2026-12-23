@@ -43,6 +43,8 @@ export function track(provider: MusicProvider, input: Json): OnlineTrack {
         .map((x) => str(f(x, 'author_name')))
         .join(' / '),
       cover: f(input, 'trans_param', 'union_cover'),
+      cd: f(input, 'extend', 'disc'),
+      no: f(input, 'extend', 'sort'),
     };
   const v =
     ['musicData', 'track_info', 'songInfo', 'songinfo', 'song', 'track']
@@ -131,7 +133,8 @@ export function track(provider: MusicProvider, input: Json): OnlineTrack {
             first(v, 'cover', 'img', 'imgurl', 'Image') || str(f(v, 'trans_param', 'union_cover'))
           ).replace('{size}', '600'),
     track_number: num(v, 'no', 'index_album'),
-    disc_number: num(v, 'cd', 'index_cd') || 1,
+    // QQ counts discs from zero.
+    disc_number: qq ? num(v, 'index_cd') + 1 : num(v, 'cd') || 1,
   };
 }
 export function album(provider: MusicProvider, v: Json): OnlineAlbum {
@@ -377,7 +380,14 @@ export async function refreshTrack(previous: OnlineTrack, c: Credentials): Promi
       c,
     )) as CatalogResults['search'];
     result = response.items.find((song) => song.id.toLowerCase() === id.toLowerCase());
-    if (result) result.id = id;
+    if (result) {
+      result.id = id;
+      // Search results do not tell the place of a song in its album.
+      if (result.album_id === previous.album_id) {
+        result.track_number = previous.track_number ?? 0;
+        result.disc_number = previous.disc_number ?? 1;
+      }
+    }
   }
   if (!result || result.id !== id || !result.title) throw new Error('平台未返回这首歌曲的有效信息');
   return result;
