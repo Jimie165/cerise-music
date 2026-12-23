@@ -207,6 +207,7 @@ window.runScenario = async () => {
         if (id.endsWith('react-hot-toast')) return 'export const toast = {};';
         if (id.endsWith('-css')) return '';
         if (name === 'NowPlayingToggleIcon') return 'export const ShuffleIcon = () => null;';
+        if (name === 'circleButton') return `export const playButtonColors = '';`;
         if (name === 'usePlaybackActions') return 'export const usePlaybackActions = () => ({});';
         if (name === 'useContentArtworkTheme')
           return 'export const useContentArtworkTheme = () => {};';

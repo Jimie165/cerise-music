@@ -9,7 +9,7 @@ import { useMemo } from 'react';
 import { IoPlay } from 'react-icons/io5';
 import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import SongListView from '@/features/library/components/SongListView';
-import { circleButtonClassName } from '@/components/common/circleButton';
+import { circleButtonClassName, playButtonColors } from '@/components/common/circleButton';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import type { SongMetadata } from '@/types';
@@ -119,7 +119,7 @@ export default function AlbumDetailView({
           <>
             <button
               onClick={onPlayAll}
-              className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-5 rounded-full bg-primary hover:opacity-90 text-on-primary text-[14px] font-semibold transition-all active:scale-97"
+              className={`${playButtonColors} flex items-center justify-center gap-1.5 h-9 min-w-29 px-5 rounded-full text-[14px] font-semibold transition-all active:scale-97`}
             >
               <IoPlay className="text-[18px]" />
               播放
@@ -127,7 +127,7 @@ export default function AlbumDetailView({
 
             <button
               onClick={onShuffle}
-              className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-4 whitespace-nowrap rounded-full bg-primary hover:opacity-90 text-on-primary text-[14px] font-semibold transition-all active:scale-97"
+              className={`${playButtonColors} flex items-center justify-center gap-1.5 h-9 min-w-29 px-4 whitespace-nowrap rounded-full text-[14px] font-semibold transition-all active:scale-97`}
             >
               <ShuffleIcon className="text-[16px]" />
               随机播放

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { IoPlay } from 'react-icons/io5';
 import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import { toast } from 'react-hot-toast';
+import { playButtonColors } from '@/components/common/circleButton';
 import InfoDialog from '@/components/common/InfoDialog';
 import '@/features/online-music/OnlineDetailPage.css';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
@@ -440,7 +441,7 @@ export default function OnlineDetailPage({
               <>
                 <button
                   type="button"
-                  className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-5 rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
+                  className={`${playButtonColors} flex items-center justify-center gap-1.5 h-9 min-w-29 px-5 rounded-full text-[14px] font-semibold disabled:opacity-40 transition-all active:scale-97`}
                   disabled={!metadata.length}
                   onClick={() => playAlbum()}
                 >
@@ -449,7 +450,7 @@ export default function OnlineDetailPage({
                 </button>
                 <button
                   type="button"
-                  className="flex items-center justify-center gap-1.5 h-9 min-w-29 px-4 whitespace-nowrap rounded-full bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 disabled:opacity-40 transition-all active:scale-97"
+                  className={`${playButtonColors} flex items-center justify-center gap-1.5 h-9 min-w-29 px-4 whitespace-nowrap rounded-full text-[14px] font-semibold disabled:opacity-40 transition-all active:scale-97`}
                   disabled={!metadata.length}
                   onClick={() => playAlbum(true)}
                 >

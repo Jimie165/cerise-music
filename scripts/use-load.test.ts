@@ -214,6 +214,7 @@ window.runScenario = async () => {
             return `import {createElement} from 'react'; export const ContentBackground = ({children}) => createElement('div', null, children);`;
           const name = source.slice(source.lastIndexOf('/') + 1);
           if (name === 'NowPlayingToggleIcon') return 'export const ShuffleIcon = () => null;';
+          if (name === 'circleButton') return `export const playButtonColors = '';`;
           if (name === 'SortMenu')
             return `import {createElement} from 'react'; export default ({onChange}) => createElement('button', {'data-sort':'', onClick:()=>onChange('title')}, 'sort');`;
           return `import {createElement} from 'react'; export default ({children,songs,src}) => createElement('div', {'data-component':${JSON.stringify(name)}, 'data-count':songs?.length, 'data-src':src}, children);`;

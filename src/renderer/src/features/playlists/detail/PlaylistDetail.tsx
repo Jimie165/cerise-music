@@ -11,6 +11,7 @@ import CustomTooltip from '@/components/common/CustomTooltip';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import { ContentBackground } from '@/components/layout/ContentSurface';
 import { useThemeStore } from '@/store/useThemeStore';
+import { playButtonColors } from '@/components/common/circleButton';
 import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
 
 import SortableSongList from '@/features/playlists/songlist/SortableSongList';
@@ -586,7 +587,7 @@ export default function PlaylistDetail({
                 onClick={() => {
                   void handlePlayAll().catch(console.error);
                 }}
-                className="flex items-center justify-center gap-1.5 h-9 w-29 min-w-max px-5 bg-primary hover:opacity-90 text-on-primary rounded-full transition-all text-[14px] font-semibold active:scale-97"
+                className={`${playButtonColors} flex items-center justify-center gap-1.5 h-9 w-29 min-w-max px-5 rounded-full transition-all text-[14px] font-semibold active:scale-97`}
               >
                 <IoPlay className="text-[18px]" />
                 播放
@@ -595,7 +596,7 @@ export default function PlaylistDetail({
                 onClick={() => {
                   void handleShuffle().catch(console.error);
                 }}
-                className="flex items-center justify-center gap-1.5 h-9 w-29 min-w-max px-4 whitespace-nowrap bg-primary hover:opacity-90 text-on-primary rounded-full transition-all text-[14px] font-semibold active:scale-97"
+                className={`${playButtonColors} flex items-center justify-center gap-1.5 h-9 w-29 min-w-max px-4 whitespace-nowrap rounded-full transition-all text-[14px] font-semibold active:scale-97`}
               >
                 <ShuffleIcon className="text-[16px]" />
                 随机播放

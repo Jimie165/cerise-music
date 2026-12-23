@@ -4,7 +4,11 @@ import { IoPlay, IoAdd } from 'react-icons/io5';
 import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import { toast } from 'react-hot-toast';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
-import { circleButtonClassName } from '@/components/common/circleButton';
+import {
+  basePlayButtonColors,
+  circleButtonClassName,
+  playButtonColors,
+} from '@/components/common/circleButton';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import LoadingRing from '@/components/common/LoadingRing';
 import CoverImage from '@/components/common/CoverImage';
@@ -295,7 +299,7 @@ export default function OnlinePlaylistDetail({
                 disabled={!available.length || playing || loading}
                 aria-busy={playing}
                 onClick={() => void play('play')}
-                className="flex items-center gap-2 px-6 py-2.5 bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary rounded-full hover:bg-primary/90 base-theme:dark:hover:bg-primary-container/80 transition-all font-medium shadow-xs hover:shadow-sm active:scale-95 disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none"
+                className={`${playButtonColors} flex items-center gap-2 px-6 py-2.5 rounded-full transition-all font-medium active:scale-95 disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none`}
               >
                 {playing ? <LoadingRing className="size-6" /> : <IoPlay className="text-2xl" />}
                 播放
@@ -304,7 +308,7 @@ export default function OnlinePlaylistDetail({
                 type="button"
                 disabled={!available.length || playing || loading}
                 onClick={() => void play('shuffle')}
-                className="flex items-center gap-2 btn-blur text-primary base-theme:bg-secondary-container base-theme:text-on-secondary-container base-theme:hover:bg-secondary-container/80 px-6 py-2.5 rounded-full font-medium transition-all hover:bg-surface-container-highest disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none"
+                className={`${basePlayButtonColors} flex items-center gap-2 bg-glass-surface text-primary ring-1 ring-glass-border ring-inset base-theme:ring-0 px-6 py-2.5 rounded-full font-medium transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none`}
               >
                 <ShuffleIcon className="text-xl" />
                 随机播放
