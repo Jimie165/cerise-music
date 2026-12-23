@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import clsx from 'clsx';
 import { IoPlay } from 'react-icons/io5';
 import { circleButtonClassName } from '@/components/common/circleButton';
-import CoverImage from '@/components/common/CoverImage';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import FavoriteArtistButton from '@/components/common/FavoriteArtistButton';
@@ -10,6 +9,7 @@ import SectionTitleButton from '@/components/common/SectionTitleButton';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import AlbumGridView from '@/features/library/components/AlbumGridView';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
+import ArtistPortrait from '@/features/library/components/ArtistPortrait';
 import type { ArtistData } from '@/features/library/utils/grouping';
 import {
   artistNameKey,
@@ -107,15 +107,11 @@ export default function ArtistAlbums({
           <DetailScrollHeader />
           <div className="flex justify-end gap-2 pt-3">{favoriteAndMore}</div>
           <header className="flex flex-col items-center pb-7">
-            <div className="size-36 overflow-hidden rounded-full bg-surface-container ring-1 ring-black/6 dark:ring-white/8">
-              <CoverImage
-                fallback="artist"
-                song={songs[0]}
-                src={artist.cover}
-                className="size-full object-cover"
-                iconClassName="text-6xl opacity-40"
-              />
-            </div>
+            <ArtistPortrait
+              artist={artist}
+              className="size-36 ring-1 ring-black/6 dark:ring-white/8"
+              iconClassName="text-6xl opacity-40"
+            />
             <h2 className="mt-4 max-w-full">{title}</h2>
             <div className="mt-5 grid w-full max-w-110 grid-cols-2 gap-4">
               <button type="button" onClick={onPlay} className={wideButtonClassName}>

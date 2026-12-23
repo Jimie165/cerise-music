@@ -2,13 +2,13 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { IoRadio, IoStar } from 'react-icons/io5';
 import { toast } from 'react-hot-toast';
 import clsx from 'clsx';
-import CoverImage from '@/components/common/CoverImage';
 import OverlayScrollbar from '@/components/common/OverlayScrollbar';
 import CursorContextMenu from '@/components/common/CursorContextMenu';
 import FavoriteArtistButton from '@/components/common/FavoriteArtistButton';
 import SectionTitleButton from '@/components/common/SectionTitleButton';
 import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
 import ArtistAlbums from '@/features/library/components/ArtistAlbums';
+import ArtistPortrait from '@/features/library/components/ArtistPortrait';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import type { ArtistData } from '@/features/library/utils/grouping';
 import { artistNameKey } from '@/features/library/utils/grouping';
@@ -166,20 +166,14 @@ export default function ArtistSplitView({
                     : 'hover:bg-black/[0.035] dark:hover:bg-white/5',
                 )}
               >
-                <span
+                <ArtistPortrait
+                  artist={artist}
                   className={clsx(
-                    'shrink-0 overflow-hidden rounded-full bg-surface-container ring-1 ring-black/6 dark:ring-white/8',
+                    'ring-1 ring-black/6 dark:ring-white/8',
                     isNarrow ? 'size-12' : 'size-10',
                   )}
-                >
-                  <CoverImage
-                    fallback="artist"
-                    song={artist.songs[0]}
-                    src={artist.cover}
-                    className="h-full w-full object-cover"
-                    iconClassName="text-xl opacity-40"
-                  />
-                </span>
+                  iconClassName="text-xl opacity-40"
+                />
                 <span
                   className={clsx(
                     'flex h-full min-w-0 flex-1 items-center pr-2 text-on-surface',
@@ -213,14 +207,11 @@ export default function ArtistSplitView({
           <div className="self-end">
             <FavoriteArtistButton artist={selectedFavorite} className="size-7" />
           </div>
-          <div className="size-36 overflow-hidden rounded-full bg-surface-container ring-1 ring-black/6 dark:ring-white/8">
-            <CoverImage
-              fallback="artist"
-              src={selected.cover}
-              className="h-full w-full object-cover"
-              iconClassName="opacity-40"
-            />
-          </div>
+          <ArtistPortrait
+            artist={selected}
+            className="size-36 ring-1 ring-black/6 dark:ring-white/8"
+            iconClassName="opacity-40"
+          />
           <SectionTitleButton
             onClick={() => openArtist(selected)}
             className="mt-4 text-[26px] leading-8 font-bold tracking-[-0.02em] text-on-surface"

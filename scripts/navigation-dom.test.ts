@@ -1243,7 +1243,12 @@ window.runScenario = async () => {
     artist: index < 39 ? 'Star' : 'Other', album: 'Album ' + index, duration: 1, year: 1980 + index}));
   Object.assign(songs[0], {path: 'online://qq/0', online: {provider: 'qq', id: '0', artist: 'Star',
     artists: [{id: 'star', name: 'Star'}]}});
-  window.cerise = {local: {invoke: async method => method === 'library.getLibrarySongs' ? songs : []}};
+  const photo = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9" fill="teal"/></svg>';
+  const lookups = [];
+  window.cerise = {
+    local: {invoke: async method => method === 'library.getLibrarySongs' ? songs : []},
+    online: {catalog: async (...request) => { lookups.push(request.join()); return photo; }},
+  };
   document.getElementById('root').style.height = '100vh';
   createRoot(document.getElementById('root')).render(
     createElement('div', {className: 'main-content-query relative h-screen', 'data-main-content-query': ''},
@@ -1269,6 +1274,9 @@ window.runScenario = async () => {
     check(Math.abs(more.right - grid.right) < 1 && more.top === 52, 'the menu sits in the top right corner at ' + width);
   };
   checkLayout('full width');
+  const portrait = document.querySelector('section header img');
+  check(lookups.join(' ') === 'personalArtistCover,qq,star,1' && portrait?.src === photo,
+    'the portrait is the photo of the artist: ' + lookups + ' ' + portrait?.src);
   document.querySelector('[data-main-content-query]').style.width = '460px';
   await wait(300);
   checkLayout('460px');
