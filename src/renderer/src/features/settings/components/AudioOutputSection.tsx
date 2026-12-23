@@ -24,10 +24,11 @@ export default function AudioOutputSection() {
     ? audioOutputs.some((device) => device.id === preferredDevice)
     : true;
   const selectedAudioOutput = preferredDeviceAvailable ? (preferredDevice ?? '') : '';
+  const activeDeviceName = audioOutputs.find((device) => device.id === activeDevice)?.name;
   const selectedAudioOutputLabel = selectedAudioOutput
     ? (audioOutputs.find((device) => device.id === selectedAudioOutput)?.name ??
       selectedAudioOutput)
-    : `跟随系统默认${activeDevice ? `（当前：${activeDevice}）` : ''}`;
+    : `跟随系统默认${activeDeviceName ? `（当前：${activeDeviceName}）` : ''}`;
 
   const reloadAudioOutputs = async () => {
     try {
@@ -67,7 +68,7 @@ export default function AudioOutputSection() {
             {
               value: '',
               label: '跟随系统默认',
-              description: activeDevice ? `当前：${activeDevice}` : undefined,
+              description: activeDeviceName ? `当前：${activeDeviceName}` : undefined,
             },
             ...audioOutputs.map((d) => ({
               value: d.id,
