@@ -165,6 +165,18 @@ export function normalizeGenre(raw: string | undefined): string {
 }
 const artistOf = (song: SongMetadata) => song.online?.artists?.[0]?.name || song.artist || '';
 export const artistKey = (song: SongMetadata) => normalize(artistOf(song));
+/** Spreads the lead artist's songs over about 30% of an artist station. */
+export function interleaveLead(lead: SongMetadata[], guests: SongMetadata[], limit: number) {
+  const songs: SongMetadata[] = [];
+  let own = 0,
+    guest = 0;
+  while (songs.length < limit && (own < lead.length || guest < guests.length)) {
+    if (guest === guests.length || (own < lead.length && own < Math.ceil((songs.length + 1) * 0.3)))
+      songs.push(lead[own++]);
+    else songs.push(guests[guest++]);
+  }
+  return songs;
+}
 const albumKey = (song: SongMetadata) =>
   albumIdentity(
     song.album || '',
@@ -743,54 +755,45 @@ export function recommend(
       if (portraits.size === 3) break;
     }
     if (portraits.size !== 3) continue;
-    const strictRelated = related.filter((t) => portraits.has(t.artist));
     const title = artistOf(seed.song) + '与类似艺人';
-    const freshSimilar = strictRelated.filter(
-      (t) =>
-        t.artist !== seed.artist && !t.last && !t.inPlaylist && !t.playlists.size && !t.favorite,
+    const isFresh = (t: Track) => !t.last && !t.inPlaylist && !t.playlists.size && !t.favorite;
+    // The portraits only represent the station: they lead the other guests slightly, and every
+    // guest is capped while there are enough artists to fill the station.
+    const guests = related
+      .filter((t) => t.artist && t.artist !== seed.artist)
+      .map((t) => (portraits.has(t.artist) ? { ...t, score: t.score + 1 } : t))
+      .sort((a, b) => Number(isFresh(b)) - Number(isFresh(a)));
+    const counts = new Map<string, number>();
+    const preferred: Track[] = [];
+    const familiar: Track[] = [];
+    const overflow: Track[] = [];
+    for (const t of guests) {
+      const count = counts.get(t.artist) ?? 0;
+      counts.set(t.artist, count + 1);
+      const portrait = portraits.has(t.artist);
+      if (count >= (portrait ? 4 : 3)) overflow.push(t);
+      else (portrait || isFresh(t) ? preferred : familiar).push(t);
+    }
+    const leadMix = mix(
+      title,
+      related.filter((t) => t.artist === seed.artist),
     );
-    const stationMix =
-      freshSimilar.length >= 3
-        ? (() => {
-            const freshPool = mix(title, freshSimilar, 22, 0.68);
-            const familiarPool = mix(
-              title,
-              strictRelated
-                .filter((t) => !freshSimilar.includes(t))
-                .map((t) => (t.artist === seed.artist ? { ...t, score: t.score + 1.5 } : t)),
-              10,
-              0.75,
-            );
-            const songs: SongMetadata[] = [];
-            const meta: Record<string, CandidateMeta> = {
-              ...freshPool.meta,
-              ...familiarPool.meta,
-            };
-            let fIdx = 0,
-              aIdx = 0;
-            while (
-              songs.length < 30 &&
-              (fIdx < freshPool.songs.length || aIdx < familiarPool.songs.length)
-            ) {
-              // Keep ~70% unfamiliar similar-artist tracks and ~30% seed/familiar anchors.
-              if (
-                aIdx === familiarPool.songs.length ||
-                (fIdx < freshPool.songs.length && fIdx < Math.round((songs.length + 1) * 0.7))
-              )
-                songs.push(freshPool.songs[fIdx++]);
-              else songs.push(familiarPool.songs[aIdx++]);
-            }
-            return { title, songs, meta };
-          })()
-        : mix(
-            title,
-            strictRelated.map((t) =>
-              t.artist === seed.artist ? { ...t, score: t.score + 1.5 } : t,
-            ),
-          );
+    const guestMixes = [preferred, familiar, overflow].map((pool) => mix(title, pool));
+    const stationMix = {
+      title,
+      songs: interleaveLead(
+        leadMix.songs,
+        guestMixes.flatMap((m) => m.songs),
+        30,
+      ),
+      meta: Object.assign({}, leadMix.meta, ...guestMixes.map((m) => m.meta)) as Record<
+        string,
+        CandidateMeta
+      >,
+    };
     // Reserve a slot for each portrait even when one artist dominates the ranking.
     const required = [...portraits.keys()].map(
-      (name) => strictRelated.find((t) => t.artist === name)!.song,
+      (name) => related.find((t) => t.artist === name)!.song,
     );
     const missing = required.filter(
       (song) => !stationMix.songs.some((s) => artistKey(s) === artistKey(song)),
@@ -804,7 +807,11 @@ export function recommend(
       }
       stationMix.songs.push(song);
     }
-    artistStations.push({ ...stationMix, portraits: [...portraits.values()] });
+    artistStations.push({
+      ...stationMix,
+      lead: { key: seed.artist, name: artistOf(seed.song) },
+      portraits: [...portraits.values()],
+    });
   }
   // Top Mixes: partition the user's co-occurrence graph into up to 10 distinct
   // taste communities without relying on noisy external genre tags, using the lead artist's

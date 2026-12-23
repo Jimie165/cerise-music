@@ -111,7 +111,10 @@ export function startRadioRuntime() {
         useLibraryStore.setState((state) => {
           const context = state.queueContext;
           if (context?.radio?.sessionId !== sessionId) return state;
-          const seen = new Set(state.playlist.map((song) => song.path));
+          // Personal stations check the queue themselves and may repeat songs from long ago.
+          const seen = new Set(
+            radio.provider === 'personal' ? [] : state.playlist.map((song) => song.path),
+          );
           const additions = songs.filter((song) => {
             if (seen.has(song.path)) return false;
             seen.add(song.path);

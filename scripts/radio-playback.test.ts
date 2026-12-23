@@ -15,6 +15,7 @@ await test(
       stationId?: string;
       mode?: string;
       seedCount?: number;
+      artist?: string;
       loading?: boolean;
       error?: string;
       disabled?: boolean;
@@ -26,6 +27,7 @@ await test(
     }
     interface Song {
       path: string;
+      artist?: string;
       is_queue_item?: boolean;
     }
     interface State {
@@ -58,10 +60,10 @@ await test(
     const bindings = {
       invokeLocal: () =>
         Promise.resolve({
-          songs: Array.from({ length: 24 }, (_, id) => ({
+          songs: Array.from({ length: 36 }, (_, id) => ({
             id,
             path: 'local-' + id,
-            artist: 'A',
+            artist: id < 24 ? 'A' : 'B',
             title: String(id),
           })),
           listens: Array.from({ length: 12 }, (_, song_id) => ({ song_id, plays: 1 })),
@@ -305,6 +307,57 @@ await test(
       const heard = state.playlist.slice(1).filter((s) => Number(s.path.slice(6)) < 12);
       assert.equal(heard.length, mode === 'personal' ? 7 : 0);
     }
+    const station = [
+      { path: 'local-1', artist: 'A' },
+      { path: 'local-24', artist: 'B' },
+    ];
+    update({
+      playlist: station,
+      originalPlaylist: station,
+      playlistIds: ['a', 'b'],
+      originalPlaylistIds: ['a', 'b'],
+      queueContext: {
+        type: 'recommendation',
+        name: 'artist station',
+        radio: {
+          sessionId: 'lead',
+          provider: 'personal',
+          mode: 'artist',
+          seedCount: 2,
+          artist: 'a',
+        },
+      },
+    });
+    await Promise.resolve();
+    await waitForRadioRefill('lead');
+    assert.equal(
+      state.playlist
+        .slice(2)
+        .map((s) => s.artist)
+        .join(''),
+      'ABBABBABBB',
+    );
+    const long = Array.from({ length: 70 }, (_, i) => ({ path: 'local-' + (i + 1), artist: 'A' }));
+    const ids = long.map(({ path }) => path);
+    update({
+      playlist: long,
+      originalPlaylist: long,
+      playlistIds: ids,
+      originalPlaylistIds: ids,
+      currentSongIndex: 69,
+      queueContext: {
+        type: 'recommendation',
+        name: 'long station',
+        radio: { sessionId: 'long', provider: 'personal', mode: 'artist', seedCount: 30 },
+      },
+    });
+    await Promise.resolve();
+    await waitForRadioRefill('long');
+    assert.deepEqual(
+      state.playlist.slice(70).map((s) => s.path),
+      ids.slice(0, 10),
+    );
+    assert.equal(new Set(state.playlistIds).size, 80);
     stopRadioPlayback();
   },
 );

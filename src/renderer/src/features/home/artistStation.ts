@@ -1,4 +1,5 @@
 import { recordingIndex } from '@/features/home/genreMatch';
+import { artistKey, interleaveLead } from '@/features/home/personalRecommendations';
 import { findOnlineArtist } from '@/features/online-music/findOnlineArtist';
 import {
   onlineMusicService,
@@ -12,11 +13,11 @@ import type { FavoriteArtist, SongMetadata } from '@/types';
 import { stationContext } from '@/utils/historyContext';
 
 const STATION_SONGS = 30;
-const STATION_GUESTS = 4;
+const STATION_GUESTS = 6;
 
 /**
- * Starts the home page's "与类似艺人" station for any loved artist: songs of the artist alternate
- * with those of similar artists, and the radio runtime keeps the queue going from there.
+ * Starts the home page's "与类似艺人" station for any loved artist: songs of the artist are
+ * spread among those of similar artists, and the radio runtime keeps the queue going from there.
  */
 export async function playArtistStation(favorite: FavoriteArtist) {
   const { provider, id, name, cover } = await findOnlineArtist(favorite);
@@ -37,23 +38,32 @@ export async function playArtistStation(favorite: FavoriteArtist) {
       ),
     ),
   );
-  const pools = [own.items, ...guestTracks].map((tracks) =>
+  const [ownPool, ...guestPools] = [own.items, ...guestTracks].map((tracks) =>
     shuffledSongs(tracks.filter((track) => track.id).map(onlineTrackMetadata)),
   );
+  // The radio continues from songs credited to the artist first, so those lead over guest features.
+  const lead = ownPool.find((song) => song.online?.artists?.[0]?.id === id);
+  const leadKey = lead && artistKey(lead);
+  const isLead = (song: SongMetadata) => artistKey(song) === leadKey;
+  // Guests' catalogues can list the artist's songs too; claimed here, they skip the guest share.
+  ownPool.push(...guestPools.flat().filter(isLead));
+  ownPool.sort((a, b) => Number(isLead(b)) - Number(isLead(a)));
 
-  const recording = recordingIndex([...disliked, ...pools.flat()]);
+  const recording = recordingIndex([...disliked, ...ownPool, ...guestPools.flat()]);
   const seen = new Set(disliked.map(recording));
-  const songs: SongMetadata[] = [];
-  for (let round = 0; pools.some((pool) => round < pool.length); round++)
-    for (const pool of pools) {
-      if (round >= pool.length) continue;
-      const key = recording(pool[round]);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      songs.push(pool[round]);
-    }
+  const isNew = (song: SongMetadata) => {
+    const key = recording(song);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  };
+  const ownSongs = ownPool.filter(isNew);
+  const guestSongs: SongMetadata[] = [];
+  for (let round = 0; guestPools.some((pool) => round < pool.length); round++)
+    for (const pool of guestPools)
+      if (round < pool.length && isNew(pool[round])) guestSongs.push(pool[round]);
+  const songs = interleaveLead(ownSongs, guestSongs, STATION_SONGS);
   if (!songs.length) throw new Error('暂无可播放的歌曲');
-  songs.length = Math.min(songs.length, STATION_SONGS);
 
   // The station artwork shows the artist with two similar ones, or none of them.
   const covers = new Set([cover, ...guests.map((guest) => guest.cover)].filter(Boolean));
@@ -63,7 +73,12 @@ export async function playArtistStation(favorite: FavoriteArtist) {
     songs,
     context: stationContext(
       `${name}与类似艺人`,
-      { art: 0, portraits: portraits.length === 3 ? portraits : undefined, mode: 'artist' },
+      {
+        art: 0,
+        portraits: portraits.length === 3 ? portraits : undefined,
+        mode: 'artist',
+        artist: leadKey,
+      },
       songs.length,
     ),
   });

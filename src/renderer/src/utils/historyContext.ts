@@ -5,6 +5,8 @@ export interface StationArtwork {
   art: number;
   portraits?: string[];
   mode?: 'personal' | 'discovery' | 'artist';
+  /** Normalized name of the artist an artist station is built around. */
+  artist?: string;
 }
 
 export type RadioSession = {
@@ -15,7 +17,12 @@ export type RadioSession = {
   retryAfter?: number;
 } & (
   | { provider: MusicProvider; accountId: string; stationId: string }
-  | { provider: 'personal'; mode: NonNullable<StationArtwork['mode']>; seedCount: number }
+  | {
+      provider: 'personal';
+      mode: NonNullable<StationArtwork['mode']>;
+      seedCount: number;
+      artist?: string;
+    }
 );
 
 /** Where a queue was started; also drives "go to source" navigation in the queue panel. */
@@ -42,7 +49,13 @@ export function stationContext(
     id,
     station,
     radio: station.mode
-      ? { sessionId: crypto.randomUUID(), provider: 'personal', mode: station.mode, seedCount }
+      ? {
+          sessionId: crypto.randomUUID(),
+          provider: 'personal',
+          mode: station.mode,
+          seedCount,
+          artist: station.artist,
+        }
       : undefined,
   };
 }

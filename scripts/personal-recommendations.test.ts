@@ -615,6 +615,49 @@ await test('similar artist station prioritizes unfamiliar similar tracks over sa
   assert.ok(freshCount >= 8, `expected >= 8 unfamiliar similar tracks, got ${freshCount}`);
 });
 
+await test('similar artist station reaches beyond its portraits and favors them only slightly', () => {
+  const own = Array.from({ length: 12 }, (_, i) => song(1 + i, 'Seed'));
+  const guests = Array.from({ length: 80 }, (_, i) => ({
+    ...song(100 + i, 'Similar ' + (i % 8)),
+    path: 'online://qq/' + (100 + i),
+  }));
+  const picks = recommend(
+    { songs: own, listens: [listen(1, 20)], members: [] },
+    guests,
+    [],
+    now,
+    1,
+    new Set(),
+    guests.map((s): [string, string] => ['seed', s.artist.toLowerCase()]),
+    new Map(),
+    {
+      signals: guests.map((s, i) => ({
+        path: s.path,
+        channel: 'similar_artist',
+        provider: 'qq',
+        rank: i + 1,
+        seedArtist: 'seed',
+      })),
+      artistCovers: new Map([
+        ['seed', 'https://img/seed'],
+        ['similar 6', 'https://img/6'],
+        ['similar 7', 'https://img/7'],
+      ]),
+    },
+  );
+  const { songs } = picks.stations.find((s) => s.title === 'Seed与类似艺人')!;
+  const count = (name: string) => songs.filter((s) => s.artist === name).length;
+  assert.equal(songs.length, 30);
+  assert.equal(songs[0]?.artist, 'Seed');
+  assert.equal(count('Seed'), 9);
+  const portraits = [count('Similar 6'), count('Similar 7')];
+  const others = Array.from({ length: 6 }, (_, i) => count('Similar ' + i));
+  assert.ok(others.filter(Boolean).length >= 5, others.join());
+  assert.ok(Math.max(...others) <= 3 && Math.max(...portraits) <= 4);
+  const average = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+  assert.ok(average(portraits) > average(others), `${portraits.join()} vs ${others.join()}`);
+});
+
 await test('similar artist station excludes unrelated same-genre or mixed-playlist artists and builds 3-artist portraits', () => {
   const seed = song(1, 'Jay');
   const unrelatedPlaylist = song(2, 'UnrelatedRock');

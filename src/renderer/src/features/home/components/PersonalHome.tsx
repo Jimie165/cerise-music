@@ -293,6 +293,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
         {
           art: i % 3,
           portraits: item.portraits,
+          artist: item.lead?.key,
           mode: !continuous
             ? undefined
             : i === 0

@@ -25,8 +25,20 @@ const track = (artist: string, index: number) => ({
 
 const played: {
   songs: Song[];
-  context: { name: string; station: { portraits?: string[] }; radio: { mode: string } };
+  context: {
+    name: string;
+    station: { portraits?: string[] };
+    radio: { mode: string; artist?: string };
+  };
 }[] = [];
+// Songs in the artist's catalogue that credit someone else first.
+const features = Array.from({ length: 200 }, (_, i) => ({
+  ...track('host', i),
+  artists: [
+    { id: 'host', name: 'host' },
+    { id: 'seed', name: 'seed' },
+  ],
+}));
 let similar = ['g1', 'g2', 'g3', 'g4', 'g5'];
 let searches = 0;
 const globals = globalThis as unknown as Record<string, unknown>;
@@ -45,7 +57,15 @@ globals['__favoriteArtists'] = {
     artistSongs: (_provider: string, id: string) =>
       id === 'g1'
         ? Promise.reject(new Error('offline'))
-        : Promise.resolve({ items: Array.from({ length: 20 }, (_, i) => track(id, i)) }),
+        : Promise.resolve({
+            items: [
+              ...Array.from({ length: 20 }, (_, i) => track(id, i)),
+              // Each guest's catalogue also lists songs credited to the seed first.
+              ...(id === 'seed'
+                ? features
+                : Array.from({ length: 20 }, (_, i) => track('seed', 100 + i))),
+            ],
+          }),
   },
   onlineTrackMetadata: (online: ReturnType<typeof track>) => ({
     ...online,
@@ -122,13 +142,17 @@ await test('an artist station mixes the artist with similar ones and continues a
   assert.ok(artists.has('seed') && artists.size >= 4, 'one unreachable guest does not stop it');
   assert.equal(context.name, 'seed与类似艺人');
   assert.equal(context.radio.mode, 'artist');
+  assert.equal(context.radio.artist, 'seed');
+  assert.equal(songs[0]?.artist, 'seed');
+  assert.equal(songs.filter((song) => song.artist === 'seed').length, 9);
+  assert.notEqual(songs[1]?.artist, 'seed');
   assert.equal(context.station.portraits?.length, 3);
   assert.equal(searches, 0);
 
   similar = [];
   await playArtistStation({ name: 'Seed', provider: null, id: null, cover: null });
   assert.equal(searches, 1, 'an artist loved from the library is found by name');
-  assert.ok(played[1]!.songs.every((song) => song.artist === 'seed'));
+  assert.ok(played[1]!.songs.slice(0, 19).every((song) => song.artist === 'seed'));
   assert.equal(played[1]!.context.station.portraits, undefined);
   await assert.rejects(
     playArtistStation({ name: 'nobody', provider: null, id: null, cover: null }),
