@@ -16,6 +16,7 @@ import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import SongShelf from '@/components/common/SongShelf';
 import { IoSearch, IoClose } from 'react-icons/io5';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
+import { useDialogStore } from '@/store/useDialogStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { buildAlbums } from '@/features/library/utils/grouping';
@@ -59,6 +60,7 @@ export default function SearchPage() {
 
   const { playSong, playList } = usePlaybackActions();
   const push = useNavigationStore((state) => state.push);
+  const openEditAlbum = useDialogStore((state) => state.openEditAlbum);
 
   useEffect(() => {
     if (!online) return;
@@ -426,18 +428,25 @@ export default function SearchPage() {
                           </button>
                           <p className="search-top-subtitle">{subtitle}</p>
                         </div>
-                        {item.kind === 'song' && (
-                          <SmartMusicContextMenu
-                            className="search-top-menu"
-                            items={item.song}
-                            context="other"
-                            hideSelect
-                            variant="clean"
-                            buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
-                            onPlay={play}
-                            tooltipText="更多操作"
-                          />
-                        )}
+                        <SmartMusicContextMenu
+                          className="search-top-menu"
+                          items={
+                            item.kind === 'song'
+                              ? item.song
+                              : item.kind === 'album'
+                                ? item.album
+                                : item.artist
+                          }
+                          context={item.kind === 'song' ? 'other' : 'library'}
+                          onEdit={
+                            item.kind === 'album' ? () => openEditAlbum(item.album) : undefined
+                          }
+                          hideSelect
+                          variant="clean"
+                          buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
+                          onPlay={play}
+                          tooltipText="更多操作"
+                        />
                       </article>
                     );
                   })}
@@ -490,6 +499,9 @@ export default function SearchPage() {
                 <HorizontalShelf label="专辑" className="album-shelf" alignToCover>
                   {matchingAlbums.map((album) => {
                     const open = (card: HTMLElement): void => openAlbum(album, card);
+                    const play = (): void => {
+                      void playGroup('album', album.name, album.songs).catch(console.error);
+                    };
                     return (
                       <article
                         key={`${album.name}-${album.artist}`}
@@ -518,11 +530,17 @@ export default function SearchPage() {
                             <CardPlayButton
                               variant="cover"
                               className="pointer-events-auto"
-                              onClick={() => {
-                                void playGroup('album', album.name, album.songs).catch(
-                                  console.error,
-                                );
-                              }}
+                              onClick={play}
+                            />
+                            <SmartMusicContextMenu
+                              className="pointer-events-auto absolute right-3 bottom-3"
+                              variant="cover"
+                              tooltipText="更多"
+                              items={album}
+                              context="library"
+                              onPlay={play}
+                              onEdit={() => openEditAlbum(album)}
+                              hideSelect
                             />
                           </div>
                         </SharedCover>

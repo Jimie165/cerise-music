@@ -138,6 +138,10 @@
   pointer-events: none;
   transition: opacity 150ms;
 }
+/* Level with the line naming the source. */
+.recent-search-card .search-top-menu {
+  bottom: 4px;
+}
 .search-top-card:hover .search-top-menu,
 .search-top-card:has(:focus-visible) .search-top-menu,
 .search-top-card:has([data-music-menu-open='true']) .search-top-menu {

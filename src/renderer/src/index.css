@@ -76,6 +76,8 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant base-theme (&:not(:where([data-artwork-theme], [data-artwork-theme] *)));
+/* The title of a search card, which plays a song when clicked. */
+@custom-variant search-title-hover (&:where(.search-top-card:has(.search-top-title:hover) *));
 
 *[data-tauri-drag-region]:not([data-tauri-drag-region='false']) {
   app-region: drag;
