@@ -7,7 +7,7 @@ import { shelfContextMenus } from '@/hooks/menu/shelfContextMenus';
 import '@/components/common/HorizontalShelf.css';
 import '@/components/common/ShelfItems.css';
 
-// The arrows never go closer than this to the sidebar or to the window/queue edge.
+// The previous arrow never goes closer than this to the sidebar.
 const ARROW_EDGE = 6;
 
 /** Horizontal positions per page scroll key, so a shelf returns together with its page. */
@@ -96,19 +96,16 @@ export default function HorizontalShelf({
       if (geometryDirty && clientWidth > 0) {
         const style = getComputedStyle(shelf);
         const sidebarInset = parseFloat(style.getPropertyValue('--navigation-inset')) || 0;
-        const queueInset = parseFloat(style.getPropertyValue('--queue-inset')) || 0;
         const { left, right } = shelf.getBoundingClientRect();
-        const viewportRight = scrollViewport?.getBoundingClientRect().right ?? right;
+        // A page can still be sliding in, so measure against its viewport, not the window.
+        const bounds = (scrollViewport ?? shelf).getBoundingClientRect();
         if (scrollViewport) {
           // The negative end margin and right padding are equal. Adjust both by the gap
           // to the viewport edge, so the final right edge is known before the write.
           const paddingRight = parseFloat(getComputedStyle(element).paddingRight);
-          properties.push(['--shelf-bleed-end', viewportRight - right + paddingRight]);
+          properties.push(['--shelf-bleed-end', bounds.right - right + paddingRight]);
         }
-        properties.push(
-          ['--shelf-arrow-start', sidebarInset + ARROW_EDGE - left],
-          ['--shelf-arrow-end', viewportRight - (window.innerWidth - queueInset - ARROW_EDGE)],
-        );
+        properties.push(['--shelf-arrow-start', sidebarInset + ARROW_EDGE - (left - bounds.left)]);
         const cover = alignToCover && element.querySelector<HTMLElement>('[data-shelf-cover]');
         if (cover) {
           properties.push([

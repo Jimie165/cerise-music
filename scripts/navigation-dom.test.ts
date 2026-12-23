@@ -320,16 +320,24 @@ window.runScenario = async () => {
   await settle(200);
   check(viewport().checkVisibility({contentVisibilityAuto: true}), 'the shelf renders on approach');
   check(left() === end, 'a skipped shelf restores its horizontal position when shown: ' + left());
+
+  close();
+  container.style.width = '100%';
+  // A detail opened without a source cover slides in from the right edge of the window.
+  const sliding = x => createElement('div', {style: {transform: 'translateX(' + x + ')'}}, page(5, shelf('A', 20)));
+  render(sliding('100%'));
+  await settle();
+  render(sliding('0%'));
+  await settle();
+  const right = selector => document.querySelector(selector).getBoundingClientRect().right;
+  const gap = right('[data-scroll-viewport]') - right('.horizontal-shelf-next');
+  check(Math.round(gap) === 6, 'the next arrow of a page that slid in is at its right edge: ' + gap);
 };`,
     plugin: {
       resolveId(source) {
         if (source === 'framer-motion' || !source.startsWith('@/')) return;
         const path = source.slice(2);
-        if (
-          /ShelfArrow|OverlayScrollbar$|DetailScrollHeader|shelfContextMenus|useThemeStore/.test(
-            path,
-          )
-        )
+        if (/OverlayScrollbar$|DetailScrollHeader|shelfContextMenus|useThemeStore/.test(path))
           return '\0fixture:' + path;
         if (path.endsWith('.css')) return resolve('src/renderer/src', path);
         const component = path.startsWith('components/') && /\/[A-Z]/.test(path);

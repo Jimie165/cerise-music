@@ -47,7 +47,8 @@
   left: max(calc(var(--navigation-inset, 0px) + 2px), var(--shelf-arrow-start, 0px));
 }
 .horizontal-shelf-next {
-  right: max(calc(var(--queue-inset, 0px) + 2px), var(--shelf-arrow-end, 0px));
+  /* The shelf ends at the window edge, beneath the queue. */
+  right: calc(var(--queue-inset, 0px) + 6px);
 }
 .horizontal-shelf:hover .horizontal-shelf-arrow:not(:disabled),
 .horizontal-shelf:has(:focus-visible) .horizontal-shelf-arrow:not(:disabled) {
