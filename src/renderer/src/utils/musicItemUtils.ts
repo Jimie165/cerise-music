@@ -161,7 +161,7 @@ export async function resolveSongsFromItems(items: unknown[]): Promise<SongMetad
         if (item.songs && Array.isArray(item.songs) && item.songs.length > 0) {
           songs.push(...(item.songs as SongMetadata[]));
         } else {
-          const all = await libraryService.scanLibrary();
+          const all = await libraryService.getLibrarySongs();
           const albumSongs = all.filter((s) =>
             songMatchesAlbum(s, asString(item.title), asString(item.artist)),
           );
@@ -171,7 +171,7 @@ export async function resolveSongsFromItems(items: unknown[]): Promise<SongMetad
         if (item.songs && Array.isArray(item.songs) && item.songs.length > 0) {
           songs.push(...(item.songs as SongMetadata[]));
         } else {
-          const all = await libraryService.scanLibrary();
+          const all = await libraryService.getLibrarySongs();
           const artistSongs = all.filter((s) => s.artist === asString(item.title));
           songs.push(...artistSongs);
         }

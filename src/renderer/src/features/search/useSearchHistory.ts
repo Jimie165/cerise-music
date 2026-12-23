@@ -23,7 +23,7 @@ export type SearchHistoryItem =
 
 export const searchHistorySource = (item: SearchHistoryItem) =>
   item.kind === 'song' ? (item.song.online?.provider ?? 'local') : item.source;
-const keyOf = (item: SearchHistoryItem) =>
+export const searchHistoryKey = (item: SearchHistoryItem) =>
   item.kind === 'song'
     ? JSON.stringify(['song', item.song.path])
     : JSON.stringify([
@@ -44,10 +44,12 @@ export const useSearchHistory = create<SearchHistoryState>()(
       items: [],
       remember: (item) =>
         set((state) => ({
-          items: [item, ...state.items.filter((previous) => keyOf(previous) !== keyOf(item))].slice(
-            0,
-            30,
-          ),
+          items: [
+            item,
+            ...state.items.filter(
+              (previous) => searchHistoryKey(previous) !== searchHistoryKey(item),
+            ),
+          ].slice(0, 30),
         })),
       clear: () => set({ items: [] }),
     }),

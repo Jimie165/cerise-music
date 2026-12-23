@@ -295,7 +295,7 @@ export function useRecentPlayback() {
       }
     } else if (item.type === 'album' && !onlineAlbum) {
       try {
-        const allSongs = await libraryService.scanLibrary();
+        const allSongs = await libraryService.getLibrarySongs();
         const albumSongs = allSongs.filter((s) => songMatchesAlbum(s, item.title, item.artist));
         await playListHelper(albumSongs);
       } catch (err) {

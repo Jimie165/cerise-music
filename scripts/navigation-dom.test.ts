@@ -1363,8 +1363,9 @@ window.runScenario = async () => {
     online: {provider: 'qq', id: '1', artist: 'Star', artists: [{id: 'star', name: 'Star'}]}},
     {id: 2, path: 'p2', title: 'Two', artist: 'Star local', album: 'B', duration: 1, cover_path: cover, stats}];
   const lookups = [];
+  const calls = [];
   window.cerise = {
-    local: {invoke: async method => method === 'history.listeningHours' ? {first: 0, hours: []}
+    local: {invoke: async method => calls.push(method) && method === 'history.listeningHours' ? {first: 0, hours: []}
       : ['library.getLibrarySongs', 'library.search', 'history.songStats'].includes(method) ? songs : []},
     online: {catalog: async (...request) => { lookups.push(request.join()); return photo; }},
   };
@@ -1382,6 +1383,22 @@ window.runScenario = async () => {
   useNavigationStore.setState({currentPage: 'search', searchSource: 'local', searchQuery: ''});
   await show(SearchPage);
   expect('recent searches', images(document.querySelectorAll('.recent-search-card')));
+  useSearchHistory.setState({items: [['artist', 'Star local'], ['album', 'B'], ['album', 'Gone']].map(([kind, name]) =>
+    ({kind, source: 'local', name, artist: '', cover}))});
+  await wait(300);
+  const {push} = useNavigationStore.getState();
+  const pushed = [];
+  useNavigationStore.setState({push: view => pushed.push(view.type + ':' + view.data.name + ':' + view.data.songs.length)});
+  calls.length = 0;
+  for (const name of ['Star local', 'B', 'Gone']) {
+    document.querySelector('[aria-label="打开' + name + '"]').click();
+    // Only promise callbacks run before this, so nothing was loaded in between.
+    await null; await null; await null;
+  }
+  check(pushed.join() === 'artist_detail:Star local:1,album_detail:B:1', 'library entries open at once: ' + pushed);
+  await wait(300);
+  check(!calls.some(method => method.startsWith('library.')), 'opening an entry loads nothing: ' + calls);
+  useNavigationStore.setState({push});
   useNavigationStore.setState({searchQuery: 'star'});
   await wait(1200);
   expect('the search shelf', images(document.querySelectorAll('.search-artist')));

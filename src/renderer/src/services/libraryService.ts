@@ -108,8 +108,6 @@ export const libraryService = {
     })),
   removeFolder: (folder: string): Promise<LibraryFolder[]> =>
     invokeLocal('library.removeFolder', { folder }),
-  scanLibrary: (forceRestore = false): Promise<SongMetadata[]> =>
-    invokeLocal<SongMetadata[]>('library.scanLibrary', { forceRestore }).then(visibleSongs),
   refreshLibrary: (): Promise<SongMetadata[]> =>
     invokeLocal<SongMetadata[]>('library.refreshLibrary', {}).then(visibleSongs),
   getIgnoredDirNames: (): Promise<string[]> => invokeLocal('library.getIgnoredDirNames', {}),
