@@ -14,6 +14,11 @@ import { useNavigationStore } from '@/store/useNavigationStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { libraryService } from '@/services/libraryService';
 import { stationContext } from '@/utils/historyContext';
+import {
+  recommendationKey,
+  recommendationSource,
+  recommendationTitle,
+} from '@/utils/recommendation';
 import { openSongArtist } from '@/features/library/libraryNavigation';
 import { openOnlineAlbum } from '@/features/online-music/onlineNavigation';
 import OnlineAlbumCard from '@/features/online-music/OnlineAlbumCard';
@@ -222,6 +227,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
 
   const push = useNavigationStore.getState().push;
   function decision(item: Selection) {
+    const { kind } = item.recommendation;
     const id = crypto.randomUUID();
     void recordRecommendationDecision({
       decision_id: id,
@@ -231,7 +237,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       algorithm_version: 'home-2-hybrid-mmr',
       feature_version: '2',
       configuration_version: '2',
-      exploration: item.title === '探索电台' || item.title === '音乐新发现',
+      exploration: kind === 'discoveryRadio' || kind === 'discoveryMix',
       seeds,
       candidates: item.songs.map((s, i) => {
         const info = s.path ? item.meta?.[s.path] : undefined;
@@ -253,18 +259,19 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       {
         type: 'recommendation',
         id: mode === 'add' ? undefined : decision(item),
-        name: item.title,
+        ...recommendationSource(item.recommendation),
         ...(cover && { cover }),
       },
       mode,
     );
   }
   function collection(item: Selection, index = 0, reason = '专属推荐'): Highlight {
-    const { title, songs } = item;
-    const squareCover = item.cover || personalCoverArt(title, 'square', index);
-    const portraitCover = item.cover || personalCoverArt(title, 'portrait', index);
+    const { recommendation, songs } = item;
+    const title = recommendationTitle(recommendation);
+    const squareCover = item.cover || personalCoverArt(recommendation, 'square', index);
+    const portraitCover = item.cover || personalCoverArt(recommendation, 'portrait', index);
     return {
-      key: 'mix:' + title,
+      key: 'mix:' + recommendationKey(recommendation),
       title,
       cover: portraitCover,
       reason,
@@ -277,7 +284,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
           type: 'personal_playlist',
           data: {
             id,
-            name: title,
+            ...recommendationSource(recommendation),
             songs,
             playlist: { id, name: title, cover: squareCover, count: songs.length, owned: false },
           } satisfies PersonalPlaylistTarget,
@@ -287,9 +294,10 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
     };
   }
   function station(item: Selection, i: number, continuous = false, reason?: string): Highlight {
+    const { recommendation } = item;
     const start = () => {
       const context = stationContext(
-        item.title,
+        recommendationSource(recommendation),
         {
           art: i % 3,
           portraits: item.portraits,
@@ -298,7 +306,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
             ? undefined
             : i === 0
               ? 'personal'
-              : item.title === '探索电台'
+              : recommendation.kind === 'discoveryRadio'
                 ? 'discovery'
                 : 'artist',
         },
@@ -308,15 +316,12 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       if (context.radio) usePlayerStore.getState().setRepeatState('off');
       action(item.songs, context, 'play');
     };
-    const artistPrefix = item.title.replace(/与类似艺人$|电台$/, '').trim();
     return {
-      key: 'station:' + item.title,
-      title: item.title,
+      key: 'station:' + recommendationKey(recommendation),
+      title: recommendationTitle(recommendation),
       reason:
         reason ??
-        (item.title.endsWith('与类似艺人') && artistPrefix
-          ? `${artistPrefix}参与的作品`
-          : '专属推荐'),
+        (recommendation.kind === 'artistRadio' ? `${recommendation.name}参与的作品` : '专属推荐'),
       cover: i % 3,
       portraits: item.portraits,
       subtitle: '',
@@ -340,27 +345,19 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
     ...artistStations.filter((s) => !s.portraits),
   ];
   const mixOnly = mixes.filter((m) => !moods.includes(m));
+  const stationIndex = (item: Selection) => {
+    const key = recommendationKey(item.recommendation);
+    return stations.findIndex((s) => recommendationKey(s.recommendation) === key);
+  };
   const highlights: Highlight[] = [];
   if (stations[0]) highlights.push(station(stations[0], 0, true, '专属推荐'));
   if (similarStations[0])
-    highlights.push(
-      station(
-        similarStations[0],
-        stations.findIndex((s) => s.title === similarStations[0].title),
-        true,
-      ),
-    );
+    highlights.push(station(similarStations[0], stationIndex(similarStations[0]), true));
   if (preview[0]) highlights.push(releaseCard(preview[0]));
   if (mixOnly[0]) highlights.push(collection(mixOnly[0], 0, '专属推荐'));
   if (moods[0]) highlights.push(collection(moods[0], 0, '专属心情好歌'));
   if (similarStations[1])
-    highlights.push(
-      station(
-        similarStations[1],
-        stations.findIndex((s) => s.title === similarStations[1].title),
-        true,
-      ),
-    );
+    highlights.push(station(similarStations[1], stationIndex(similarStations[1]), true));
   if (mixOnly[1]) highlights.push(collection(mixOnly[1], 1, '专属推荐'));
   else if (stations[1]) highlights.push(station(stations[1], 1, true, '探索电台'));
   if (preview[1]) highlights.push(releaseCard(preview[1]));
@@ -396,23 +393,21 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
   const decades = shelves.filter((s) => s.category === 'decade');
   const albumRow = (s?: Selection & { anchor?: SongMetadata }) =>
     s && row({ ...s, kind: 'albums' }, s.anchor);
-  const artistRow = (s?: Selection & { anchor?: SongMetadata }) => {
+  const artistRow = (s?: Selection & { anchor: SongMetadata }) => {
     if (!s) return undefined;
     const anchor = s.anchor;
-    const anchorName = anchor
-      ? anchor.online?.artists?.[0]?.name || anchor.artist
-      : s.title.replace(/^更多相似艺人 · /, '');
+    const anchorName = anchor.online?.artists?.[0]?.name || anchor.artist;
     const anchorCover =
-      (anchor?.path ? feed.artistSources?.[anchor.path]?.cover : undefined) || s.cover;
+      (anchor.path ? feed.artistSources?.[anchor.path]?.cover : undefined) || s.cover;
     return row(
       {
         kind: 'artists',
-        title: s.title,
+        recommendation: s.recommendation,
         songs: s.songs,
         artistSources: feed.artistSources,
       },
       undefined,
-      anchor ? { song: anchor, name: anchorName, cover: anchorCover } : undefined,
+      { song: anchor, name: anchorName, cover: anchorCover },
     );
   };
   const grid = (data: PersonalGrid) => () => push({ type: 'personal_grid', data });
@@ -425,8 +420,8 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       !anchor && !artistAnchor && data.songs.length > SHELF_LIMIT ? grid(data) : undefined;
     return (
       <Shelf
-        key={data.title}
-        title={data.title}
+        key={recommendationKey(data.recommendation)}
+        title={recommendationTitle(data.recommendation)}
         anchor={anchor}
         artistAnchor={artistAnchor}
         open={open}
@@ -454,7 +449,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
               <CollectionCard
                 key={item.key}
                 name={item.title}
-                cover={m.cover || personalCoverArt(item.title, 'square', index)}
+                cover={m.cover || personalCoverArt(m.recommendation, 'square', index)}
                 subtitle={item.subtitle}
                 onOpen={item.open}
                 onPlay={item.play}
@@ -485,7 +480,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       <Shelf title="专属电台推荐">
         {stations.map((m, i) => (
           <StationCard
-            key={m.title}
+            key={recommendationKey(m.recommendation)}
             item={station(m, i, true)}
             setHighlightMenu={setHighlightMenu}
           />
@@ -500,9 +495,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
         <Shelf
           title="最新发行"
           open={
-            releases.length > SHELF_LIMIT
-              ? grid({ kind: 'releases', title: '最新发行', items: releases })
-              : undefined
+            releases.length > SHELF_LIMIT ? grid({ kind: 'releases', items: releases }) : undefined
           }
         >
           {preview.map((r) => (
@@ -524,7 +517,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       {!!artists.length &&
         row({
           kind: 'artists',
-          title: '喜爱的艺人',
+          recommendation: { kind: 'favoriteArtists' },
           songs: artists,
           artistSources: feed.artistSources,
         })}

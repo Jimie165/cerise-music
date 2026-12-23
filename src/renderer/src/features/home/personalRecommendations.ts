@@ -2,6 +2,7 @@ import { recordingIndex, albumIdentity } from '@/features/home/genreMatch';
 import type { MusicProvider } from '@shared/music-catalog';
 import type { SongMetadata } from '@/types';
 import type { Release } from '@/features/home/personalCatalog';
+import type { MoodId, Recommendation } from '@/utils/recommendation';
 import {
   clusterTasteCommunities,
   runPersonalizedPageRank,
@@ -53,7 +54,7 @@ export interface Selection {
   lead?: { key: string; name: string; provider?: MusicProvider; id?: string };
   portraits?: string[];
   cover?: string;
-  title: string;
+  recommendation: Recommendation;
   songs: SongMetadata[];
   meta?: Record<string, CandidateMeta>;
 }
@@ -62,51 +63,53 @@ export interface MoodPool {
   consensus: Record<string, number>;
 }
 
+export type MoodPools = Partial<Record<MoodId, MoodPool>>;
+
 export const MOOD_SPECS = [
   {
-    title: '爱情',
+    id: 'love' as const,
     query: '情歌 恋爱',
     playlistMatch: /情歌|恋爱|爱情|告白|心动|浪漫|甜/,
     pattern: /love song|情歌|恋爱|爱情/i,
     energy: 'mid' as const,
   },
   {
-    title: '心情有点 Blue',
+    id: 'blue' as const,
     query: '伤感 治愈 深夜',
     playlistMatch: /伤感|忧郁|治愈|深夜|孤独|emo|致郁/,
     pattern: /melancholy|ballad|伤感|忧郁/i,
     energy: 'low' as const,
   },
   {
-    title: '开心能量棒',
+    id: 'happy' as const,
     query: '元气 轻快 开心',
     playlistMatch: /开心|快乐|元气|轻快|欢快|活力/,
     pattern: /upbeat|funk|disco|开心|轻快|欢快/i,
     energy: 'high' as const,
   },
   {
-    title: '凝神专注',
+    id: 'focus' as const,
     query: '纯音乐 钢琴 专注',
     playlistMatch: /纯音乐|钢琴|专注|学习|轻音乐|器乐|安静/,
     pattern: /ambient|classical|instrumental|lo[ -]?fi|古典|纯音乐|器乐|钢琴/i,
     energy: 'low' as const,
   },
   {
-    title: '心碎',
+    id: 'heartbreak' as const,
     query: '虐心 催泪 失恋',
     playlistMatch: /心碎|失恋|虐心|催泪|分手|哭/,
     pattern: /heartbreak|失恋|心碎/i,
     energy: 'low' as const,
   },
   {
-    title: '精力充沛',
+    id: 'energy' as const,
     query: '燃 摇滚 高能',
     playlistMatch: /燃|摇滚|高能|运动|电音|舞曲|热血/,
     pattern: /rock|metal|dance|edm|punk|摇滚|舞曲|金属/i,
     energy: 'high' as const,
   },
   {
-    title: '乐享悠闲',
+    id: 'chill' as const,
     query: '轻音乐 民谣 放松',
     playlistMatch: /轻音乐|民谣|爵士|放松|舒缓|悠闲|下午茶/,
     pattern: /acoustic|chill|folk|jazz|bossa|民谣|爵士|轻音乐/i,
@@ -120,7 +123,7 @@ export interface RecommendOptions {
   signals?: RetrievalHit[];
   weights?: RankingWeights;
   artistCovers?: ReadonlyMap<string, string>;
-  moodPools?: Record<string, MoodPool>;
+  moodPools?: MoodPools;
 }
 
 export const normalize = (text: string) =>
@@ -637,7 +640,12 @@ export function recommend(
     ),
   ].slice(0, 12);
   // MMR diversification across artists, albums, genres and retrieval channels.
-  function mix(title: string, pool: Track[], limit = 30, lambda = 0.72): Selection {
+  function mix(
+    recommendation: Recommendation,
+    pool: Track[],
+    limit = 30,
+    lambda = 0.72,
+  ): Selection {
     const picked = rerankMMR(
       pool.map((t) => ({
         item: t,
@@ -661,19 +669,24 @@ export function recommend(
         };
     }
     return {
-      title,
+      recommendation,
       songs: picked.map((x) => x.item.song),
       meta,
     };
   }
-  function balancedMix(title: string, pool: Track[], ratio: number, limit = 30): Selection {
+  function balancedMix(
+    recommendation: Recommendation,
+    pool: Track[],
+    ratio: number,
+    limit = 30,
+  ): Selection {
     const freshSelection = mix(
-      title,
+      recommendation,
       pool.filter((t) => !t.last),
       limit,
     );
     const familiarSelection = mix(
-      title,
+      recommendation,
       pool.filter((t) => t.last),
       limit,
     );
@@ -694,24 +707,24 @@ export function recommend(
         songs.push(fresh[next++]);
       else songs.push(familiar[old++]);
     }
-    return { title, songs, meta };
+    return { recommendation, songs, meta };
   }
-  const personalMix = mix('你的精选集', playableRanked);
+  const personalMix = mix({ kind: 'personalMix' }, playableRanked);
   const discovery = mix(
-    '音乐新发现',
+    { kind: 'discoveryMix' },
     playableRanked.filter((t) => !t.last && !t.inPlaylist && !t.playlists.size && !t.favorite),
   );
   const favorites = mix(
-    '爱不释耳',
+    { kind: 'favoritesMix' },
     seeds.filter((t) => t.plays || t.favorite),
   );
   const replay = mix(
-    '久违的好歌',
+    { kind: 'replayMix' },
     seeds.filter((t) => t.plays && now - t.last > 30 * 86400000),
   );
   const stations = [
     balancedMix(
-      '我的电台',
+      { kind: 'personalRadio' },
       playableRanked
         .map((t) => ({ ...t, score: t.score + 4 * t.variation }))
         .sort((a, b) => b.score - a.score),
@@ -719,7 +732,8 @@ export function recommend(
       60,
     ),
   ];
-  if (discovery.songs.length && seeds.length) stations.push({ ...discovery, title: '探索电台' });
+  if (discovery.songs.length && seeds.length)
+    stations.push({ ...discovery, recommendation: { kind: 'discoveryRadio' } });
   const artistCovers = options.artistCovers;
   const artistStations: Selection[] = [];
   for (const seed of artists) {
@@ -755,7 +769,11 @@ export function recommend(
       if (portraits.size === 3) break;
     }
     if (portraits.size !== 3) continue;
-    const title = artistOf(seed.song) + '与类似艺人';
+    const recommendation: Recommendation = {
+      kind: 'artistRadio',
+      artist: seed.artist,
+      name: artistOf(seed.song),
+    };
     const isFresh = (t: Track) => !t.last && !t.inPlaylist && !t.playlists.size && !t.favorite;
     // The portraits only represent the station: they lead the other guests slightly, and every
     // guest is capped while there are enough artists to fill the station.
@@ -775,12 +793,12 @@ export function recommend(
       else (portrait || isFresh(t) ? preferred : familiar).push(t);
     }
     const leadMix = mix(
-      title,
+      recommendation,
       related.filter((t) => t.artist === seed.artist),
     );
-    const guestMixes = [preferred, familiar, overflow].map((pool) => mix(title, pool));
+    const guestMixes = [preferred, familiar, overflow].map((pool) => mix(recommendation, pool));
     const stationMix = {
-      title,
+      recommendation,
       songs: interleaveLead(
         leadMix.songs,
         guestMixes.flatMap((m) => m.songs),
@@ -823,7 +841,7 @@ export function recommend(
   }
   const tasteCommunities = clusterTasteCommunities(graphEdges, coreArtistWeights, 10);
   const dailyMixes: Selection[] = [];
-  const usedMixTitles = new Set<string>();
+  const usedMixLeads = new Set<string>();
   for (const community of tasteCommunities) {
     const memberSet = new Set(community);
     const clusterPool = playableRanked.filter(
@@ -835,12 +853,13 @@ export function recommend(
       community.find((name) => clusterPool.some((t) => t.artist === name)) ?? clusterPool[0].artist;
     const leadTrack = clusterPool.find((t) => t.artist === leadKey) ?? clusterPool[0];
     const leadName = artistOf(leadTrack.song) || leadKey;
-    const baseTitle = `${leadName} 合辑`;
-    const title = usedMixTitles.has(baseTitle) ? `热门合辑 ${dailyMixes.length + 1}` : baseTitle;
-    usedMixTitles.add(title);
+    const recommendation: Recommendation = usedMixLeads.has(leadKey)
+      ? { kind: 'numberedMix', number: dailyMixes.length + 1 }
+      : { kind: 'artistMix', artist: leadKey, name: leadName };
+    usedMixLeads.add(leadKey);
     const cover = artistCovers?.get(leadKey);
     dailyMixes.push({
-      ...balancedMix(title, clusterPool, 0.55, 30),
+      ...balancedMix(recommendation, clusterPool, 0.55, 30),
       lead: {
         key: leadKey,
         name: leadName,
@@ -859,7 +878,7 @@ export function recommend(
   const rankedByRecording = new Map(playableRanked.map((t) => [recording(t.song), t]));
   const moods: Selection[] = [];
   for (const spec of MOOD_SPECS) {
-    const recalled = options.moodPools?.[spec.title];
+    const recalled = options.moodPools?.[spec.id];
     const consensusMap = recalled?.consensus ?? {};
     const poolByRec = new Map<string, Track>();
     for (const t of playableRanked) {
@@ -926,7 +945,8 @@ export function recommend(
         score,
       });
     }
-    if (poolByRec.size >= 3) moods.push(balancedMix(spec.title, [...poolByRec.values()], 0.7, 30));
+    if (poolByRec.size >= 3)
+      moods.push(balancedMix({ kind: 'mood', mood: spec.id }, [...poolByRec.values()], 0.7, 30));
   }
   const mixes = [discovery, favorites, personalMix, replay, ...moods].filter((m) => m.songs.length);
   const albumGroups = [
@@ -963,7 +983,7 @@ export function recommend(
   const shelves: AlbumShelf[] = [];
   const addAlbums = (
     category: AlbumShelf['category'],
-    title: string,
+    recommendation: Recommendation,
     pool: Pick<Track, 'song'>[],
     anchor?: SongMetadata,
   ) => {
@@ -974,7 +994,7 @@ export function recommend(
         (s) => s.songs.length === songs.length && s.songs.every((song) => songs.includes(song)),
       )
     )
-      shelves.push({ category, title, songs, anchor });
+      shelves.push({ category, recommendation, songs, anchor });
   };
   // A different track on a familiar album must not bring that album back into the shelf.
   const familiarAlbums = new Set<string>();
@@ -1045,7 +1065,12 @@ export function recommend(
     anchors.add(anchor.song.album);
     const matches = unseenAlbums(anchor);
     if (matches.length >= 2) {
-      addAlbums('similar', '更多相似作品 · ' + anchor.song.album, matches, anchor.song);
+      addAlbums(
+        'similar',
+        { kind: 'similarAlbums', album: anchor.song.album },
+        matches,
+        anchor.song,
+      );
       for (const t of matches.slice(0, 12)) shown.add(t.album);
     }
     if (anchors.size === 4) break;
@@ -1087,7 +1112,7 @@ export function recommend(
       return freshDiff || poolB.length - poolA.length;
     });
   for (const [decade, pool] of decades.slice(0, 2)) {
-    addAlbums('decade', decade + ' 年代', prioritizeFreshAlbums(pool));
+    addAlbums('decade', { kind: 'decadeAlbums', decade }, prioritizeFreshAlbums(pool));
   }
   // Map album keys to preferred online album editions (always full tracklists) for completeness checks.
   const onlineAlbumRep = new Map<string, SongMetadata>();
@@ -1146,7 +1171,7 @@ export function recommend(
   if (recommendedAlbums.length >= 2) {
     shelves.push({
       category: 'recommended',
-      title: '今日推荐',
+      recommendation: { kind: 'recommendedAlbums' },
       songs: recommendedAlbums.map((t) => t.song),
     });
   }
@@ -1173,13 +1198,13 @@ export function recommend(
   if (likedAlbumCandidates.length >= 2) {
     shelves.push({
       category: 'liked_albums',
-      title: '收录你喜爱歌曲的专辑',
+      recommendation: { kind: 'likedAlbums' },
       songs: likedAlbumCandidates.slice(0, 30).map((t) => t.song),
     });
   }
   // "More like [Artist]" (pure artist-card shelves): up to 2 shelves anchored on
   // top core artists, surfacing strictly similar artists with circular portraits.
-  const similarArtistShelves: (Selection & { anchor?: SongMetadata })[] = [];
+  const similarArtistShelves: (Selection & { anchor: SongMetadata })[] = [];
   const usedSimilarAnchors = new Set<string>();
   for (const seed of artists.slice(0, 6)) {
     if (similarArtistShelves.length >= 2) break;
@@ -1208,7 +1233,11 @@ export function recommend(
       usedSimilarAnchors.add(seed.artist);
       const anchorCover = artistCovers?.get(seed.artist);
       similarArtistShelves.push({
-        title: `更多相似艺人 · ${artistOf(seed.song)}`,
+        recommendation: {
+          kind: 'similarArtists',
+          artist: seed.artist,
+          name: artistOf(seed.song),
+        },
         songs: similarReps,
         anchor: seed.song,
         ...(anchorCover ? { cover: anchorCover } : {}),
@@ -1218,8 +1247,8 @@ export function recommend(
   const memories = [...new Set(profile.listens.map((l) => l.year))]
     .sort()
     .reverse()
-    .map((year) => ({
-      title: year + ' 音乐回忆',
+    .map((year): Selection => ({
+      recommendation: { kind: 'yearMemory', year },
       songs: ranked
         .filter((t) => t.years.has(year))
         .sort((a, b) => b.years.get(year)! - a.years.get(year)!)

@@ -53,7 +53,14 @@ interface Library {
   recentHistory: RecentItem[];
   currentSongIndex: number;
   refreshLibrarySnapshots: () => Promise<void>;
-  queueContext: { type: string; name: string; id?: string; radio?: { sessionId: string } } | null;
+  queueContext: {
+    type: string;
+    name: string;
+    id?: string;
+    radio?: { sessionId: string };
+    station?: { art: number };
+    recommendation?: { kind: string; artist?: string; name?: string; mood?: string };
+  } | null;
 }
 interface Actions {
   restorePlayback: (song: Song) => Promise<void>;
@@ -399,6 +406,62 @@ await test('recent online albums keep their detail identity', async () => {
   assert.equal(radio.cover_path, undefined);
   const radioAgain = playlistSnapshotItem([a], { ...source, id: 'different-decision-id' });
   assert.equal(radioAgain.id, radio.id);
+});
+
+await test('recent collections are identified by what they are, not by their displayed name', async () => {
+  usePlayerStore.setState({ metadata: null });
+  useLibraryStore.setState({ recentHistory: [] });
+  const recent = () => useLibraryStore.getState().recentHistory;
+  const play = (context: NonNullable<Library['queueContext']>) =>
+    actions.playList({ songs: [a, b], context });
+
+  const radio = {
+    type: 'recommendation',
+    station: { art: 0 },
+    recommendation: { kind: 'personalRadio' },
+  };
+  await play({ ...radio, name: '我的电台', id: 'decision-1' });
+  await play({ ...radio, name: 'My Station', id: 'decision-2' });
+  assert.equal(recent().length, 1);
+  assert.deepEqual(Reflect.get(recent()[0]!, 'recommendation'), radio.recommendation);
+
+  // Different artists can share a display name.
+  const artistRadio = (artist: string) => ({
+    ...radio,
+    name: 'Artist与类似艺人',
+    recommendation: { kind: 'artistRadio', artist, name: 'Artist' },
+  });
+  await play(artistRadio('first'));
+  await play(artistRadio('second'));
+  assert.equal(recent().length, 3);
+
+  await play({ type: 'playlist_detail', id: 'favorites', name: '喜爱歌曲' });
+  await play({ type: 'playlist_detail', id: 'favorites', name: 'Favorite Songs' });
+  assert.equal(recent().length, 4);
+
+  const love = {
+    type: 'recommendation',
+    name: '爱情',
+    recommendation: { kind: 'mood', mood: 'love' },
+  };
+  await play({ type: 'online-music', id: 'qq/card-1', name: love.name });
+  await play(love);
+  assert.equal(recent().length, 6, 'an unrelated list with the same title stays');
+});
+
+await test('a station saved without an identity is replaced by the same station played again', async () => {
+  usePlayerStore.setState({ metadata: null });
+  useLibraryStore.setState({ recentHistory: [] });
+  const saved = { type: 'recommendation', name: '我的电台', station: { art: 0 } };
+  await actions.playList({ songs: [a, b], context: saved });
+  await actions.playList({
+    songs: [a, b],
+    context: { ...saved, recommendation: { kind: 'personalRadio' } },
+  });
+  assert.deepEqual(
+    useLibraryStore.getState().recentHistory.map((item) => item.id),
+    ['recommendation:station:personalRadio'],
+  );
 });
 
 await test('the library toolbar shuffle records the selected track', async () => {

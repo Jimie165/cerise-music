@@ -1,6 +1,7 @@
 import { withoutQueueMetadata } from '@/store/actions/queueActions';
 import type { RecentItem, SongMetadata } from '@/types';
 import type { QueueContext } from '@/utils/historyContext';
+import { recommendationKey } from '@/utils/recommendation';
 import type { MusicProvider, OnlineDetailTarget } from '@shared/music-catalog';
 
 function recentTracks(songs: SongMetadata[]): SongMetadata[] {
@@ -15,8 +16,7 @@ function playlistSnapshotId(tracks: SongMetadata[], context?: QueueContext): str
   // Include the tracks so two selections from the same page can be replayed independently.
   const key = JSON.stringify([
     context?.type,
-    context?.id,
-    context?.name,
+    context?.id ?? context?.name,
     tracks.map((song) => song.path),
   ]);
   let hash = 2166136261;
@@ -50,13 +50,14 @@ export function playlistSnapshotItem(songs: SongMetadata[], context?: QueueConte
   const id = album
     ? `online-album://${album.provider}/${encodeURIComponent(album.id)}`
     : context?.type === 'recommendation' && context.name
-      ? `recommendation:${context.station ? 'station' : 'playlist'}:${context.name}`
+      ? `recommendation:${context.station ? 'station' : 'playlist'}:${context.recommendation ? recommendationKey(context.recommendation) : context.name}`
       : playlistSnapshotId(tracks, context);
   return {
     id,
     path: id,
     type: album ? 'album' : 'playlist',
     title: context?.name ?? '播放列表',
+    ...(context?.recommendation && { recommendation: context.recommendation }),
     ...(album && { artist: tracks[0]?.artist }),
     description: `${tracks.length} 首歌曲`,
     ...(context?.station

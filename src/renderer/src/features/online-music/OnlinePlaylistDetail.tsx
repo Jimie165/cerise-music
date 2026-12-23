@@ -30,6 +30,7 @@ import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import type { SongMetadata } from '@/types';
+import { sourceTitle, type Recommendation } from '@/utils/recommendation';
 import RefreshButton from '@/components/common/RefreshButton';
 
 const errorMessage = (error: unknown) =>
@@ -53,6 +54,7 @@ const playlistTracks = (
 export interface PersonalPlaylistTarget {
   id: string;
   name: string;
+  recommendation?: Recommendation;
   songs: SongMetadata[];
   playlist: OnlinePlaylist;
   provider?: never;
@@ -70,6 +72,7 @@ export default function OnlinePlaylistDetail({
 }) {
   const { provider, tracks: onlineTracks } = target;
   const personal = 'songs' in target ? target.songs : undefined;
+  const recommendation = 'songs' in target ? target.recommendation : undefined;
   const snapshot = personal ?? onlineTracks;
   const [playlist, setPlaylist] = useState(target.playlist ?? null);
   const [tracks, setTracks] = useState<OnlineTrack[]>(onlineTracks ?? []);
@@ -163,9 +166,11 @@ export default function OnlinePlaylistDetail({
     setReload((value) => value + 1);
   };
 
+  const name = sourceTitle(recommendation, playlist?.name ?? target.name);
   const context = {
     type: personal ? 'recommendation' : snapshot ? 'online-music' : 'online_playlist',
-    name: playlist?.name ?? target.name,
+    name,
+    ...(recommendation && { recommendation }),
     id: provider ? `${provider}/${target.id}` : target.id,
     ...(personal && playlist?.cover && { cover: playlist.cover }),
   };
@@ -258,7 +263,7 @@ export default function OnlinePlaylistDetail({
       <section className="page-content-inset">
         <DetailHeader
           className={detailToolbarClearance}
-          title={playlist?.name ?? target.name}
+          title={name}
           cover={
             <SharedCover source={transitionSource} className={detailCoverClassName}>
               {provider ? (

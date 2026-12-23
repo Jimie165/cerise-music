@@ -1,5 +1,6 @@
 import type { MusicProvider, OnlineTrack } from '@/features/online-music/types';
 import type { QueueContext, StationArtwork } from '@/utils/historyContext';
+import type { Recommendation } from '@/utils/recommendation';
 
 export interface SongMetadata {
   online?: OnlineTrack;
@@ -139,6 +140,7 @@ export interface FavoritesDates {
 
 export interface RecentItem {
   station?: StationArtwork;
+  recommendation?: Recommendation;
   id: string;
   type: 'file' | 'folder' | 'album' | 'artist' | 'playlist';
   title: string;

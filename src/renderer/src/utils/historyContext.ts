@@ -1,5 +1,6 @@
 import type { HistoryContextType } from '@shared/local-api';
 import type { MusicProvider } from '@shared/music-catalog';
+import type { Recommendation } from '@/utils/recommendation';
 
 export interface StationArtwork {
   art: number;
@@ -29,6 +30,8 @@ export type RadioSession = {
 export interface QueueContext {
   type: string;
   name: string;
+  /** Identifies a generated collection, whose name depends on the interface text. */
+  recommendation?: Recommendation;
   id?: string;
   cover?: string;
   /** Set when the queue was started from a search result, linking plays to that interaction. */
@@ -38,14 +41,14 @@ export interface QueueContext {
 }
 
 export function stationContext(
-  name: string,
+  source: Pick<QueueContext, 'name' | 'recommendation'>,
   station: StationArtwork,
   seedCount: number,
   id?: string,
 ): QueueContext {
   return {
+    ...source,
     type: 'recommendation',
-    name,
     id,
     station,
     radio: station.mode

@@ -49,6 +49,7 @@ import {
   canNavigateFromQueueContext,
   navigateFromQueueContext,
 } from '@/features/player/utils/queueContextNavigation';
+import { sourceTitle } from '@/utils/recommendation';
 import { QueueRowMenu, SortableQueueItem } from '@/features/player/queue/SortableQueueItem';
 import QueueRowTransition, {
   QUEUE_ENTER_WINDOW_MS,
@@ -485,7 +486,7 @@ export default function NowPlayingQueue({
               className="block min-w-0 flex-1"
             >
               <span className="block truncate">
-                {source.name}
+                {sourceTitle(source.recommendation, source.name)}
                 {source.radio.disabled
                   ? ''
                   : source.radio.loading

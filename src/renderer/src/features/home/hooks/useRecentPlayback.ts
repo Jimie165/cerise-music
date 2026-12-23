@@ -20,13 +20,15 @@ import {
 import { resolveSongsFromItems } from '@/utils/musicItemUtils';
 import { getRecentOnlineAlbum } from '@/utils/recentCollections';
 import { stationContext } from '@/utils/historyContext';
+import { sourceTitle } from '@/utils/recommendation';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { QueueContext } from '@/utils/historyContext';
 import type { PersonalPlaylistTarget } from '@/features/online-music/OnlinePlaylistDetail';
 
 function openRecentDetail(item: RecentItem, card: HTMLElement): boolean {
-  const { id, type, title, cover_path: cover } = item;
+  const { id, type, recommendation, cover_path: cover } = item;
+  const title = sourceTitle(recommendation, item.title);
   if (type === 'file' || type === 'folder' || item.station || !title.trim()) return false;
 
   const source = getCoverTransitionSource(card);
@@ -72,6 +74,7 @@ function openRecentDetail(item: RecentItem, card: HTMLElement): boolean {
         data: {
           id,
           name: title,
+          recommendation,
           songs: item.songs,
           playlist: {
             id,
@@ -240,7 +243,14 @@ export function useRecentPlayback() {
       if (songs.length === 0) return;
       let context: QueueContext = { type: 'home', name: '主页', id: 'home' };
       if (item.station) {
-        context = stationContext(item.title, item.station, songs.length);
+        context = stationContext(
+          {
+            name: sourceTitle(item.recommendation, item.title),
+            recommendation: item.recommendation,
+          },
+          item.station,
+          songs.length,
+        );
         if (context.radio) usePlayerStore.getState().setRepeatState('off');
       } else if (onlineAlbum) {
         context = {

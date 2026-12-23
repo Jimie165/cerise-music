@@ -60,7 +60,7 @@ interface EvalWeights extends EvalFeatures {
 }
 
 interface EvalSelection {
-  title: string;
+  recommendation: { kind: string };
   songs: EvalSong[];
   meta?: Record<string, { source: string; score: number; features: EvalFeatures }>;
 }
@@ -227,7 +227,8 @@ const scenario = buildScenario();
 
 // 1. Baseline: no multi-channel signals
 const baseline = recommend(scenario.profile, scenario.extra, [], now, 1, new Set(), [], new Map());
-const baselineDiscovery = baseline.mixes.find((m) => m.title === '音乐新发现')?.songs ?? [];
+const baselineDiscovery =
+  baseline.mixes.find((m) => m.recommendation.kind === 'discoveryMix')?.songs ?? [];
 
 // 2. Multi-channel RRF + MMR (graphPpr ablated to 0)
 const rrfOnly = recommend(
@@ -241,7 +242,8 @@ const rrfOnly = recommend(
   new Map(),
   { signals: scenario.signals, weights: { ...DEFAULT_RANKING_WEIGHTS, graphPpr: 0 } },
 );
-const rrfDiscovery = rrfOnly.mixes.find((m) => m.title === '音乐新发现')?.songs ?? [];
+const rrfDiscovery =
+  rrfOnly.mixes.find((m) => m.recommendation.kind === 'discoveryMix')?.songs ?? [];
 
 // 3. Multi-channel RRF + Co-occurrence Graph PPR + MMR
 const hybrid = recommend(
@@ -255,11 +257,13 @@ const hybrid = recommend(
   new Map(),
   { signals: scenario.signals },
 );
-const hybridDiscovery = hybrid.mixes.find((m) => m.title === '音乐新发现')?.songs ?? [];
+const hybridDiscovery =
+  hybrid.mixes.find((m) => m.recommendation.kind === 'discoveryMix')?.songs ?? [];
 
 // 4. + On-device Online LR (after simulated engagement feedback)
 let trained: EvalWeights = { ...DEFAULT_RANKING_WEIGHTS };
-const discoveryMeta = hybrid.mixes.find((m) => m.title === '音乐新发现')?.meta ?? {};
+const discoveryMeta =
+  hybrid.mixes.find((m) => m.recommendation.kind === 'discoveryMix')?.meta ?? {};
 for (const song of hybridDiscovery.slice(0, 10)) {
   const info = discoveryMeta[song.path];
   if (!info) continue;
@@ -277,7 +281,8 @@ const onlineTrained = recommend(
   new Map(),
   { signals: scenario.signals, weights: trained },
 );
-const trainedDiscovery = onlineTrained.mixes.find((m) => m.title === '音乐新发现')?.songs ?? [];
+const trainedDiscovery =
+  onlineTrained.mixes.find((m) => m.recommendation.kind === 'discoveryMix')?.songs ?? [];
 
 console.table([
   evaluate('1. Baseline (No Signals)', baselineDiscovery, scenario.relevantIds),

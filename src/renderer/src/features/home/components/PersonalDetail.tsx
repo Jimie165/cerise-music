@@ -20,9 +20,10 @@ import { openSongArtist } from '@/features/library/libraryNavigation';
 import type { SongMetadata } from '@/types';
 import type { Release } from '@/features/home/personalCatalog';
 import type { Selection } from '@/features/home/personalRecommendations';
+import { recommendationTitle } from '@/utils/recommendation';
 
 export type PersonalGrid =
-  | { kind: 'releases'; title: string; items: Release[] }
+  | { kind: 'releases'; items: Release[] }
   | ({ kind: 'albums' | 'artists'; artistSources?: Record<string, PortraitSource> } & Selection);
 
 function PersonalAlbum({ song }: { song: SongMetadata }) {
@@ -135,7 +136,9 @@ export default function PersonalDetail({ grid }: { grid: PersonalGrid }) {
       <DetailScrollHeader />
       <div className="online-detail-content even-inset pb-10">
         <header className="online-collection-heading">
-          <h1>{grid.title}</h1>
+          <h1>
+            {grid.kind === 'releases' ? '最新发行' : recommendationTitle(grid.recommendation)}
+          </h1>
         </header>
         {grid.kind === 'releases' ? (
           <ReleaseGroups albums={grid.items.map((r) => ({ ...r.album, provider: r.provider }))} />

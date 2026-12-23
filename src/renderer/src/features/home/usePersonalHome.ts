@@ -41,7 +41,7 @@ import {
   artistKey,
   discoveryKeys,
   normalize,
-  type MoodPool,
+  type MoodPools,
   type Profile,
   type Selection,
 } from '@/features/home/personalRecommendations';
@@ -69,9 +69,7 @@ export interface Feed {
 }
 
 function withArtistStations(picks: Feed['picks'], artistStations: Selection[]) {
-  const stations = picks.stations.filter(
-    (item) => !picks.artistStations.some((artist) => artist.title === item.title),
-  );
+  const stations = picks.stations.filter((item) => item.recommendation.kind !== 'artistRadio');
   return { ...picks, stations: [...stations, ...artistStations], artistStations };
 }
 
@@ -220,7 +218,7 @@ export function usePersonalHome() {
   const accountKey = JSON.stringify(identities);
   const preferred = useOnlineMusicSettings((s) => s.provider);
   const scope = JSON.stringify([
-    'unified-catalog-v5',
+    'unified-catalog-v6',
     preferred,
     online,
     accountKey,
@@ -508,7 +506,7 @@ export function usePersonalHome() {
           });
         });
       };
-      const [results, moodPools]: [CatalogResult[], Record<string, MoodPool>] = await Promise.all([
+      const [results, moodPools]: [CatalogResult[], MoodPools] = await Promise.all([
         Promise.all(
           connected.map((a) =>
             personalCatalog(

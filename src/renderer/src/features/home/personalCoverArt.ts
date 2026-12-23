@@ -5,6 +5,8 @@
  * PersonalPlaylistDetail headers, and artwork-derived theme colors.
  */
 
+import { recommendationTitle, type MoodId, type Recommendation } from '@/utils/recommendation';
+
 const cache = new Map<string, string>();
 
 function toDataUri(svg: string): string {
@@ -22,7 +24,7 @@ function escapeXml(text: string): string {
 const heart =
   'M167.5 305.5 44 182A82.5 82.5 0 0 1 160.7 65.3L167.5 72 174.3 65.3A82.5 82.5 0 0 1 291 182Z';
 
-function moodArtworkSvg(title: string, shape: 'square' | 'portrait'): string | null {
+function moodArtworkSvg(mood: MoodId, shape: 'square' | 'portrait'): string {
   const height = shape === 'portrait' ? 447 : 335;
   const transform = shape === 'portrait' ? ' transform="translate(0 14)"' : '';
   function draw(background: string, stroke: string, lines: string) {
@@ -30,48 +32,50 @@ function moodArtworkSvg(title: string, shape: 'square' | 'portrait'): string | n
       <rect width="335" height="${height}" fill="${background}"/>
       <g fill="none" stroke="${stroke}" stroke-width="4.7"${transform}>${lines}</g></svg>`;
   }
-  if (title.includes('心碎'))
-    return draw(
-      '#f63b23',
-      '#ffb39d',
-      `<path d="${heart}" pathLength="1100" stroke-dasharray="36 19" stroke-dashoffset="18"/>`,
-    );
-  if (title.includes('爱情')) return draw('#ff52a7', '#ffb5c7', `<path d="${heart}"/>`);
-  if (title.includes('悠闲'))
-    return draw(
-      '#34b8ff',
-      '#9de1ff',
-      `
+  switch (mood) {
+    case 'heartbreak':
+      return draw(
+        '#f63b23',
+        '#ffb39d',
+        `<path d="${heart}" pathLength="1100" stroke-dasharray="36 19" stroke-dashoffset="18"/>`,
+      );
+    case 'love':
+      return draw('#ff52a7', '#ffb5c7', `<path d="${heart}"/>`);
+    case 'chill':
+      return draw(
+        '#34b8ff',
+        '#9de1ff',
+        `
     <ellipse cx="167.5" cy="61.5" rx="73.5" ry="31.5"/>
     <ellipse cx="167.5" cy="142" rx="114" ry="49"/>
     <ellipse cx="167.5" cy="249.5" rx="138.5" ry="59"/>`,
-    );
-  if (title.includes('专注'))
-    return draw(
-      '#ff8c01',
-      '#ffdfb4',
-      `
+      );
+    case 'focus':
+      return draw(
+        '#ff8c01',
+        '#ffdfb4',
+        `
     <circle cx="167.5" cy="170.5" r="139.5"/>
     <circle cx="167.5" cy="170.5" r="94.5"/>
     <circle cx="167.5" cy="170.5" r="49.5"/>`,
-    );
-  if (title.includes('精力'))
-    return draw(
-      '#1dbb36',
-      '#d6eab1',
-      '<path d="M37 206.5 164.5 40.5H298L176 171.5H298L37 301.5 136 206.5Z"/>',
-    );
-  if (title.includes('开心'))
-    return draw(
-      '#ffb200',
-      '#ffebbc',
-      '<path d="M167.5 29A232 232 0 0 0 306 167.5 232 232 0 0 0 167.5 306 232 232 0 0 0 29 167.5 232 232 0 0 0 167.5 29Z"/>',
-    );
-  if (title.includes('Blue') || title.includes('忧郁'))
-    return draw(
-      '#283fbb',
-      '#63c7f2',
-      `
+      );
+    case 'energy':
+      return draw(
+        '#1dbb36',
+        '#d6eab1',
+        '<path d="M37 206.5 164.5 40.5H298L176 171.5H298L37 301.5 136 206.5Z"/>',
+      );
+    case 'happy':
+      return draw(
+        '#ffb200',
+        '#ffebbc',
+        '<path d="M167.5 29A232 232 0 0 0 306 167.5 232 232 0 0 0 167.5 306 232 232 0 0 0 29 167.5 232 232 0 0 0 167.5 29Z"/>',
+      );
+    case 'blue':
+      return draw(
+        '#283fbb',
+        '#63c7f2',
+        `
     <path d="M178 34C101 34 39 56 39 83S101 131 178 131
       C243 131 296 120 296 107S243 82 178 82
       C113 82 60 104 60 131S113 179 178 179
@@ -83,12 +87,12 @@ function moodArtworkSvg(title: string, shape: 'square' | 'portrait'): string | n
       C143 235 115 246 115 260S143 284 178 284
       C201 284 220 280 220 277S201 270 178 270
       C147 270 122 279 122 291S147 311.5 178 311.5"/>`,
-    );
-  return null;
+      );
+  }
 }
 
 // Draw in the square artwork's coordinate space. Only the background stretches on portrait cards.
-function mixBackground(title: string) {
+function mixBackground(kind: Recommendation['kind']) {
   const blur = [3, 10, 22, 45]
     .map(
       (n) =>
@@ -109,8 +113,8 @@ function mixBackground(title: string) {
     angle = 0,
   ) =>
     `<ellipse fill="${color}" filter="url(#b${softness})" cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" transform="rotate(${angle} ${x} ${y})"/>`;
-  switch (title) {
-    case '音乐新发现':
+  switch (kind) {
+    case 'discoveryMix':
       return (
         base('#ff8c99') +
         glow('#ff6a5f', 45, 35, 590, 140, 95) +
@@ -132,7 +136,7 @@ function mixBackground(title: string) {
         ) +
         glow('#ff947e', 22, 117, 320, 102, 51, 10)
       );
-    case '爱不释耳':
+    case 'favoritesMix':
       return (
         base('#c25600') +
         glow('#d77900', 45, 363, 227, 280, 265) +
@@ -144,7 +148,7 @@ function mixBackground(title: string) {
         glow('#df6200', 22, 104, 484, 33, 120, 12) +
         glow('#ffae00', 22, 175, 569, 41, 109, 28)
       );
-    case '你的精选集':
+    case 'personalMix':
       return (
         base('#51287f') +
         glow('#7329ad', 45, 354, 365, 255, 256) +
@@ -159,39 +163,19 @@ function mixBackground(title: string) {
         glow('#cb52ca', 45, 363, 403, 130, 97, -21) +
         glow('#e767ad', 22, 535, 340, 49, 88, -4)
       );
-    case '放松歌单':
-      return (
-        base('#0aa7b9') +
-        glow('#6bdbda', 45, 404, 463, 158, 99, -34) +
-        fold('#00986d', 22, 'M-50 -50H670L394 411Q221 479 -50 600Z') +
-        glow('#00bf58', 45, 484, 148, 82, 174, 24) +
-        fold('#0d5f7f', 3, 'M-40 -40H238Q400 330 359 391C320 427 168 397 140 477Q98 577 -40 591Z') +
-        glow('#11467c', 45, 92, 282, 198, 202) +
-        glow('#06888a', 45, 310, 88, 85, 275, -30) +
-        glow('#0aa688', 45, 417, 119, 71, 204, -18)
-      );
-    case '能量充电':
-      return (
-        base('#ed1100') +
-        glow('#de0000', 22, 500, 180, 223, 198) +
-        glow('#e35200', 45, 154, 260, 133, 190, -18) +
-        glow('#ff6f00', 22, 452, 391, 111, 230, 13) +
-        glow('#f4df00', 45, 421, 409, 99, 180, 14) +
-        glow('#ff5750', 10, 422, 289, 23, 94, 17) +
-        fold(
-          '#dd0000',
-          10,
-          'M-20 141C123 260 -71 331 236 460Q359 514 353 660H265C197 472 61 592 -20 141',
-        )
-      );
   }
 }
 
-function foldedSilkBackground(title: string, width: number, height: number, index: number): string {
+function foldedSilkBackground(
+  kind: Recommendation['kind'],
+  width: number,
+  height: number,
+  index: number,
+): string {
   const sx = width / 600;
   const sy = height / 600;
-  if (title.includes('久违') || title.includes('放松')) {
-    // Deep ocean teal-blue + emerald green + luminous cyan wave (matches 放松歌单 screenshot)
+  if (kind === 'replayMix') {
+    // Deep ocean teal-blue + emerald green + luminous cyan wave
     return `
       <defs>
         <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
@@ -208,8 +192,8 @@ function foldedSilkBackground(title: string, width: number, height: number, inde
         <path d="M-40 -40 L380 -40 C300 180 220 320 -40 440 Z" fill="#04396c" opacity="0.75" filter="url(#b1)"/>
       </g>`;
   }
-  if (title.includes('能量') || index % 4 === 0) {
-    // Fiery crimson-orange with glowing yellow silk core (matches 能量充电 / Replay '26 screenshot)
+  if (index % 4 === 0) {
+    // Fiery crimson-orange with glowing yellow silk core
     return `
       <defs>
         <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
@@ -273,15 +257,11 @@ function foldedSilkBackground(title: string, width: number, height: number, inde
     </g>`;
 }
 
-function replayArtwork(title: string, height: number) {
-  const match = /^(?:(\d{4})\s*音乐回忆|音乐回忆\s*(\d{4}))$/.exec(title);
-  if (!match && title !== '音乐回忆：历年总览') return null;
-  const year = match?.[1] ?? match?.[2];
+function replayArtwork(year: string, height: number) {
   // Anchor the reference years. Rotate other years by the golden angle independent of shelf order.
-  const hue = ((((Number(year ?? 2026) - 2026) * 137.508) % 360) + 360) % 360;
-  const [left, middle, right, bottom, end, light] = !year
-    ? ['#7045cd', '#009bca', '#00e0c0', '#ff0065', '#ff9000', '#ffd0da']
-    : year === '2026'
+  const hue = ((((Number(year) - 2026) * 137.508) % 360) + 360) % 360;
+  const [left, middle, right, bottom, end, light] =
+    year === '2026'
       ? ['#ff8000', '#ff4200', '#ff0019', '#ff9900', '#ff2700', '#ffb0a2']
       : year === '2025'
         ? ['#b3cc00', '#00d563', '#00e4aa', '#ff8000', '#00dc8b', '#d8bd00']
@@ -290,9 +270,8 @@ function replayArtwork(title: string, height: number) {
           : [0, 38, 75, -44, 28, 12].map(
               (offset, i) => `hsl(${hue + offset},96%,${i === 5 ? 78 : 49}%)`,
             );
-  const lower =
-    year === '2025' ? '#ffba00' : year === '2024' ? '#d1c300' : !year ? '#ff155f' : middle;
-  const digits = year?.slice(-2);
+  const lower = year === '2025' ? '#ffba00' : year === '2024' ? '#d1c300' : middle;
+  const digits = year.slice(-2);
   const glyphs: Record<string, string> = {
     '2': 'M2 74C2 31 35 0 82 0C128 0 161 28 161 68C161 99 145 117 110 152L52 209H165V240H4V214L90 128C118 100 125 88 125 69C125 47 106 30 82 30C55 30 37 48 37 74Z',
     '4': 'M101 240V193H-17V161L83 4H136V162H169V193H136V240ZM101 162V32L17 162Z',
@@ -305,7 +284,7 @@ function replayArtwork(title: string, height: number) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 ${height}">
     <defs>
       <linearGradient id="top" x1=".08" y1=".19" x2=".92" y2=".58"><stop stop-color="${left}"/><stop offset=".48" stop-color="${middle}"/><stop offset="1" stop-color="${right}"/></linearGradient>
-      <linearGradient id="bottom" x1=".07" y1=".74" x2="1" y2="${year === '2024' ? '.68' : year === '2025' ? '.12' : !year ? '.96' : '.36'}"><stop stop-color="${bottom}"/><stop offset=".24" stop-color="${bottom}"/><stop offset="${year === '2025' ? '.62' : '.54'}" stop-color="${lower}"/><stop offset="1" stop-color="${end}"/></linearGradient>
+      <linearGradient id="bottom" x1=".07" y1=".74" x2="1" y2="${year === '2024' ? '.68' : year === '2025' ? '.12' : '.36'}"><stop stop-color="${bottom}"/><stop offset=".24" stop-color="${bottom}"/><stop offset="${year === '2025' ? '.62' : '.54'}" stop-color="${lower}"/><stop offset="1" stop-color="${end}"/></linearGradient>
       <linearGradient id="edge"><stop stop-color="white" stop-opacity="0"/><stop offset=".62" stop-color="white"/></linearGradient>
       <mask id="sharp"><rect width="600" height="600" fill="url(#edge)"/></mask>
       <filter id="soft" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="13"/></filter>
@@ -318,9 +297,7 @@ function replayArtwork(title: string, height: number) {
       <use href="#fold" fill="url(#top)" mask="url(#sharp)"/>
     </g>
     ${caption(233 + shift, '音乐回忆')}
-    ${
-      digits
-        ? `<g transform="translate(0 ${326 + shift})" fill="white" fill-rule="evenodd">
+    <g transform="translate(0 ${326 + shift})" fill="white" fill-rule="evenodd">
       <path d="M40 0H72L51 74H28Z"/>
       ${Array.from(digits)
         .map(
@@ -328,23 +305,28 @@ function replayArtwork(title: string, height: number) {
             `<g transform="translate(${80 + i * 183} 0)">${glyphs[digit] ? `<path d="${glyphs[digit]}"/>` : `<text y="240" font-size="334" font-family="Arial,sans-serif">${digit}</text>`}</g>`,
         )
         .join('')}
-    </g>`
-        : caption(559 + shift, '历年总览')
-    }
+    </g>
   </svg>`;
 }
 
 export function personalCoverArt(
-  title: string,
+  recommendation: Recommendation,
   shape: 'square' | 'portrait' = 'square',
   index = 0,
 ): string {
+  const { kind } = recommendation;
+  const title = recommendationTitle(recommendation);
   const key = `${shape}:${index}:${title}`;
   const existing = cache.get(key);
   if (existing) return existing;
 
   const height = shape === 'portrait' ? 800 : 600;
-  const artwork = replayArtwork(title, height) ?? moodArtworkSvg(title, shape);
+  const artwork =
+    kind === 'yearMemory'
+      ? replayArtwork(recommendation.year, height)
+      : kind === 'mood'
+        ? moodArtworkSvg(recommendation.mood, shape)
+        : undefined;
   if (artwork) {
     const uri = toDataUri(artwork);
     cache.set(key, uri);
@@ -352,13 +334,13 @@ export function personalCoverArt(
   }
 
   const width = 600;
-  const mix = mixBackground(title);
+  const mix = mixBackground(kind);
   const bg = mix
     ? `<g transform="scale(1 ${height / 600})">${mix}</g>`
-    : foldedSilkBackground(title, width, height, index);
+    : foldedSilkBackground(kind, width, height, index);
   let textLayer: string;
   if (mix) {
-    const lines = title === '你的精选集' ? ['你的', '精选集'] : [title];
+    const lines = kind === 'personalMix' ? ['你的', '精选集'] : [title];
     const baseline = height / 2 + 32 - (lines.length - 1) * 51;
     textLayer = `<g fill="white" stroke="white" stroke-width="2.5" stroke-linejoin="round" font-size="87" text-anchor="middle" font-family="'PingFang SC','Microsoft YaHei',system-ui,sans-serif">
       ${lines.map((line, i) => `<text x="300" y="${baseline + i * 102}">${escapeXml(line)}</text>`).join('')}

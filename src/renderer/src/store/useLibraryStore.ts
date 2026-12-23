@@ -412,8 +412,16 @@ export const useLibraryStore = create<LibraryState>()(
           const safeItem = sanitizeRecentItem(item);
           const filtered = state.recentHistory.filter((i) => {
             if (i.id === safeItem.id) return false;
-            if (safeItem.station && i.station && i.title === safeItem.title) return false;
+            // Records saved without a recommendation identity can only be matched by title.
             if (
+              safeItem.station &&
+              i.station &&
+              !(safeItem.recommendation && i.recommendation) &&
+              i.title === safeItem.title
+            )
+              return false;
+            if (
+              !safeItem.recommendation &&
               safeItem.id.startsWith('recommendation:playlist:') &&
               !i.station &&
               i.id.startsWith('queue:') &&

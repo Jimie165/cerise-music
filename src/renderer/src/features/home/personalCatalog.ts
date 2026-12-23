@@ -15,11 +15,12 @@ import {
   MOOD_SPECS,
   normalize,
   normalizeGenre,
-  type MoodPool,
+  type MoodPools,
   type Profile,
 } from '@/features/home/personalRecommendations';
 import type { RetrievalChannel, RetrievalHit } from '@/features/home/personalRankingModel';
 import { paused } from '@/features/home/personalRequests';
+import type { MoodId } from '@/utils/recommendation';
 import type {
   MusicProvider,
   OnlineAlbum,
@@ -60,17 +61,17 @@ export async function personalMoodRecall(
   accounts: OnlineAccount[],
   styles: string[],
   active: () => boolean,
-): Promise<Record<string, MoodPool>> {
-  const result: Record<string, MoodPool> = {};
+): Promise<MoodPools> {
+  const result: MoodPools = {};
   if (!accounts.length || !active()) return result;
 
   const primaryTaste = styles.map((s) => TASTE_PREFIX[s]).find(Boolean) ?? '';
   const byMood = new Map<
-    string,
+    MoodId,
     { songs: Map<string, SongMetadata>; consensus: Map<string, number> }
   >();
   for (const spec of MOOD_SPECS) {
-    byMood.set(spec.title, { songs: new Map(), consensus: new Map() });
+    byMood.set(spec.id, { songs: new Map(), consensus: new Map() });
   }
 
   // Spread moods across connected platforms (preferring QQ/Kugou over NetEase when multiple are
@@ -93,7 +94,7 @@ export async function personalMoodRecall(
         specs.map(async (spec) => {
           if (!active()) return;
           const prefix =
-            spec.title === '凝神专注'
+            spec.id === 'focus'
               ? primaryTaste === '动漫' || primaryTaste === '游戏'
                 ? primaryTaste
                 : ''
@@ -114,7 +115,7 @@ export async function personalMoodRecall(
           });
           const picked = focused[0];
           if (!picked?.id || !active()) return;
-          const bucket = byMood.get(spec.title)!;
+          const bucket = byMood.get(spec.id)!;
           const tracks = await readOptional(
             'mood-tracks/' + picked.id,
             async (request) => (await request(() => catalog.tracks(provider, picked.id, 1))).items,
@@ -131,9 +132,9 @@ export async function personalMoodRecall(
     }),
   );
 
-  for (const [title, bucket] of byMood) {
+  for (const [mood, bucket] of byMood) {
     if (bucket.songs.size > 0) {
-      result[title] = {
+      result[mood] = {
         songs: [...bucket.songs.values()],
         consensus: Object.fromEntries(bucket.consensus),
       };

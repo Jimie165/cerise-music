@@ -93,7 +93,10 @@ const listen = (song_id: number, plays: number, year = '2025') => ({
   last: now - 4 * 86400000,
 });
 type Song = ReturnType<typeof song>;
-type List = { title: string; songs: Song[] };
+type List = {
+  recommendation: { kind: string; mood?: string; album?: string; artist?: string; decade?: number };
+  songs: Song[];
+};
 const { recommend } = (await import(
   pathToFileURL(resolve('src/renderer/src/features/home/personalRecommendations.ts')).href
 )) as {
@@ -167,7 +170,7 @@ await test('recording identity merges reordered credits, preserves cuts and shar
   assert.equal(result.personalMix.songs.length, 2);
   assert.equal(result.memories[0]?.songs[0]?.path, preferred.path);
   assert.deepEqual(
-    result.mixes.find((m) => m.title === '音乐新发现')?.songs.map((s) => s.path),
+    result.mixes.find((m) => m.recommendation.kind === 'discoveryMix')?.songs.map((s) => s.path),
     [live.path],
   );
   assert.deepEqual(
@@ -188,7 +191,7 @@ await test('recording identity merges reordered credits, preserves cuts and shar
     { preferredProvider: 'qq' },
   );
   assert.deepEqual(
-    saved.mixes.find((m) => m.title === '音乐新发现')?.songs.map((s) => s.path),
+    saved.mixes.find((m) => m.recommendation.kind === 'discoveryMix')?.songs.map((s) => s.path),
     [live.path],
   );
 });
@@ -239,16 +242,16 @@ await test('profile changes the artist ranking, mixes, year-by-year replay and a
     ['first', 'fourth'],
   ]);
   assert.equal(picks.artists[0]?.artist, 'First');
-  assert.ok(!picks.stations.some((s) => s.title.startsWith('First')));
-  assert.ok(picks.shelves.some((s) => s.title.includes('Album 1')));
-  assert.ok(picks.moods.some((s) => s.title === '乐享悠闲'));
+  assert.ok(!picks.stations.some((s) => s.recommendation.artist === 'first'));
+  assert.ok(picks.shelves.some((s) => s.recommendation.album === 'Album 1'));
+  assert.ok(picks.moods.some((s) => s.recommendation.mood === 'chill'));
   assert.deepEqual(
     picks.memories.map((m) => m.songs[0]?.id),
     [1, 2],
   );
   assert.deepEqual(
     picks.mixes
-      .find((m) => m.title === '音乐新发现')
+      .find((m) => m.recommendation.kind === 'discoveryMix')
       ?.songs.map((s) => s.id)
       .sort((a, b) => a - b),
     [5, 6],
@@ -309,7 +312,7 @@ await test('similar albums prioritize unfamiliar artists and exclude played albu
       ['anchor', 'fresh'],
     ],
   );
-  const shelf = result.shelves.find((s) => s.title.endsWith('· Album 1'))!;
+  const shelf = result.shelves.find((s) => s.recommendation.album === 'Album 1')!;
   assert.equal(shelf.anchor?.path, songs[0]!.path);
   const matches = shelf.songs;
   assert.deepEqual(
@@ -331,11 +334,11 @@ await test('station and mood mixes balance fresh tracks while discovery stays un
     1,
   );
   const fresh = (list: List) => list.songs.filter((s) => s.id >= 45).length;
-  const radio = result.stations.find((m) => m.title === '我的电台')!;
+  const radio = result.stations.find((m) => m.recommendation.kind === 'personalRadio')!;
   assert.equal(fresh(radio), 18);
   assert.equal(radio.songs.length - fresh(radio), 42);
   assert.equal(fresh(result.moods[0]!), 21);
-  assert.equal(fresh(result.mixes.find((m) => m.title === '音乐新发现')!), 30);
+  assert.equal(fresh(result.mixes.find((m) => m.recommendation.kind === 'discoveryMix')!), 30);
 });
 await test('scarce new albums do not trigger unlimited familiar backfill', () => {
   const songs = Array.from({ length: 32 }, (_, i) => song(i, 'Artist ' + i));
@@ -347,7 +350,7 @@ await test('scarce new albums do not trigger unlimited familiar backfill', () =>
     1,
   );
   assert.ok(result.shelves.every((row) => !['genre', 'decade_genre'].includes(row.category)));
-  const decade = result.shelves.find((s) => s.title === '2000 年代')!;
+  const decade = result.shelves.find((s) => s.recommendation.decade === 2000)!;
   assert.equal(decade.songs.length, 3);
   assert.ok(decade.songs.slice(0, 2).every((s) => s.id >= 30));
 });
@@ -383,7 +386,7 @@ await test('similar works exclude saved and played releases across sources and a
       name,
     ]),
   );
-  const row = picks.shelves.find((s) => s.title.endsWith('· Album 1'))!;
+  const row = picks.shelves.find((s) => s.recommendation.album === 'Album 1')!;
   assert.deepEqual(
     row.songs.map((s) => s.id).sort((a, b) => a - b),
     [6, 7],
@@ -517,11 +520,11 @@ await test('a shared playlist, broad genre and year do not qualify unrelated alb
     members: [1, 2, 4].map((song_id) => ({ song_id, playlist_id: 1 })),
   };
   const result = recommend(profile, [], [], now, 1);
-  assert.ok(!result.shelves.some((s) => s.title.startsWith('更多相似作品')));
+  assert.ok(!result.shelves.some((s) => s.recommendation.kind === 'similarAlbums'));
   const linked = recommend(profile, [], [], now, 1, new Set(), [['a', 'd']]);
   assert.deepEqual(
     linked.shelves
-      .find((s) => s.title.startsWith('更多相似作品'))
+      .find((s) => s.recommendation.kind === 'similarAlbums')
       ?.songs.map((s) => s.id)
       .sort((a, b) => a - b),
     [6, 7],
@@ -566,7 +569,7 @@ await test('multi-channel RRF consensus boosts cross-platform candidates and pop
       ],
     },
   );
-  const discovery = picks.mixes.find((m) => m.title === '音乐新发现')!;
+  const discovery = picks.mixes.find((m) => m.recommendation.kind === 'discoveryMix')!;
   assert.equal(discovery.songs[0]?.title, 'Track 3');
   assert.ok(discovery.meta?.[consensusHit.path]);
   assert.equal(discovery.meta?.[consensusHit.path]?.source, 'netease:similar_song');
@@ -609,7 +612,7 @@ await test('similar artist station prioritizes unfamiliar similar tracks over sa
       ]),
     },
   );
-  const station = picks.stations.find((s) => s.title === 'Seed与类似艺人')!;
+  const station = picks.stations.find((s) => s.recommendation.artist === 'seed')!;
   assert.equal(new Set(station.songs.map((s) => s.artist)).size, 3);
   const freshCount = station.songs.filter((s) => s.id >= 100).length;
   assert.ok(freshCount >= 8, `expected >= 8 unfamiliar similar tracks, got ${freshCount}`);
@@ -645,7 +648,7 @@ await test('similar artist station reaches beyond its portraits and favors them 
       ]),
     },
   );
-  const { songs } = picks.stations.find((s) => s.title === 'Seed与类似艺人')!;
+  const { songs } = picks.stations.find((s) => s.recommendation.artist === 'seed')!;
   const count = (name: string) => songs.filter((s) => s.artist === name).length;
   assert.equal(songs.length, 30);
   assert.equal(songs[0]?.artist, 'Seed');
@@ -691,7 +694,7 @@ await test('similar artist station excludes unrelated same-genre or mixed-playli
       ]),
     },
   );
-  const station = picks.stations.find((s) => s.title === 'Jay与类似艺人')!;
+  const station = picks.stations.find((s) => s.recommendation.artist === 'jay')!;
   assert.ok(
     station.songs.every((s) => s.artist !== 'UnrelatedRock' && s.artist !== 'UnrelatedPop'),
   );
@@ -827,7 +830,7 @@ await test('cross-platform moodPools surface unheard mood tracks ranked by conse
     undefined,
     {
       moodPools: {
-        '心情有点 Blue': {
+        blue: {
           songs: [singleHitTrack, disliked, consensusTrack, artistMatchTrack],
           consensus: {
             [singleHitTrack.path]: 1,
@@ -839,7 +842,7 @@ await test('cross-platform moodPools surface unheard mood tracks ranked by conse
       },
     },
   );
-  const blue = picks.moods.find((m) => m.title === '心情有点 Blue');
+  const blue = picks.moods.find((m) => m.recommendation.mood === 'blue');
   assert.ok(blue);
   const paths = blue.songs.map((s) => s.path);
   assert.ok(!paths.includes(disliked.path));

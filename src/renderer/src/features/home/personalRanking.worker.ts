@@ -1,6 +1,6 @@
 import {
   recommend,
-  type MoodPool,
+  type MoodPools,
   type Profile,
   type RecommendOptions,
 } from '@/features/home/personalRecommendations';
@@ -26,7 +26,7 @@ export type RankingRequest =
       signals?: RetrievalHit[];
       weights?: RankingWeights;
       artistCovers?: Map<string, string>;
-      moodPools?: Record<string, MoodPool>;
+      moodPools?: MoodPools;
     };
 
 // Each refresh owns a worker. Keep the same local snapshot while the catalog loads.

@@ -12,6 +12,7 @@ import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
 import CoverImage from '@/components/common/CoverImage';
 import ArtistPortrait from '@/components/common/ArtistPortrait';
 import { StationCard } from '@/features/online-music/OnlineRecommendations';
+import { sourceTitle } from '@/utils/recommendation';
 import { useArtistPhoto } from '@/features/library/useArtistPortraits';
 import { useHighlightMenu } from '@/features/online-music/useRecommendationActions';
 import PlaylistCoverCollage from '@/components/common/PlaylistCoverCollage';
@@ -52,7 +53,7 @@ function RecentStation({
       <StationCard
         item={{
           key: item.id,
-          title: item.title,
+          title: sourceTitle(item.recommendation, item.title),
           reason: '',
           subtitle: '',
           station: true,
@@ -274,7 +275,7 @@ export default function RecentCard({
             isSelected ? 'text-primary font-medium' : 'text-on-surface font-normal',
           )}
         >
-          {item.title}
+          {sourceTitle(item.recommendation, item.title)}
         </span>
         {description && (
           <span className="mt-px block w-fit max-w-full truncate text-[13px] leading-[1.35] text-on-surface-variant">

@@ -1,5 +1,5 @@
 import { recordingIndex } from '@/features/home/genreMatch';
-import { artistKey, interleaveLead } from '@/features/home/personalRecommendations';
+import { artistKey, interleaveLead, normalize } from '@/features/home/personalRecommendations';
 import { findOnlineArtist } from '@/features/online-music/findOnlineArtist';
 import {
   onlineMusicService,
@@ -11,6 +11,7 @@ import { shuffledSongs } from '@/store/actions/queueActions';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import type { FavoriteArtist, SongMetadata } from '@/types';
 import { stationContext } from '@/utils/historyContext';
+import { recommendationSource } from '@/utils/recommendation';
 
 const STATION_SONGS = 30;
 const STATION_GUESTS = 6;
@@ -72,7 +73,7 @@ export async function playArtistStation(favorite: FavoriteArtist) {
   await playbackActions.playList({
     songs,
     context: stationContext(
-      `${name}与类似艺人`,
+      recommendationSource({ kind: 'artistRadio', artist: leadKey ?? normalize(name), name }),
       {
         art: 0,
         portraits: portraits.length === 3 ? portraits : undefined,
