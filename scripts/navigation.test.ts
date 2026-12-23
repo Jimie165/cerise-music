@@ -97,28 +97,46 @@ await test('library tabs keep their details apart, and picking the current one l
   assert.equal(nav().scrollKey, rootKey);
 });
 
-await test('the playlist list returns to the playlist opened from it, then to the list', () => {
+await test('the playlist list and a playlist opened from it each return to themselves', () => {
   sidebar('playlists');
   const listKey = nav().scrollKey;
   nav().openPlaylistDetail({ id: 5, name: 'Five' });
+  nav().push(artist('A'));
   sidebar('home');
   sidebar('playlists');
+  assert.equal(nav().activePlaylistDetail, null);
+  assert.equal(nav().hasOverlay, false);
+  assert.equal(nav().scrollKey, listKey);
+  nav().openPlaylistDetail({ id: 5, name: 'Five' }, true);
   assert.equal(nav().activePlaylistDetail?.id, 5);
+  assert.equal(nav().hasOverlay, true);
   sidebar('playlists');
   assert.equal(nav().activePlaylistDetail, null);
   assert.equal(nav().scrollKey, listKey);
 });
 
-await test('a view gone back from does not resurface under its other sidebar entry', () => {
+await test('a view gone back from does not resurface under its sidebar entry', () => {
   sidebar('playlists');
   nav().openPlaylistDetail({ id: 5, name: 'Five' });
   nav().push(artist('A'));
   sidebar('home');
-  sidebar('playlists');
+  nav().openPlaylistDetail({ id: 5, name: 'Five' }, true);
   assert.equal(nav().hasOverlay, true);
   nav().goBack();
   nav().goBack();
   assert.equal(nav().activePlaylistDetail, null);
+  nav().openPlaylistDetail({ id: 5, name: 'Five' }, true);
+  assert.equal(nav().hasOverlay, false);
+});
+
+await test('opening a playlist from the list again replaces what was left in it', () => {
+  sidebar('playlists');
+  nav().openPlaylistDetail({ id: 5, name: 'Five' });
+  nav().push(artist('A'));
+  sidebar('playlists');
+  nav().openPlaylistDetail({ id: 5, name: 'Five' });
+  assert.equal(nav().hasOverlay, false);
+  nav().goBack();
   nav().openPlaylistDetail({ id: 5, name: 'Five' }, true);
   assert.equal(nav().hasOverlay, false);
 });

@@ -201,7 +201,7 @@ function currentRootIds(state: NavigationState): string[] {
   const { currentPage, currentTab, activePlaylistDetail: detail } = state;
   if (currentPage !== 'playlists' || !detail) return [pageRootId(currentPage, currentTab)];
   const id = `playlist:${detail.id}`;
-  // A playlist opened from the list is also where the list was left.
+  // A playlist opened from the list lies on top of it.
   return detail.root || detail.returnToPreviousPage ? [id] : [id, 'playlists'];
 }
 
@@ -210,7 +210,13 @@ function captureRootStates(state: NavigationState): Record<string, RootState> {
   const root = { ...captureMainState(state), mainHistory: state.mainHistory };
   return {
     ...state.rootStates,
-    ...Object.fromEntries(currentRootIds(state).map((id) => [id, root])),
+    ...Object.fromEntries(
+      currentRootIds(state).map((id) => [
+        id,
+        // The playlist has its own destination, so the list brings back only itself.
+        id === 'playlists' ? { ...root, playlistDetail: null, overlayStack: [] } : root,
+      ]),
+    ),
   };
 }
 
@@ -230,8 +236,8 @@ function restoreRoot(state: NavigationState, id: string): Partial<NavigationStat
       },
     }),
     mainHistory: saved.mainHistory,
-    // The view is live again, so drop it from every destination it was saved under.
-    rootStates: Object.fromEntries(Object.entries(rootStates).filter(([, root]) => root !== saved)),
+    // The view is live again.
+    rootStates: Object.fromEntries(Object.entries(rootStates).filter(([key]) => key !== id)),
   };
 }
 
@@ -456,6 +462,8 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
 
       const root = resetHistory ? { root: true } : undefined;
       const rootStates = captureRootStates(state);
+      // Opening the playlist afresh replaces what was last left in it.
+      delete rootStates[`playlist:${detail.id}`];
       const detailScrollKey = state.nextScrollKey;
       if (state.currentPage === 'playlists') {
         return {
