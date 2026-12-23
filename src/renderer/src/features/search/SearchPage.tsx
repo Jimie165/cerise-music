@@ -22,6 +22,7 @@ import { buildAlbums } from '@/features/library/utils/grouping';
 import OnlineSearchResults from '@/features/online-music/OnlineSearchResults';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import SearchSourceSwitch from '@/features/search/SearchSourceSwitch';
+import ArtistPortrait from '@/features/library/components/ArtistPortrait';
 import RecentSearches from '@/features/search/RecentSearches';
 import { rememberSearchSong, useSearchHistory } from '@/features/search/useSearchHistory';
 import { historyService, type SearchInteraction } from '@/services/historyService';
@@ -389,17 +390,20 @@ export default function SearchPage() {
                               layoutId={`search-top-${item.kind}-${title}`}
                               className={`group/cover relative size-full overflow-hidden bg-surface-container-high ${item.kind === 'artist' ? 'search-portrait' : 'rounded-cover'}`}
                             >
-                              <CoverImage
-                                fallback={item.kind === 'artist' ? 'artist' : 'media'}
-                                song={
-                                  item.kind === 'artist'
-                                    ? item.artist.songs[0]
-                                    : item.album.songs[0]
-                                }
-                                src={item.kind === 'artist' ? item.artist.cover : item.album.cover}
-                                className="absolute inset-0 size-full"
-                                iconClassName="text-3xl opacity-40"
-                              />
+                              {item.kind === 'artist' ? (
+                                <ArtistPortrait
+                                  artist={item.artist}
+                                  className="size-full"
+                                  iconClassName="text-3xl opacity-40"
+                                />
+                              ) : (
+                                <CoverImage
+                                  song={item.album.songs[0]}
+                                  src={item.album.cover}
+                                  className="absolute inset-0 size-full"
+                                  iconClassName="text-3xl opacity-40"
+                                />
+                              )}
                               <button
                                 type="button"
                                 aria-label={`前往${item.kind === 'artist' ? '艺人' : '专辑'} ${title}`}
@@ -458,11 +462,9 @@ export default function SearchPage() {
                           layoutId={`search-artist-${artist.name}`}
                           className="search-portrait"
                         >
-                          <CoverImage
-                            song={artist.songs[0]}
-                            fallback="artist"
-                            src={artist.cover}
-                            className="absolute inset-0 size-full"
+                          <ArtistPortrait
+                            artist={artist}
+                            className="size-full"
                             iconClassName="text-3xl opacity-40"
                           />
                           <button

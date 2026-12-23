@@ -7,11 +7,13 @@ import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
 import { useSearchHistory, searchHistorySource } from '@/features/search/useSearchHistory';
 import type { SearchHistoryItem } from '@/features/search/useSearchHistory';
+import { useLoad } from '@/hooks/useLoad';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { openOnlineDetail } from '@/features/online-music/onlineNavigation';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { libraryService } from '@/services/libraryService';
+import ArtistPortrait from '@/features/library/components/ArtistPortrait';
 import { openGroupedArtist } from '@/features/library/libraryNavigation';
 import { buildAlbums, songMatchesAlbum } from '@/features/library/utils/grouping';
 import { musicProviders } from '@shared/music-catalog';
@@ -30,10 +32,34 @@ type Action = 'play' | 'shuffle' | 'queue' | 'add';
 const menuButtonClass =
   'w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!';
 
+/** Songs of the library artists shown last, so a reopened page finds their photos at once. */
+const knownArtistSongs = new Map<string, SongMetadata[]>();
+const noSongs: SongMetadata[] = [];
+
 export default function RecentSearches() {
   const items = useSearchHistory((state) => state.items);
   const enabled = useOnlineMusicSettings((state) => state.enabled);
   const visible = items.filter((item) => enabled || searchHistorySource(item) === 'local');
+  const libraryVersion = useLibraryStore((state) => state.libraryVersion);
+  const [artistSongs, setArtistSongs] =
+    useState<ReadonlyMap<string, SongMetadata[]>>(knownArtistSongs);
+  const artists = visible.flatMap((item) =>
+    item.kind === 'artist' && item.source === 'local' ? [item.name] : [],
+  );
+  useLoad(
+    artists.length ? JSON.stringify([libraryVersion, artists]) : null,
+    () => libraryService.getLibrarySongs(),
+    (songs) => {
+      const names = new Set(artists);
+      const groups = Map.groupBy(
+        songs.filter((song) => names.has(song.artist)),
+        (song) => song.artist,
+      );
+      for (const [name, group] of groups) knownArtistSongs.set(name, group);
+      setArtistSongs(groups);
+    },
+    { defer: true },
+  );
   const { playSong, playList, shufflePlay } = usePlaybackActions();
   const request = useRef(0);
   const inFlight = useRef(false);
@@ -208,12 +234,19 @@ export default function RecentSearches() {
                   />
                 ) : (
                   <>
-                    <CoverImage
-                      song={song}
-                      src={item.kind === 'song' ? item.song.cover_path : item.cover}
-                      fallback={item.kind === 'artist' ? 'artist' : 'media'}
-                      className="absolute inset-0 size-full object-cover"
-                    />
+                    {item.kind === 'artist' && item.source === 'local' ? (
+                      <ArtistPortrait
+                        artist={{ ...item, songs: artistSongs.get(item.name) ?? noSongs }}
+                        className="size-full"
+                      />
+                    ) : (
+                      <CoverImage
+                        song={song}
+                        src={item.kind === 'song' ? item.song.cover_path : item.cover}
+                        fallback={item.kind === 'artist' ? 'artist' : 'media'}
+                        className="absolute inset-0 size-full object-cover"
+                      />
+                    )}
                     <button
                       type="button"
                       aria-label={`打开${title}`}

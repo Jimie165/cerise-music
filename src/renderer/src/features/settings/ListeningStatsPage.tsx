@@ -8,6 +8,7 @@ import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import PageContainer from '@/components/layout/PageContainer';
+import ArtistPortrait from '@/features/library/components/ArtistPortrait';
 import { buildAlbums, buildArtists } from '@/features/library/utils/grouping';
 import { openGroupedArtist, openSongAlbum } from '@/features/library/libraryNavigation';
 import PeriodNavigator from '@/features/settings/components/PeriodNavigator';
@@ -298,13 +299,12 @@ function Ranking({ songs }: { songs: StatsSong[] }) {
 
   const entries = useMemo<RankingEntry[]>(() => {
     const sorted = [...songs].sort((a, b) => b.stats.listened_ms - a.stats.listened_ms);
-    const cover = (path: string | null, round = false) => (
+    const albumCover = (path: string | null) => (
       <CoverImage
         src={path}
-        className={clsx('size-full', round ? 'rounded-full' : 'rounded-cover-sm')}
+        className="size-full rounded-cover-sm"
         iconClassName="text-base opacity-40"
         thumbnail={128}
-        fallback={round ? 'artist' : 'media'}
       />
     );
     if (kind === 'songs')
@@ -354,7 +354,14 @@ function Ranking({ songs }: { songs: StatsSong[] }) {
             return {
               key: artist.name,
               title: artist.name,
-              cover: cover(artist.cover, true),
+              cover: (
+                <ArtistPortrait
+                  artist={artist}
+                  className="size-full"
+                  iconClassName="text-base opacity-40"
+                  thumbnail={128}
+                />
+              ),
               ...totals(artist.songs),
               onOpen: artist.songs.some(canOpenSongArtist)
                 ? () => openGroupedArtist(artist.songs, { name: artist.name })
@@ -367,7 +374,7 @@ function Ranking({ songs }: { songs: StatsSong[] }) {
               key: `${album.name}\0${album.artist}`,
               title: album.name,
               subtitle: album.artist,
-              cover: cover(album.cover),
+              cover: albumCover(album.cover),
               ...totals(album.songs),
               onOpen: song && (() => openSongAlbum(song)),
             };

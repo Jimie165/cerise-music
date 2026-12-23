@@ -12,6 +12,7 @@ import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
 import CoverImage from '@/components/common/CoverImage';
 import ArtistPortrait from '@/components/common/ArtistPortrait';
 import { StationCard } from '@/features/online-music/OnlineRecommendations';
+import { useArtistPhoto } from '@/features/library/useArtistPortraits';
 import { useHighlightMenu } from '@/features/online-music/useRecommendationActions';
 import PlaylistCoverCollage from '@/components/common/PlaylistCoverCollage';
 import CardPlayButton from '@/components/common/CardPlayButton';
@@ -101,6 +102,18 @@ function PlaylistGridCover({ item }: { item: RecentItem }) {
   return <PlaylistCoverCollage songs={[]} coverPaths={coverPaths} className="w-full h-full" />;
 }
 
+const noSongs: SongMetadata[] = [];
+
+/** An artist played from the library is recorded with a song cover instead of a photo. */
+function LibraryArtistCover({ item }: { item: RecentItem }) {
+  const { ref, photo } = useArtistPhoto<HTMLDivElement>(item.title, item.songs ?? noSongs);
+  return (
+    <div ref={ref} className="absolute inset-0">
+      <ArtistPortrait src={photo || item.cover_path} />
+    </div>
+  );
+}
+
 /** One recently played item, shared by the home shelf and the full recent history page. */
 export default function RecentCard({
   item,
@@ -174,7 +187,11 @@ export default function RecentCard({
         {item.type === 'folder' ? (
           <IoFolder className="text-5xl text-primary/75" />
         ) : item.type === 'artist' ? (
-          <ArtistPortrait src={item.cover_path} />
+          item.id.startsWith('online-artist://') ? (
+            <ArtistPortrait src={item.cover_path} />
+          ) : (
+            <LibraryArtistCover item={item} />
+          )
         ) : item.type === 'playlist' ? (
           item.id === 'playlist:favorites' ? (
             <img

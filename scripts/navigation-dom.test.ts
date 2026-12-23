@@ -1271,7 +1271,9 @@ await test('a library artist fills its own page with local and online songs', as
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import GlobalDetailStack from '@/components/layout/GlobalDetailStack';
+import { useLibraryStore } from '@/store/useLibraryStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
+import { artistRecentItem } from '@/utils/recentCollections';
 
 window.runScenario = async () => {
   const check = (condition, message) => { if (!condition) throw Error(message); };
@@ -1327,6 +1329,68 @@ window.runScenario = async () => {
   useNavigationStore.setState({push: view => pushed.push(view)});
   title.click();
   check(pushed[0]?.type === 'online_artist_detail' && pushed[0].data.id === 'star', 'the name opens online');
+  useLibraryStore.setState({recentHistory: [artistRecentItem('Star', songs.slice(0, 2), 'cover.png'),
+    artistRecentItem('Other', songs.slice(39), photo + '#cover')]});
+  push({type: 'recent_history', data: {}});
+  await wait(1200);
+  const recent = name => document.querySelector('[data-history-target="artist:' + name + '"] img')?.src;
+  check(lookups.length === 1 && recent('Star') === photo, 'recent artists show their photo: ' + recent('Star'));
+  check(recent('Other') === photo + '#cover', 'an artist who is only local keeps the song cover: ' + recent('Other'));
+};`,
+    plugin: sourceAliases,
+    styled: true,
+  });
+});
+
+await test('library artists show their photo in search and listening statistics', async (t) => {
+  await runDomScenario(t, {
+    name: 'artist-photos',
+    source: `import '@/index.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import ListeningStatsPage from '@/features/settings/ListeningStatsPage';
+import SearchPage from '@/features/search/SearchPage';
+import { useSearchHistory } from '@/features/search/useSearchHistory';
+import { useNavigationStore } from '@/store/useNavigationStore';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const wait = time => new Promise(resolve => setTimeout(resolve, time));
+  const photo = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>';
+  const cover = photo + '#cover';
+  const stats = {listened_ms: 60000, play_count: 1, listen_count: 1, completed_count: 1, skip_count: 0};
+  const songs = [{id: 1, path: 'online://qq/1', title: 'One', artist: 'Star', album: 'A', duration: 1, cover_path: cover, stats,
+    online: {provider: 'qq', id: '1', artist: 'Star', artists: [{id: 'star', name: 'Star'}]}},
+    {id: 2, path: 'p2', title: 'Two', artist: 'Star local', album: 'B', duration: 1, cover_path: cover, stats}];
+  const lookups = [];
+  window.cerise = {
+    local: {invoke: async method => method === 'history.listeningHours' ? {first: 0, hours: []}
+      : ['library.getLibrarySongs', 'library.search', 'history.songStats'].includes(method) ? songs : []},
+    online: {catalog: async (...request) => { lookups.push(request.join()); return photo; }},
+  };
+  document.getElementById('root').style.height = '100vh';
+  const root = createRoot(document.getElementById('root'));
+  const show = async page => {
+    root.render(createElement('div', {className: 'main-content-query relative h-screen overflow-auto', 'data-main-content-query': ''},
+      createElement(page)));
+    await wait(1200);
+  };
+  const expect = (place, images) => check(images.join('|') === [photo, cover].join('|'), place + ' shows ' + images);
+  const images = elements => [...elements].map(element => element.querySelector('img')?.src);
+
+  useSearchHistory.setState({items: ['Star', 'Star local'].map(name => ({kind: 'artist', source: 'local', name, artist: '', cover}))});
+  useNavigationStore.setState({currentPage: 'search', searchSource: 'local', searchQuery: ''});
+  await show(SearchPage);
+  expect('recent searches', images(document.querySelectorAll('.recent-search-card')));
+  useNavigationStore.setState({searchQuery: 'star'});
+  await wait(1200);
+  expect('the search shelf', images(document.querySelectorAll('.search-artist')));
+  check(images([document.querySelector('.search-top-card')])[0] === photo, 'the top result shows the photo');
+  await show(ListeningStatsPage);
+  [...document.querySelectorAll('button')].find(button => button.textContent === '艺人').click();
+  await wait(600);
+  expect('the ranking', images(document.querySelectorAll('.group.w-full')));
+  check(lookups.length === 1, 'the photo is looked up once: ' + lookups);
 };`,
     plugin: sourceAliases,
     styled: true,
