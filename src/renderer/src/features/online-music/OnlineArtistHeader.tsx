@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { IoInformationCircleOutline, IoPlay } from 'react-icons/io5';
+import { IoInformation, IoPlay } from 'react-icons/io5';
+import { circleButtonClassName } from '@/components/common/circleButton';
 import CoverImage from '@/components/common/CoverImage';
 import FavoriteArtistButton from '@/components/common/FavoriteArtistButton';
 import type { MusicProvider, OnlineArtistDetail } from '@/features/online-music/types';
@@ -60,10 +61,10 @@ export default function OnlineArtistHeader({
           <button
             type="button"
             aria-label="艺人信息"
-            className="online-detail-icon online-artist-info"
+            className={`${circleButtonClassName} online-artist-info size-9`}
             onClick={onInfo}
           >
-            <IoInformationCircleOutline />
+            <IoInformation aria-hidden="true" className="size-6" />
           </button>
         )}
         <button
@@ -78,8 +79,9 @@ export default function OnlineArtistHeader({
         </button>
         <div className="online-artist-favorite">
           <FavoriteArtistButton
+            fillStarOnly
             artist={{ name: artist.name, provider, id: artist.id, cover: artist.cover }}
-            className="size-9 text-[18px]"
+            className="size-9"
           />
         </div>
       </div>

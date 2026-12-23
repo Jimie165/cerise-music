@@ -9,7 +9,7 @@ import OverlayScrollbar from '@/components/common/OverlayScrollbar';
 import CursorContextMenu from '@/components/common/CursorContextMenu';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import FavoriteArtistButton from '@/components/common/FavoriteArtistButton';
-import SectionChevron from '@/components/common/SectionChevron';
+import SectionTitleButton from '@/components/common/SectionTitleButton';
 import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import AlbumGridView from '@/features/library/components/AlbumGridView';
@@ -225,7 +225,7 @@ export default function ArtistSplitView({
           className="flex min-w-0 flex-1 flex-col items-center pt-3 pb-24 pl-6 text-center"
         >
           <div className="self-end">
-            <FavoriteArtistButton artist={selectedFavorite} className="size-7 text-[14px]" />
+            <FavoriteArtistButton artist={selectedFavorite} className="size-7" />
           </div>
           <div className="size-36 overflow-hidden rounded-full bg-surface-container ring-1 ring-black/6 dark:ring-white/8">
             <CoverImage
@@ -235,14 +235,12 @@ export default function ArtistSplitView({
               iconClassName="opacity-40"
             />
           </div>
-          <button
-            type="button"
+          <SectionTitleButton
             onClick={() => openArtist(selected)}
-            className="mt-4 flex max-w-full items-center gap-2 text-[26px] leading-8 font-bold tracking-[-0.02em] text-on-surface"
+            className="mt-4 text-[26px] leading-8 font-bold tracking-[-0.02em] text-on-surface"
           >
-            <span className="truncate">{selected.name}</span>
-            <SectionChevron className="h-4 w-2.5 shrink-0 text-on-surface-variant" />
-          </button>
+            {selected.name}
+          </SectionTitleButton>
           <button
             type="button"
             aria-busy={startingStation}
@@ -273,13 +271,12 @@ export default function ArtistSplitView({
               aria-hidden="true"
               className="pointer-events-none absolute -top-21 -right-5 bottom-0 -left-6 -z-10 bg-background/70 backdrop-blur-xl"
             />
-            <button
-              type="button"
+            <SectionTitleButton
               onClick={() => onOpenArtist(selected)}
-              className="my-[-0.15em] min-w-0 truncate py-[0.15em] text-left text-[26px] leading-7.5 font-bold tracking-[-0.02em] text-on-surface hover:underline"
+              className="text-[26px] leading-7.5 font-bold tracking-[-0.02em] text-on-surface"
             >
               {selected.name}
-            </button>
+            </SectionTitleButton>
             <div className="flex items-center gap-2">
               <CustomTooltip text="播放">
                 <button
@@ -301,7 +298,7 @@ export default function ArtistSplitView({
                   <ShuffleIcon className="text-[15px]" />
                 </button>
               </CustomTooltip>
-              <FavoriteArtistButton artist={selectedFavorite} className="size-7 text-[14px]" />
+              <FavoriteArtistButton artist={selectedFavorite} className="size-7" />
               <SmartMusicContextMenu
                 variant="clean"
                 buttonClassName={clsx(actionButtonClassName, 'text-primary! [&_svg]:size-4')}

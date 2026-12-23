@@ -41,27 +41,10 @@
   line-height: 24px;
   font-weight: 700;
 }
-.more-by-artist h2 > button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  width: fit-content;
-  max-width: 100%;
-  text-align: left;
-  cursor: pointer;
-}
-.more-by-artist h2 > span,
-.more-by-artist h2 > button > span {
+.more-by-artist h2 > span {
   display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.more-by-artist h2 svg {
-  flex: none;
-  width: 9px;
-  height: 15px;
-  transform: translateY(1px);
-  color: var(--color-on-surface-variant);
 }

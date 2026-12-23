@@ -1,6 +1,6 @@
-import clsx from 'clsx';
-import { IoStar, IoStarOutline } from 'react-icons/io5';
-import { circleButtonClassName } from '@/components/common/circleButton';
+import { twMerge } from 'tailwind-merge';
+import { circleButtonClassName, circleButtonShadow } from '@/components/common/circleButton';
+import StarIcon from '@/components/common/StarIcon';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import { artistNameKey } from '@/features/library/utils/grouping';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -9,10 +9,12 @@ import type { FavoriteArtist } from '@/types';
 export default function FavoriteArtistButton({
   artist,
   className,
+  fillStarOnly = false,
 }: {
   artist: FavoriteArtist;
-  /** Size of the button and its icon. */
+  /** Size of the button. */
   className: string;
+  fillStarOnly?: boolean;
 }) {
   const isFavorite = useLibraryStore((state) =>
     state.favoriteArtists.has(artistNameKey(artist.name)),
@@ -25,14 +27,18 @@ export default function FavoriteArtistButton({
         type="button"
         aria-label={`${label}艺人 ${artist.name}`}
         onClick={() => void toggleFavoriteArtist(artist)}
-        className={clsx(
-          isFavorite
-            ? 'flex items-center justify-center rounded-full bg-primary text-on-primary transition-[opacity,scale] hover:opacity-90 active:scale-95'
+        className={twMerge(
+          isFavorite && !fillStarOnly
+            ? [
+                circleButtonShadow,
+                'flex items-center justify-center rounded-full bg-primary text-on-primary transition-opacity hover:opacity-90',
+              ]
             : circleButtonClassName,
+          'shrink-0 active:scale-100',
           className,
         )}
       >
-        {isFavorite ? <IoStar /> : <IoStarOutline />}
+        <StarIcon selected={isFavorite} />
       </button>
     </CustomTooltip>
   );

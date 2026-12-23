@@ -1,5 +1,6 @@
 import clsx from 'clsx';
 import { IoSearch, IoClose } from 'react-icons/io5';
+import { circleButtonSurface } from '@/components/common/circleButton';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import { useSelectionStore } from '@/store/useSelectionStore';
 
@@ -10,6 +11,7 @@ interface PlaylistSearchControlProps {
   setSearchQuery: (value: string) => void;
   suppressTooltip: boolean;
   setSuppressTooltip: (value: boolean) => void;
+  circle?: boolean;
   placeholder?: string;
 }
 
@@ -20,6 +22,7 @@ export default function PlaylistSearchControl({
   setSearchQuery,
   suppressTooltip,
   setSuppressTooltip,
+  circle = false,
   placeholder = '搜索播放列表内...',
 }: PlaylistSearchControlProps) {
   const disabled = useSelectionStore((state) => state.isSelectionMode);
@@ -39,7 +42,12 @@ export default function PlaylistSearchControl({
           'flex h-8 items-center transition-all duration-300 ease-[cubic-bezier(0.2,0,0,1)] overflow-hidden rounded-full',
           isSearchOpen
             ? 'w-56 mr-1 bg-on-surface/[0.06] focus-within:bg-on-surface/[0.09]'
-            : 'w-8 text-on-surface-variant hover:bg-menu-hover hover:text-on-surface cursor-pointer',
+            : [
+                'w-8 cursor-pointer',
+                circle
+                  ? circleButtonSurface
+                  : 'text-on-surface-variant hover:bg-menu-hover hover:text-on-surface',
+              ],
         )}
         onClick={() => !disabled && !isSearchOpen && setIsSearchOpen(true)}
       >

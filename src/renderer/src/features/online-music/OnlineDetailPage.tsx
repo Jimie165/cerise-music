@@ -39,7 +39,7 @@ import type { CoverTransitionSource } from '@/utils/viewTransition';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import OnlineArtistHeader from '@/features/online-music/OnlineArtistHeader';
 
-import SectionChevron from '@/components/common/SectionChevron';
+import SectionTitleButton from '@/components/common/SectionTitleButton';
 import OnlineAlbumCard, { OnlineAlbumCover } from '@/features/online-music/OnlineAlbumCard';
 import SongShelf from '@/components/common/SongShelf';
 import MoreByArtistShelf, { MORE_BY_ARTIST_LIMIT } from '@/components/common/MoreByArtistShelf';
@@ -639,13 +639,11 @@ export default function OnlineDetailPage({
                   {!!metadata.length && (
                     <section className="online-artist-top">
                       <h2>
-                        <button
-                          type="button"
+                        <SectionTitleButton
                           onClick={() => openOnlineArtistCollection(target, 'songs', artist)}
                         >
-                          <span>歌曲排行</span>
-                          <SectionChevron />
-                        </button>
+                          歌曲排行
+                        </SectionTitleButton>
                       </h2>
                       <SongShelf songs={topSongs} onPlay={playArtistTrack} />
                     </section>
@@ -654,13 +652,11 @@ export default function OnlineDetailPage({
                 <section className="online-artist-albums">
                   <h2>
                     {hasMoreAlbums ? (
-                      <button
-                        type="button"
+                      <SectionTitleButton
                         onClick={() => openOnlineArtistCollection(target, 'albums')}
                       >
-                        <span>专辑</span>
-                        <SectionChevron />
-                      </button>
+                        专辑
+                      </SectionTitleButton>
                     ) : (
                       '专辑'
                     )}

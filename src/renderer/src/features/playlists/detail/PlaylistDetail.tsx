@@ -472,6 +472,7 @@ export default function PlaylistDetail({
         <div className="absolute top-12 right-6 z-50 flex items-center gap-1">
           {incompleteOnlineSongs.length > 0 && (
             <RefreshButton
+              circle
               label="补全歌曲信息"
               refreshing={refreshing}
               disabled={loading}
@@ -487,6 +488,7 @@ export default function PlaylistDetail({
             </span>
           )}
           <PlaylistSearchControl
+            circle
             isSearchOpen={isSearchOpen}
             setIsSearchOpen={setIsSearchOpen}
             searchQuery={searchQuery}
@@ -496,6 +498,7 @@ export default function PlaylistDetail({
           />
 
           <SortMenu
+            circleSize="size-8"
             value={sortKey}
             onChange={updateSortKey}
             order={{ value: sortOrder, onChange: updateSortOrder }}

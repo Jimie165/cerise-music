@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { IoPlay } from 'react-icons/io5';
 import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import SongListView from '@/features/library/components/SongListView';
+import { circleButtonClassName } from '@/components/common/circleButton';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import type { SongMetadata } from '@/types';
@@ -118,7 +119,7 @@ export default function AlbumDetailView({
 
             <SmartMusicContextMenu
               className="ml-auto"
-              buttonClassName="size-7 rounded-full bg-black/[0.06] dark:bg-white/[0.10] text-primary! hover:bg-black/[0.10] dark:hover:bg-white/[0.16] [&_svg]:size-4"
+              buttonClassName={`${circleButtonClassName} size-7 text-primary! [&_svg]:size-4`}
               variant="clean"
               tooltipText="更多"
               items={album}

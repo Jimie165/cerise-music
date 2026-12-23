@@ -31,18 +31,6 @@
 .recommendation-feature-shelf {
   --shelf-item-width: clamp(200px, 21vw, 270px);
 }
-.recommendation-heading-link {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.recommendation-heading-link svg {
-  flex: none;
-  width: 10px;
-  height: 17px;
-  transform: translateY(1px);
-  color: var(--color-on-surface-variant);
-}
 .recommendation-collection-shelf,
 .recent-shelf {
   --shelf-item-width: clamp(155px, 17vw, 215px);

@@ -32,7 +32,7 @@ interface SortMenuProps<T extends string> {
   source?: { value: Source; onChange: (value: Source) => void };
   icon?: IconType;
   /** Draws the trigger as a tinted circle, beside other circle buttons. */
-  circle?: boolean;
+  circleSize?: 'size-7' | 'size-8';
   className?: string;
 }
 
@@ -43,7 +43,7 @@ export default function SortMenu<T extends string>({
   order,
   source,
   icon: Icon = IoSwapVertical,
-  circle = false,
+  circleSize,
   className,
 }: SortMenuProps<T>) {
   const disabled = useSelectionStore((state) => state.isSelectionMode);
@@ -142,11 +142,11 @@ export default function SortMenu<T extends string>({
               onClick={() => setSuppressTooltip(true)}
               onMouseLeave={() => setSuppressTooltip(false)}
               className={clsx(
-                circle
-                  ? [circleButtonClassName, 'size-7 [&_svg]:size-4.5']
+                circleSize
+                  ? [circleButtonClassName, circleSize, '[&_svg]:size-4.5']
                   : dropdownTriggerClassName,
-                circle && open && 'bg-black/10! dark:bg-white/16!',
-                !circle &&
+                circleSize && open && 'bg-black/10! dark:bg-white/16!',
+                !circleSize &&
                   (open
                     ? 'bg-menu-highlight text-on-surface shadow-sm'
                     : 'text-on-surface-variant hover:bg-menu-hover hover:text-on-surface'),

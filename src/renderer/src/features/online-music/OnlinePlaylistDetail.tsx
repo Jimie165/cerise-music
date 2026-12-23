@@ -4,6 +4,7 @@ import { IoPlay, IoAdd } from 'react-icons/io5';
 import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import { toast } from 'react-hot-toast';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
+import { circleButtonClassName } from '@/components/common/circleButton';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import LoadingRing from '@/components/common/LoadingRing';
 import CoverImage from '@/components/common/CoverImage';
@@ -229,6 +230,7 @@ export default function OnlinePlaylistDetail({
           </span>
         )}
         <PlaylistSearchControl
+          circle
           isSearchOpen={searchOpen}
           setIsSearchOpen={setSearchOpen}
           searchQuery={query}
@@ -241,7 +243,12 @@ export default function OnlinePlaylistDetail({
           placeholder="搜索歌单内..."
         />
         {!snapshot && (
-          <RefreshButton label="刷新歌单" refreshing={loading || prefetching} onClick={refresh} />
+          <RefreshButton
+            circle
+            label="刷新歌单"
+            refreshing={loading || prefetching}
+            onClick={refresh}
+          />
         )}
       </div>
 
@@ -309,7 +316,7 @@ export default function OnlinePlaylistDetail({
                   aria-busy={adding}
                   disabled={!playlist || adding || loading}
                   onClick={() => void addToLocal()}
-                  className="flex size-11 items-center justify-center btn-blur text-primary rounded-full disabled:opacity-40 disabled:pointer-events-none"
+                  className={`${circleButtonClassName} size-11 disabled:opacity-40 disabled:pointer-events-none`}
                 >
                   <IoAdd className="text-xl" aria-hidden="true" />
                 </button>

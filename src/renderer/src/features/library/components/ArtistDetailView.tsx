@@ -324,7 +324,7 @@ export default function ArtistDetailView({
             </button>
             <FavoriteArtistButton
               artist={{ name: artist.name, provider: null, id: null, cover: null }}
-              className="size-9 text-[18px]"
+              className="size-9"
             />
           </div>
         </div>

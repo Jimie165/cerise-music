@@ -6,7 +6,7 @@ import { IoCheckmarkCircle, IoEllipseOutline, IoPlay } from 'react-icons/io5';
 import toast from 'react-hot-toast';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import NearbyShelf from '@/components/common/NearbyShelf';
-import SectionChevron from '@/components/common/SectionChevron';
+import SectionTitleButton from '@/components/common/SectionTitleButton';
 import SongShelf from '@/components/common/SongShelf';
 import CoverImage from '@/components/common/CoverImage';
 import SharedCover from '@/components/common/SharedCover';
@@ -822,14 +822,9 @@ export default function OnlineRecommendations({
           <header className="recommendation-heading">
             <h2 id="release-recommendations-title">
               {releases.items.length > 0 ? (
-                <button
-                  type="button"
-                  className="recommendation-heading-link"
-                  onClick={() => openOnlineReleases(provider, accountId)}
-                >
-                  <span>最新发行</span>
-                  <SectionChevron />
-                </button>
+                <SectionTitleButton onClick={() => openOnlineReleases(provider, accountId)}>
+                  最新发行
+                </SectionTitleButton>
               ) : (
                 '最新发行'
               )}
@@ -860,14 +855,11 @@ export default function OnlineRecommendations({
           <header className="recommendation-heading">
             <h2 id="artist-recommendations-title">
               {artists.items.length > SHELF_LIMIT ? (
-                <button
-                  type="button"
-                  className="recommendation-heading-link"
+                <SectionTitleButton
                   onClick={() => openOnlineFollowedArtists(provider, accountId, artists.items)}
                 >
-                  <span>喜爱的艺人</span>
-                  <SectionChevron />
-                </button>
+                  喜爱的艺人
+                </SectionTitleButton>
               ) : (
                 '喜爱的艺人'
               )}

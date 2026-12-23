@@ -1,6 +1,6 @@
 import { useLibraryStore } from '@/store/useLibraryStore';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
-import NowPlayingStarIcon from '@/features/player/now-playing/controls/NowPlayingStarIcon';
+import StarIcon from '@/components/common/StarIcon';
 import clsx from 'clsx';
 import {
   NowPlayingPlayPauseButton,
@@ -135,7 +135,7 @@ export default function NowPlayingControlsSection({
                 : 'opacity-30 cursor-default',
             )}
           >
-            <NowPlayingStarIcon selected={favorite} />
+            <StarIcon selected={favorite} cutout />
           </button>
 
           <PlayerMenuWrapper

@@ -117,18 +117,6 @@
   line-height: 24px;
   font-weight: 700;
 }
-.search-sections h2 > button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.search-sections h2 svg {
-  flex: none;
-  width: 9px;
-  height: 15px;
-  transform: translateY(1px);
-  color: var(--color-on-surface-variant);
-}
 .search-top-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

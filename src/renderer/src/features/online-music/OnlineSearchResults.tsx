@@ -3,7 +3,7 @@ import { toast } from 'react-hot-toast';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import LoadingRing from '@/components/common/LoadingRing';
-import SectionChevron from '@/components/common/SectionChevron';
+import SectionTitleButton from '@/components/common/SectionTitleButton';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
@@ -173,10 +173,7 @@ export default function OnlineSearchResults({
   const heading = (key: Exclude<OnlineSearchSection, 'all'>, more: boolean) => (
     <h2>
       {more ? (
-        <button type="button" onClick={() => openSection(key)}>
-          <span>{names[key]}</span>
-          <SectionChevron />
-        </button>
+        <SectionTitleButton onClick={() => openSection(key)}>{names[key]}</SectionTitleButton>
       ) : (
         names[key]
       )}

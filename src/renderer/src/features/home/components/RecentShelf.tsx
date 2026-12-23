@@ -1,5 +1,5 @@
 import HorizontalShelf from '@/components/common/HorizontalShelf';
-import SectionChevron from '@/components/common/SectionChevron';
+import SectionTitleButton from '@/components/common/SectionTitleButton';
 import RecentCard, { RecentContextMenu } from '@/features/home/components/RecentCard';
 import type { useRecentPlayback } from '@/features/home/hooks/useRecentPlayback';
 import { useNavigationStore } from '@/store/useNavigationStore';
@@ -24,14 +24,11 @@ export default function RecentShelf({
       <header className="recommendation-heading">
         <h2 id="recent-shelf-title">
           {items.length > SHELF_LIMIT ? (
-            <button
-              type="button"
-              className="recommendation-heading-link"
+            <SectionTitleButton
               onClick={() => useNavigationStore.getState().push({ type: 'recent_history' })}
             >
-              <span>最近播放</span>
-              <SectionChevron />
-            </button>
+              最近播放
+            </SectionTitleButton>
           ) : (
             '最近播放'
           )}

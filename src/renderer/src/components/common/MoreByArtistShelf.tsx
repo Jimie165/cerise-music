@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
-import SectionChevron from '@/components/common/SectionChevron';
+import SectionTitleButton from '@/components/common/SectionTitleButton';
 import '@/components/common/MoreByArtistShelf.css';
 
 /** The shelf shows at most this many albums; the heading opens the artist's full list. */
@@ -21,10 +21,7 @@ export default function MoreByArtistShelf({
     <section className="more-by-artist">
       <h2>
         {onOpenAll ? (
-          <button type="button" onClick={onOpenAll}>
-            <span>{label}</span>
-            <SectionChevron />
-          </button>
+          <SectionTitleButton onClick={onOpenAll}>{label}</SectionTitleButton>
         ) : (
           <span>{label}</span>
         )}

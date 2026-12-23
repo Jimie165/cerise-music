@@ -7,7 +7,13 @@ const circle = 'M18 -12a30 30 0 1 0 0 60a30 30 0 1 0 0 -60Z';
 
 // 圆底贴着 viewBox 边界，允许抗锯齿像素越界，避免小数尺寸下圆边被裁切。
 // 空心星与选中时的星形挖空共用外轮廓，保持尺寸和位置一致。
-export default function NowPlayingStarIcon({ selected }: { selected: boolean }) {
+export default function StarIcon({
+  selected,
+  cutout = false,
+}: {
+  selected: boolean;
+  cutout?: boolean;
+}) {
   return (
     <svg
       viewBox="-12 -12 60 60"
@@ -15,16 +21,24 @@ export default function NowPlayingStarIcon({ selected }: { selected: boolean }) 
       fill="currentColor"
       aria-hidden="true"
     >
-      <path
-        fillRule="evenodd"
-        d={selected ? `${circle} ${filled}` : circle}
-        className={
-          selected
-            ? 'opacity-55 group-hover/favorite:opacity-65'
-            : 'opacity-10 group-hover/favorite:opacity-20'
-        }
-      />
-      {!selected && <path fillRule="evenodd" d={`${filled} ${inner}`} className="opacity-80" />}
+      {cutout && (
+        <path
+          fillRule="evenodd"
+          d={selected ? `${circle} ${filled}` : circle}
+          className={
+            selected
+              ? 'opacity-55 group-hover/favorite:opacity-65'
+              : 'opacity-10 group-hover/favorite:opacity-20'
+          }
+        />
+      )}
+      {(!selected || !cutout) && (
+        <path
+          fillRule="evenodd"
+          d={selected ? filled : `${filled} ${inner}`}
+          className={cutout ? 'opacity-80' : undefined}
+        />
+      )}
     </svg>
   );
 }

@@ -38,7 +38,7 @@ import { GridCards, type PersonalGrid } from '@/features/home/components/Persona
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { PersonalPlaylistTarget } from '@/features/online-music/OnlinePlaylistDetail';
 import { releasePreview } from '@/features/home/personalRecommendations';
-import SectionChevron from '@/components/common/SectionChevron';
+import SectionTitleButton from '@/components/common/SectionTitleButton';
 import CoverImage from '@/components/common/CoverImage';
 import SharedCover from '@/components/common/SharedCover';
 
@@ -96,21 +96,6 @@ function PersonalTallMixCard({
   );
 }
 
-function ShelfTitle({ title, open }: { title: string; open?: (element: HTMLElement) => void }) {
-  return open ? (
-    <button
-      type="button"
-      className="recommendation-heading-link"
-      onClick={(e) => open(e.currentTarget)}
-    >
-      <span>{title}</span>
-      <SectionChevron />
-    </button>
-  ) : (
-    title
-  );
-}
-
 function Shelf({
   anchor,
   artistAnchor,
@@ -149,37 +134,31 @@ function Shelf({
               >
                 <CoverImage src={anchor.cover_path || anchor.online?.cover} thumbnail={128} />
               </span>
-              <button
-                type="button"
-                className="min-w-0 text-left"
+              <SectionTitleButton
+                className="leading-6"
+                caption="更多相似作品"
                 onClick={() => openPersonalAlbum(anchor)}
               >
-                <span className="block text-[15px] leading-5 font-normal tracking-normal text-on-surface-variant">
-                  更多相似作品
-                </span>
-                <span className="recommendation-heading-link leading-6">
-                  <span className="truncate">{anchor.album}</span>
-                  <SectionChevron />
-                </span>
-              </button>
+                {anchor.album}
+              </SectionTitleButton>
             </>
           ) : artistAnchor ? (
             <>
               <span aria-hidden="true" className="size-12.5 shrink-0 overflow-hidden rounded-full">
                 <CoverImage src={artistAnchor.cover} fallback="artist" thumbnail={128} />
               </span>
-              <button type="button" className="min-w-0 text-left" onClick={openArtistAnchor}>
-                <span className="block text-[15px] leading-5 font-normal tracking-normal text-on-surface-variant">
-                  更多相似艺人
-                </span>
-                <span className="recommendation-heading-link leading-6">
-                  <span className="truncate">{artistAnchor.name}</span>
-                  <SectionChevron />
-                </span>
-              </button>
+              <SectionTitleButton
+                className="leading-6"
+                caption="更多相似艺人"
+                onClick={openArtistAnchor}
+              >
+                {artistAnchor.name}
+              </SectionTitleButton>
             </>
+          ) : open ? (
+            <SectionTitleButton onClick={open}>{title}</SectionTitleButton>
           ) : (
-            <ShelfTitle title={title} open={open} />
+            title
           )}
         </h2>
         {action}

@@ -209,7 +209,7 @@ export default function Library() {
           sortControl={
             activeTab === 'albums' ? (
               <SortMenu
-                circle
+                circleSize="size-7"
                 icon={LibrarySortIcon}
                 value={albumSortKey}
                 onChange={setAlbumSortKey}
@@ -221,7 +221,7 @@ export default function Library() {
               />
             ) : activeTab === 'songs' ? (
               <SortMenu<SortKey>
-                circle
+                circleSize="size-7"
                 icon={LibrarySortIcon}
                 source={onlineEnabled ? { value: source, onChange: setSource } : undefined}
                 value={songSorting.key ?? 'manual'}
@@ -243,7 +243,7 @@ export default function Library() {
               />
             ) : (
               <SortMenu
-                circle
+                circleSize="size-7"
                 icon={LibrarySortIcon}
                 value="name"
                 onChange={() => setArtistSortOrder('asc')}
