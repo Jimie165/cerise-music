@@ -1,14 +1,12 @@
 import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
+import { openCreditedArtist } from '@/features/library/libraryNavigation';
 import { fileService } from '@/services/fileService';
 import { getMusicItemType, resolveSongsFromItems } from '@/utils/musicItemUtils';
 import type { SongMetadata } from '@/types';
 import type { MusicItem } from '@/utils/musicItemUtils';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
-import type { ArtistData } from '@/features/library/utils/grouping';
 
-type NavigationView =
-  | { type: 'album_detail'; data: Partial<AlbumData> }
-  | { type: 'artist_detail'; data: ArtistData };
+type NavigationView = { type: 'album_detail'; data: Partial<AlbumData> };
 
 function getRecord(item: MusicItem): Record<string, unknown> {
   return item as unknown as Record<string, unknown>;
@@ -76,7 +74,6 @@ interface HandleShowArtistActionParams {
   isSingle: boolean;
   firstItem?: MusicItem;
   clearSelection: () => void;
-  push: (value: NavigationView) => void;
   onNavigate?: () => void;
 }
 
@@ -84,7 +81,6 @@ export async function handleShowArtistAction({
   isSingle,
   firstItem,
   clearSelection,
-  push,
   onNavigate,
 }: HandleShowArtistActionParams) {
   if (!isSingle || !firstItem) return;
@@ -98,10 +94,11 @@ export async function handleShowArtistAction({
     }
     return;
   }
-  const albumSongs =
-    type === 'album' && Array.isArray(item.songs)
+  const songs =
+    (type === 'album' || type === 'artist') && Array.isArray(item.songs)
       ? item.songs.filter((song): song is SongMetadata => typeof song === 'object' && song !== null)
       : [];
+  const albumSongs = type === 'album' ? songs : [];
   const albumArtists = new Set(
     albumSongs
       .map((song) => song.album_artist?.trim())
@@ -117,10 +114,9 @@ export async function handleShowArtistAction({
     const initialSongs = includeAlbumArtistSongs
       ? albumSongs.filter((song) => song.artist === artist || song.album_artist?.trim() === artist)
       : [];
-    clearSelection();
-    push({
-      type: 'artist_detail',
-      data: {
+    openCreditedArtist(
+      songs,
+      {
         name: artist,
         count: initialSongs.length,
         albumCount: new Set(initialSongs.map((song) => song.album)).size,
@@ -128,8 +124,8 @@ export async function handleShowArtistAction({
         cover: initialSongs.find((song) => song.cover_path)?.cover_path || null,
         includeAlbumArtistSongs,
       },
-    });
-    onNavigate?.();
+      onNavigate,
+    );
   }
 }
 

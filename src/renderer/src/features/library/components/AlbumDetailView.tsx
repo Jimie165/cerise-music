@@ -1,4 +1,8 @@
 import AlbumDetailHeader from '@/features/library/components/AlbumDetailHeader';
+import { findOnlineArtistTrack } from '@/features/library/utils/grouping';
+import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
+import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
+import { useSelectionStore } from '@/store/useSelectionStore';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useMemo } from 'react';
@@ -52,6 +56,7 @@ export default function AlbumDetailView({
   onOpenArtistAlbums,
 }: AlbumDetailViewProps) {
   const openEditAlbum = useDialogStore((state) => state.openEditAlbum);
+  const clearSelection = useSelectionStore((state) => state.clearSelection);
 
   const totalDuration = useMemo(() => {
     if (!album || !album.songs) return 0;
@@ -59,6 +64,8 @@ export default function AlbumDetailView({
   }, [album]);
 
   if (!album) return null;
+
+  const track = findOnlineArtistTrack(album.songs, album.artist);
 
   const formatDuration = (sec: number) => {
     const h = Math.floor(sec / 3600);
@@ -76,10 +83,19 @@ export default function AlbumDetailView({
       <AlbumDetailHeader
         name={album.name}
         artist={
-          onOpenArtistByName && album.artist ? (
+          track?.artists?.length ? (
+            <OnlineArtistLinks
+              artists={track.artists}
+              provider={track.provider}
+              onNavigate={clearSelection}
+            />
+          ) : onOpenArtistByName && album.artist ? (
             <button
               type="button"
-              onClick={() => onOpenArtistByName(album.artist)}
+              onClick={() => {
+                if (track) void openOnlineTrackDetail(track, 'artist', clearSelection);
+                else onOpenArtistByName(album.artist);
+              }}
               className="text-left cursor-pointer hover:underline"
             >
               {album.artist}

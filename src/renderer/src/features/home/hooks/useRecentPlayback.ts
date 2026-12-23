@@ -8,6 +8,7 @@ import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useNavigationStore, type PlaylistDetailTarget } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { getSelectedPath } from '@/utils/dialogSelection';
+import { openGroupedArtist } from '@/features/library/libraryNavigation';
 import { songMatchesAlbum } from '@/features/library/utils/grouping';
 import { onlineTrackMetadata } from '@/features/online-music/onlineMusicService';
 import { playRecentOnlineArtist } from '@/features/online-music/playRecentOnlineArtist';
@@ -101,7 +102,7 @@ function openRecentDetail(item: RecentItem, card: HTMLElement): boolean {
       transitionSource,
     });
   } else {
-    push({ type: 'artist_detail', data: { name: title, songs: item.songs, cover } });
+    openGroupedArtist(item.songs ?? [], { name: title, songs: item.songs, cover });
   }
   return true;
 }

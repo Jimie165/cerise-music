@@ -4,6 +4,7 @@ import type { SongMetadata } from '@/types';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { libraryService } from '@/services/libraryService';
 import PageContainer from '@/components/layout/PageContainer';
+import { openGroupedArtist } from '@/features/library/libraryNavigation';
 import { type ArtistData } from '@/features/library/utils/grouping';
 import { type AlbumData } from '@/features/library/components/AlbumGridView';
 import CoverImage from '@/components/common/CoverImage';
@@ -244,10 +245,10 @@ export default function SearchPage() {
       cover: entity.cover,
     });
 
-  const openArtist = (artist: ArtistData, card: HTMLElement): void => {
+  const openArtist = (artist: ArtistData): void => {
     rememberGroup('artist', artist);
     void searchContext('open_detail', `artist:${artist.name}`, null);
-    push({ type: 'artist_detail', data: artist, transitionSource: getCoverTransitionSource(card) });
+    openGroupedArtist(artist.songs, artist);
   };
   const openAlbum = (album: AlbumData, card: HTMLElement): void => {
     rememberGroup('album', album);
@@ -351,7 +352,7 @@ export default function SearchPage() {
                       ).catch(console.error);
                     };
                     const open = (card: HTMLElement): void => {
-                      if (item.kind === 'artist') openArtist(item.artist, card);
+                      if (item.kind === 'artist') openArtist(item.artist);
                       else if (item.kind === 'album') openAlbum(item.album, card);
                       else play();
                     };
@@ -445,7 +446,7 @@ export default function SearchPage() {
                 <h2>艺人</h2>
                 <HorizontalShelf label="艺人" className="search-artist-shelf" alignToCover>
                   {matchingArtists.map((artist) => {
-                    const open = (card: HTMLElement): void => openArtist(artist, card);
+                    const open = (): void => openArtist(artist);
                     return (
                       <article
                         data-history-target={`artist:${artist.name}`}
@@ -467,15 +468,11 @@ export default function SearchPage() {
                           <button
                             type="button"
                             aria-label={`前往艺人 ${artist.name}`}
-                            onClick={(event) => open(event.currentTarget)}
+                            onClick={open}
                             className="absolute inset-0 rounded-full"
                           />
                         </SharedCover>
-                        <button
-                          type="button"
-                          className="search-artist-name"
-                          onClick={(event) => open(event.currentTarget.closest('article')!)}
-                        >
+                        <button type="button" className="search-artist-name" onClick={open}>
                           {artist.name}
                         </button>
                       </article>

@@ -15,8 +15,7 @@ import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import { AlbumCover } from '@/features/online-music/OnlineAlbumCard';
 import { ArtistCard } from '@/features/online-music/OnlineArtistCard';
 import { ReleaseGroups } from '@/features/online-music/OnlineReleasesPage';
-import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
-import { useNavigationStore } from '@/store/useNavigationStore';
+import { openSongArtist } from '@/features/library/libraryNavigation';
 
 import type { SongMetadata } from '@/types';
 import type { Release } from '@/features/home/personalCatalog';
@@ -110,15 +109,11 @@ function PersonalArtist({ song, source }: { song: SongMetadata; source?: Portrai
     source?.cover ||
     (portrait?.key === key ? portrait.cover : recommendationEntry<string>(key).items?.[0]) ||
     '';
-  const open = () => {
-    if (song.online) void openOnlineTrackDetail(song.online, 'artist');
-    else useNavigationStore.getState().push({ type: 'artist_detail', data: { name, cover } });
-  };
   return (
     <ArtistCard
       artist={{ name, cover, id: link?.id ?? name }}
       framed
-      open={open}
+      open={() => openSongArtist(song)}
       historyTarget={'artist:' + name}
     />
   );

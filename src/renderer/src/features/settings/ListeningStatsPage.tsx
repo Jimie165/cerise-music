@@ -9,7 +9,7 @@ import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import PageContainer from '@/components/layout/PageContainer';
 import { buildAlbums, buildArtists } from '@/features/library/utils/grouping';
-import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
+import { openGroupedArtist, openSongAlbum } from '@/features/library/libraryNavigation';
 import PeriodNavigator from '@/features/settings/components/PeriodNavigator';
 import { SettingsGroup, SettingsSegmented } from '@/features/settings/components/SettingsControls';
 import {
@@ -32,7 +32,6 @@ import {
   type ListeningRange,
   type SongListeningStats,
 } from '@/services/historyService';
-import { useNavigationStore } from '@/store/useNavigationStore';
 import { canOpenSongAlbum, canOpenSongArtist } from '@/utils/musicItemUtils';
 import type { SongMetadata } from '@/types';
 
@@ -344,7 +343,6 @@ function Ranking({ songs }: { songs: StatsSong[] }) {
         };
       });
 
-    const { push } = useNavigationStore.getState();
     const statsById = new Map(songs.map((song) => [song.id, song.stats]));
     const totals = (group: SongMetadata[]) => ({
       listened: group.reduce((sum, song) => sum + statsById.get(song.id)!.listened_ms, 0),
@@ -353,18 +351,14 @@ function Ranking({ songs }: { songs: StatsSong[] }) {
     const list: RankingEntry[] =
       kind === 'artists'
         ? buildArtists(sorted).map((artist) => {
-            const song = artist.songs.find(canOpenSongArtist);
             return {
               key: artist.name,
               title: artist.name,
               cover: cover(artist.cover, true),
               ...totals(artist.songs),
-              onOpen:
-                song &&
-                (() => {
-                  if (song.online) void openOnlineTrackDetail(song.online, 'artist');
-                  else push({ type: 'artist_detail', data: { name: artist.name } });
-                }),
+              onOpen: artist.songs.some(canOpenSongArtist)
+                ? () => openGroupedArtist(artist.songs, { name: artist.name })
+                : undefined,
             };
           })
         : buildAlbums(sorted, 'name').map((album) => {
@@ -375,16 +369,7 @@ function Ranking({ songs }: { songs: StatsSong[] }) {
               subtitle: album.artist,
               cover: cover(album.cover),
               ...totals(album.songs),
-              onOpen:
-                song &&
-                (() => {
-                  if (song.online) void openOnlineTrackDetail(song.online, 'album');
-                  else
-                    push({
-                      type: 'album_detail',
-                      data: { name: album.name, artist: album.artist, cover: album.cover },
-                    });
-                }),
+              onOpen: song && (() => openSongAlbum(song)),
             };
           });
     return list.sort((a, b) => b.listened - a.listened);

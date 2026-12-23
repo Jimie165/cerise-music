@@ -11,12 +11,11 @@ export function NowPlayingNarrowHeader({
   metadata,
   marqueeResetToken,
   onClose,
-  push,
   toggleFavorite,
   compact,
 }: Pick<
   NowPlayingControlsSectionProps,
-  'metadata' | 'marqueeResetToken' | 'onClose' | 'push' | 'toggleFavorite'
+  'metadata' | 'marqueeResetToken' | 'onClose' | 'toggleFavorite'
 > & { compact?: boolean }) {
   const leadingFade = compact ? '12px' : 'min(1.3em, 4.4cqw)';
   const favorite = useLibraryStore((state) =>
@@ -25,7 +24,6 @@ export function NowPlayingNarrowHeader({
   const { canNavigate, handleOpenArtist, handleOpenAlbum } = useNowPlayingNavigation({
     metadata,
     onClose,
-    push,
   });
 
   return (

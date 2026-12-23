@@ -3,7 +3,6 @@ import { motion } from 'framer-motion';
 
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
-import { useNavigationStore } from '@/store/useNavigationStore';
 import { useTheme } from '@/hooks/useTheme';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 
@@ -51,7 +50,6 @@ export default function NowPlayingView({
   const requestLyricsForPath = usePlayerStore((state) => state.requestLyricsForPath);
 
   const toggleFavorite = useLibraryStore((state) => state.toggleFavorite);
-  const push = useNavigationStore((state) => state.push);
   const { playNext, playPrev, seek, setVolume, togglePlayback, toggleShuffle } =
     usePlaybackActions();
   const { playerEffectMode, reactiveBackgroundEnabled } = useTheme();
@@ -172,7 +170,6 @@ export default function NowPlayingView({
     handleSeekEnd,
     marqueeResetToken,
     onClose,
-    push,
     toggleFavorite,
     isQueueOpen,
     isLyricsOpen: isLyricsPanelOpen,

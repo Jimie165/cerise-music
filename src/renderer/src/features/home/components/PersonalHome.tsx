@@ -14,7 +14,8 @@ import { useNavigationStore } from '@/store/useNavigationStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { libraryService } from '@/services/libraryService';
 import { stationContext } from '@/utils/historyContext';
-import { openOnlineAlbum, openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
+import { openSongArtist } from '@/features/library/libraryNavigation';
+import { openOnlineAlbum } from '@/features/online-music/onlineNavigation';
 import OnlineAlbumCard from '@/features/online-music/OnlineAlbumCard';
 import { recordRecommendationDecision } from '@/services/activityService';
 import { useContext, useId } from 'react';
@@ -113,15 +114,6 @@ function Shelf({
   featured?: boolean;
   action?: ReactNode;
 }) {
-  const openArtistAnchor = () => {
-    if (!artistAnchor) return;
-    if (artistAnchor.song.online) void openOnlineTrackDetail(artistAnchor.song.online, 'artist');
-    else
-      useNavigationStore.getState().push({
-        type: 'artist_detail',
-        data: { name: artistAnchor.name, cover: artistAnchor.cover },
-      });
-  };
   return (
     <section aria-label={title}>
       <header className="recommendation-heading">
@@ -150,7 +142,7 @@ function Shelf({
               <SectionTitleButton
                 className="leading-6"
                 caption="更多相似艺人"
-                onClick={openArtistAnchor}
+                onClick={() => openSongArtist(artistAnchor.song)}
               >
                 {artistAnchor.name}
               </SectionTitleButton>

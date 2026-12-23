@@ -26,6 +26,18 @@ const normalize = (value: string) => value.trim().toLocaleLowerCase();
 /** Identifies an artist by name, as loved artists are matched with the library's. */
 export const artistNameKey = normalize;
 
+/** Prefer a direct artist link over resolving it from the track's album. */
+export function findOnlineArtistTrack(songs: SongMetadata[], artist: string) {
+  const name = artistNameKey(artist);
+  let albumTrack: SongMetadata['online'];
+  for (const { online } of songs) {
+    if (!online || artistNameKey(online.artist) !== name) continue;
+    if (online.artists?.some((link) => link.id)) return online;
+    if (online.album_id && !online.artists?.length) albumTrack ??= online;
+  }
+  return albumTrack;
+}
+
 export function getAlbumDisplayArtist(songs: SongMetadata[]): string {
   const albumArtists = new Set(songs.map((song) => song.album_artist?.trim()).filter(Boolean));
   const trackArtists = new Set(songs.map((song) => song.artist?.trim()).filter(Boolean));

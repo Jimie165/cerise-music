@@ -12,6 +12,7 @@ import { openOnlineDetail } from '@/features/online-music/onlineNavigation';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { libraryService } from '@/services/libraryService';
+import { openGroupedArtist } from '@/features/library/libraryNavigation';
 import { buildAlbums, songMatchesAlbum } from '@/features/library/utils/grouping';
 import { musicProviders } from '@shared/music-catalog';
 import {
@@ -153,15 +154,12 @@ export default function RecentSearches() {
         } else {
           const matches = songs.filter((song) => song.artist === item.name);
           if (!matches.length) throw new Error('资料库中已找不到这位艺人');
-          useNavigationStore.getState().push({
-            type: 'artist_detail',
-            data: {
-              name: item.name,
-              cover: item.cover,
-              count: matches.length,
-              albumCount: new Set(matches.map((song) => song.album)).size,
-              songs: matches,
-            },
+          openGroupedArtist(matches, {
+            name: item.name,
+            cover: item.cover,
+            count: matches.length,
+            albumCount: new Set(matches.map((song) => song.album)).size,
+            songs: matches,
           });
         }
       }

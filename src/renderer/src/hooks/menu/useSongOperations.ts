@@ -360,10 +360,9 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       isSingle,
       firstItem,
       clearSelection,
-      push,
       onNavigate,
     }).catch(console.error);
-  }, [isSingle, firstItem, push, clearSelection, onNavigate]);
+  }, [isSingle, firstItem, clearSelection, onNavigate]);
 
   const handleProperties = useCallback(async () => {
     await handlePropertiesAction({

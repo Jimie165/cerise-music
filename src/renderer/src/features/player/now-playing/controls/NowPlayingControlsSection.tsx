@@ -22,7 +22,6 @@ export default function NowPlayingControlsSection({
   metadata,
   marqueeResetToken,
   onClose,
-  push,
   toggleFavorite,
   handleSeekChange,
   handleSeekStart,
@@ -45,7 +44,6 @@ export default function NowPlayingControlsSection({
   const { canNavigate, handleOpenArtist, handleOpenAlbum } = useNowPlayingNavigation({
     metadata,
     onClose,
-    push,
   });
 
   return (

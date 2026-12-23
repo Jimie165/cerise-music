@@ -9,6 +9,7 @@ import PageContainer from '@/components/layout/PageContainer';
 import SongListView from '@/features/library/components/SongListView';
 import AlbumGridView from '@/features/library/components/AlbumGridView';
 import ArtistSplitView from '@/features/library/components/ArtistSplitView';
+import { openCreditedArtist, openLibraryArtist } from '@/features/library/libraryNavigation';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import LibraryToolbar from '@/features/library/components/LibraryToolbar';
 import SortMenu from '@/components/common/SortMenu';
@@ -91,20 +92,16 @@ export default function Library() {
     return artistSortOrder === 'desc' ? list.reverse() : list;
   }, [activeTab, librarySongs, onlineEnabled, favoriteArtists, artistSortOrder]);
 
-  const handleOpenArtist = (artist: ArtistData, transitionSource?: CoverTransitionSource): void => {
-    useSelectionStore.getState().clearSelection();
-    push({ type: 'artist_detail', data: artist, transitionSource });
-  };
-
   const handleOpenAlbum = (album: AlbumData, transitionSource?: CoverTransitionSource): void => {
     useSelectionStore.getState().clearSelection();
     push({ type: 'album_detail', data: album, transitionSource });
   };
 
-  const handleOpenArtistByName = (name: string): void => {
+  // Leads online only when the songs it was clicked on do; local songs open the library artist.
+  const handleOpenArtistByName = (name: string, from: SongMetadata[] = []): void => {
     const songs = librarySongs.filter((song) => (song.artist || 'Unknown Artist') === name);
     if (songs.length === 0) return;
-    handleOpenArtist({
+    openCreditedArtist(from, {
       name,
       cover: songs.find((song) => song.cover_path)?.cover_path || null,
       count: songs.length,
@@ -267,7 +264,7 @@ export default function Library() {
                   void handlePlaySong(song, index, songs, options).catch(console.error);
                 }}
                 sortControl={{ value: songSorting, onChange: handleSongSortingChange }}
-                onOpenArtist={handleOpenArtistByName}
+                onOpenArtist={(name) => handleOpenArtistByName(name)}
                 onOpenAlbum={handleOpenAlbumByName}
                 footerSpacerClassName="h-0"
               />
@@ -281,7 +278,7 @@ export default function Library() {
                 onPlayAlbum={handlePlayAlbum}
                 onShuffleAlbum={handleShuffleAlbum}
                 onOpenAlbum={handleOpenAlbum}
-                onOpenArtist={handleOpenArtistByName}
+                onOpenArtist={(album) => handleOpenArtistByName(album.artist, album.songs)}
               />
             </motion.div>
           )}
@@ -291,7 +288,7 @@ export default function Library() {
                 artists={artists}
                 onPlayArtist={(artist) => playArtist(artist, false)}
                 onShuffleArtist={(artist) => playArtist(artist, true)}
-                onOpenArtist={handleOpenArtist}
+                onOpenArtist={openLibraryArtist}
                 onPlayAlbum={handlePlayAlbum}
                 onShuffleAlbum={handleShuffleAlbum}
                 onOpenAlbum={handleOpenAlbum}

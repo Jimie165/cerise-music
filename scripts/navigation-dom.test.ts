@@ -1024,6 +1024,115 @@ window.runScenario = async () => {
   });
 });
 
+await test('library album headings open the credited online artist or the local artist', async (t) => {
+  await runDomScenario(t, {
+    name: 'library-album-artists',
+    source: `import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import AlbumDetailView from '@/features/library/components/AlbumDetailView';
+import { useNavigationStore } from '@/store/useNavigationStore';
+import { onlineMusicService } from '@/features/online-music/onlineMusicService';
+
+window.runScenario = async () => {
+  const root = createRoot(document.getElementById('root'));
+  const destinations = [];
+  useNavigationStore.setState({push: view => destinations.push(view)});
+  const render = (artist, online) => {
+    const song = {id: 1, path: 'song', title: 'Track', artist, album: 'Album', duration: 60, online};
+    flushSync(() => root.render(createElement(AlbumDetailView, {
+      album: {name: song.album, artist, songs: [song]}, moreAlbums: [],
+      onOpenArtistByName: name => destinations.push({type: 'local', name}),
+    })));
+    return document.querySelectorAll('h1 + div button');
+  };
+  const artists = [{id: 'a', name: 'A'}, {id: 'b', name: 'B'}];
+  const track = {provider: 'qq', id: 'track', album_id: 'album', artist: 'A / B', artists};
+  const checkOnline = id => {
+    const view = destinations.pop();
+    if (view?.type !== 'online_artist_detail' || view.data.provider !== 'qq' || view.data.id !== id)
+      throw Error('wrong online artist: ' + JSON.stringify(view));
+  };
+  render(track.artist, track)[1].click();
+  checkOnline('b');
+  const goToArtist = async () => {
+    document.querySelector('button[aria-label="更多"]').click();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const action = [...document.querySelectorAll('[data-menu-portal] button')]
+      .find(button => button.textContent === '前往艺人');
+    if (!action) throw Error('missing album artist action');
+    action.click();
+    await new Promise(resolve => setTimeout(resolve, 300));
+  };
+  await goToArtist();
+  checkOnline('a');
+  onlineMusicService.album = async () => ({tracks: [{...track, artists: [artists[0]]}]});
+  render('A', {...track, artist: 'A', artists: []})[0].click();
+  await Promise.resolve();
+  checkOnline('a');
+  render('A')[0].click();
+  if (destinations.pop()?.name !== 'A') throw Error('local artist did not open');
+  await goToArtist();
+  if (destinations.pop()?.type !== 'artist_detail') throw Error('local album menu did not open local artist');
+};`,
+    plugin: sourceAliases,
+  });
+});
+
+await test('artists of library albums and local search open online or in the library', async (t) => {
+  await runDomScenario(t, {
+    name: 'library-artist-links',
+    source: `import '@/index.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import RetainedMediaPage from '@/components/layout/RetainedMediaPage';
+import Library from '@/features/library/Library';
+import SearchPage from '@/features/search/SearchPage';
+import { useNavigationStore } from '@/store/useNavigationStore';
+
+window.runScenario = async () => {
+  const wait = time => new Promise(resolve => setTimeout(resolve, time));
+  const online = {provider: 'qq', id: '1', artist: 'Star', artists: [{id: 'star', name: 'Star'}]};
+  const songs = [
+    {id: 1, path: 'online://qq/1', title: 'One', artist: 'Star', album: 'Online album', duration: 1, online},
+    {id: 2, path: 'two', title: 'Two', artist: 'Star', album: 'Local album', duration: 1},
+    {id: 3, path: 'online://qq/3', title: 'Three', artist: 'Starlet', album: 'Other album', duration: 1,
+      online: {provider: 'qq', id: '3', artist: 'Starlet', artists: [{id: 'starlet', name: 'Starlet'}]}},
+  ];
+  window.cerise = {local: {invoke: async method =>
+    method === 'library.getLibrarySongs' || method === 'library.search' ? songs : []}};
+  const destinations = [];
+  useNavigationStore.setState({currentPage: 'library', currentTab: 'albums', searchSource: 'local',
+    searchQuery: 'star', push: view => destinations.push(view)});
+  document.getElementById('root').style.height = '100vh';
+  const root = createRoot(document.getElementById('root'));
+  const show = async (page, key) => {
+    root.render(createElement('div', {className: 'main-content-query relative h-screen', 'data-main-content-query': ''},
+      createElement(RetainedMediaPage, {key, active: true, scrollKey: key}, createElement(page))));
+    await wait(1000);
+  };
+  const expectOpen = (label, element, type, id) => {
+    if (!element) throw Error(label + ' is missing');
+    element.click();
+    const view = destinations.pop();
+    if (view?.type !== type || (view.data.id ?? view.data.name) !== id)
+      throw Error(label + ' opened ' + JSON.stringify(view));
+  };
+  await show(Library, 1);
+  const albumArtist = album => [...document.querySelectorAll('span')]
+    .find(span => span.textContent === album)?.nextElementSibling;
+  expectOpen('online album artist', albumArtist('Online album'), 'online_artist_detail', 'star');
+  expectOpen('local album artist', albumArtist('Local album'), 'artist_detail', 'Star');
+  await show(SearchPage, 2);
+  const card = name => document.querySelector('[data-history-target="artist:' + name + '"]');
+  const target = name => card(name)?.matches('button') ? card(name) : card(name)?.querySelector('button');
+  expectOpen('search artist with local songs', target('Star'), 'artist_detail', 'Star');
+  expectOpen('online search artist', target('Starlet'), 'online_artist_detail', 'starlet');
+};`,
+    plugin: sourceAliases,
+  });
+});
+
 await test('the artist list stays in place while the page scrolls', async (t) => {
   await runDomScenario(t, {
     name: 'artist-panes',

@@ -19,6 +19,7 @@ import {
 } from 'react-icons/io5';
 import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import type { IconType } from 'react-icons';
+import { findOnlineArtistTrack } from '@/features/library/utils/grouping';
 import { canOpenSongAlbum, canOpenSongArtist, getMusicItemType } from '@/utils/musicItemUtils';
 import type { MusicItem } from '@/utils/musicItemUtils';
 import type { SongMetadata } from '@/types';
@@ -183,7 +184,12 @@ export function buildSongMenuGroups({
     }
 
     const showAlbum = context !== 'album_detail';
-    const showArtist = context !== 'artist_detail';
+    // An artist's own menu only leads on to the artist online.
+    const showArtist =
+      context !== 'artist_detail' &&
+      (type !== 'artist' ||
+        (Array.isArray(item?.songs) &&
+          Boolean(findOnlineArtistTrack(item.songs as SongMetadata[], String(item.name)))));
 
     const albumValue = item?.album || (type === 'album' ? item?.name || item?.title : undefined);
     const artistValue =

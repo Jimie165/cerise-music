@@ -1,4 +1,4 @@
-import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
+import { openSongAlbum, openSongArtist } from '@/features/library/libraryNavigation';
 import { memo } from 'react';
 import { IoStar, IoStarOutline } from 'react-icons/io5';
 import clsx from 'clsx';
@@ -8,7 +8,6 @@ import type { SongMetadata } from '@/types';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import type { MusicMenuContext } from '@/hooks/menu/useSongOperations';
-import { useNavigationStore } from '@/store/useNavigationStore';
 import { musicProviders } from '@/features/online-music/types';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import { canOpenSongAlbum, canOpenSongArtist } from '@/utils/musicItemUtils';
@@ -130,7 +129,6 @@ export const SongListItem = memo(
     context?: MusicMenuContext;
     isFav?: boolean;
   }) => {
-    const push = useNavigationStore((state) => state.push);
     // Songs without artist / album info have no page to open, so their names are plain text.
     const artistLinked = !isSelectionMode && canOpenSongArtist(song);
     const albumLinked = !isSelectionMode && canOpenSongAlbum(song);
@@ -138,8 +136,7 @@ export const SongListItem = memo(
       if (e.detail !== 1) return;
       if (!artistLinked) return;
       e.stopPropagation();
-      if (song.online) void openOnlineTrackDetail(song.online, 'artist');
-      else push({ type: 'artist_detail', data: { name: song.artist } });
+      openSongArtist(song);
     };
 
     // Online artists link one by one; one without an id has no page and stays plain text.
@@ -197,22 +194,11 @@ export const SongListItem = memo(
             if (e.detail !== 1) return;
             if (!albumLinked) return;
             e.stopPropagation();
-            const coverPreview = getLoadedCoverPreview(
-              e.currentTarget.closest<HTMLElement>('[data-history-target]'),
-            );
-            if (song.online)
-              void openOnlineTrackDetail(song.online, 'album', undefined, coverPreview);
-            else {
-              push({
-                type: 'album_detail',
-                data: {
-                  name: song.album,
-                  artist: song.artist,
-                  cover: song.cover_path,
-                  coverPreview,
-                },
-              });
-            }
+            openSongAlbum(song, {
+              coverPreview: getLoadedCoverPreview(
+                e.currentTarget.closest<HTMLElement>('[data-history-target]'),
+              ),
+            });
           }}
           onDoubleClick={(e) => {
             e.stopPropagation();

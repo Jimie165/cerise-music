@@ -1,5 +1,5 @@
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
-import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
+import { openSongAlbum, openSongArtist } from '@/features/library/libraryNavigation';
 import { canOpenSongAlbum, canOpenSongArtist } from '@/utils/musicItemUtils';
 import clsx from 'clsx';
 import { IoStar } from 'react-icons/io5';
@@ -10,7 +10,6 @@ import type { SongMetadata } from '@/types';
 import CoverImage from '@/components/common/CoverImage';
 import OverflowMarquee from '@/components/common/OverflowMarquee';
 import { useLibraryStore } from '@/store/useLibraryStore';
-import { useNavigationStore } from '@/store/useNavigationStore';
 import { getLoadedCoverPreview } from '@/utils/viewTransition';
 
 interface SongInfoProps {
@@ -32,7 +31,6 @@ export default function SongInfo({
     metadata && s.favoritesLoaded ? s.isFavorite(metadata) : metadata?.is_favorite,
   );
   const coverRef = useRef<HTMLButtonElement>(null);
-  const push = useNavigationStore((state) => state.push);
   const canNavigate = !!metadata && (typeof metadata.id === 'number' || Boolean(metadata.online));
 
   return (
@@ -87,20 +85,7 @@ export default function SongInfo({
                 onClick={(e) => {
                   if (!canNavigate || !metadata || !canOpenSongArtist(metadata)) return;
                   e.stopPropagation();
-                  if (metadata.online) {
-                    void openOnlineTrackDetail(metadata.online, 'artist');
-                    return;
-                  }
-                  push({
-                    type: 'artist_detail',
-                    data: {
-                      name: metadata.artist,
-                      count: 0,
-                      albumCount: 0,
-                      songs: [],
-                      cover: null,
-                    },
-                  });
+                  openSongArtist(metadata);
                 }}
                 className="text-left enabled:cursor-pointer enabled:hover:text-on-surface enabled:hover:underline disabled:cursor-default"
               >
@@ -113,23 +98,11 @@ export default function SongInfo({
                 <button
                   type="button"
                   disabled={!canNavigate || !canOpenSongAlbum(metadata)}
-                  onClick={() => {
-                    const coverPreview = getLoadedCoverPreview(coverRef.current);
-                    if (metadata.online)
-                      void openOnlineTrackDetail(metadata.online, 'album', undefined, coverPreview);
-                    else
-                      push({
-                        type: 'album_detail',
-                        data: {
-                          name: metadata.album,
-                          artist: metadata.artist,
-                          songs: [],
-                          cover: metadata.cover_path || null,
-                          coverPreview,
-                          count: 0,
-                        },
-                      });
-                  }}
+                  onClick={() =>
+                    openSongAlbum(metadata, {
+                      coverPreview: getLoadedCoverPreview(coverRef.current),
+                    })
+                  }
                   className="text-left enabled:cursor-pointer enabled:hover:text-on-surface enabled:hover:underline disabled:cursor-default"
                 >
                   {metadata.album}

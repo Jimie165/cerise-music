@@ -12,7 +12,6 @@ import { animate, motion, useMotionValue, type MotionStyle, type Transition } fr
 import type { CoverArtwork } from '@/features/player/now-playing/hooks/useCoverBackground';
 import { useVideoCover } from '@/features/player/now-playing/hooks/useVideoCover';
 import type { SongMetadata, LyricsDocument } from '@/types';
-import type { ViewState } from '@/store/useNavigationStore';
 import NowPlayingControlsSection, {
   NowPlayingNarrowBottomControls,
   NowPlayingNarrowHeader,
@@ -64,7 +63,6 @@ interface BaseLayoutProps {
   handleSeekEnd: () => void;
   marqueeResetToken: number;
   onClose: () => void;
-  push: (entry: ViewState) => void;
   toggleFavorite: (song: SongMetadata) => Promise<void>;
   isQueueOpen: boolean;
   isLyricsOpen: boolean;
@@ -100,7 +98,6 @@ export function NowPlayingNarrowLayout({
   handleSeekEnd,
   marqueeResetToken,
   onClose,
-  push,
   toggleFavorite,
   isQueueOpen,
   isLyricsOpen,
@@ -235,7 +232,7 @@ export function NowPlayingNarrowLayout({
         };
   }
 
-  const headerProps = { metadata, marqueeResetToken, onClose, push, toggleFavorite };
+  const headerProps = { metadata, marqueeResetToken, onClose, toggleFavorite };
 
   // 布局包装层不建立独立堆叠上下文，让控制区直接与播放器背景混合。
   return (
@@ -429,7 +426,6 @@ export function NowPlayingStandardLayout({
   handleSeekEnd,
   marqueeResetToken,
   onClose,
-  push,
   toggleFavorite,
   isQueueOpen,
   isLyricsOpen,
@@ -486,7 +482,6 @@ export function NowPlayingStandardLayout({
             metadata={metadata}
             marqueeResetToken={marqueeResetToken}
             onClose={onClose}
-            push={push}
             toggleFavorite={toggleFavorite}
             handleSeekChange={handleSeekChange}
             handleSeekStart={handleSeekStart}

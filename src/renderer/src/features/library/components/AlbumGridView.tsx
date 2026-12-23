@@ -35,7 +35,7 @@ interface AlbumGridViewProps {
   onPlayAlbum: (album: AlbumData) => void;
   onShuffleAlbum?: (album: AlbumData) => void;
   onOpenAlbum: (album: AlbumData, source?: CoverTransitionSource) => void;
-  onOpenArtist?: (artistName: string) => void;
+  onOpenArtist?: (album: AlbumData) => void;
   onDeleteAlbum?: (album: AlbumData) => void;
   hideArtist?: boolean;
   hideYear?: boolean;
@@ -259,7 +259,7 @@ export default function AlbumGridView({
                       onClick={(e) => {
                         if (canOpenArtist) {
                           e.stopPropagation();
-                          onOpenArtist?.(album.artist);
+                          onOpenArtist?.(album);
                         }
                       }}
                     >
