@@ -6,10 +6,8 @@ import { useSelectionStore } from '@/store/useSelectionStore';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useMemo } from 'react';
-import { IoPlay } from 'react-icons/io5';
-import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import SongListView from '@/features/library/components/SongListView';
-import { circleButtonClassName, playButtonColors } from '@/components/common/circleButton';
+import { circleButtonClassName } from '@/components/common/circleButton';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import type { SongMetadata } from '@/types';
@@ -115,38 +113,22 @@ export default function AlbumDetailView({
             {album.songs[0]?.year ? <span>{album.songs[0].year}年</span> : null}
           </>
         }
+        onPlay={onPlayAll}
+        onShuffle={onShuffle}
         actions={
-          <>
-            <button
-              onClick={onPlayAll}
-              className={`${playButtonColors} flex items-center justify-center gap-1.5 h-9 min-w-29 px-5 rounded-full text-[14px] font-semibold transition-all active:scale-97`}
-            >
-              <IoPlay className="text-[18px]" />
-              播放
-            </button>
-
-            <button
-              onClick={onShuffle}
-              className={`${playButtonColors} flex items-center justify-center gap-1.5 h-9 min-w-29 px-4 whitespace-nowrap rounded-full text-[14px] font-semibold transition-all active:scale-97`}
-            >
-              <ShuffleIcon className="text-[16px]" />
-              随机播放
-            </button>
-
-            <SmartMusicContextMenu
-              className="ml-auto"
-              buttonClassName={`${circleButtonClassName} size-7 text-primary! [&_svg]:size-4`}
-              variant="clean"
-              tooltipText="更多"
-              items={album}
-              context="album_detail"
-              onPlay={onPlayAll}
-              onShuffle={onShuffle}
-              onEdit={() => openEditAlbum(album)}
-              onDeleted={onAlbumDeleted}
-              hideSelect
-            />
-          </>
+          <SmartMusicContextMenu
+            className="ml-auto"
+            buttonClassName={`${circleButtonClassName} size-7 text-primary! [&_svg]:size-4`}
+            variant="clean"
+            tooltipText="更多"
+            items={album}
+            context="album_detail"
+            onPlay={onPlayAll}
+            onShuffle={onShuffle}
+            onEdit={() => openEditAlbum(album)}
+            onDeleted={onAlbumDeleted}
+            hideSelect
+          />
         }
       />
 

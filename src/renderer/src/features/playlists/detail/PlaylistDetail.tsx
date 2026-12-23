@@ -2,8 +2,7 @@ import SharedCover from '@/components/common/SharedCover';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useIsPresent } from 'framer-motion';
-import { IoPlay, IoPencil } from 'react-icons/io5';
-import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
+import { IoPencil } from 'react-icons/io5';
 import favoritesCover from '@/assets/favorites-cover.svg';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -11,7 +10,10 @@ import CustomTooltip from '@/components/common/CustomTooltip';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import { ContentBackground } from '@/components/layout/ContentSurface';
 import { useThemeStore } from '@/store/useThemeStore';
-import { playButtonColors } from '@/components/common/circleButton';
+import DetailHeader, {
+  detailCoverClassName,
+  detailToolbarClearance,
+} from '@/components/common/DetailHeader';
 import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
 
 import SortableSongList from '@/features/playlists/songlist/SortableSongList';
@@ -469,141 +471,101 @@ export default function PlaylistDetail({
       )}
 
       {/* Header Section */}
-      <div className="relative w-full z-20 -mt-10">
-        <div className="absolute top-12 right-10 z-50 flex items-center gap-1">
-          {incompleteOnlineSongs.length > 0 && (
-            <RefreshButton
-              circle
-              label="补全歌曲信息"
-              refreshing={refreshing}
-              disabled={loading}
-              onClick={() => void handleRefreshOnlineSongs()}
-            />
-          )}
-          {isSearchOpen && (
-            <span
-              className="mr-2 whitespace-nowrap text-sm tabular-nums text-on-surface-variant"
-              aria-live="polite"
-            >
-              {filteredSongs.length} 首歌曲
-            </span>
-          )}
-          <PlaylistSearchControl
+      <div className="absolute top-12 right-10 z-50 flex items-center gap-1">
+        {incompleteOnlineSongs.length > 0 && (
+          <RefreshButton
             circle
-            isSearchOpen={isSearchOpen}
-            setIsSearchOpen={setIsSearchOpen}
-            searchQuery={searchQuery}
-            setSearchQuery={setSearchQuery}
-            suppressTooltip={suppressTooltip}
-            setSuppressTooltip={setSuppressTooltip}
+            label="补全歌曲信息"
+            refreshing={refreshing}
+            disabled={loading}
+            onClick={() => void handleRefreshOnlineSongs()}
           />
+        )}
+        {isSearchOpen && (
+          <span
+            className="mr-2 whitespace-nowrap text-sm tabular-nums text-on-surface-variant"
+            aria-live="polite"
+          >
+            {filteredSongs.length} 首歌曲
+          </span>
+        )}
+        <PlaylistSearchControl
+          circle
+          isSearchOpen={isSearchOpen}
+          setIsSearchOpen={setIsSearchOpen}
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
+          suppressTooltip={suppressTooltip}
+          setSuppressTooltip={setSuppressTooltip}
+        />
 
-          <SortMenu
-            circleSize="size-8"
-            value={sortKey}
-            onChange={updateSortKey}
-            order={{ value: sortOrder, onChange: updateSortOrder }}
-            options={[
-              { value: 'manual', label: '播放列表顺序' },
-              { value: 'title', label: '标题' },
-              { value: 'album', label: '专辑' },
-              { value: 'artist', label: '艺人' },
-              { value: 'duration', label: '时长' },
-            ]}
-          />
-        </div>
+        <SortMenu
+          circleSize="size-8"
+          value={sortKey}
+          onChange={updateSortKey}
+          order={{ value: sortOrder, onChange: updateSortOrder }}
+          options={[
+            { value: 'manual', label: '播放列表顺序' },
+            { value: 'title', label: '标题' },
+            { value: 'album', label: '专辑' },
+            { value: 'artist', label: '艺人' },
+            { value: 'duration', label: '时长' },
+          ]}
+        />
+      </div>
 
-        <div className="page-content-inset relative z-10 py-7 pt-24 md:pt-16 flex flex-col md:flex-row gap-5 md:gap-7 items-center md:items-stretch">
-          {/* Cover Art */}
-          <div className="shrink-0 group relative">
-            <SharedCover
-              source={transitionSource}
-              className={clsx(
-                'w-67.5 h-67.5 rounded-cover-lg shadow-[0_10px_20px_rgba(0,0,0,0.2)] ring-1 ring-black/8 dark:ring-white/8 flex items-center justify-center overflow-hidden',
-                'bg-surface-container',
-              )}
-            >
-              {isFavorites ? (
-                <img
-                  src={favoritesCover}
-                  alt=""
-                  loading="eager"
-                  decoding="sync"
-                  className="w-full h-full object-cover"
-                />
-              ) : !playlistInfoReady ? null : coverPath ? (
-                <CoverImage src={coverPath} className="w-full h-full object-cover" />
-              ) : loading ? null : (
-                <PlaylistCoverCollage songs={sortedSongs} className="w-full h-full" />
-              )}
-            </SharedCover>
+      <div className="page-content-inset relative z-20">
+        <DetailHeader
+          className={detailToolbarClearance}
+          cover={
+            <div className="shrink-0 group relative @min-[720px]:self-start">
+              <SharedCover source={transitionSource} className={detailCoverClassName}>
+                {isFavorites ? (
+                  <img
+                    src={favoritesCover}
+                    alt=""
+                    loading="eager"
+                    decoding="sync"
+                    className="w-full h-full object-cover"
+                  />
+                ) : !playlistInfoReady ? null : coverPath ? (
+                  <CoverImage src={coverPath} className="w-full h-full object-cover" />
+                ) : loading ? null : (
+                  <PlaylistCoverCollage songs={sortedSongs} className="w-full h-full" />
+                )}
+              </SharedCover>
 
-            {/* Edit Button Overlay */}
-            {!isFavorites && entered && isActive && (
-              <div className="cover-reveal absolute inset-0 flex items-center justify-center rounded-cover-lg [--cover-reveal-dim:rgb(51_51_51/0.35)] group-hover:reveal-cover-actions">
-                <CustomTooltip text="编辑信息" placement="top">
-                  <button
-                    onClick={() => setIsEditOpen(true)}
-                    className="cover-card-button size-11! p-0!"
-                  >
-                    <IoPencil className="size-5!" />
-                  </button>
-                </CustomTooltip>
-              </div>
-            )}
-          </div>
-
-          {/* Metadata */}
-          <div className="flex-1 min-w-0 md:min-h-67.5 flex flex-col gap-4 md:gap-0 md:justify-between text-center md:text-left items-center md:items-start">
-            <div className="flex flex-1 flex-col justify-center items-center md:items-start">
-              <h1 className="text-[22px] leading-6.5 md:text-[26px] md:leading-7.5 font-bold tracking-[-0.015em] text-on-surface text-balance">
-                {displayName}
-              </h1>
-
-              {updatedAt && updatedLabel ? (
-                <CustomTooltip
-                  text={new Date(updatedAt).toLocaleString('zh-CN')}
-                  className="mt-1.5"
-                >
-                  <time
-                    dateTime={updatedAt}
-                    className="text-[13px] leading-4.5 font-semibold text-on-surface-variant"
-                  >
-                    {updatedLabel}
-                  </time>
-                </CustomTooltip>
-              ) : null}
-
-              {displayDesc && (
-                <p className="mt-2.5 text-[13px] leading-[1.45] text-on-surface-variant max-w-xl line-clamp-2">
-                  {displayDesc}
-                </p>
+              {/* Edit Button Overlay */}
+              {!isFavorites && entered && isActive && (
+                <div className="cover-reveal absolute inset-0 flex items-center justify-center rounded-cover-lg [--cover-reveal-dim:rgb(51_51_51/0.35)] group-hover:reveal-cover-actions">
+                  <CustomTooltip text="编辑信息" placement="top">
+                    <button
+                      onClick={() => setIsEditOpen(true)}
+                      className="cover-card-button size-11! p-0!"
+                    >
+                      <IoPencil className="size-5!" />
+                    </button>
+                  </CustomTooltip>
+                </div>
               )}
             </div>
-
-            {/* Actions */}
-            <div className="flex max-w-full items-center gap-2.5 md:pt-4">
-              <button
-                onClick={() => {
-                  void handlePlayAll().catch(console.error);
-                }}
-                className={`${playButtonColors} flex items-center justify-center gap-1.5 h-9 w-29 min-w-max px-5 rounded-full transition-all text-[14px] font-semibold active:scale-97`}
-              >
-                <IoPlay className="text-[18px]" />
-                播放
-              </button>
-              <button
-                onClick={() => {
-                  void handleShuffle().catch(console.error);
-                }}
-                className={`${playButtonColors} flex items-center justify-center gap-1.5 h-9 w-29 min-w-max px-4 whitespace-nowrap rounded-full transition-all text-[14px] font-semibold active:scale-97`}
-              >
-                <ShuffleIcon className="text-[16px]" />
-                随机播放
-              </button>
-            </div>
-          </div>
-        </div>
+          }
+          title={displayName}
+          metadata={
+            updatedAt && updatedLabel ? (
+              <CustomTooltip text={new Date(updatedAt).toLocaleString('zh-CN')}>
+                <time dateTime={updatedAt}>{updatedLabel}</time>
+              </CustomTooltip>
+            ) : null
+          }
+          description={displayDesc}
+          onPlay={() => {
+            void handlePlayAll().catch(console.error);
+          }}
+          onShuffle={() => {
+            void handleShuffle().catch(console.error);
+          }}
+        />
       </div>
 
       {/* List */}
@@ -612,7 +574,7 @@ export default function PlaylistDetail({
           <div className="animate-spin rounded-full size-7 border-2 border-on-surface/15 border-t-primary"></div>
         </div>
       ) : (
-        <div className="page-content-inset relative z-10 pl-9!">
+        <div className="page-content-inset relative z-10">
           <SortableSongList
             active={isActive}
             songs={filteredSongs}

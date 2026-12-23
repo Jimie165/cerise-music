@@ -206,8 +206,6 @@ window.runScenario = async () => {
         const component = `import {createElement} from 'react'; const fixture = ({children, songs, onEndReached}) => createElement('div', {'data-component':${JSON.stringify(name)}, 'data-songs':songs?.map(song => song.id).join()}, children, onEndReached && createElement('button', {'data-more':'', onClick:onEndReached})); export default fixture;`;
         if (id.endsWith('react-hot-toast')) return 'export const toast = {};';
         if (id.endsWith('-css')) return '';
-        if (name === 'NowPlayingToggleIcon') return 'export const ShuffleIcon = () => null;';
-        if (name === 'circleButton') return `export const playButtonColors = '';`;
         if (name === 'usePlaybackActions') return 'export const usePlaybackActions = () => ({});';
         if (name === 'useContentArtworkTheme')
           return 'export const useContentArtworkTheme = () => {};';
@@ -1544,6 +1542,70 @@ window.runScenario = async () => {
     check(left >= 0 && star(1).contains(document.elementFromPoint(left + width / 2, top + height / 2)),
       'the star of the ' + name + ' is within reach: ' + left);
   }
+};`,
+    plugin: sourceAliases,
+    styled: true,
+  });
+});
+
+await test('album and playlist details place their cover, buttons and songs alike', async (t) => {
+  await runDomScenario(t, {
+    name: 'detail-layout',
+    source: `import '@/index.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import ScrollArea from '@/components/common/ScrollArea';
+import AlbumDetailView from '@/features/library/components/AlbumDetailView';
+import OnlineDetailPage from '@/features/online-music/OnlineDetailPage';
+import OnlinePlaylistDetail from '@/features/online-music/OnlinePlaylistDetail';
+import PlaylistDetail from '@/features/playlists/detail/PlaylistDetail';
+import { onlineMusicService } from '@/features/online-music/onlineMusicService';
+
+window.runScenario = async () => {
+  const settle = (time = 500) => new Promise(resolve => setTimeout(resolve, time));
+  const songs = Array.from({length: 3}, (_, id) =>
+    ({id, path: 'p' + id, title: 't' + id, artist: 'A', album: 'B', duration: 60}));
+  const tracks = songs.map(({title}) =>
+    ({provider: 'qq', id: title, media_id: '', album_id: 'b', title, artist: 'A', artists: [{id: 'a', name: 'A'}], album: 'B', duration: 60, cover: ''}));
+  window.cerise = {local: {resourceUrl: async () => null, invoke: async method =>
+    method === 'library.getFavorites' ? songs : []}, online: {catalog: async () => ({items: [], has_more: false})}};
+  onlineMusicService.album = async () => ({tracks,
+    album: {id: 'b', name: 'B', cover: '', artists: tracks[0].artists, release_date: '2024', count: 3}});
+  const noop = () => {};
+  const pages = {
+    album: createElement(AlbumDetailView, {album: {name: 'B', artist: 'A', cover: null, songs}, moreAlbums: [],
+      onPlay: noop, onPlayAll: noop, onShuffle: noop, onOpenAlbum: noop, onPlayAlbum: noop}),
+    onlineAlbum: createElement(OnlineDetailPage,
+      {kind: 'album', active: true, playVideo: false, target: {provider: 'qq', id: 'b', name: 'B'}}),
+    playlist: createElement(PlaylistDetail, {id: 'favorites', name: 'F', isVisible: true, entered: true}),
+    onlinePlaylist: createElement(OnlinePlaylistDetail, {active: true,
+      target: {provider: 'qq', id: 'l', name: 'L', tracks, playlist: {id: 'l', name: 'L', cover: '', count: 3}}}),
+  };
+  const root = createRoot(document.getElementById('root'));
+  const seen = {};
+  for (const [name, page] of Object.entries(pages)) {
+    flushSync(() => root.render(createElement('div', {key: name, className: 'main-content-query relative h-screen', 'data-main-content-query': ''},
+      createElement(ScrollArea, {className: 'h-full'}, page))));
+    for (const width of [1400, 700]) {
+      document.querySelector('.main-content-query').style.width = width + 'px';
+      await settle();
+      const box = element => { const {left, top, width, height} = element.getBoundingClientRect(); return [left, top, width, height].map(Math.round); };
+      const button = text => [...document.querySelectorAll('header button')].find(item => item.textContent === text);
+      const cover = box(document.querySelector('header .rounded-cover-lg'));
+      const play = box(button('播放')), shuffle = box(button('随机播放'));
+      const row = box(document.querySelector('[data-history-position]'));
+      (seen[width] ??= {})[name] = width === 1400
+        ? {cover, play, shuffle, row, title: box(document.querySelector('h1'))[0]}
+        // Stacked, the text above the buttons moves them; playlists also make room above their
+        // cover for the search and sort buttons.
+        : {cover: [cover[0], cover[1] - (name.toLowerCase().endsWith('playlist') ? 32 : 0), cover[2], cover[3]],
+          play: play.slice(2), shuffle: shuffle.slice(2), row: [row[0], row[1] - play[1], row[2], row[3]]};
+    }
+  }
+  const differing = Object.values(seen).filter(all =>
+    Object.values(all).some(page => JSON.stringify(page) !== JSON.stringify(all.album)));
+  if (differing.length) throw Error('details differ: ' + JSON.stringify(differing));
 };`,
     plugin: sourceAliases,
     styled: true,

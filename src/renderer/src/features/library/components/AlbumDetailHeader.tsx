@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import clsx from 'clsx';
 import SharedCover from '@/components/common/SharedCover';
 import CoverImage from '@/components/common/CoverImage';
+import DetailHeader, { detailCoverClassName } from '@/components/common/DetailHeader';
 import { useVideoCover } from '@/features/player/now-playing/hooks/useVideoCover';
 import {
   readVideoBottomColor,
@@ -19,14 +20,17 @@ const coverFade = {
   visible: { '--album-cover-opacity': 1 },
 };
 
-interface AlbumDetailHeaderProps {
+type DetailHeaderProps = ComponentProps<typeof DetailHeader>;
+
+interface AlbumDetailHeaderProps extends Pick<
+  DetailHeaderProps,
+  'metadata' | 'disabled' | 'onPlay' | 'onShuffle' | 'actions'
+> {
   name: string;
-  artist: ReactNode;
+  artist: DetailHeaderProps['subtitle'];
   cover?: string | null;
   coverPreview?: string;
   song?: SongMetadata;
-  metadata: ReactNode;
-  actions: ReactNode;
   transitionSource?: CoverTransitionSource;
   /** 按 song 播放动态封面；省略时只显示静态封面。 */
   playVideo?: boolean;
@@ -40,11 +44,10 @@ export default function AlbumDetailHeader({
   cover,
   coverPreview,
   song,
-  metadata,
-  actions,
   transitionSource,
   playVideo = false,
   onBackdropColor,
+  ...header
 }: AlbumDetailHeaderProps) {
   const reducedMotion = useReducedMotion();
   const [loadedCover, setLoadedCover] = useState<{ path: string; src: string } | null>(null);
@@ -160,14 +163,14 @@ export default function AlbumDetailHeader({
   );
 
   return (
-    <div ref={containerRef} className="@container">
-      <header
-        className={clsx(
-          'flex flex-col items-center text-center @min-[720px]:flex-row @min-[720px]:items-stretch @min-[720px]:text-left gap-5 @min-[720px]:gap-7 mb-7 pt-6 relative z-10',
-          tall && 'album-video-hero',
-        )}
-      >
-        {tall ? (
+    <DetailHeader
+      {...header}
+      ref={containerRef}
+      className={tall ? 'album-video-hero' : undefined}
+      title={name}
+      subtitle={artist}
+      cover={
+        tall ? (
           <div aria-hidden="true" className="album-video-hero-backdrop">
             {cover && (
               <CoverImage
@@ -179,10 +182,7 @@ export default function AlbumDetailHeader({
             {video}
           </div>
         ) : (
-          <SharedCover
-            source={transitionSource}
-            className="w-67.5 max-w-full aspect-square rounded-cover-lg shadow-[0_10px_20px_rgba(0,0,0,0.2)] ring-1 ring-black/8 dark:ring-white/8 bg-surface-container overflow-hidden shrink-0 relative z-10"
-          >
+          <SharedCover source={transitionSource} className={detailCoverClassName}>
             {previousCover && (
               <img src={previousCover} alt="" className="absolute inset-0 size-full object-cover" />
             )}
@@ -226,24 +226,8 @@ export default function AlbumDetailHeader({
             </motion.div>
             {video}
           </SharedCover>
-        )}
-        <div className="flex w-full flex-col gap-4 min-w-0 flex-1 @min-[720px]:min-h-67.5 @min-[720px]:justify-between @min-[720px]:gap-0 @min-[720px]:w-auto">
-          <div className="flex flex-1 flex-col justify-center">
-            <h1 className="text-[22px] leading-6.5 @min-[720px]:text-[26px] @min-[720px]:leading-7.5 font-bold text-on-surface wrap-break-words tracking-[-0.015em]">
-              {name}
-            </h1>
-            <div className="text-[22px] leading-6.5 @min-[720px]:text-[26px] @min-[720px]:leading-7.5 font-normal text-primary wrap-break-words [&_button:hover]:underline [&_a:hover]:underline">
-              {artist}
-            </div>
-            <div className="mt-1.5 text-[12px] font-semibold uppercase tracking-[0.02em] text-on-surface-variant flex flex-wrap items-center justify-center @min-[720px]:justify-start gap-1.5">
-              {metadata}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center justify-center @min-[720px]:justify-start gap-2.5 @min-[720px]:pt-4 w-full [&>.ml-auto]:ml-0 @min-[720px]:[&>.ml-auto]:ml-auto">
-            {actions}
-          </div>
-        </div>
-      </header>
-    </div>
+        )
+      }
+    />
   );
 }

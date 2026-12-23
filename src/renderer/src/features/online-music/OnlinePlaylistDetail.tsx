@@ -1,14 +1,13 @@
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { useEffect, useMemo, useState } from 'react';
-import { IoPlay, IoAdd } from 'react-icons/io5';
-import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
+import { IoAdd } from 'react-icons/io5';
 import { toast } from 'react-hot-toast';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
-import {
-  basePlayButtonColors,
-  circleButtonClassName,
-  playButtonColors,
-} from '@/components/common/circleButton';
+import { circleButtonClassName } from '@/components/common/circleButton';
+import DetailHeader, {
+  detailCoverClassName,
+  detailToolbarClearance,
+} from '@/components/common/DetailHeader';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import LoadingRing from '@/components/common/LoadingRing';
 import CoverImage from '@/components/common/CoverImage';
@@ -256,78 +255,59 @@ export default function OnlinePlaylistDetail({
         )}
       </div>
 
-      <section className="page-content-inset pt-16">
-        <div className="mb-8 flex flex-col gap-6 sm:flex-row sm:items-stretch sm:gap-7">
-          <SharedCover
-            source={transitionSource}
-            className="aspect-square w-52 self-center overflow-hidden rounded-cover-lg shadow-[0_10px_30px_rgba(0,0,0,0.18)] ring-1 ring-black/5 sm:w-60 sm:self-auto lg:w-65 dark:ring-white/10"
-          >
-            {provider ? (
-              <OnlineMusicCover
-                path={playlist?.cover ?? ''}
-                provider={provider}
-                playlistId={target.id}
-                fallbackCover={tracks.find((track) => track.cover)?.cover ?? ''}
-                thumbnail={768}
-                className="size-full"
-              />
-            ) : (
-              <CoverImage src={playlist?.cover} thumbnail={768} />
-            )}
-          </SharedCover>
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex flex-1 flex-col justify-center pb-6 text-center sm:text-left">
-              <h1 className="wrap-break-word text-[22px] font-bold leading-tight text-on-surface">
-                {playlist?.name ?? target.name}
-              </h1>
-              {playlist && (
-                <p className="mt-1 text-xs text-on-surface-variant">
-                  {snapshot
-                    ? '为你推荐'
-                    : playlist.owned === undefined
-                      ? '在线歌单'
-                      : playlist.owned
-                        ? '自建歌单'
-                        : '收藏歌单'}
-                  {trackCount !== undefined && ` · ${trackCount} 首歌曲`}
-                </p>
+      <section className="page-content-inset">
+        <DetailHeader
+          className={detailToolbarClearance}
+          title={playlist?.name ?? target.name}
+          cover={
+            <SharedCover source={transitionSource} className={detailCoverClassName}>
+              {provider ? (
+                <OnlineMusicCover
+                  path={playlist?.cover ?? ''}
+                  provider={provider}
+                  playlistId={target.id}
+                  fallbackCover={tracks.find((track) => track.cover)?.cover ?? ''}
+                  thumbnail={768}
+                  className="size-full"
+                />
+              ) : (
+                <CoverImage src={playlist?.cover} thumbnail={768} />
               )}
-            </div>
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-3 sm:justify-start">
+            </SharedCover>
+          }
+          metadata={
+            playlist && (
+              <span>
+                {snapshot
+                  ? '为你推荐'
+                  : playlist.owned === undefined
+                    ? '在线歌单'
+                    : playlist.owned
+                      ? '自建歌单'
+                      : '收藏歌单'}
+                {trackCount !== undefined && ` · ${trackCount} 首歌曲`}
+              </span>
+            )
+          }
+          playing={playing}
+          disabled={!available.length || loading}
+          onPlay={() => void play('play')}
+          onShuffle={() => void play('shuffle')}
+          actions={
+            <CustomTooltip text={adding ? '正在读取歌单…' : '添加到播放列表'}>
               <button
                 type="button"
-                disabled={!available.length || playing || loading}
-                aria-busy={playing}
-                onClick={() => void play('play')}
-                className={`${playButtonColors} flex items-center gap-2 px-6 py-2.5 rounded-full transition-all font-medium active:scale-95 disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none`}
+                aria-label="添加到播放列表"
+                aria-busy={adding}
+                disabled={!playlist || adding || loading}
+                onClick={() => void addToLocal()}
+                className={`${circleButtonClassName} size-9 disabled:opacity-40 disabled:pointer-events-none`}
               >
-                {playing ? <LoadingRing className="size-6" /> : <IoPlay className="text-2xl" />}
-                播放
+                <IoAdd className="text-xl" aria-hidden="true" />
               </button>
-              <button
-                type="button"
-                disabled={!available.length || playing || loading}
-                onClick={() => void play('shuffle')}
-                className={`${basePlayButtonColors} flex items-center gap-2 bg-glass-surface text-primary ring-1 ring-glass-border ring-inset base-theme:ring-0 px-6 py-2.5 rounded-full font-medium transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none motion-reduce:transition-none`}
-              >
-                <ShuffleIcon className="text-xl" />
-                随机播放
-              </button>
-              <CustomTooltip text={adding ? '正在读取歌单…' : '添加到播放列表'}>
-                <button
-                  type="button"
-                  aria-label="添加到播放列表"
-                  aria-busy={adding}
-                  disabled={!playlist || adding || loading}
-                  onClick={() => void addToLocal()}
-                  className={`${circleButtonClassName} size-11 disabled:opacity-40 disabled:pointer-events-none`}
-                >
-                  <IoAdd className="text-xl" aria-hidden="true" />
-                </button>
-              </CustomTooltip>
-            </div>
-          </div>
-        </div>
+            </CustomTooltip>
+          }
+        />
 
         {error && (
           <div
@@ -360,19 +340,17 @@ export default function OnlinePlaylistDetail({
           </p>
         )}
         {songs.length > 0 && (
-          <div className="pl-1.5">
-            <SongListView
-              songs={songs}
-              context="other"
-              enableDelete={false}
-              disableSort
-              footerSpacerClassName="h-0"
-              sortControl={{ value: { key: 'manual', order: 'asc' }, onChange: () => {} }}
-              onPlay={(song, index, options, orderedSongs) => {
-                if (song.path) void playTrack(index, orderedSongs, options);
-              }}
-            />
-          </div>
+          <SongListView
+            songs={songs}
+            context="other"
+            enableDelete={false}
+            disableSort
+            footerSpacerClassName="h-0"
+            sortControl={{ value: { key: 'manual', order: 'asc' }, onChange: () => {} }}
+            onPlay={(song, index, options, orderedSongs) => {
+              if (song.path) void playTrack(index, orderedSongs, options);
+            }}
+          />
         )}
       </section>
     </div>

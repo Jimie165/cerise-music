@@ -61,7 +61,7 @@ export type SortKey = 'manual' | 'title' | 'artist' | 'album' | 'duration';
 export type SortOrder = 'asc' | 'desc';
 
 const renderHeaderCell = (label: ReactNode, className?: string) => (
-  <div className={clsx('flex items-center gap-1 select-none transition-colors', className)}>
+  <div className={clsx('flex h-4 items-center gap-1 select-none transition-colors', className)}>
     {label}
   </div>
 );
