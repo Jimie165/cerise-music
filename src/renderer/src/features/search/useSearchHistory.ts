@@ -35,6 +35,7 @@ export const searchHistoryKey = (item: SearchHistoryItem) =>
 interface SearchHistoryState {
   items: SearchHistoryItem[];
   remember: (item: SearchHistoryItem) => void;
+  remove: (item: SearchHistoryItem) => void;
   clear: () => void;
 }
 
@@ -50,6 +51,12 @@ export const useSearchHistory = create<SearchHistoryState>()(
               (previous) => searchHistoryKey(previous) !== searchHistoryKey(item),
             ),
           ].slice(0, 30),
+        })),
+      remove: (item) =>
+        set((state) => ({
+          items: state.items.filter(
+            (previous) => searchHistoryKey(previous) !== searchHistoryKey(item),
+          ),
         })),
       clear: () => set({ items: [] }),
     }),

@@ -213,6 +213,7 @@ export default function RecentSearches() {
         {visible.map((item) => {
           const song = item.kind === 'song' ? item.song : undefined;
           const source = searchHistorySource(item);
+          const remove = () => useSearchHistory.getState().remove(item);
           const title = item.kind === 'song' ? item.song.title : item.name;
           const subtitle =
             item.kind === 'song'
@@ -284,11 +285,12 @@ export default function RecentSearches() {
                 <SmartMusicContextMenu
                   className="search-top-menu"
                   items={song}
-                  context="other"
+                  context="recent"
                   hideSelect
                   variant="clean"
                   buttonClassName={menuButtonClass}
                   onPlay={() => void act(item, 'play')}
+                  onDelete={remove}
                   tooltipText="更多操作"
                 />
               ) : (
@@ -305,6 +307,8 @@ export default function RecentSearches() {
                   onAddToPlaylist={item.kind === 'album' ? () => void act(item, 'add') : undefined}
                   onShowAlbum={item.kind === 'album' ? () => void open(item) : undefined}
                   onShowArtist={item.kind === 'artist' ? () => void open(item) : undefined}
+                  onDelete={remove}
+                  deleteText="删除记录"
                 />
               )}
             </article>

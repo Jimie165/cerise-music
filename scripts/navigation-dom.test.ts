@@ -1414,6 +1414,41 @@ window.runScenario = async () => {
   });
 });
 
+await test('a recent search can be removed from its menu', async (t) => {
+  await runDomScenario(t, {
+    name: 'remove-recent-search',
+    source: `import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import RecentSearches from '@/features/search/RecentSearches';
+import { useSearchHistory } from '@/features/search/useSearchHistory';
+
+window.runScenario = async () => {
+  const wait = time => new Promise(resolve => setTimeout(resolve, time));
+  const calls = [];
+  window.cerise = {local: {invoke: async method => { calls.push(method); return []; }}};
+  const song = {id: 1, path: 'p1', title: 'Song', artist: 'Star', album: 'A', duration: 1};
+  const entry = (kind, name) => ({kind, source: 'local', name, artist: '', cover: null});
+  useSearchHistory.setState({items: [{kind: 'song', song}, entry('artist', 'Star'), entry('album', 'A')]});
+  createRoot(document.getElementById('root')).render(createElement(RecentSearches));
+  await wait(500);
+  for (const left of ['Star,A', 'A', '']) {
+    document.querySelector('.search-top-title').dispatchEvent(
+      new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: 50, clientY: 50}));
+    await wait(300);
+    const items = [...document.querySelectorAll('button')].filter(button => button.textContent.includes('删除'));
+    if (items.map(item => item.textContent.trim()).join() !== '删除记录')
+      throw Error('the menu offers ' + items.map(item => item.textContent));
+    items[0].click();
+    await wait(400);
+    const titles = [...document.querySelectorAll('.search-top-title')].map(title => title.textContent).join();
+    if (titles !== left) throw Error('left with ' + titles + ' instead of ' + left);
+  }
+  if (calls.some(method => /delete/i.test(method))) throw Error('the library was changed: ' + calls);
+};`,
+    plugin: sourceAliases,
+  });
+});
+
 await test('online songs can be loved from every song list', async (t) => {
   await runDomScenario(t, {
     name: 'online-stars',
