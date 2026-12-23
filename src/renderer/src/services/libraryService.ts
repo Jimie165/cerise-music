@@ -49,7 +49,7 @@ export interface UpdateAlbumSongDetails {
   track_total?: AlbumFieldUpdate<number>;
   disc_number?: AlbumFieldUpdate<number>;
   disc_total?: AlbumFieldUpdate<number>;
-  metadata_overridden: boolean;
+  metadata_overridden?: boolean;
 }
 
 export interface UpdateAlbumDetailsRequest {

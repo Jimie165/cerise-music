@@ -1153,6 +1153,13 @@ await test('online favorites and playlist membership survive scans and registrat
   await invoke('library.deleteSong', { id: saved.id });
   await invoke('library.addOnlineSongs', { ids: [saved.id, saved.id] });
   assert.equal((await songs()).length, 1);
+  const before = (await songs())[0];
+  await invoke('library.updateAlbumDetails', {
+    request: { ids: [], updates: [{ id: saved.id, year: { value: 2003 } }] },
+  });
+  const { year, ...rest } = (await songs())[0] as Song & { year?: number };
+  assert.equal(year, 2003);
+  assert.deepEqual(rest, before, 'filling in the year leaves the rest of the song alone');
   assert.deepEqual(await invoke('library.getFavorites'), []);
 });
 await test('listening history: v1 migration, end reasons, failures, feedback, switch, exit and crash', async (t) => {

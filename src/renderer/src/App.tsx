@@ -18,6 +18,7 @@ import { useThemeStore } from '@/store/useThemeStore';
 import { useAudioOutputStore } from '@/store/useAudioOutputStore';
 import { audioService } from '@/services/audioService';
 import { useLoad } from '@/hooks/useLoad';
+import { fillOnlineYears } from '@/features/library/onlineYears';
 import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
@@ -127,6 +128,7 @@ function App() {
     useLibraryStore.setState({
       onlineLibraryIds: new Map(entries.map(({ path, id }) => [path, id])),
     });
+    if (entries.length) void fillOnlineYears().catch(console.error);
   });
   useEffect(() => {
     window.addEventListener('cerise:history-changed', clearPersonalHome);
