@@ -80,7 +80,12 @@ export default function CoverImage({
     const loadCover = async () => {
       const url = await resolveMediaPath(originalPath, thumbnail || undefined);
       if (isMounted) {
-        setImageIdentity(originalPath ? { path: originalPath, version: libraryVersion } : null);
+        // Activity rechecks covers on resume. Keep unchanged cards out of the next render.
+        setImageIdentity((current) => {
+          if (!originalPath) return null;
+          if (current?.path === originalPath && current.version === libraryVersion) return current;
+          return { path: originalPath, version: libraryVersion };
+        });
         setResolvedSrc(url);
         setResolvedPath(originalPath ?? null);
       }

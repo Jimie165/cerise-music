@@ -6,6 +6,11 @@
   --shelf-bleed-end: calc(30px + var(--queue-inset, 0px));
   margin-inline: calc(-1 * var(--shelf-bleed)) calc(-1 * var(--shelf-bleed-end));
 }
+/* Contain the full-bleed section so the side margins and arrows remain visible. */
+.nearby-shelf > .horizontal-shelf {
+  content-visibility: auto;
+  contain-intrinsic-height: auto var(--shelf-height);
+}
 .horizontal-shelf-viewport {
   display: grid;
   grid-auto-flow: column;

@@ -18,9 +18,10 @@ function shelfScrollBehavior(): ScrollBehavior {
 }
 
 // Measure all dirty shelves before writing CSS variables for any of them.
-const pendingReads = new Set<() => () => void>();
+type ShelfRead = () => (() => void) | undefined;
+const pendingReads = new Set<ShelfRead>();
 let frame = 0;
-function scheduleShelfRead(read: () => () => void) {
+function scheduleShelfRead(read: ShelfRead) {
   pendingReads.add(read);
   if (frame) return;
   frame = requestAnimationFrame(() => {
@@ -28,7 +29,7 @@ function scheduleShelfRead(read: () => () => void) {
     const reads = [...pendingReads];
     pendingReads.clear();
     const writes = reads.map((measure) => measure());
-    for (const write of writes) write();
+    for (const write of writes) write?.();
   });
 }
 
@@ -54,11 +55,22 @@ export default function HorizontalShelf({
   const positionKey = `${scrollKey}/${className}/${label}`;
   const hasItems = Children.count(children) > 0;
   useLayoutEffect(() => {
-    if (scrollKey === undefined || !hasItems) return;
-    viewport.current?.scrollTo({
-      left: shelfPositions.get(positionKey) ?? 0,
-      behavior: 'instant',
-    });
+    const element = viewport.current;
+    const shelf = element?.parentElement;
+    if (scrollKey === undefined || !hasItems || !element || !shelf) return;
+    const deferred = shelf.parentElement?.classList.contains('nearby-shelf');
+    const restore = () => {
+      // Scrolling a skipped subtree would force Chromium to lay out all of its cards.
+      if (deferred && !element.checkVisibility({ contentVisibilityAuto: true })) {
+        shelf.addEventListener('contentvisibilityautostatechange', restore);
+        return;
+      }
+      if (deferred) shelf.removeEventListener('contentvisibilityautostatechange', restore);
+      element.scrollTo({ left: shelfPositions.get(positionKey) ?? 0, behavior: 'instant' });
+    };
+    restore();
+    if (!deferred) return;
+    return () => shelf.removeEventListener('contentvisibilityautostatechange', restore);
   }, [scrollKey, positionKey, hasItems]);
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -66,6 +78,7 @@ export default function HorizontalShelf({
     if (!element || !shelf) return;
     const scrollViewport = shelf.closest<HTMLElement>('[data-scroll-viewport]');
     const layoutParent = shelf.parentElement;
+    const deferred = layoutParent?.classList.contains('nearby-shelf');
     let wheelTarget: number | null = null;
     const wheelScroll = new OverlayScrollbarScroll('left', () => {
       wheelTarget = null;
@@ -75,6 +88,7 @@ export default function HorizontalShelf({
     cancelShelfWheel.current = cancelWheel;
     let geometryDirty = true;
     const measure = () => {
+      if (deferred && !element.checkVisibility({ contentVisibilityAuto: true })) return;
       const { scrollLeft, clientWidth, scrollWidth } = element;
       const previous = scrollLeft > 2;
       const next = scrollLeft + clientWidth < scrollWidth - 2;
@@ -123,6 +137,7 @@ export default function HorizontalShelf({
       geometryDirty = true;
       scheduleShelfRead(measure);
     };
+    if (deferred) shelf.addEventListener('contentvisibilityautostatechange', scheduleGeometry);
     scheduleEdges.current = () => scheduleShelfRead(measure);
     let parentWidth: number | undefined;
     const observer = new ResizeObserver((entries) => {
@@ -213,6 +228,7 @@ export default function HorizontalShelf({
       observer.disconnect();
       items.disconnect();
       pendingReads.delete(measure);
+      if (deferred) shelf.removeEventListener('contentvisibilityautostatechange', scheduleGeometry);
       scheduleEdges.current = null;
     };
   }, [alignToCover]);

@@ -309,6 +309,18 @@ window.runScenario = async () => {
   render(retained(true, 4));
   await settle();
   check(left() === 0, 'starting the page over starts its shelves over');
+
+  close();
+  render(page(1, createElement('div', {style: {height: 5000}}),
+    createElement('div', {className: 'nearby-shelf', style: {'--shelf-height': '116px'}}, shelf('A', 20))));
+  await settle(200);
+  const section = viewport().parentElement;
+  check(!viewport().checkVisibility({contentVisibilityAuto: true}), 'a distant shelf skips card layout');
+  check(section.offsetHeight === 116, 'a skipped shelf reserves its height: ' + section.offsetHeight);
+  section.scrollIntoView();
+  await settle(200);
+  check(viewport().checkVisibility({contentVisibilityAuto: true}), 'the shelf renders on approach');
+  check(left() === end, 'a skipped shelf restores its horizontal position when shown: ' + left());
 };`,
     plugin: {
       resolveId(source) {
@@ -829,8 +841,24 @@ window.runScenario = async () => {
   render('visible');
   check(document.querySelector('#s0 [data-content]') && document.querySelector('#s1 [data-content]'),
     'what is on screen is there in the first paint: ' + shown());
+  check(document.querySelector('#s3 [data-content]'), 'the next screen is ready before the first scroll: ' + shown());
+  for (let i = 1; i <= 8; i++) {
+    viewport().scrollTop = i * 40;
+    await settle();
+  }
+  check(document.querySelector('#s5 [data-content]'), 'nearby shelves follow the scroll: ' + shown());
+  check(!document.querySelector('#s11 [data-content]'), 'distant shelves wait until scrolling stops: ' + shown());
+  render('hidden');
   await settle();
-  check(!document.querySelector('#s6 [data-content]'), 'far shelves are not created: ' + shown());
+  const partial = shown();
+  await idle();
+  check(shown() === partial && !document.querySelector('#s11 [data-content]'), 'leaving cancels pending work');
+  render('visible');
+  viewport().scrollTop = 1200;
+  await settle();
+  check(document.querySelector('#s10 [data-content]'), 'scrolling immediately on return loads the destination: ' + shown());
+  viewport().scrollTop = 0;
+  await settle();
 
   await idle();
   const all = shown();
@@ -841,24 +869,25 @@ window.runScenario = async () => {
   check(shown() === all && mounts === 12, 'scrolling neither removes nor creates any: ' + shown());
 
   const at = top('s6');
-  render('hidden');
-  await settle();
-  const kept = shown(), created = mounts;
-  check(kept.length < all.length && kept.includes('6'), 'a hidden page keeps only what it returns with: ' + kept + ' of ' + all);
-  render('visible');
-  await settle();
-  check(shown() === kept && mounts === created, 'nothing is created while it returns: ' + shown());
-  check(document.getElementById('s0').offsetHeight === 130, 'an empty place keeps the height its shelf had');
-  check(top('s6') === at, 'it returns to the same position: ' + top('s6') + ' was ' + at);
+  const first = document.querySelector('#s0 [data-content]');
+  for (let visit = 0; visit < 3; visit++) {
+    render('hidden');
+    await settle();
+    check(shown() === all, 'a hidden page retains every mounted shelf: ' + shown());
+    render('visible');
+    await settle();
+    check(mounts === 12 && document.querySelector('#s0 [data-content]') === first, 'returning reuses offscreen cards');
+    check(top('s6') === at, 'it returns to the same position: ' + top('s6') + ' was ' + at);
+  }
 
   width = 60;
   render('visible');
-  check(document.getElementById('s0').offsetHeight === 150, 'an empty place follows the cover size: ' + document.getElementById('s0').offsetHeight);
+  check(document.getElementById('s0').offsetHeight === 150, 'a retained shelf follows the cover size');
   await settle();
 
   viewport().scrollTop = 0;
   await settle();
-  check(document.querySelector('#s0 [data-content]'), 'one that is scrolled to does not wait for its turn: ' + shown());
+  check(mounts === 12, 'scrolling back does not remount cards');
 };`,
     plugin: sourceAliases,
   });
