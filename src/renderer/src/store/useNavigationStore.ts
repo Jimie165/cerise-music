@@ -40,7 +40,7 @@ export interface ViewState {
   type: ViewType;
   data?: unknown;
   transitionSource?: CoverTransitionSource;
-  /** Brought back by the sidebar: enters like a page change instead of from its source. */
+  /** Restored with the page: enters like a page change instead of from its source. */
   restored?: boolean;
 }
 
@@ -173,7 +173,8 @@ function captureMainState(state: NavigationState): MainState {
 }
 
 function showMainState(state: NavigationState, target: MainState): Partial<NavigationState> {
-  const overlayStack = target.overlayStack ?? [];
+  // Both sidebar and history restores bring back the whole stack, not a new push from the page.
+  const overlayStack = target.overlayStack?.map((view) => ({ ...view, restored: true })) ?? [];
   return {
     scrollPositions: captureScrollPositions(state),
     scrollKey: target.scrollKey,
@@ -187,7 +188,7 @@ function showMainState(state: NavigationState, target: MainState): Partial<Navig
     playlistDetailEntered: false,
     overlayStack,
     homeOverlayEntered: false,
-    overlayRestoring: !!overlayStack.at(-1)?.restored,
+    overlayRestoring: overlayStack.length > 0,
     activeOverlay: overlayStack.at(-1) ?? null,
     hasOverlay: overlayStack.length > 0,
   };
@@ -224,7 +225,6 @@ function restoreRoot(state: NavigationState, id: string): Partial<NavigationStat
   return {
     ...showMainState(state, {
       ...saved,
-      overlayStack: saved.overlayStack?.map((view) => ({ ...view, restored: true })),
       // Without a source cover the detail swaps in like any sidebar destination.
       playlistDetail: saved.playlistDetail && {
         ...saved.playlistDetail,

@@ -620,7 +620,7 @@ window.runScenario = async () => {
   });
 });
 
-await test('returning to a detail never shows the page under it', async (t) => {
+async function runDetailRestore(t: TestContext, scenario: string) {
   await runDomScenario(t, {
     name: 'restored-detail',
     source: `import { createElement, useState } from 'react';
@@ -641,7 +641,7 @@ function Host() {
     onExitComplete: () => setDisplayedPage(useNavigationStore.getState().currentPage),
   }, id);
   const pageEntered = currentPage === displayedPage;
-  return createElement('div', null, page('home'), page('playlists'),
+  return createElement('div', null, page('home'), page('playlists'), page('library'),
     createElement(PlaylistDetailOverlay, {isVisible: true, pageEntered}),
     createElement(GlobalDetailStack, {suspendAlbumVideo: false, pageEntered}));
 }
@@ -680,6 +680,34 @@ window.runScenario = async () => {
   store.navigate('home', undefined, undefined, true);
   createRoot(document.getElementById('root')).render(createElement(Host));
   await wait(300);
+${scenario}
+};`,
+    plugin: {
+      resolveId(source) {
+        // The layers are under test here, not what they show.
+        if (
+          /^@\/(features\/.*(Detail|DetailView|Page|Results|PlaylistList)|hooks\/playback\/usePlaybackActions)$/.test(
+            source,
+          )
+        )
+          return `\0stub:${source.split('/').at(-1)}`;
+        return (sourceAliases.resolveId as (source: string) => string | null)(source);
+      },
+      load(id) {
+        if (id === '\0stub:usePlaybackActions')
+          return 'export const usePlaybackActions = () => ({});';
+        if (!id.startsWith('\0stub:')) return null;
+        return `import { createElement } from 'react';
+export default () => createElement('div', {'data-stub': ${JSON.stringify(id.slice(6))}});`;
+      },
+    },
+  });
+}
+
+await test('returning to a detail never shows the page under it', async (t) => {
+  await runDetailRestore(
+    t,
+    `
   playlist(1);
   await wait(900);
   check(layer('PlaylistDetail') === 1, 'the playlist is open');
@@ -718,27 +746,51 @@ window.runScenario = async () => {
   await wait(900);
   const deeper = await open(() => playlist(1));
   check(deeper.at(-1).detail === 1 && document.querySelectorAll('[data-stub="PersonalDetail"]').length === 1, 'only the saved detail is back');
-};`,
-    plugin: {
-      resolveId(source) {
-        // The layers are under test here, not what they show.
-        if (
-          /^@\/(features\/.*(Detail|DetailView|Page|Results|PlaylistList)|hooks\/playback\/usePlaybackActions)$/.test(
-            source,
-          )
-        )
-          return `\0stub:${source.split('/').at(-1)}`;
-        return (sourceAliases.resolveId as (source: string) => string | null)(source);
-      },
-      load(id) {
-        if (id === '\0stub:usePlaybackActions')
-          return 'export const usePlaybackActions = () => ({});';
-        if (!id.startsWith('\0stub:')) return null;
-        return `import { createElement } from 'react';
-export default () => createElement('div', {'data-stub': ${JSON.stringify(id.slice(6))}});`;
-      },
-    },
-  });
+`,
+  );
+});
+
+await test('restoring album and artist details hides the shared library page', async (t) => {
+  await runDetailRestore(
+    t,
+    `
+  // Library tabs share one retained page. Switching tabs does not make that page exit.
+  window.cerise = {local: {invoke: async () => []}};
+  const library = tab => store.navigate('library', tab, undefined, true);
+  library('albums');
+  await wait(600);
+  store.push({type: 'album_detail', data: {name: 'Album'}});
+  await wait(500);
+  library('artists');
+  await wait(500);
+  store.push({type: 'artist_detail', data: {name: 'Artist'}});
+  await wait(500);
+  const checkRestore = async (change, label, target, under) => {
+    change();
+    await frame();
+    const seen = [];
+    for (const start = performance.now(); performance.now() - start < 650; await frame()) {
+      const below = Math.max(page(1), under ? layer(under) : 0);
+      seen.push(below * (1 - backdrop()) * (1 - layer(target)));
+    }
+    check(Math.max(...seen) < 0.01, label + ' exposed the library: ' + Math.max(...seen));
+    check(layer(target) === 1 && !backdrop(), label + ' finished restoring');
+  };
+  await checkRestore(() => library('albums'), 'albums tab', 'AlbumDetailView');
+  await checkRestore(() => library('artists'), 'artists tab', 'ArtistDetailView');
+  store.push({type: 'online_album_detail', data: {provider: 'qq', id: '1', name: 'Online'}});
+  await wait(500);
+  store.navigate('home');
+  await wait(600);
+  await checkRestore(() => store.goBack(), 'history', 'OnlineDetailPage', 'ArtistDetailView');
+  store.goBack();
+  await wait(550);
+  check(layer('ArtistDetailView') === 1 && !layer('OnlineDetailPage') && !backdrop(), 'back reveals the artist');
+  store.goBack();
+  await wait(550);
+  check(page(1) === 1 && !layer('ArtistDetailView') && !backdrop(), 'back reveals the library');
+`,
+  );
 });
 
 await test('home shelves near the viewport come first and none are removed while scrolling', async (t) => {

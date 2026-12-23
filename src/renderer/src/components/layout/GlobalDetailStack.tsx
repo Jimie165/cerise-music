@@ -32,7 +32,7 @@ import type { SongMetadata } from '@/types';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence } from 'framer-motion';
 import ScrollArea from '@/components/common/ScrollArea';
 import { MORE_BY_ARTIST_LIMIT } from '@/components/common/MoreByArtistShelf';
 import {
@@ -113,8 +113,6 @@ function GlobalDetailStack({
   // previous one to leave.
   const restoring = useNavigationStore((state) => state.hasOverlay && state.overlayRestoring);
   const waiting = restoring && !pageEntered;
-  const [waitedOverlay, setWaitedOverlay] = useState<typeof topOverlay>();
-  if (waiting && waitedOverlay !== topOverlay) setWaitedOverlay(topOverlay);
   const visibleOverlays = overlayStack.slice(firstVisibleOverlayIndex);
 
   const handlePlaySong = async (
@@ -167,14 +165,10 @@ function GlobalDetailStack({
   return (
     <>
       {topOverlay && restoring && !waiting && (
-        // The layers under a restored detail fade in along with it and would show through.
-        <motion.div
-          key={topOverlay.scrollKey}
+        // Tabs can share an already visible page. Cover it from the first frame of restoration.
+        <div
           data-detail-backdrop
           aria-hidden
-          initial={waitedOverlay === topOverlay ? false : { opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={pageMotion.transition}
           className="pointer-events-none absolute inset-0 bg-background"
           style={{ zIndex: 50 + overlayStack.length - 1 }}
         />
