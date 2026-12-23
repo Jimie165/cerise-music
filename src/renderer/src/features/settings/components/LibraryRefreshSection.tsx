@@ -4,6 +4,7 @@ import { SettingsGroup, SettingsRow } from '@/features/settings/components/Setti
 import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import RefreshButton from '@/components/common/RefreshButton';
+import { errorMessage } from '@/utils/errorMessage';
 
 export default function LibraryRefreshSection() {
   const triggerLibraryUpdate = useLibraryStore((s) => s.triggerLibraryUpdate);
@@ -21,13 +22,7 @@ export default function LibraryRefreshSection() {
       toast.success('资料库已刷新', { id: 'refresh-music-library' });
     } catch (error) {
       console.error('Failed to refresh music library', error);
-      const message =
-        typeof error === 'string'
-          ? error
-          : error instanceof Error
-            ? error.message
-            : '刷新资料库失败';
-      toast.error(message || '刷新资料库失败', { id: 'refresh-music-library' });
+      toast.error(errorMessage(error, '刷新资料库失败'), { id: 'refresh-music-library' });
     } finally {
       setTimeout(() => setIsRefreshingMusic(false), 800);
     }

@@ -213,6 +213,7 @@ window.runScenario = async () => {
           if (source.endsWith('ContentSurface'))
             return `import {createElement} from 'react'; export const ContentBackground = ({children}) => createElement('div', null, children);`;
           const name = source.slice(source.lastIndexOf('/') + 1);
+          if (name === 'errorMessage') return 'export const errorMessage = () => "";';
           if (name === 'NowPlayingToggleIcon') return 'export const ShuffleIcon = () => null;';
           if (name === 'circleButton') return `export const playButtonColors = '';`;
           if (name === 'SortMenu')

@@ -7,6 +7,7 @@ import type { SongMetadata } from '@/types';
 import toast from 'react-hot-toast';
 import { handleMissingSong } from '@/hooks/playback/handleMissingSong';
 import { historyContext } from '@/utils/historyContext';
+import { parseError } from '@shared/errors';
 import type { PlaybackHistoryInfo, PlaybackTrigger } from '@shared/local-api';
 
 let playbackTransitionRunning = false;
@@ -81,23 +82,16 @@ function reportPlaybackFailure(error: unknown, song: SongMetadata) {
   if (usePlayerStore.getState().metadata?.path !== song.path) return;
   usePlayerStore.setState({ isPlaying: false, isAudioLoaded: false, audioBuffering: false });
   if (handleMissingSong(error, song)) return;
-  if (error instanceof Error && error.message.includes('SESSION_EXPIRED:')) {
+  const { codes, text } = parseError(error);
+  if (codes.includes('SESSION_EXPIRED')) {
     const provider = song.online?.provider;
-    toast.error(error.message.split('SESSION_EXPIRED:')[1].trim(), {
+    toast.error(text, {
       id: `session-expired-${provider}`,
       duration: 6000,
     });
     return;
   }
-  const reason =
-    song.online && error instanceof Error
-      ? error.message
-          .replace(/^Error invoking remote method '[^']+': Error: /, '')
-          .replace(/^AUDIO_UNAVAILABLE: /, '')
-          .replace(/\bRATE_LIMITED: /g, '')
-      : song.online && typeof error === 'string'
-        ? error
-        : '歌曲加载失败';
+  const reason = (song.online && text) || '歌曲加载失败';
   toast.error(`${reason}，请点击播放重试`, { id: 'audio-playback-failure' });
 }
 

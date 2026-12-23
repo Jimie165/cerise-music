@@ -206,6 +206,7 @@ window.runScenario = async () => {
         const component = `import {createElement} from 'react'; const fixture = ({children, songs, onEndReached}) => createElement('div', {'data-component':${JSON.stringify(name)}, 'data-songs':songs?.map(song => song.id).join()}, children, onEndReached && createElement('button', {'data-more':'', onClick:onEndReached})); export default fixture;`;
         if (id.endsWith('react-hot-toast')) return 'export const toast = {};';
         if (id.endsWith('-css')) return '';
+        if (name === 'errorMessage') return 'export const errorMessage = (error) => error.message;';
         if (name === 'onlineAlbumSizes') return 'export const refreshOnlineAlbumSize = () => {};';
         if (name === 'usePlaybackActions') return 'export const usePlaybackActions = () => ({});';
         if (name === 'useContentArtworkTheme')

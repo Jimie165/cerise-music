@@ -31,6 +31,7 @@ import { sortAlbumSongs } from '@/utils/songSort';
 import type { SongMetadata } from '@/types';
 import { albumRecentItem } from '@/utils/musicItemUtils';
 import type { QueueContext } from '@/utils/historyContext';
+import { errorMessage } from '@/utils/errorMessage';
 
 type Action = 'play' | 'shuffle' | 'queue' | 'add';
 const menuButtonClass =
@@ -148,7 +149,7 @@ export default function RecentSearches() {
         });
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      toast.error(errorMessage(error));
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -197,7 +198,7 @@ export default function RecentSearches() {
         }
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      toast.error(errorMessage(error));
     }
   };
   if (!visible.length) return null;

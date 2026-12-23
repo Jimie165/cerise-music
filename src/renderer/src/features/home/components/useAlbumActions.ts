@@ -15,6 +15,7 @@ import { sortAlbumSongs } from '@/utils/songSort';
 import type { Release } from '@/features/home/personalCatalog';
 
 import { useCollectionActions } from '@/features/online-music/useRecommendationActions';
+import { errorMessage } from '@/utils/errorMessage';
 
 export function openPersonalAlbum(song: SongMetadata, element?: HTMLElement) {
   const { album: name, online } = song;
@@ -60,7 +61,7 @@ export function useAlbumActions() {
         mode,
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '加载专辑失败');
+      toast.error(errorMessage(error, '加载专辑失败'));
     } finally {
       setBusy(false);
     }

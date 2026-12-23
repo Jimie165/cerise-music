@@ -9,6 +9,7 @@ import {
 } from '@/features/settings/components/SettingsControls';
 import { audioService, type AudioOutputInfo } from '@/services/audioService';
 import { useAudioOutputStore } from '@/store/useAudioOutputStore';
+import { errorMessage } from '@/utils/errorMessage';
 
 async function fetchAudioOutputs() {
   return audioService.listAudioOutputs();
@@ -46,7 +47,7 @@ export default function AudioOutputSection() {
       await setPreferredDevice(value === '' ? null : value);
       await reloadAudioOutputs();
     } catch (e: unknown) {
-      toast.error(typeof e === 'string' ? e : e instanceof Error ? e.message : '切换音频输出失败');
+      toast.error(errorMessage(e, '切换音频输出失败'));
     }
   };
 

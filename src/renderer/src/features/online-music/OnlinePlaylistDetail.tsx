@@ -32,9 +32,8 @@ import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import type { SongMetadata } from '@/types';
 import { sourceTitle, type Recommendation } from '@/utils/recommendation';
 import RefreshButton from '@/components/common/RefreshButton';
+import { errorMessage } from '@/utils/errorMessage';
 
-const errorMessage = (error: unknown) =>
-  typeof error === 'string' ? error : error instanceof Error ? error.message : '请求失败，请重试';
 /** A generated collection already carries its songs; a platform playlist is fetched. */
 const playlistTracks = (
   provider: OnlinePlaylistTarget['provider'],

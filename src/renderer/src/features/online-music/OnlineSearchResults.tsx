@@ -38,6 +38,7 @@ import type { SongMetadata } from '@/types';
 import { rememberSearchSong, useSearchHistory } from '@/features/search/useSearchHistory';
 import '@/features/online-music/OnlineDetailPage.css';
 import '@/features/search/SearchResults.css';
+import { errorMessage } from '@/utils/errorMessage';
 
 const names = { all: '全部', top: '最佳结果', artists: '艺人', albums: '专辑', songs: '歌曲' };
 
@@ -141,7 +142,7 @@ export default function OnlineSearchResults({
       .then((context) =>
         playSong({ song, index, playlist: songs, options: { restartIfCurrent: true }, context }),
       )
-      .catch((error) => toast.error(String(error)));
+      .catch((error) => toast.error(errorMessage(error)));
   };
   const openSection = (next: Exclude<OnlineSearchSection, 'all'>) =>
     openOnlineSearchCollection(provider, query, next);
@@ -380,7 +381,7 @@ export default function OnlineSearchResults({
                     .then((context) =>
                       playSong({ song, index, options, playlist: orderedSongs, context }),
                     )
-                    .catch((error) => toast.error(String(error)));
+                    .catch((error) => toast.error(errorMessage(error)));
                 }}
               />
             )}

@@ -86,7 +86,7 @@ export async function recommendations(
   credentials: Credentials,
   signal?: AbortSignal,
 ): Promise<CatalogResults[Kind]> {
-  if (!credentials.user_id) throw new Error('请先连接音乐账号以获取个人推荐');
+  if (!credentials.user_id) throw new Error('NOT_CONNECTED: 请先连接音乐账号以获取个人推荐');
   if (kind === 'homeRecommendations') return homeRecommendations(provider, credentials, signal);
   const preview = kind === 'stationPreview';
   if (

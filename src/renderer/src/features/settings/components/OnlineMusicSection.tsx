@@ -13,6 +13,7 @@ import type { OnlineQuality } from '@/features/online-music/types';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useThemeStore } from '@/store/useThemeStore';
+import { errorMessage } from '@/utils/errorMessage';
 
 const qualityOptions: { value: OnlineQuality; label: string }[] = [
   { value: 'hires', label: '高解析度无损' },
@@ -57,7 +58,7 @@ export default function OnlineMusicSection() {
       }
       setQuality(value);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      toast.error(errorMessage(error));
     } finally {
       setChanging(false);
     }
@@ -75,7 +76,7 @@ export default function OnlineMusicSection() {
       );
     } catch (error) {
       if (useOnlineMusicSettings.getState().preferDolbyAtmos === value)
-        toast.error(error instanceof Error ? error.message : String(error));
+        toast.error(errorMessage(error));
     }
   };
 

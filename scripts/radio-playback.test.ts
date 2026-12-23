@@ -138,6 +138,8 @@ await test(
             shortCircuit: true,
             url: `data:text/javascript,${encodeURIComponent(names.map((name) => `export const ${name}=globalThis.__radioModeTest.${name};`).join('\n'))}`,
           };
+        if (specifier === '@shared/errors')
+          return next(pathToFileURL(resolve('src/shared/errors.ts')).href, context);
         if (specifier.startsWith('@/'))
           return next(
             pathToFileURL(resolve('src/renderer/src', specifier.slice(2) + '.ts')).href,

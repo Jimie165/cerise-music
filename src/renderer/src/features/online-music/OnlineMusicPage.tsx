@@ -49,9 +49,7 @@ import { listenDesktopEvent } from '@/services/eventService';
 import MusicPlatformIcon from '@/features/online-music/MusicPlatformIcon';
 import LoadingRing from '@/components/common/LoadingRing';
 import RefreshButton from '@/components/common/RefreshButton';
-
-const errorMessage = (error: unknown) =>
-  typeof error === 'string' ? error : error instanceof Error ? error.message : '请求失败，请重试';
+import { errorMessage } from '@/utils/errorMessage';
 
 function PlatformPanel({
   provider,

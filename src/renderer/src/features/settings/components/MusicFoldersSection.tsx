@@ -11,6 +11,7 @@ import RestoreExcludedSongsDialog from '@/features/library/dialogs/RestoreExclud
 import { useLibraryStore } from '@/store/useLibraryStore';
 import type { LibraryFolder, SongMetadata } from '@/types';
 import { getSelectedPath } from '@/utils/dialogSelection';
+import { errorMessage } from '@/utils/errorMessage';
 
 const FOLDER_PREVIEW_COUNT = 3;
 
@@ -69,8 +70,7 @@ export default function MusicFoldersSection() {
         toast.success('已添加文件夹', { id: 'add-folder' });
       }
     } catch (e: unknown) {
-      const msg = typeof e === 'string' ? e : e instanceof Error ? e.message : String(e);
-      toast.error(msg || '添加失败', { id: 'add-folder' });
+      toast.error(errorMessage(e, '添加失败'), { id: 'add-folder' });
     } finally {
       setIsAddingFolder(false);
     }
@@ -96,8 +96,7 @@ export default function MusicFoldersSection() {
       const suffix = result.missing_count > 0 ? `，${result.missing_count} 首文件已不存在` : '';
       toast.success(`已添加 ${result.restored_count} 首歌曲${suffix}`, { id: 'restore-songs' });
     } catch (e) {
-      const message = typeof e === 'string' ? e : e instanceof Error ? e.message : '添加失败';
-      toast.error(message || '添加失败', { id: 'restore-songs' });
+      toast.error(errorMessage(e, '添加失败'), { id: 'restore-songs' });
       throw e;
     }
   };

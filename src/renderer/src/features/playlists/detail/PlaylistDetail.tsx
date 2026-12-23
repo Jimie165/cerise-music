@@ -32,6 +32,7 @@ import type { RecentItem, SongMetadata, Playlist } from '@/types';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import RefreshButton from '@/components/common/RefreshButton';
+import { errorMessage } from '@/utils/errorMessage';
 
 interface PlaylistDetailProps {
   id: number | 'favorites';
@@ -259,9 +260,7 @@ export default function PlaylistDetail({
           if (result.status === 'fulfilled') completed++;
           else {
             console.error('Failed to refresh online song', result.reason);
-            failures.push(
-              result.reason instanceof Error ? result.reason.message : String(result.reason),
-            );
+            failures.push(errorMessage(result.reason));
           }
         }
       }

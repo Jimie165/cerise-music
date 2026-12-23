@@ -47,6 +47,7 @@ import {
   useHighlightMenu,
   artistsOf,
 } from '@/features/online-music/useRecommendationActions';
+import { errorMessage } from '@/utils/errorMessage';
 export const SHELF_LIMIT = 12;
 function StationArtwork({ covers: [src, ...companions] }: { covers: string[] }) {
   return <ArtistPortrait src={src} companions={companions} />;
@@ -80,8 +81,7 @@ function useRecommendation<T>(
         if (id === request.current) setItems(result);
       } catch (reason) {
         if (id === request.current) {
-          if (cached === undefined)
-            setError(reason instanceof Error ? reason.message : String(reason));
+          if (cached === undefined) setError(errorMessage(reason));
           else console.error('推荐更新失败，保留缓存', reason);
         }
       } finally {
@@ -425,7 +425,7 @@ export default function OnlineRecommendations({
       if (!tracks.length) throw new Error('暂无可播放的歌曲');
       play(tracks, context, mode);
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : String(reason));
+      toast.error(errorMessage(reason));
     } finally {
       setTuning('');
     }
@@ -437,7 +437,7 @@ export default function OnlineRecommendations({
       try {
         await radio.play(provider, accountId, station);
       } catch (reason) {
-        toast.error(reason instanceof Error ? reason.message : String(reason));
+        toast.error(errorMessage(reason));
       } finally {
         setTuning('');
       }
@@ -485,7 +485,7 @@ export default function OnlineRecommendations({
       playlist: songs,
       options: { restartIfCurrent: true, disableShuffle: true },
       context: { type: 'online-music', name, id: provider },
-    }).catch((reason) => toast.error(reason instanceof Error ? reason.message : String(reason)));
+    }).catch((reason) => toast.error(errorMessage(reason)));
   };
   const play = (tracks: OnlineTrack[], context: QueueContext, mode: PlayMode = 'play') => {
     if (!tracks.length) return;

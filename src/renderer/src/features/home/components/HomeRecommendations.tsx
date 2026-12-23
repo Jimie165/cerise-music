@@ -23,6 +23,7 @@ import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import type { OnlinePlaylist } from '@/features/online-music/types';
 import RefreshButton from '@/components/common/RefreshButton';
 import PersonalHome from '@/features/home/components/PersonalHome';
+import { errorMessage } from '@/utils/errorMessage';
 
 /** Mount only the selected feed so the personal home never starts platform recommendations. */
 export default function HomeRecommendations({
@@ -66,7 +67,7 @@ export default function HomeRecommendations({
       } else if (mode === 'shuffle') await shufflePlay({ songs, context, options });
       else await playList({ songs, startIndex: 0, context, options });
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : String(reason));
+      toast.error(errorMessage(reason));
     }
   };
   return (

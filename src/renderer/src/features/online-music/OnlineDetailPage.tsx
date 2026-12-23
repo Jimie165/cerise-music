@@ -46,10 +46,10 @@ import MoreByArtistShelf, { MORE_BY_ARTIST_LIMIT } from '@/components/common/Mor
 import OnlineSongCollection, {
   OnlineCollectionHeader,
 } from '@/features/online-music/OnlineSongCollection';
+import { errorMessage } from '@/utils/errorMessage';
 
 const actionClass = 'online-detail-play';
-const message = (error: unknown) =>
-  typeof error === 'string' ? error : error instanceof Error ? error.message : '加载失败，请重试';
+const message = (error: unknown) => errorMessage(error, '加载失败，请重试');
 function onlineReleaseDate(value: string) {
   if (!/^\d{11,}$/.test(value)) return value;
   const date = new Date(Number(value));

@@ -74,6 +74,8 @@ registerHooks({
         shortCircuit: true,
         url: `data:text/javascript,${encodeURIComponent(names.map((name) => `export const ${name}=globalThis.__personalRadio.${name};`).join('\n'))}`,
       };
+    if (specifier === '@shared/errors')
+      return next(pathToFileURL(resolve('src/shared/errors.ts')).href, context);
     return next(specifier.startsWith('@/') ? source(specifier.slice(2)) : specifier, context);
   },
 });

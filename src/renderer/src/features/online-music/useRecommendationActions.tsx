@@ -10,6 +10,7 @@ import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import type { QueueContext } from '@/utils/historyContext';
 import type { Highlight, PlayMode } from '@/features/online-music/OnlineRecommendations';
+import { errorMessage } from '@/utils/errorMessage';
 export const artistsOf = (tracks: { artist: string }[]): string => {
   const names = [...new Set(tracks.map((track) => track.artist).filter(Boolean))];
   return names.length > 3 ? `${names.slice(0, 3).join('、')} 等` : names.join('、');
@@ -30,7 +31,7 @@ export function useCollectionActions() {
       mode === 'shuffle'
         ? shufflePlay({ songs, context })
         : playList({ songs, context, startIndex })
-    ).catch((reason) => toast.error(reason instanceof Error ? reason.message : String(reason)));
+    ).catch((reason) => toast.error(errorMessage(reason)));
   };
 }
 export function useHighlightMenu(options?: {

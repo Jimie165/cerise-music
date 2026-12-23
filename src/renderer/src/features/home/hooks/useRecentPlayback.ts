@@ -25,6 +25,7 @@ import { usePlayerStore } from '@/store/usePlayerStore';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { QueueContext } from '@/utils/historyContext';
 import type { PersonalPlaylistTarget } from '@/features/online-music/OnlinePlaylistDetail';
+import { errorMessage } from '@/utils/errorMessage';
 
 function openRecentDetail(item: RecentItem, card: HTMLElement): boolean {
   const { id, type, recommendation, cover_path: cover } = item;
@@ -316,7 +317,7 @@ export function useRecentPlayback() {
         await playListHelper(await resolveSongsFromItems([item]));
       } catch (err) {
         console.error('Failed to play recent collection', err);
-        toast.error(err instanceof Error ? err.message : '歌曲列表读取失败');
+        toast.error(errorMessage(err, '歌曲列表读取失败'));
       }
     } else if (item.online) {
       const song = onlineTrackMetadata(item.online);

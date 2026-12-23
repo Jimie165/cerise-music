@@ -19,6 +19,7 @@ import {
 import { SettingsPopup } from '@/features/settings/components/SettingsControls';
 import { rankOnlineLyrics } from '@/features/library/dialogs/song-edit/rankOnlineLyrics';
 import { useOnlineLyricsSettingsStore } from '@/features/settings/useOnlineLyricsSettingsStore';
+import { errorMessage } from '@/utils/errorMessage';
 
 interface Props {
   title: string;
@@ -151,7 +152,7 @@ export default function OnlineLyricsSearch({
                 : `${result.candidates.length} 条`,
             );
           } catch (error) {
-            statuses.set(key, `请求失败（${String(error)}）`);
+            statuses.set(key, `请求失败（${errorMessage(error)}）`);
           }
           publish();
         }),
@@ -189,7 +190,7 @@ export default function OnlineLyricsSearch({
       setPreview(detail);
       setMessage('');
     } catch (error) {
-      if (revision.current === id) setMessage(String(error));
+      if (revision.current === id) setMessage(errorMessage(error));
     } finally {
       if (revision.current === id) setBusy(false);
     }

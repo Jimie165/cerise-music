@@ -5,6 +5,7 @@ import {
   onlineTrackMetadata,
 } from '@/features/online-music/onlineMusicService';
 import type { RecentItem } from '@/types';
+import { errorMessage } from '@/utils/errorMessage';
 
 export async function playRecentOnlineArtist(item: RecentItem, shuffle = false) {
   try {
@@ -24,6 +25,6 @@ export async function playRecentOnlineArtist(item: RecentItem, shuffle = false) 
     });
   } catch (error) {
     console.error('Failed to play recent online artist', error);
-    toast.error(error instanceof Error ? error.message : '歌曲列表读取失败');
+    toast.error(errorMessage(error, '歌曲列表读取失败'));
   }
 }

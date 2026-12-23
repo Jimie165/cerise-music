@@ -1,6 +1,7 @@
 import { activityRecorder } from '@/services/activityService';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MusicProvider, OnlinePage } from '@/features/online-music/types';
+import { errorMessage } from '@/utils/errorMessage';
 
 /** Each category loads independently, so one platform error doesn't hide the other results. */
 export default function useOnlineSearchPage<T extends { id: string }>(
@@ -69,12 +70,7 @@ export default function useOnlineSearchPage<T extends { id: string }>(
           setResult((previous) => ({
             ...previous,
             loading: false,
-            error:
-              typeof error === 'string'
-                ? error
-                : error instanceof Error
-                  ? error.message
-                  : '搜索失败，请重试',
+            error: errorMessage(error, '搜索失败，请重试'),
           }));
       } finally {
         if (generation.current === id) pending.current = false;

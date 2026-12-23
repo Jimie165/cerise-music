@@ -14,13 +14,12 @@ import { useDialogStore } from '@/store/useDialogStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import type { SongMetadata } from '@/types';
+import { errorMessage } from '@/utils/errorMessage';
 
 /** Songs shown at first and added by each "show more". */
 const PAGE = 10;
 const buttonClass =
   'settings-control rounded-md px-3 py-1 text-[13px] font-medium text-on-surface transition-transform active:scale-[0.97] disabled:cursor-wait disabled:text-on-surface-variant';
-const failure = (error: unknown, fallback: string) =>
-  error instanceof Error ? error.message : fallback;
 
 function ListeningHistoryGroup() {
   const openDeleteConfirm = useDialogStore((s) => s.openDeleteConfirm);
@@ -35,14 +34,14 @@ function ListeningHistoryGroup() {
       .then((settings) => {
         setEnabled(settings.enabled);
       })
-      .catch((error: unknown) => toast.error(failure(error, '读取收听历史设置失败')));
+      .catch((error: unknown) => toast.error(errorMessage(error, '读取收听历史设置失败')));
   }, [setEnabled]);
 
   const toggle = (next: boolean) => {
     setEnabled(next);
     historyService.setEnabled(next).catch((error: unknown) => {
       setEnabled(!next);
-      toast.error(failure(error, '保存设置失败'));
+      toast.error(errorMessage(error, '保存设置失败'));
     });
   };
   const exportHistory = async () => {
@@ -58,7 +57,7 @@ function ListeningHistoryGroup() {
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
-      toast.error(failure(error, '导出失败'));
+      toast.error(errorMessage(error, '导出失败'));
     } finally {
       setExporting(false);
     }
@@ -71,7 +70,7 @@ function ListeningHistoryGroup() {
           await historyService.clear();
           toast.success('收听历史已清除');
         } catch (error) {
-          toast.error(failure(error, '清除失败'));
+          toast.error(errorMessage(error, '清除失败'));
         }
       },
       '将删除所有播放、播放失败、反馈与搜索记录。收藏、不感兴趣、播放列表和播放队列不受影响。此操作无法撤销。',
@@ -146,7 +145,7 @@ function SuggestLessGroup() {
     historyService
       .dislikedSongs()
       .then(setSongs)
-      .catch((error: unknown) => toast.error(failure(error, '读取减少推荐的歌曲失败')));
+      .catch((error: unknown) => toast.error(errorMessage(error, '读取减少推荐的歌曲失败')));
   }, [dislikedPaths]);
 
   const restoreAll = () =>
@@ -157,7 +156,7 @@ function SuggestLessGroup() {
           await clearDisliked();
           toast.success('已全部取消减少推荐');
         } catch (error) {
-          toast.error(failure(error, '操作失败'));
+          toast.error(errorMessage(error, '操作失败'));
         }
       },
       `将取消全部 ${songs?.length ?? 0} 首歌曲的减少推荐标记，它们之后会正常参与推荐。`,
@@ -197,7 +196,7 @@ function SuggestLessGroup() {
                 type="button"
                 onClick={() => {
                   setDisliked([song], false).catch((error: unknown) =>
-                    toast.error(failure(error, '操作失败')),
+                    toast.error(errorMessage(error, '操作失败')),
                   );
                 }}
                 className={buttonClass}

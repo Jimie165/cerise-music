@@ -80,7 +80,7 @@ export async function neteaseWeb(
   return body;
 }
 export async function neteaseAccount(c: Credentials): Promise<Credentials> {
-  if (!cookie(c.cookie, 'MUSIC_U')) throw new Error('尚未收到登录凭证');
+  if (!cookie(c.cookie, 'MUSIC_U')) throw new Error('LOGIN_FAILED: 尚未收到登录凭证');
   let v = await neteaseWeb(c, '/api/w/nuser/account/get');
   let id = str(field(v, 'profile', 'userId')) || str(field(v, 'account', 'id'));
   if (Number(field(v, 'code')) !== 200 || !id || id === '0') {
@@ -88,7 +88,7 @@ export async function neteaseAccount(c: Credentials): Promise<Credentials> {
     id = str(field(v, 'profile', 'userId')) || str(field(v, 'account', 'id'));
   }
   if (Number(field(v, 'code')) !== 200 || !id || id === '0')
-    throw new Error('授权凭证尚未通过账号校验，请重试登录确认');
+    throw new Error('LOGIN_FAILED: 授权凭证尚未通过账号校验，请重试登录确认');
   return { ...c, user_id: id, nickname: str(field(v, 'profile', 'nickname')) || `音乐账号 ${id}` };
 }
 // Kugou requests identify as the concept (lite) client: its VIP is honored only for this

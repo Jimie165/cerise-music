@@ -26,6 +26,7 @@ import {
   handleShowAlbumAction,
   handleShowArtistAction,
 } from '@/hooks/menu/songInfoActions';
+import { errorMessage } from '@/utils/errorMessage';
 
 export type MusicMenuContext =
   | 'library'
@@ -238,7 +239,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
         });
       else toast.error('没有可添加的歌曲');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '歌单读取失败');
+      toast.error(errorMessage(error, '歌单读取失败'));
     } finally {
       toast.dismiss(loading);
     }

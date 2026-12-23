@@ -7,6 +7,7 @@ import {
 } from '@/features/online-music/onlineMusicService';
 import { loadRecommendation } from '@/features/online-music/onlineRecommendationCache';
 import { listenDesktopEvent } from '@/services/eventService';
+import { errorMessage } from '@/utils/errorMessage';
 
 let pending: { sessionId: string; promise: Promise<void> } | null = null;
 const workers = new Set<() => void>();
@@ -158,7 +159,7 @@ export function startRadioRuntime() {
                 radio: {
                   ...context.radio,
                   loading: false,
-                  error: reason instanceof Error ? reason.message : String(reason),
+                  error: errorMessage(reason),
                   retryAfter: Date.now() + 60_000,
                 },
               },

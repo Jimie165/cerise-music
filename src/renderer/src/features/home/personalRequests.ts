@@ -1,4 +1,5 @@
 import type { MusicProvider } from '@shared/music-catalog';
+import { parseError } from '@shared/errors';
 
 export type RequestPriority = 'foreground' | 'background';
 
@@ -112,7 +113,7 @@ export function personalRequest<T>(
           if (Date.now() > state.pausedUntil + 600000) state.penalty = 0;
           resolve(result);
         } catch (error) {
-          if (/\bRATE_LIMITED: /.test(String(error))) {
+          if (parseError(error).codes.includes('RATE_LIMITED')) {
             state.limited++;
             // Requests started before this pause belong to the same rate-limit event.
             if (start >= state.pausedUntil) {

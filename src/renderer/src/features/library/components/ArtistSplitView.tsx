@@ -23,6 +23,7 @@ import { useViewportOverscan } from '@/hooks/useViewportOverscan';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import type { FavoriteArtist } from '@/types';
+import { errorMessage } from '@/utils/errorMessage';
 
 // Below this width the artist list takes the whole page and an artist opens on its own page.
 const SPLIT_MIN_WIDTH = 700;
@@ -40,7 +41,7 @@ interface ArtistSplitViewProps {
 
 const showError = (error: unknown) => {
   console.error(error);
-  toast.error(error instanceof Error ? error.message : '加载失败，请重试');
+  toast.error(errorMessage(error, '加载失败，请重试'));
 };
 
 /** A loved artist with no songs in the library opens online instead. */

@@ -21,6 +21,7 @@ import { fileService } from '@/services/fileService';
 import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
+import { errorMessage } from '@/utils/errorMessage';
 
 interface EditAlbumDialogProps {
   isOpen: boolean;
@@ -171,9 +172,7 @@ export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDia
       onClose();
     } catch (error) {
       console.error('Failed to update album details', error);
-      setMessage(
-        error instanceof Error ? error.message : typeof error === 'string' ? error : '保存失败',
-      );
+      setMessage(errorMessage(error, '保存失败'));
     } finally {
       setSaving(false);
     }

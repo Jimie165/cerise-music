@@ -1,4 +1,5 @@
 import { createCipheriv, createHash } from 'node:crypto';
+import { parseError } from '@shared/errors.js';
 import { isRecommendation, recommendations } from '@main/online/recommendations.js';
 import { cookie, field as f, json, list, requestError, str, url } from '@main/online/http.js';
 import type { Json } from '@main/online/http.js';
@@ -279,6 +280,9 @@ export async function qqRequest(
   }
   return f(v, 'req_0', 'data');
 }
+/** The failure to report when every alternative failed; a rate limit explains the others. */
+const mainFailure = (failures: Error[]): Error =>
+  failures.find((error) => parseError(error).codes.includes('RATE_LIMITED')) ?? failures[0]!;
 async function qqGet(
   c: Credentials,
   endpoint: string,
@@ -290,7 +294,10 @@ async function qqGet(
     headers: { Referer: 'https://y.qq.com/', Cookie: c.cookie },
     signal: signal ?? null,
   });
-  if (f(v, 'code') !== 0) throw new Error(`QQ 歌单读取失败（${str(f(v, 'code'))}）`);
+  if (f(v, 'code') !== 0) {
+    const code = str(f(v, 'code'));
+    throw requestError(`QQ 歌单读取失败（${code}）`, code === '429');
+  }
   return v;
 }
 const str_id = (x: Json): string => str(f(x, 'id'));
@@ -681,7 +688,7 @@ export async function catalog(
     } as CatalogResults[typeof method];
   }
   if (method === 'playlists') {
-    if (!c.user_id) throw new Error('请先连接账号');
+    if (!c.user_id) throw new Error('NOT_CONNECTED: 请先连接账号');
     if (p === 'netease') {
       const v = await ne('/api/user/playlist', {
         uid: c.user_id,
@@ -729,14 +736,17 @@ export async function catalog(
       };
     }
     const results = await Promise.allSettled([
-      qq('music.musicasset.PlaylistBaseRead', 'GetPlaylistByUin', { uin: c.user_id }).catch(() =>
-        qqGet(c, 'https://c.y.qq.com/rsc/fcgi-bin/fcg_user_created_diss', {
-          hostuin: c.user_id,
-          hostUin: '0',
-          sin: String(offset),
-          size: '30',
-          platform: 'yqq.json',
-        }),
+      qq('music.musicasset.PlaylistBaseRead', 'GetPlaylistByUin', { uin: c.user_id }).catch(
+        (error: Error) =>
+          qqGet(c, 'https://c.y.qq.com/rsc/fcgi-bin/fcg_user_created_diss', {
+            hostuin: c.user_id,
+            hostUin: '0',
+            sin: String(offset),
+            size: '30',
+            platform: 'yqq.json',
+          }).catch((fallbackError: Error) => {
+            throw mainFailure([error, fallbackError]);
+          }),
       ),
       qqGet(c, 'https://c.y.qq.com/fav/fcgi-bin/fcg_get_profile_order_asset.fcg', {
         ct: '20',
@@ -747,8 +757,9 @@ export async function catalog(
         ein: String(offset + 29),
       }),
     ]);
-    if (results.every((x) => x.status === 'rejected'))
-      throw new Error('无法读取 QQ 账号歌单，请重新连接账号');
+    const failures = results.filter((x) => x.status === 'rejected');
+    if (failures.length === results.length)
+      throw mainFailure(failures.map((x) => x.reason as Error));
     const items: CatalogResults['playlists']['items'] = [];
     let more = false;
     results.forEach((r, index) => {
@@ -796,7 +807,7 @@ export async function catalog(
       const id = Number(rawId);
       if (!/^\d+$/.test(rawId) || !Number.isSafeInteger(id) || id <= 0)
         throw new Error('无效的 QQ 歌单标识');
-      if (directory && !c.user_id) throw new Error('请先连接 QQ 音乐账号');
+      if (directory && !c.user_id) throw new Error('NOT_CONNECTED: 请先连接 QQ 音乐账号');
       const v = await qq('music.srfDissInfo.DissInfo', 'CgiGetDiss', {
         // QQ requires JSON numbers here; a string disstid returns code 10004.
         disstid: directory ? 0 : id,

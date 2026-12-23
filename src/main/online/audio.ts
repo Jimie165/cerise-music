@@ -1,7 +1,7 @@
 import { neRequest, qqRequest, track as normalizeTrack } from '@main/online/catalog.js';
 import { kugou, kugouClient } from '@main/online/platforms.js';
 import type { Credentials } from '@main/online/platforms.js';
-import { cookie, field as f, list, str } from '@main/online/http.js';
+import { cookie, field as f, list, requestError, str } from '@main/online/http.js';
 import type { Json } from '@main/online/http.js';
 import type { OnlineTrack, OnlineQuality } from '@shared/music-catalog.js';
 export interface OnlineStream {
@@ -318,7 +318,7 @@ export async function resolveAudio(
     }
     const infos = list(f(v, 'midurlinfo'));
     if (infos.some((info) => Number(f(info, 'result')) === 104013))
-      throw new Error('当前账号的播放设备受限，平台未提供完整音频');
+      throw new Error('AUDIO_RESTRICTED: 当前账号的播放设备受限，平台未提供完整音频');
     if (rejected.length)
       throw new Error(
         `QQ 音频服务器拒绝读取（HTTP ${[...new Set(rejected)].join(' / ')}），已尝试其他音质和地址`,
@@ -327,7 +327,7 @@ export async function resolveAudio(
     if (invalid) throw new Error('无效 QQ 音频地址');
     const codes = infos.map((info) => str(f(info, 'result'))).filter(Boolean);
     throw new Error(
-      `平台未返回此曲的完整音频（返回码：${codes.join(' / ')}），可能是账号授权、地区或曲目可用性限制`,
+      `AUDIO_RESTRICTED: 平台未返回此曲的完整音频（返回码：${codes.join(' / ')}），可能是账号授权、地区或曲目可用性限制`,
     );
   } else {
     let hiresHash = '';
@@ -378,41 +378,47 @@ export async function resolveAudio(
           ? ['320', '128']
           : ['128'];
     if (hiresHash) qualities.unshift('high');
+    // Why the last quality tried got no answer; only an answer without audio is a restriction.
+    let failure: Error | null = null;
     for (const q of qualities) {
-      const v = await kugou(
-        c,
-        '/v5/url',
-        {
-          album_id: track.album_id || '0',
-          area_code: '1',
-          hash: q === 'high' ? hiresHash.toLowerCase() : track.id.toLowerCase(),
-          ssa_flag: 'is_fromtrack',
-          version: '11430',
-          page_id: '967177915',
-          quality: q,
-          album_audio_id: track.media_id || '0',
-          behavior: 'play',
-          pid: '411',
-          cmd: '26',
-          pidversion: '3001',
-          IsFreePart: '0',
-          ppage_id: '356753938,823673182,967485191',
-          cdnBackup: '1',
-          module: '',
-          clientver: '11430',
-          userid: c.user_id || '0',
-          token: cookie(c.cookie, 'token'),
-        },
-        undefined,
-        false,
-        'trackercdn.kugou.com',
-        signal,
-      ).catch(() => {
+      let v: Json;
+      try {
+        v = await kugou(
+          c,
+          '/v5/url',
+          {
+            album_id: track.album_id || '0',
+            area_code: '1',
+            hash: q === 'high' ? hiresHash.toLowerCase() : track.id.toLowerCase(),
+            ssa_flag: 'is_fromtrack',
+            version: '11430',
+            page_id: '967177915',
+            quality: q,
+            album_audio_id: track.media_id || '0',
+            behavior: 'play',
+            pid: '411',
+            cmd: '26',
+            pidversion: '3001',
+            IsFreePart: '0',
+            ppage_id: '356753938,823673182,967485191',
+            cdnBackup: '1',
+            module: '',
+            clientver: '11430',
+            userid: c.user_id || '0',
+            token: cookie(c.cookie, 'token'),
+          },
+          undefined,
+          false,
+          'trackercdn.kugou.com',
+          signal,
+        );
+        failure = null;
+      } catch (error) {
         signal?.throwIfAborted();
-        return null;
-      });
-      // A rejected quality falls through to the next lower one.
-      if (v === null) continue;
+        // A rejected quality falls through to the next lower one.
+        failure = error as Error;
+        continue;
+      }
       const data = f(v, 'data') ?? v;
       const address = str(list(f(data, 'url'))[0] ?? f(data, 'play_url') ?? f(data, 'url'));
       const duration = Number(f(data, 'timeLength')) || Number(f(data, 'timelength')) / 1000;
@@ -455,7 +461,13 @@ export async function resolveAudio(
                 : 'unknown',
         };
       }
+      // Refusals carry a nonzero status and trials an address; anything else is a failed request.
+      const code = str(f(v, 'error_code'));
+      const limited = code === '429';
+      if (limited || (!address && !Number(f(v, 'status'))))
+        failure = requestError(`酷狗请求失败（${code || '返回结构异常'}）`, limited);
     }
+    if (failure) throw failure;
   }
-  throw new Error('平台未提供完整音频，请检查账号登录、会员或单曲购买权限');
+  throw new Error('AUDIO_RESTRICTED: 平台未提供完整音频，请检查账号登录、会员或单曲购买权限');
 }

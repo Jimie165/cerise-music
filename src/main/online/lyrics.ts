@@ -1,3 +1,4 @@
+import { parseError } from '@shared/errors.js';
 import { inflate } from 'node:zlib';
 import { promisify } from 'node:util';
 import { field, json, list, request, str, url } from '@main/online/http.js';
@@ -237,9 +238,7 @@ export async function searchLyrics(keyword: string, provider: string): Promise<L
     if (result.status === 'fulfilled')
       response.candidates.push(...result.value.filter((x) => x.id));
     else
-      response.errors.push(
-        `${selected[index]!}: ${result.reason instanceof Error ? result.reason.message : '搜索失败'}`,
-      );
+      response.errors.push(`${selected[index]!}: ${parseError(result.reason).text || '搜索失败'}`);
   });
   return response;
 }

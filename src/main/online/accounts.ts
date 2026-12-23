@@ -212,7 +212,7 @@ export class OnlineAccounts {
     this.generations.set(provider, generation);
     await cleanup;
     if (this.generations.get(provider) !== generation || parent.isDestroyed())
-      throw new Error('登录已取消');
+      throw new Error('CANCELLED: 登录已取消');
     const credentials: Credentials = {
       cookie: '',
       user_id: '',
@@ -244,11 +244,11 @@ export class OnlineAccounts {
         pending.key = str(field(v, 'data', 'qrcode'));
         qrUrl = `https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=${encodeURIComponent(pending.key)}`;
       }
-      if (!pending.key) throw new Error('无法创建登录二维码');
+      if (!pending.key) throw new Error('LOGIN_FAILED: 无法创建登录二维码');
       pending.image = `data:image/svg+xml;base64,${Buffer.from(await QRCode.toString(qrUrl, { type: 'svg', width: 220 })).toString('base64')}`;
     }
     if (this.generations.get(provider) !== generation || parent.isDestroyed())
-      throw new Error('登录已取消');
+      throw new Error('CANCELLED: 登录已取消');
     this.pending.set(provider, pending);
     if (pending.web) {
       const isolated = session.fromPartition(`online-login-${randomUUID()}`, { cache: false });
@@ -354,10 +354,12 @@ export class OnlineAccounts {
             // The platform refuses QR login here; only its website can authorize.
             return 'web_required';
           default:
-            throw new Error(`扫码登录状态请求异常（${str(field(v, 'code'))}），请重试登录确认`);
+            throw new Error(
+              `LOGIN_FAILED: 扫码登录状态请求异常（${str(field(v, 'code'))}），请重试登录确认`,
+            );
         }
         if (!cookie(active.credentials.cookie, 'MUSIC_U'))
-          throw new Error('平台已确认授权，但未返回登录凭证，请重试登录确认');
+          throw new Error('LOGIN_FAILED: 平台已确认授权，但未返回登录凭证，请重试登录确认');
       }
       credentials = await neteaseAccount(active.credentials);
     } else {
@@ -377,7 +379,7 @@ export class OnlineAccounts {
         case 4: {
           const id = str(field(data, 'userid'));
           const token = str(field(data, 'token'));
-          if (!id || !token) throw new Error('平台没有返回有效登录凭证');
+          if (!id || !token) throw new Error('LOGIN_FAILED: 平台没有返回有效登录凭证');
           credentials = {
             ...active.credentials,
             user_id: id,
@@ -388,14 +390,14 @@ export class OnlineAccounts {
         }
         default:
           if (Number(field(v, 'error_code')) !== 0 || field(data, 'status') === null)
-            throw new Error('平台请求失败，请稍后重试');
+            throw new Error('LOGIN_FAILED: 平台请求失败，请稍后重试');
           return 'waiting';
       }
     }
     if (this.pending.get(provider) !== active) return 'cancelled';
     const next = credentials;
     await this.persist(() => {
-      if (this.pending.get(provider) !== active) throw new Error('登录已取消');
+      if (this.pending.get(provider) !== active) throw new Error('CANCELLED: 登录已取消');
       this.credentials[provider] = next;
       this.expired.delete(provider);
       this.checkedAt.delete(provider);

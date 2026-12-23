@@ -17,6 +17,7 @@ import {
 import { openOnlineAlbum } from '@/features/online-music/onlineNavigation';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import type { MusicProvider, OnlineAlbum } from '@/features/online-music/types';
+import { errorMessage } from '@/utils/errorMessage';
 
 export function OnlineAlbumCover({
   album,
@@ -58,13 +59,7 @@ export function OnlineAlbumCover({
         await playList({ songs, context });
       }
     } catch (error) {
-      toast.error(
-        typeof error === 'string'
-          ? error
-          : error instanceof Error
-            ? error.message
-            : '加载失败，请重试',
-      );
+      toast.error(errorMessage(error, '加载失败，请重试'));
     } finally {
       setBusy(false);
     }

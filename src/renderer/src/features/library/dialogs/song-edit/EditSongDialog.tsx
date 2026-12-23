@@ -25,6 +25,7 @@ import {
   type SongEditFormErrors,
   type SongEditFormValues,
 } from '@/features/library/dialogs/song-edit/songEditForm';
+import { errorMessage } from '@/utils/errorMessage';
 
 interface EditSongDialogProps {
   isOpen: boolean;
@@ -128,7 +129,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
             );
         })
         .catch((error) => {
-          if (!cancelled) setMessage(String(error));
+          if (!cancelled) setMessage(errorMessage(error));
         })
         .finally(() => {
           if (!cancelled) setLoadingLyrics(false);
@@ -184,7 +185,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
       useOnlineMusicSettings.getState().setTrackQuality(song.path, quality);
     } catch (error) {
       setTrackQuality(previous);
-      setMessage(String(error));
+      setMessage(errorMessage(error));
     } finally {
       setChangingQuality(false);
     }
@@ -214,7 +215,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
         }
         onClose();
       } catch (error) {
-        setMessage(String(error));
+        setMessage(errorMessage(error));
       } finally {
         setSaving(false);
       }
@@ -254,7 +255,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
       onClose();
     } catch (error) {
       console.error('Failed to update song details', error);
-      setMessage(error instanceof Error ? error.message : '保存失败');
+      setMessage(errorMessage(error, '保存失败'));
     } finally {
       setSaving(false);
     }

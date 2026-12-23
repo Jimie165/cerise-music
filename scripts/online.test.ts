@@ -1561,6 +1561,49 @@ await test('expired source still switches to another platform without searching 
   assert.deepEqual(loaded, ['qq', 'netease']);
 });
 
+await test('error codes are read from the front of a message, through IPC and nesting', async () => {
+  const { parseError } = await import('@shared/errors.js');
+  const ipc = "Error invoking remote method 'local:invoke': ";
+  assert.deepEqual(
+    parseError(new Error(`${ipc}Error: AUDIO_UNAVAILABLE: SESSION_EXPIRED: 授权已过期`)),
+    { codes: ['AUDIO_UNAVAILABLE', 'SESSION_EXPIRED'], text: '授权已过期' },
+  );
+  assert.deepEqual(parseError(new Error(`${ipc}TypeError: fetch failed`)), {
+    codes: [],
+    text: 'fetch failed',
+  });
+  assert.deepEqual(parseError('平台请求失败（HTTP 503）：QQ: busy'), {
+    codes: [],
+    text: '平台请求失败（HTTP 503）：QQ: busy',
+  });
+  assert.deepEqual(parseError(undefined), { codes: [], text: '' });
+});
+await test('a failed source switch keeps the original codes and hides those of the other platforms', async () => {
+  const { parseError } = await import('@shared/errors.js');
+  const candidate = { ...fallbackTrack, provider: 'qq' as const, id: 'candidate' };
+  const failure = await fallback
+    .loadWithFallback(fallbackTrack, {
+      enabled: true,
+      check: () => {},
+      providers: () => Promise.resolve(['qq']),
+      search: (provider) => Promise.resolve(provider === 'qq' ? [candidate] : []),
+      load: (song) =>
+        Promise.reject(
+          new Error(
+            song === fallbackTrack
+              ? 'AUDIO_UNAVAILABLE: AUDIO_RESTRICTED: 平台未提供完整音频'
+              : 'AUDIO_UNAVAILABLE: SESSION_EXPIRED: 授权已过期',
+          ),
+        ),
+    })
+    .catch((error: unknown) => error);
+  assert.ok(fallback.isSourceFailure(failure));
+  assert.deepEqual(parseError(failure), {
+    codes: ['AUDIO_UNAVAILABLE', 'AUDIO_RESTRICTED', 'SOURCE_SWITCH_FAILED'],
+    text: '平台未提供完整音频；自动换源失败（网易云音乐：未找到匹配版本；QQ 音乐：授权已过期）',
+  });
+});
+
 await test('QQ CJK artist aliases match the same Netease recording without accepting other performers', () => {
   const original = {
     ...fallbackTrack,
@@ -3966,6 +4009,68 @@ await test('Kugou Hi-Res uses its distinct resource hash and actual format', asy
   });
   volume = 0;
   assert.equal((await audioModule.resolveAudio(song, 'hires', c)).loudness, undefined);
+});
+
+await test('request failures are not reported as a missing account or a restricted song', async (t) => {
+  const { parseError } = await import('@shared/errors.js');
+  const c = { cookie: '', user_id: '1', nickname: '', device_id: 'device' };
+  const song = {
+    provider: 'kugou',
+    id: 'abcdef1234567890abcdef1234567890',
+    media_id: '',
+    album_id: '',
+    title: 'Song',
+    artist: 'Artist',
+    album: 'Album',
+    cover: '',
+    duration: 10,
+  } as OnlineTrack;
+  let respond: (address: URL) => Response;
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) =>
+    Promise.resolve(respond(new URL(input instanceof Request ? input.url : String(input)))),
+  );
+  const failure = (work: Promise<unknown>) => work.then(() => assert.fail(), parseError);
+  const playlists = () => failure(catalogModule.catalog('playlists', 'qq', '', 1, c));
+  const audio = () => failure(audioModule.resolveAudio(song, 'hires', c));
+  const limited = { codes: ['RATE_LIMITED'], text: '平台请求失败（HTTP 429）' };
+  const unavailable = { codes: [], text: '平台请求失败（HTTP 503）' };
+
+  respond = () => new Response(null, { status: 429 });
+  assert.deepEqual(await playlists(), limited);
+  assert.deepEqual(await audio(), limited);
+  respond = () => new Response(null, { status: 503 });
+  assert.deepEqual(await playlists(), unavailable);
+  assert.deepEqual(await audio(), unavailable);
+
+  // One limited endpoint explains the failure better than its failing alternatives.
+  for (const host of ['u.y.qq.com', 'c.y.qq.com']) {
+    respond = (address) => new Response(null, { status: address.hostname === host ? 429 : 503 });
+    assert.deepEqual(await playlists(), limited);
+  }
+
+  // The fallback endpoint reports its limit in the body of a successful response.
+  respond = (address) =>
+    address.hostname === 'c.y.qq.com'
+      ? Response.json({ code: 429 })
+      : new Response(null, { status: 503 });
+  assert.deepEqual((await playlists()).codes, ['RATE_LIMITED']);
+
+  for (const status of [0, 1]) {
+    respond = () => Response.json({ status, error_code: 429 });
+    assert.deepEqual((await audio()).codes, ['RATE_LIMITED']);
+  }
+  for (const body of [{}, { status: 0, error_code: 20028 }]) {
+    respond = () => Response.json(body);
+    assert.deepEqual((await audio()).codes, [], 'an unreadable answer says nothing about rights');
+  }
+  // The lowest quality decides: refused without audio is a restriction, unanswered is not.
+  const lowest = (address: URL) => address.searchParams.get('quality') === '128';
+  respond = (address) =>
+    lowest(address) ? Response.json({ status: 2 }) : new Response(null, { status: 503 });
+  assert.deepEqual((await audio()).codes, ['AUDIO_RESTRICTED']);
+  respond = (address) =>
+    lowest(address) ? new Response(null, { status: 503 }) : Response.json({ status: 2 });
+  assert.deepEqual(await audio(), unavailable);
 });
 
 await test('gapless backend replaces mismatched online streams and reuses matching requests', async (t) => {

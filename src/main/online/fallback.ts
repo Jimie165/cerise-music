@@ -1,3 +1,4 @@
+import { parseError } from '@shared/errors.js';
 import type { MusicProvider, OnlineTrack } from '@shared/music-catalog.js';
 import { foldLyricsMatchText } from '@shared/lyricsMatchCharacters.js';
 
@@ -347,16 +348,13 @@ export async function loadWithFallback<T>(
         }
         if (attempts >= 5) break;
       }
-      if (lastFailure)
-        failures.push(
-          `${providerNames[provider]}：${lastFailure.message.replace(/^(?:AUDIO_UNAVAILABLE|DECODE): /, '')}`,
-        );
+      if (lastFailure) failures.push(`${providerNames[provider]}：${parseError(lastFailure).text}`);
       else failures.push(`${providerNames[provider]}：${searched ? '未找到匹配版本' : '搜索失败'}`);
     }
     options.check();
     const reason = failures.length ? failures.join('；') : '没有其他已登录且可用的平台';
-    throw new Error(`${originalError.message}；自动换源失败（${reason}）`, {
-      cause: originalError,
-    });
+    // The original codes stay in front; the added one marks the appended reasons.
+    const message = originalError.message.replace(/^(?:[A-Z_]+: )*/, '$&SOURCE_SWITCH_FAILED: ');
+    throw new Error(`${message}；自动换源失败（${reason}）`, { cause: originalError });
   }
 }

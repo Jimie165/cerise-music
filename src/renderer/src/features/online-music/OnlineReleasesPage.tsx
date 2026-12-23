@@ -11,6 +11,7 @@ import type { MusicProvider, OnlineAlbum } from '@/features/online-music/types';
 import { useMainContentWidth } from '@/hooks/useMainContentWidth';
 import { getSparseGridBreakpoints, getSparseGridStyle } from '@/utils/gridLayout';
 import '@/features/online-music/OnlineDetailPage.css';
+import { errorMessage } from '@/utils/errorMessage';
 
 const DAY_MS = 86_400_000;
 
@@ -137,7 +138,7 @@ export default function OnlineReleasesPage({
       })
       .catch((reason) => {
         if (!disposed) {
-          setError(reason instanceof Error ? reason.message : String(reason));
+          setError(errorMessage(reason));
         }
       })
       .finally(() => {

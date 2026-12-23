@@ -165,6 +165,8 @@ const cacheHooks = registerHooks({
         shortCircuit: true,
         url: pathToFileURL(resolve('src/renderer/src/features/home/personalRequests.ts')).href,
       };
+    if (specifier === '@shared/errors')
+      return next(pathToFileURL(resolve('src/shared/errors.ts')).href, context);
     return next(specifier, context);
   },
 });

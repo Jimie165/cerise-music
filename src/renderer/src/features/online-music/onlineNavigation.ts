@@ -12,6 +12,7 @@ import type {
 } from '@/features/online-music/types';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 import { getCoverTransitionSource, type CoverTransitionSource } from '@/utils/viewTransition';
+import { errorMessage } from '@/utils/errorMessage';
 
 export function isOnlineDetailTarget(data: unknown): data is OnlineDetailTarget {
   return (
@@ -176,12 +177,6 @@ export async function openOnlineTrackDetail(
     }
     onNavigate?.();
   } catch (error) {
-    toast.error(
-      typeof error === 'string'
-        ? error
-        : error instanceof Error
-          ? error.message
-          : '详情暂时无法打开',
-    );
+    toast.error(errorMessage(error, '详情暂时无法打开'));
   }
 }
