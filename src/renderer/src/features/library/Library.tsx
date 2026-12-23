@@ -74,9 +74,9 @@ export default function Library() {
   const [source, setSource] = useState<'all' | 'local' | 'online'>('all');
   const onlineEnabled = useOnlineMusicSettings((s) => s.enabled);
   const librarySongs = useMemo(() => {
-    if (activeTab !== 'songs' || !onlineEnabled || source === 'all') return allSongs;
+    if (!onlineEnabled || source === 'all') return allSongs;
     return allSongs.filter((song) => Boolean(song.online) === (source === 'online'));
-  }, [allSongs, activeTab, onlineEnabled, source]);
+  }, [allSongs, onlineEnabled, source]);
   useLoad(libraryVersion, () => libraryService.getLibrarySongs(), setAllSongs, { defer: true });
 
   const albums = useMemo(() => {
@@ -88,9 +88,10 @@ export default function Library() {
   const artists = useMemo(() => {
     if (activeTab !== 'artists') return [];
     // A loved artist without library songs only leads online.
-    const list = buildArtists(librarySongs, onlineEnabled ? [...favoriteArtists.values()] : []);
+    const loved = onlineEnabled && source !== 'local' ? [...favoriteArtists.values()] : [];
+    const list = buildArtists(librarySongs, loved);
     return artistSortOrder === 'desc' ? list.reverse() : list;
-  }, [activeTab, librarySongs, onlineEnabled, favoriteArtists, artistSortOrder]);
+  }, [activeTab, librarySongs, onlineEnabled, source, favoriteArtists, artistSortOrder]);
 
   const handleOpenAlbum = (album: AlbumData, transitionSource?: CoverTransitionSource): void => {
     useSelectionStore.getState().clearSelection();
@@ -208,6 +209,7 @@ export default function Library() {
               <SortMenu
                 circleSize="size-7"
                 icon={LibrarySortIcon}
+                source={onlineEnabled ? { value: source, onChange: setSource } : undefined}
                 value={albumSortKey}
                 onChange={setAlbumSortKey}
                 order={{ value: albumSortOrder, onChange: setAlbumSortOrder }}
@@ -242,6 +244,7 @@ export default function Library() {
               <SortMenu
                 circleSize="size-7"
                 icon={LibrarySortIcon}
+                source={onlineEnabled ? { value: source, onChange: setSource } : undefined}
                 value="name"
                 onChange={() => setArtistSortOrder('asc')}
                 order={{ value: artistSortOrder, onChange: setArtistSortOrder }}

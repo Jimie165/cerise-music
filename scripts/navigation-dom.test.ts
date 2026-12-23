@@ -1238,6 +1238,25 @@ window.runScenario = async () => {
     const height = document.querySelector('[data-artist-header] h2').offsetHeight;
     check(height > lineHeight * 1.5 && height < lineHeight * 2.5, 'a long name takes two lines: ' + height + ' ' + lineHeight);
   }
+  const filter = async label => {
+    const trigger = document.querySelector('[aria-label="筛选和排序"]');
+    trigger.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, pointerType: 'mouse'}));
+    trigger.click();
+    await settle(200);
+    [...document.querySelectorAll('[role="menu"] button')].find(button => button.textContent.trim() === label).click();
+    await settle();
+  };
+  const artists = () => [...document.querySelectorAll('nav button')].map(row => row.textContent.replace('已喜爱', '')).join('|');
+  await filter('本地音乐');
+  check(artists() === ['Artist 00', 'Artist 01', longNames[0]].join('|'), 'only artists with local songs: ' + artists());
+  await filter('在线音乐');
+  check(artists() === ['Artist 00', 'Artist 02', ...loved, longNames[1]].join('|'), 'only online and loved artists: ' + artists());
+  flushSync(() => useNavigationStore.setState({currentTab: 'albums'}));
+  await settle();
+  const albums = () => [...document.querySelectorAll('[data-history-target^="album:"]')].length;
+  check(albums() === 4, 'only albums with online songs: ' + albums());
+  await filter('全部音乐');
+  check(albums() > 4, 'all albums are back: ' + albums());
 };`,
     plugin: sourceAliases,
     styled: true,
