@@ -470,7 +470,7 @@ export default function PlaylistDetail({
 
       {/* Header Section */}
       <div className="relative w-full z-20 -mt-10">
-        <div className="absolute top-12 right-6 z-50 flex items-center gap-1">
+        <div className="absolute top-12 right-10 z-50 flex items-center gap-1">
           {incompleteOnlineSongs.length > 0 && (
             <RefreshButton
               circle

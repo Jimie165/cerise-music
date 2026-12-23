@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { toast } from 'react-hot-toast';
+import clsx from 'clsx';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import LoadingRing from '@/components/common/LoadingRing';
@@ -282,7 +283,13 @@ export default function OnlineSearchResults({
       className={`online-detail ${section === 'all' ? 'search-results' : 'search-collection'}`}
     >
       {section !== 'all' && <DetailScrollHeader />}
-      <div className={section === 'all' ? 'search-sections' : 'online-detail-content'}>
+      <div
+        className={
+          section === 'all'
+            ? 'search-sections'
+            : clsx('online-detail-content', section !== 'songs' && 'even-inset')
+        }
+      >
         {section !== 'all' && section !== 'songs' && (
           <OnlineCollectionHeader name={query} title={names[section]} />
         )}

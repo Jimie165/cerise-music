@@ -13,11 +13,16 @@
   --section-heading-gap: calc(var(--section-heading-space) - 15px);
 }
 
-/* The content starts 10px beside the sidebar already, so pages sit 40px from it. The left side is
-   fixed: the stars of song lists hang into it and would end up under the sidebar in narrow
-   windows. */
+/* The content starts 10px beside the sidebar already, so pages sit 40px from either side. That is
+   fixed: the stars of song lists hang into the left side and would end up under the sidebar in
+   narrow windows. */
 .page-content-inset {
-  padding-inline: 30px clamp(16px, 3.5%, 40px);
+  padding-inline: 30px 40px;
+}
+/* Without song lists nothing hangs into the margins, so both sides narrow together. */
+.page-content-inset.even-inset {
+  --page-margin: clamp(20px, 5%, 40px);
+  padding-inline: calc(var(--page-margin) - 10px) var(--page-margin);
 }
 /* Grids and panes of the library fill more of the page, 20px from either side. */
 .page-content-inset.library-inset {

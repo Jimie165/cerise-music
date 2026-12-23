@@ -105,7 +105,7 @@ export default function ArtistAlbums({
       aria-label={name}
       className={
         standalone
-          ? 'page-content-inset relative isolate'
+          ? 'page-content-inset even-inset relative isolate'
           : 'main-content-query min-w-0 flex-1 pb-24 pl-6'
       }
     >

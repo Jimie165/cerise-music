@@ -224,7 +224,7 @@ export default function OnlinePlaylistDetail({
   return (
     <div className="relative min-h-full w-full">
       <DetailScrollHeader />
-      <div className="absolute top-12 right-6 z-50 flex items-center gap-1">
+      <div className="absolute top-12 right-10 z-50 flex items-center gap-1">
         {searchOpen && (
           <span
             className="mr-2 whitespace-nowrap text-sm tabular-nums text-on-surface-variant"

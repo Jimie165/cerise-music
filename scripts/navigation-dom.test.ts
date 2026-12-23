@@ -1317,6 +1317,9 @@ window.runScenario = async () => {
   document.querySelector('[data-main-content-query]').style.width = '460px';
   await wait(300);
   checkLayout('460px');
+  const {paddingLeft, paddingRight} = getComputedStyle(document.querySelector('.page-content-inset'));
+  check(parseFloat(paddingLeft) + 10 === parseFloat(paddingRight),
+    'both sides are as wide beside the sidebar: ' + paddingLeft + ' ' + paddingRight);
   view.scrollTop = 1e6;
   await wait(600);
   check(text().includes('Album 0'), 'online songs are listed too');

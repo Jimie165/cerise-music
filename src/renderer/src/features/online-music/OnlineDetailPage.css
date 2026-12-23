@@ -8,12 +8,13 @@
 .online-detail-content {
   /* The same margins as .page-content-inset. */
   --online-detail-gutter-start: 30px;
-  --online-detail-gutter-end: clamp(20px, 4cqw, 40px);
+  --online-detail-gutter-end: 40px;
   min-width: 0;
   padding: 64px var(--online-detail-gutter-end) 0 var(--online-detail-gutter-start);
 }
-.online-detail-content:has(.horizontal-shelf) {
-  --online-detail-gutter-end: 40px;
+.online-detail-content.even-inset {
+  --online-detail-gutter-end: clamp(20px, 5cqw, 40px);
+  --online-detail-gutter-start: calc(var(--online-detail-gutter-end) - 10px);
 }
 .online-detail :is(button:not(:disabled), a[href], summary) {
   cursor: pointer;

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { IoPlay } from 'react-icons/io5';
 import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import { toast } from 'react-hot-toast';
+import clsx from 'clsx';
 import { playButtonColors } from '@/components/common/circleButton';
 import InfoDialog from '@/components/common/InfoDialog';
 import '@/features/online-music/OnlineDetailPage.css';
@@ -402,7 +403,12 @@ export default function OnlineDetailPage({
   return (
     <div className="online-detail">
       <DetailScrollHeader />
-      <main className={`online-detail-content online-detail-${kind}`}>
+      <main
+        className={clsx(
+          `online-detail-content online-detail-${kind}`,
+          section === 'albums' && 'even-inset',
+        )}
+      >
         {kind === 'album' && (
           <AlbumDetailHeader
             name={album?.album.name ?? target.name}

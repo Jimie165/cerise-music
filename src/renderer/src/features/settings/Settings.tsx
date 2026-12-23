@@ -83,7 +83,7 @@ export default function Settings() {
   const showTabLabels = useMainContentWidth(TAB_BREAKPOINTS, tabsContainer) >= WIDE_TABS_WIDTH;
 
   return (
-    <PageContainer title="设置">
+    <PageContainer title="设置" className="even-inset">
       {/* Light mode: a grey page so the white option cards (and the glass on them) stand out. */}
       <ContentBackground>
         <div className="absolute inset-0 bg-surface-container dark:bg-transparent" />

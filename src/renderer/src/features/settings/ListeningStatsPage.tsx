@@ -462,7 +462,7 @@ export default function ListeningStatsPage() {
     <div className="relative">
       <DetailScrollHeader className="-mb-8" />
       <div className="pt-6">
-        <PageContainer title="收听统计">
+        <PageContainer title="收听统计" className="even-inset">
           <div className="mx-auto w-full max-w-170 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <SettingsSegmented

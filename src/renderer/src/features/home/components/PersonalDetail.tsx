@@ -133,7 +133,7 @@ export default function PersonalDetail({ grid }: { grid: PersonalGrid }) {
   return (
     <div className="online-detail">
       <DetailScrollHeader />
-      <div className="online-detail-content pb-10">
+      <div className="online-detail-content even-inset pb-10">
         <header className="online-collection-heading">
           <h1>{grid.title}</h1>
         </header>

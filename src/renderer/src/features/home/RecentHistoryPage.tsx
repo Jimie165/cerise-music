@@ -11,7 +11,7 @@ export default function RecentHistoryPage({ active }: { active: boolean }) {
   return (
     <div className="online-detail">
       <DetailScrollHeader />
-      <div className="online-detail-content">
+      <div className="online-detail-content even-inset">
         <header className="online-collection-heading">
           <h1>最近播放</h1>
         </header>
