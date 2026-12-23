@@ -1,4 +1,6 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Virtuoso } from 'react-virtuoso';
 import { IoRadio, IoStar } from 'react-icons/io5';
 import { toast } from 'react-hot-toast';
 import clsx from 'clsx';
@@ -17,6 +19,7 @@ import { findOnlineArtist } from '@/features/online-music/findOnlineArtist';
 import { openOnlineDetail } from '@/features/online-music/onlineNavigation';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useMainContentWidth } from '@/hooks/useMainContentWidth';
+import { useViewportOverscan } from '@/hooks/useViewportOverscan';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import type { FavoriteArtist } from '@/types';
@@ -53,6 +56,44 @@ async function openLovedArtist(artist: FavoriteArtist) {
  * view (sidebar with keepScrollPosition, or going back) restores both panes like the page scroll.
  */
 const paneStates = new Map<number, { selectedName: string | null; listTop: number }>();
+
+/** Virtual rows that scroll with the artist list, or with the page where the list fills it. */
+function ArtistRows({
+  artists,
+  isNarrow,
+  renderRow,
+}: {
+  artists: ArtistData[];
+  isNarrow: boolean;
+  renderRow: (artist: ArtistData) => ReactNode;
+}) {
+  const rowHeight = isNarrow ? 64 : 52;
+  const [scrollParent, setScrollParent] = useState<HTMLElement | null>(null);
+  const overscan = useViewportOverscan(scrollParent);
+  const attach = useCallback(
+    (element: HTMLDivElement | null) =>
+      setScrollParent(
+        element?.closest<HTMLElement>(isNarrow ? '[data-scroll-viewport]' : 'nav') ?? null,
+      ),
+    [isNarrow],
+  );
+  return (
+    // At its full height from the start, so a saved scroll position fits before any row exists.
+    <div ref={attach} style={{ height: artists.length * rowHeight }}>
+      {scrollParent && (
+        <Virtuoso
+          key={rowHeight}
+          customScrollParent={scrollParent}
+          data={artists}
+          computeItemKey={(_, artist) => artist.name}
+          fixedItemHeight={rowHeight}
+          overscan={overscan}
+          itemContent={(_, artist) => <div style={{ height: rowHeight }}>{renderRow(artist)}</div>}
+        />
+      )}
+    </div>
+  );
+}
 
 // 左侧艺人列表单独滚动，右侧随页面滚动展示所选艺人的专辑。
 export default function ArtistSplitView({
@@ -141,60 +182,62 @@ export default function ArtistSplitView({
               'relative h-full overflow-y-auto overscroll-contain pr-2 pb-24 scrollbar-hidden',
           )}
         >
-          {artists.map((artist) => {
-            const isActive = !isNarrow && artist.name === selected.name;
-            return (
-              <button
-                data-history-target={`artist:${artist.name}`}
-                key={artist.name}
-                type="button"
-                aria-current={isActive ? 'true' : undefined}
-                onClick={() => (isNarrow ? openArtist(artist) : selectArtist(artist.name))}
-                onDoubleClick={() => openArtist(artist)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  const loved = artist.songs.length
-                    ? undefined
-                    : favoriteArtists.get(artistNameKey(artist.name));
-                  setContextMenu({ x: e.clientX, y: e.clientY, artist, loved });
-                }}
-                className={clsx(
-                  'flex w-full items-center gap-3 rounded-md pl-2 text-left transition-colors',
-                  isNarrow ? 'h-16' : 'h-13',
-                  isActive
-                    ? 'bg-black/[0.07] dark:bg-white/9'
-                    : 'hover:bg-black/[0.035] dark:hover:bg-white/5',
-                )}
-              >
-                <ArtistPortrait
-                  artist={artist}
+          <ArtistRows
+            artists={artists}
+            isNarrow={isNarrow}
+            renderRow={(artist) => {
+              const isActive = !isNarrow && artist.name === selected.name;
+              return (
+                <button
+                  data-history-target={`artist:${artist.name}`}
+                  type="button"
+                  aria-current={isActive ? 'true' : undefined}
+                  onClick={() => (isNarrow ? openArtist(artist) : selectArtist(artist.name))}
+                  onDoubleClick={() => openArtist(artist)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    const loved = artist.songs.length
+                      ? undefined
+                      : favoriteArtists.get(artistNameKey(artist.name));
+                    setContextMenu({ x: e.clientX, y: e.clientY, artist, loved });
+                  }}
                   className={clsx(
-                    'ring-1 ring-black/6 dark:ring-white/8',
-                    isNarrow ? 'size-12' : 'size-10',
-                  )}
-                  iconClassName="text-xl opacity-40"
-                />
-                <span
-                  className={clsx(
-                    'flex h-full min-w-0 flex-1 items-center pr-2 text-on-surface',
-                    isNarrow ? 'text-[15px]' : 'text-[13px]',
-                    !isActive && 'border-b border-black/6 dark:border-white/6',
+                    'flex h-full w-full items-center gap-3 rounded-md pl-2 text-left transition-colors',
+                    isActive
+                      ? 'bg-black/[0.07] dark:bg-white/9'
+                      : 'hover:bg-black/[0.035] dark:hover:bg-white/5',
                   )}
                 >
-                  <span className="truncate">{artist.name}</span>
-                  {favoriteArtists.has(artistNameKey(artist.name)) && (
-                    <>
-                      <IoStar
-                        aria-hidden="true"
-                        className="ml-1.5 shrink-0 text-[11px] text-primary"
-                      />
-                      <span className="sr-only">已喜爱</span>
-                    </>
-                  )}
-                </span>
-              </button>
-            );
-          })}
+                  <ArtistPortrait
+                    artist={artist}
+                    className={clsx(
+                      'ring-1 ring-black/6 dark:ring-white/8',
+                      isNarrow ? 'size-12' : 'size-10',
+                    )}
+                    iconClassName="text-xl opacity-40"
+                  />
+                  <span
+                    className={clsx(
+                      'flex h-full min-w-0 flex-1 items-center pr-2 text-on-surface',
+                      isNarrow ? 'text-[15px]' : 'text-[13px]',
+                      !isActive && 'border-b border-black/6 dark:border-white/6',
+                    )}
+                  >
+                    <span className="truncate">{artist.name}</span>
+                    {favoriteArtists.has(artistNameKey(artist.name)) && (
+                      <>
+                        <IoStar
+                          aria-hidden="true"
+                          className="ml-1.5 shrink-0 text-[11px] text-primary"
+                        />
+                        <span className="sr-only">已喜爱</span>
+                      </>
+                    )}
+                  </span>
+                </button>
+              );
+            }}
+          />
         </nav>
         {!isNarrow && <OverlayScrollbar viewportRef={listRef} appearance="content" />}
       </div>

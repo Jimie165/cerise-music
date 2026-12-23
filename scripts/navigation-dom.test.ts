@@ -1226,7 +1226,13 @@ window.runScenario = async () => {
     }
   }
   const actions = async name => {
-    [...list.querySelectorAll('button')].find(button => button.textContent.startsWith(name)).click();
+    let row;
+    for (let top = 0; !row && top < list.scrollHeight; top += 200) {
+      list.scrollTop = top;
+      await settle(50);
+      row = [...list.querySelectorAll('button')].find(button => button.textContent.startsWith(name));
+    }
+    row.click();
     await settle();
     const buttons = [...document.querySelectorAll('[data-artist-header] > div:last-child button')];
     check(buttons.length === 4, name + ' has four buttons: ' + buttons.length);
@@ -1247,11 +1253,23 @@ window.runScenario = async () => {
     [...document.querySelectorAll('[role="menu"] button')].find(button => button.textContent.trim() === label).click();
     await settle();
   };
-  const artists = () => [...document.querySelectorAll('nav button')].map(row => row.textContent.replace('已喜爱', '')).join('|');
+  // Only the rows in view exist, so the names are collected while scrolling through the list.
+  const artists = async () => {
+    const names = new Set();
+    for (let top = 0; top < list.scrollHeight; top += 200) {
+      list.scrollTop = top;
+      await settle(50);
+      for (const row of list.querySelectorAll('button')) names.add(row.textContent.replace('已喜爱', ''));
+    }
+    return [...names].join('|');
+  };
+  let names;
   await filter('本地音乐');
-  check(artists() === ['Artist 00', 'Artist 01', longNames[0]].join('|'), 'only artists with local songs: ' + artists());
+  names = await artists();
+  check(names === ['Artist 00', 'Artist 01', longNames[0]].join('|'), 'only artists with local songs: ' + names);
   await filter('在线音乐');
-  check(artists() === ['Artist 00', 'Artist 02', ...loved, longNames[1]].join('|'), 'only online and loved artists: ' + artists());
+  names = await artists();
+  check(names === ['Artist 00', 'Artist 02', ...loved, longNames[1]].join('|'), 'only online and loved artists: ' + names);
   flushSync(() => useNavigationStore.setState({currentTab: 'albums'}));
   await settle();
   const albums = () => [...document.querySelectorAll('[data-history-target^="album:"]')].length;
@@ -1543,5 +1561,67 @@ window.runScenario = async () => {
 };`,
     plugin: sourceAliases,
     styled: true,
+  });
+});
+
+await test('the artist list creates only the rows in view and returns to its position', async (t) => {
+  await runDomScenario(t, {
+    name: 'artist-list',
+    source: `import 'fixture:bridge';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import ArtistSplitView from '@/features/library/components/ArtistSplitView';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const settle = (time = 150) => new Promise(resolve => setTimeout(resolve, time));
+  window.cerise = {local: {resourceUrl: async () => null, invoke: async () => []}, online: {}};
+  document.head.insertAdjacentHTML('beforeend',
+    '<style>body{margin:0} nav button{display:block;box-sizing:border-box;width:100%;padding:0;border:0} .wide nav{height:520px;overflow-y:auto}</style>');
+  const artists = Array.from({length: 1000}, (_, id) => ({name: 'Artist ' + id, cover: null, count: 1, albumCount: 1,
+    songs: [{id, path: 'p' + id, title: 'T', artist: 'Artist ' + id, album: 'B' + id, duration: 60}]}));
+  const opened = [];
+  const noop = () => {};
+  let root;
+  const open = width => {
+    root = createRoot(document.getElementById('root'));
+    flushSync(() => root.render(createElement('div', {'data-scroll-viewport': true, 'data-main-content-query': true,
+      className: width < 700 ? 'narrow' : 'wide', style: {width, height: 520, overflowY: 'auto'}},
+      createElement(ArtistSplitView, {artists, onPlayArtist: noop, onShuffleArtist: noop, onPlayAlbum: noop,
+        onShuffleAlbum: noop, onOpenAlbum: noop, onOpenArtist: artist => opened.push(artist.name)}))));
+  };
+  const list = () => document.querySelector('nav');
+  const page = () => document.querySelector('[data-scroll-viewport]');
+  const rows = () => [...document.querySelectorAll('nav button')];
+  const row = id => rows().find(item => item.textContent === 'Artist ' + id);
+  const at = (id, top) => Math.abs(row(id)?.getBoundingClientRect().top - top) < 1;
+
+  open(1000);
+  await settle();
+  check(rows().length >= 10 && rows().length < 60, 'only rows in view exist: ' + rows().length);
+  check(list().scrollHeight === 52000, 'the list keeps its full height: ' + list().scrollHeight);
+  list().scrollTop = 26000;
+  await settle();
+  check(at(500, 0) && rows().length < 60, 'rows follow the list: ' + rows()[0].textContent);
+  flushSync(() => row(503).click());
+  check(row(503).getAttribute('aria-current') === 'true' && at(500, 0), 'selecting keeps the position');
+  root.unmount();
+  open(1000);
+  check(list().scrollTop === 26000, 'the position is there before any row: ' + list().scrollTop);
+  await settle();
+  check(at(500, 0) && row(503).getAttribute('aria-current') === 'true', 'the list returns with its selection');
+  root.unmount();
+
+  open(600);
+  await settle();
+  check(page().scrollHeight === 64000 && rows().length < 60, 'a narrow list fills the page: ' + [page().scrollHeight, rows().length]);
+  page().scrollTop = 32000;
+  await settle();
+  check(at(500, 0), 'its rows follow the page: ' + rows()[0].textContent);
+  row(501).click();
+  check(opened.join() === 'Artist 501', 'its rows open the artist');
+};`,
+    plugin: bridgedSources,
   });
 });
