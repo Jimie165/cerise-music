@@ -1,6 +1,6 @@
 import { createCipheriv, createHash } from 'node:crypto';
 import { isRecommendation, recommendations } from '@main/online/recommendations.js';
-import { cookie, field as f, json, list, str, url } from '@main/online/http.js';
+import { cookie, field as f, json, list, requestError, str, url } from '@main/online/http.js';
 import type { Json } from '@main/online/http.js';
 import { kugou } from '@main/online/platforms.js';
 import type { Credentials } from '@main/online/platforms.js';
@@ -217,8 +217,14 @@ export async function neRequest(
     },
     body: `params=${params}`,
   });
-  if (f(v, 'code') !== 200)
-    throw new Error(`网易云请求失败（${str(f(v, 'code'))}）：${str(f(v, 'message'))}`);
+  if (f(v, 'code') !== 200) {
+    const code = str(f(v, 'code'));
+    const message = str(f(v, 'message'));
+    throw requestError(
+      `网易云请求失败（${code}）：${message}`,
+      code === '405' || code === '429' || message.includes('操作频繁'),
+    );
+  }
   return v;
 }
 export async function qqRequest(
@@ -266,8 +272,11 @@ export async function qqRequest(
     },
     body,
   });
-  if (f(v, 'code') !== 0 || f(v, 'req_0', 'code') !== 0 || f(v, 'req_0', 'data') === null)
-    throw new Error(`QQ 音乐请求失败（${str(f(v, 'req_0', 'code') ?? f(v, 'code'))}）`);
+  if (f(v, 'code') !== 0 || f(v, 'req_0', 'code') !== 0 || f(v, 'req_0', 'data') === null) {
+    // A failed envelope decides; req_0 may still claim success.
+    const code = str(f(v, 'code') || f(v, 'req_0', 'code'));
+    throw requestError(`QQ 音乐请求失败（${code}）`, code === '429');
+  }
   return f(v, 'req_0', 'data');
 }
 async function qqGet(
@@ -500,8 +509,10 @@ export async function catalog(
     body?: Json,
   ): Promise<Json> => {
     const v = await kugou(c, path, params, body, false, router, signal);
-    if (f(v, 'status') === 0 || num(v, 'error_code') !== 0)
-      throw new Error(`酷狗请求失败（${str(f(v, 'error_code'))}）`);
+    if (f(v, 'status') === 0 || num(v, 'error_code') !== 0) {
+      const code = str(f(v, 'error_code'));
+      throw requestError(`酷狗请求失败（${code}）`, code === '429');
+    }
     return v;
   };
   const tracks = (values: Json): OnlineTrack[] =>

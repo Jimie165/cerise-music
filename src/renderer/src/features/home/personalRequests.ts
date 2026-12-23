@@ -112,7 +112,7 @@ export function personalRequest<T>(
           if (Date.now() > state.pausedUntil + 600000) state.penalty = 0;
           resolve(result);
         } catch (error) {
-          if (/网易云请求失败（405）|HTTP 429|请求失败（429）|操作频繁/.test(String(error))) {
+          if (/\bRATE_LIMITED: /.test(String(error))) {
             state.limited++;
             // Requests started before this pause belong to the same rate-limit event.
             if (start >= state.pausedUntil) {

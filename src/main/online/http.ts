@@ -18,6 +18,9 @@ export function url(base: string, params: Record<string, string>): string {
   result.search = new URLSearchParams(params).toString();
   return result.href;
 }
+export function requestError(message: string, limited: boolean): Error {
+  return new Error(limited ? `RATE_LIMITED: ${message}` : message);
+}
 export async function request(endpoint: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (!headers.has('User-Agent')) headers.set('User-Agent', 'CeriseMusic/0.1 (online music)');
@@ -28,7 +31,8 @@ export async function request(endpoint: string, init: RequestInit = {}): Promise
       ? AbortSignal.any([init.signal, AbortSignal.timeout(18000)])
       : AbortSignal.timeout(18000),
   });
-  if (!response.ok) throw new Error(`平台请求失败（HTTP ${response.status}）`);
+  if (!response.ok)
+    throw requestError(`平台请求失败（HTTP ${response.status}）`, response.status === 429);
   return response;
 }
 export async function json(endpoint: string, init?: RequestInit): Promise<Json> {

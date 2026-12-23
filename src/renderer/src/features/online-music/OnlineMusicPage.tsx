@@ -164,7 +164,7 @@ function PlatformPanel({
           toast.success('账号已连接');
           return;
         }
-        if (status === 'expired' || status === 'cancelled') return;
+        if (status === 'expired' || status === 'cancelled' || status === 'web_required') return;
       } catch (err) {
         if (disposed) return;
         setLoginStatus('error');
@@ -468,28 +468,30 @@ function PlatformPanel({
                   {loginStatus === 'checking' && (
                     <span className="size-2 rounded-full bg-primary animate-pulse" />
                   )}
-                  {loginStatus === 'error' && <span className="size-2 rounded-full bg-error" />}
+                  {(loginStatus === 'error' || loginStatus === 'web_required') && (
+                    <span className="size-2 rounded-full bg-error" />
+                  )}
                   <span>
-                    {loginStatus === 'error'
-                      ? error.includes('8821')
-                        ? '平台安全限制，请使用官网窗口授权登录'
-                        : '登录授权失败，请重试'
-                      : loginStatus === 'checking'
-                        ? '正在确认登录授权…'
-                        : loginStatus === 'expired'
-                          ? '二维码已失效，请重新生成'
-                          : loginStatus === 'cancelled'
-                            ? '登录窗口已关闭'
-                            : loginStatus === 'confirm'
-                              ? '手机已扫码，请在手机端点击确认登录'
-                              : login.web
-                                ? '等待网页端登录完成…'
-                                : '等待扫描中，请勿关闭窗口'}
+                    {loginStatus === 'web_required'
+                      ? '平台安全限制，请使用官网窗口授权登录'
+                      : loginStatus === 'error'
+                        ? '登录授权失败，请重试'
+                        : loginStatus === 'checking'
+                          ? '正在确认登录授权…'
+                          : loginStatus === 'expired'
+                            ? '二维码已失效，请重新生成'
+                            : loginStatus === 'cancelled'
+                              ? '登录窗口已关闭'
+                              : loginStatus === 'confirm'
+                                ? '手机已扫码，请在手机端点击确认登录'
+                                : login.web
+                                  ? '等待网页端登录完成…'
+                                  : '等待扫描中，请勿关闭窗口'}
                   </span>
                 </div>
 
                 <div className="w-full flex flex-col gap-2">
-                  {loginStatus === 'error' && error.includes('8821') && (
+                  {loginStatus === 'web_required' && (
                     <button
                       type="button"
                       onClick={() => void connect(true)}
@@ -498,7 +500,7 @@ function PlatformPanel({
                       打开官网授权
                     </button>
                   )}
-                  {loginStatus === 'error' && !error.includes('8821') && (
+                  {loginStatus === 'error' && (
                     <button
                       type="button"
                       onClick={retryLogin}
@@ -536,14 +538,13 @@ function PlatformPanel({
             <button
               type="button"
               onClick={() => {
-                if (login && error.includes('8821')) void connect(true);
-                else if (login && loginStatus === 'error') retryLogin();
+                if (login && loginStatus === 'error') retryLogin();
                 else void load(1, true);
               }}
               disabled={loading || connecting}
               className="shrink-0 font-semibold underline hover:opacity-80"
             >
-              {login && error.includes('8821') ? '官网登录' : '重试'}
+              重试
             </button>
           </div>
         )}

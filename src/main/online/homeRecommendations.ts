@@ -1,5 +1,5 @@
 import { album, neRequest, qqRequest, track } from '@main/online/catalog.js';
-import { field as f, list, str } from '@main/online/http.js';
+import { field as f, list, requestError, str } from '@main/online/http.js';
 import type { Json } from '@main/online/http.js';
 import type { Credentials } from '@main/online/platforms.js';
 import type {
@@ -108,8 +108,10 @@ export async function homeRecommendations(
       v_cache: [],
       ext: { has_login: '1', phone_language: 'zh-CN', client_time_zone: 'Asia/Shanghai' },
     });
-    if (f(response, 'retcode') !== 0)
-      throw new Error(`QQ 音乐请求失败（${str(f(response, 'retcode'))}）`);
+    if (f(response, 'retcode') !== 0) {
+      const code = str(f(response, 'retcode'));
+      throw requestError(`QQ 音乐请求失败（${code}）`, code === '429');
+    }
     const shelves = f(response, 'v_shelf');
     if (!Array.isArray(shelves)) throw new Error('QQ 首页推荐数据格式异常');
     return shelves

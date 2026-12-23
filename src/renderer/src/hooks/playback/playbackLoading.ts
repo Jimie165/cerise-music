@@ -15,6 +15,7 @@ let audioLoadRequestId = 0;
 const failedAudioPaths = new Set<string>();
 
 class AudioAcquisitionError extends Error {}
+class AudioLoadSupersededError extends Error {}
 
 export async function runPlaybackTransition(
   task: (transitionId: number) => Promise<void>,
@@ -76,7 +77,7 @@ export function playbackHistory(
 }
 
 function reportPlaybackFailure(error: unknown, song: SongMetadata) {
-  if (error instanceof Error && error.message === '音频加载请求已被替代') return;
+  if (error instanceof AudioLoadSupersededError) return;
   if (usePlayerStore.getState().metadata?.path !== song.path) return;
   usePlayerStore.setState({ isPlaying: false, isAudioLoaded: false, audioBuffering: false });
   if (handleMissingSong(error, song)) return;
@@ -93,6 +94,7 @@ function reportPlaybackFailure(error: unknown, song: SongMetadata) {
       ? error.message
           .replace(/^Error invoking remote method '[^']+': Error: /, '')
           .replace(/^AUDIO_UNAVAILABLE: /, '')
+          .replace(/\bRATE_LIMITED: /g, '')
       : song.online && typeof error === 'string'
         ? error
         : '歌曲加载失败';
@@ -128,7 +130,7 @@ export async function loadAudio(
   try {
     // While loading, isPlaying records autoplay intent and may have no native audio to pause.
     if (previous.isAudioLoaded && previous.isPlaying) await audioService.pause();
-    if (requestId !== audioLoadRequestId) throw new Error('音频加载请求已被替代');
+    if (requestId !== audioLoadRequestId) throw new AudioLoadSupersededError();
     let snapshot;
     try {
       snapshot = await audioService.load(path, song, playbackHistory(song, trigger));
@@ -174,7 +176,8 @@ export async function loadAudio(
     }
     return snapshot;
   } catch (error) {
-    if (requestId !== audioLoadRequestId) throw new Error('音频加载请求已被替代', { cause: error });
+    if (requestId !== audioLoadRequestId)
+      throw new AudioLoadSupersededError(undefined, { cause: error });
     if (usePlayerStore.getState().metadata?.path === path) {
       usePlayerStore.setState({
         isPlaying: false,
@@ -194,7 +197,7 @@ export async function handlePlaybackFailure(
   song: SongMetadata,
   acquisitionFailed = error instanceof AudioAcquisitionError,
 ) {
-  if (error instanceof Error && error.message === '音频加载请求已被替代') return;
+  if (error instanceof AudioLoadSupersededError) return;
   const state = usePlayerStore.getState();
   if (!song.path || state.metadata?.path !== song.path) return;
   if (!acquisitionFailed || !state.skipUnavailableAudio) {

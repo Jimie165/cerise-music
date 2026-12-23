@@ -339,7 +339,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   const seeks = new SeekQueue(
     (position, session) => core.invoke('audio.seek', { position, session }) as Promise<number>,
   );
-  const superseded = '音频加载请求已被替代';
+  const superseded = 'CANCELLED: 音频加载请求已被替代';
   // Loads fail before any audio is heard; the main process sees every such failure, including
   // online source resolution that never reaches the native player.
   const recordingLoadFailure = async <T>(
@@ -351,7 +351,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       return await load();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (args['history'] && message !== superseded && !message.startsWith('CANCELLED:')) {
+      if (args['history'] && !message.startsWith('CANCELLED:')) {
         const native = /^([A-Z_]+): /.exec(message);
         core
           .invoke('history.recordPlaybackError', {
@@ -779,7 +779,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     }
     if (session !== loadingSession || signal?.aborted) {
       stream.close();
-      throw new Error('音频加载请求已被替代');
+      throw new Error(superseded);
     }
     if (
       args['switchDolby'] === true &&
@@ -802,7 +802,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       };
       if (snapshot.session_id !== session || snapshot.path !== key) {
         stream.close();
-        throw new Error('音频加载请求已被替代');
+        throw new Error(superseded);
       }
       position = snapshot.position;
       autoplay = snapshot.status === 'playing';

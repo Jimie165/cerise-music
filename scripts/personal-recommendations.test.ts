@@ -37,7 +37,9 @@ void test('网易云限流暂停排队的个性化请求，其他平台继续，
   const active = () => true;
   const limited = () =>
     Promise.reject(
-      new Error("Error invoking remote method 'online:catalog': 网易云请求失败（405）：操作频繁"),
+      new Error(
+        "Error invoking remote method 'online:catalog': Error: RATE_LIMITED: 网易云请求失败（405）",
+      ),
     );
   let calls = 0;
   const fetch = () => Promise.resolve(++calls);
@@ -51,7 +53,7 @@ void test('网易云限流暂停排队的个性化请求，其他平台继续，
     assert.rejects(personalRequest('netease', active, limited), /405/),
     assert.rejects(personalRequest('netease', active, fetch), paused),
   ]);
-  first.reject(new Error('HTTP 429'));
+  first.reject(new Error('RATE_LIMITED: HTTP 429'));
   await running;
   assert.equal(calls, 0);
   assert.equal(resumeTime('netease') - Date.now(), 300000);
@@ -60,10 +62,15 @@ void test('网易云限流暂停排队的个性化请求，其他平台继续，
   assert.equal(genreInterval('qq'), 1000);
   t.mock.timers.tick(300000);
   await assert.rejects(
-    personalRequest('qq', active, () => Promise.reject(new Error('HTTP 429'))),
+    personalRequest('qq', active, () => Promise.reject(new Error('RATE_LIMITED: HTTP 429'))),
     /429/,
   );
   assert.equal(resumeTime('qq') - Date.now(), 300000);
+  await assert.rejects(
+    personalRequest('kugou', active, () => Promise.reject(new Error('平台请求失败（HTTP 503）'))),
+    /503/,
+  );
+  t.mock.timers.tick(250);
   assert.equal(await personalRequest('kugou', active, fetch), 2);
   await assert.rejects(personalRequest('netease', active, limited), /405/);
   assert.equal(resumeTime('netease') - Date.now(), 600000);

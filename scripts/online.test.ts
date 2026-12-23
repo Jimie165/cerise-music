@@ -53,6 +53,38 @@ const platforms = (await import(
   pathToFileURL(resolve('src/main/online/platforms.ts')).href
 )) as typeof Platforms;
 const reply = (data: unknown): Promise<Response> => Promise.resolve(Response.json(data));
+await test('platform rate limits carry a code that survives IPC, other failures do not', async (t) => {
+  const { neRequest, qqRequest } = await import('@main/online/catalog.js');
+  const c = { cookie: '', user_id: '', nickname: '', device_id: 'test' };
+  let response: () => Response;
+  t.mock.method(globalThis, 'fetch', () => Promise.resolve(response()));
+  const netease = (code: number, message = '') => {
+    response = () => Response.json({ code, message });
+    return neRequest(c, '/api/test', {}).then(
+      () => '',
+      (error: Error) => error.message,
+    );
+  };
+  assert.equal(await netease(405, 'busy'), 'RATE_LIMITED: 网易云请求失败（405）：busy');
+  assert.match(await netease(-460, '操作频繁，请稍后再试'), /^RATE_LIMITED: /);
+  assert.equal(await netease(301), '网易云请求失败（301）：');
+
+  const qq = () =>
+    qqRequest(c, 'module', 'method', {}).then(
+      () => '',
+      (error: Error) => error.message,
+    );
+  response = () => Response.json({ code: 0, req_0: { code: 429 } });
+  assert.match(await qq(), /^RATE_LIMITED: /);
+  response = () => Response.json({ code: 429, req_0: { code: 0 } });
+  assert.equal(await qq(), 'RATE_LIMITED: QQ 音乐请求失败（429）');
+  response = () => Response.json({ code: 0, req_0: { code: 0 } });
+  assert.equal(await qq(), 'QQ 音乐请求失败（0）');
+  response = () => new Response(null, { status: 429 });
+  assert.equal(await qq(), 'RATE_LIMITED: 平台请求失败（HTTP 429）');
+  response = () => new Response(null, { status: 503 });
+  assert.equal(await qq(), '平台请求失败（HTTP 503）');
+});
 await test('personal artist cards fetch only the avatar, without artist songs or banners', async (t) => {
   const { catalog } = await import('@main/online/catalog.js');
   const c = { cookie: '', user_id: '', nickname: '', device_id: 'test' };

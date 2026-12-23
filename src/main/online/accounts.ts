@@ -351,7 +351,8 @@ export class OnlineAccounts {
           case 803:
             break;
           case 8821:
-            throw new Error('平台拒绝当前扫码登录方式（8821），请使用官网登录完成授权');
+            // The platform refuses QR login here; only its website can authorize.
+            return 'web_required';
           default:
             throw new Error(`扫码登录状态请求异常（${str(field(v, 'code'))}），请重试登录确认`);
         }
