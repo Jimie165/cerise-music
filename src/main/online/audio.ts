@@ -310,7 +310,7 @@ export async function resolveAudio(
                     ? 'MP3 · 320 kbps'
                     : prefix === 'M500'
                       ? 'MP3 · 128 kbps'
-                      : 'AAC · 标准',
+                      : 'AAC · 96 kbps',
           };
         }
         rejected.push(response.status);

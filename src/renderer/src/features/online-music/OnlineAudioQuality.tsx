@@ -7,8 +7,6 @@ import losslessIcon from '@/assets/lossless-icon.png';
 function badgeLabel(quality: string): string | null {
   if (quality.startsWith('高解析度无损')) return '高解析度无损';
   if (quality.startsWith('无损')) return '无损';
-  const bitrate = /([\d.]+)\s*kbps/i.exec(quality);
-  if (bitrate && Number(bitrate[1]) >= 256) return '高品质';
   return null;
 }
 
@@ -71,18 +69,13 @@ export default function OnlineAudioQuality({
           >
             {/* Logo fills 70% of its viewBox height, matching cap height. */}
             {dolby && <SiDolby aria-hidden="true" className="size-[1em] shrink-0" />}
-            {(label === '无损' || label === '高解析度无损') && (
+            {label && (
               <span
                 aria-hidden="true"
                 // PNG ink spans 90% of its height to match time digit cap height.
                 className="h-[0.89em] w-[1.27em] shrink-0 bg-current mask-contain mask-no-repeat mask-center"
                 style={{ maskImage: `url(${losslessIcon})` }}
               />
-            )}
-            {label === '高品质' && (
-              <span aria-hidden="true" className="text-[0.9em] font-bold tracking-tight">
-                HQ
-              </span>
             )}
             {key}
           </span>

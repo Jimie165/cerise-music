@@ -1,7 +1,5 @@
 import clsx from 'clsx';
-import type { ReactNode } from 'react';
-import { IoCheckmark, IoStatsChart, IoOptionsOutline } from 'react-icons/io5';
-import losslessIcon from '@/assets/lossless-icon.png';
+import { IoCheckmark } from 'react-icons/io5';
 import type { OnlineQuality } from '@/features/online-music/types';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -13,8 +11,8 @@ interface SongQualityFieldsProps {
 }
 
 const qualityLabels = {
-  standard: '标准音质',
-  high: '高品质',
+  standard: '高效',
+  high: '高质量',
   lossless: '无损',
   hires: '高解析度无损',
 };
@@ -32,72 +30,47 @@ export default function SongQualityFields({ value, changing, onChange }: SongQua
       value: 'default',
       label: '跟随默认音质',
       description: `当前默认：${qualityLabels[defaultQuality]}`,
-      icon: <IoOptionsOutline className="text-xl" />,
     },
     {
       value: 'standard',
-      label: '标准音质',
+      label: '高效',
       description: 'MP3 128 kbps',
-      icon: <IoStatsChart className="text-xl" />,
     },
     {
       value: 'high',
-      label: '高品质',
+      label: '高质量',
       description: 'MP3 320 kbps',
-      icon: <span className="text-[13px] font-bold tracking-tight">HQ</span>,
     },
     {
       value: 'lossless',
       label: '无损',
       description: 'FLAC（最高 16 位/44.1 kHz）',
-      icon: (
-        <span
-          className="h-4 w-6 bg-current mask-contain mask-no-repeat mask-center"
-          style={{ maskImage: `url(${losslessIcon})` }}
-        />
-      ),
     },
     {
       value: 'hires',
       label: '高解析度无损',
       description: 'FLAC（最高 24 位/192 kHz）',
-      icon: (
-        <span
-          className="h-4 w-6 bg-current mask-contain mask-no-repeat mask-center"
-          style={{ maskImage: `url(${losslessIcon})` }}
-        />
-      ),
     },
   ] satisfies Array<{
     value: OnlineQuality | 'default';
     label: string;
     description: string;
-    icon: ReactNode;
   }>;
 
   return (
     <div className="space-y-5 py-1 text-on-surface">
       <section
         aria-label="当前播放音质"
-        className="flex items-center justify-between gap-4 rounded-2xl border border-(--dialog-outline-color) bg-on-surface/3 px-4 py-3.5"
+        className="rounded-2xl border border-(--dialog-outline-color) bg-on-surface/3 px-4 py-3.5"
       >
-        <div className="min-w-0">
-          <p className="truncate text-xs text-on-surface-variant">
-            当前播放{playingTitle ? ` · ${playingTitle}` : ''}
-          </p>
-          <p aria-live="polite" className="mt-1 wrap-break-word text-sm font-medium">
-            {changing
-              ? '正在切换音质…'
-              : (actualQuality ?? (playingTitle ? '暂无音质信息' : '尚未播放歌曲'))}
-          </p>
-        </div>
-        <IoStatsChart
-          aria-hidden="true"
-          className={clsx(
-            'shrink-0 text-2xl',
-            actualQuality ? 'text-primary' : 'text-on-surface-variant/50',
-          )}
-        />
+        <p className="truncate text-xs text-on-surface-variant">
+          当前播放{playingTitle ? ` · ${playingTitle}` : ''}
+        </p>
+        <p aria-live="polite" className="mt-1 wrap-break-word text-sm font-medium">
+          {changing
+            ? '正在切换音质…'
+            : (actualQuality ?? (playingTitle ? '暂无音质信息' : '尚未播放歌曲'))}
+        </p>
       </section>
 
       <fieldset disabled={changing} aria-describedby="song-quality-help" className="min-w-0">
@@ -111,7 +84,7 @@ export default function SongQualityFields({ value, changing, onChange }: SongQua
               <label
                 key={option.value}
                 className={clsx(
-                  'group relative flex min-h-18 items-center gap-3.5 px-4 py-3 transition-colors',
+                  'group relative flex items-center gap-3.5 px-4 py-3 transition-colors',
                   changing ? 'cursor-wait' : 'cursor-pointer hover:bg-on-surface/5',
                   selected && 'bg-primary/5',
                 )}
@@ -130,17 +103,6 @@ export default function SongQualityFields({ value, changing, onChange }: SongQua
                   onChange={() => onChange(option.value)}
                   className="peer sr-only"
                 />
-                <span
-                  aria-hidden="true"
-                  className={clsx(
-                    'flex h-9 w-9 shrink-0 items-center justify-center rounded-cover-lg',
-                    selected
-                      ? 'bg-primary/10 text-primary'
-                      : 'bg-on-surface/5 text-on-surface-variant',
-                  )}
-                >
-                  {option.icon}
-                </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{option.label}</span>
                   <span className="mt-0.5 block text-xs leading-5 text-on-surface-variant">

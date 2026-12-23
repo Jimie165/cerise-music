@@ -18,7 +18,7 @@ const qualityOptions: { value: OnlineQuality; label: string }[] = [
   { value: 'hires', label: '高解析度无损' },
   { value: 'lossless', label: '无损' },
   { value: 'high', label: '高质量' },
-  { value: 'standard', label: '标准音质' },
+  { value: 'standard', label: '高效' },
 ];
 
 export default function OnlineMusicSection() {
@@ -94,7 +94,7 @@ export default function OnlineMusicSection() {
           enabled ? 'grid-rows-[1fr]' : 'grid-rows-[0fr] opacity-0',
         )}
       >
-        <div className="settings-row-dividers min-h-0 overflow-hidden [&>*]:relative">
+        <div className="settings-row-dividers min-h-0 overflow-hidden *:relative">
           <SettingsRow
             label="自动切换音源"
             description="开始播放失败时，尝试其他已登录平台的同版本歌曲"
