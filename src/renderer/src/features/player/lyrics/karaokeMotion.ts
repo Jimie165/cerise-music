@@ -65,7 +65,10 @@ export const lyricFloatLifts = {
 } satisfies Record<LyricFloatAmplitude, LyricFloatLift>;
 /** Extra lift of a per-word-group long tone at full emphasis, as a multiple of the base lift. */
 const wordEmphasisLift = 1.03;
-const swellMaxGlyphs = 7;
+// Words with more glyphs than this swell only when sung slowly enough for the last glyph to peak
+// before the word ends.
+const swellShortWordGlyphs = 7;
+const swellMinLongWordGlyphMs = 180;
 // Stagger each glyph's rise and cap its speed. After the peak, the glyph settles at the base lift.
 const swellOnsetSpan = 0.44;
 const swellMinOnsetSpanMs = 600;
@@ -76,9 +79,9 @@ const swellMaxRise = 0.72;
 const swellMinRiseMs = 850;
 const swellFallSpringPerMs = (2 * Math.PI) / 2500;
 const swellSpreadEm = 0.03;
-const swellBumpScale = 2.6;
-const swellBumpRampMs = 580;
-const swellBumpGlyphExponent = 1.7;
+const swellBumpScale = 2.4;
+const swellBumpRampMs = 850;
+const swellBumpGlyphExponent = 0.85;
 const swellMaxFloatsPerMs = 0.0045;
 // Matches Spring(duration: 1.6, bounce: 0), settling to within 0.1% by ~2.4 s.
 const liftSpringPerMs = (2 * Math.PI) / 1600;
@@ -157,7 +160,9 @@ export function prepareWordMotion(
     ? durationMs > longToneThresholdMs
     : isCjk
       ? durationMs >= longToneThresholdMs
-      : charCount >= 2 && charCount <= swellMaxGlyphs && durationMs > longToneThresholdMs;
+      : charCount >= 2 &&
+        durationMs > longToneThresholdMs &&
+        (charCount <= swellShortWordGlyphs || durationMs / charCount >= swellMinLongWordGlyphMs);
   const emphasisDurationMs = Math.max(1000, durationMs) * (isLastWord ? 1.2 : 1);
   const baseMotionAmount = Math.min(1.2, getDurationEmphasisAmount(emphasisDurationMs, 2000) * 0.6);
   // 同样时长下，字母越少的词每个字母鼓得越大。
@@ -208,7 +213,7 @@ export function prepareKaraokeCharRuntime(
   const swellBump =
     swellBumpScale *
     (1 - Math.exp(-sustainMs / swellBumpRampMs)) *
-    Math.pow(3 / Math.max(2, charCount), swellBumpGlyphExponent);
+    Math.pow(3 / Math.max(3, charCount), swellBumpGlyphExponent);
   const onsetSpanMs = Math.min(
     durationMs * swellMaxOnsetSpanRatio,
     Math.max(durationMs * swellOnsetSpan, swellMinOnsetSpanMs),
