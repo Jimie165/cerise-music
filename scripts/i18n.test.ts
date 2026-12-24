@@ -120,3 +120,30 @@ await test('errors are shown in the interface language', (t) => {
     'the untouched error stays in the log',
   );
 });
+
+await test('saved recommendation covers follow the language and keep their background', async (t) => {
+  t.after(() => applyLanguage('zh-CN'));
+  const { personalCoverArt, savedCoverArt } = (await load('features/home/personalCoverArt.ts')) as {
+    personalCoverArt: (recommendation: object, shape: string, index: number) => string;
+    savedCoverArt: (cover: string, recommendation?: object) => string;
+  };
+  const covers = [
+    { kind: 'personalMix' },
+    { kind: 'replayMix' },
+    { kind: 'yearMemory', year: '2025' },
+    { kind: 'mood', mood: 'happy' },
+    { kind: 'numberedMix', number: 3 },
+    { kind: 'artistMix', artist: 'a', name: 'A & B' },
+  ].flatMap((recommendation) => [0, 1, 2, 3].map((index) => ({ recommendation, index })));
+  const draw = () =>
+    covers.map(({ recommendation, index }) => personalCoverArt(recommendation, 'square', index));
+  const saved = draw();
+  applyLanguage('en');
+  const translated = saved.map((cover, i) => savedCoverArt(cover, covers[i]!.recommendation));
+  assert.deepEqual(translated, draw());
+  assert.match(decodeURIComponent(translated[0]!), />Essentials</);
+
+  for (const photo of ['https://example.com/artist.jpg', 'C:/Music/cover.jpg'])
+    assert.equal(savedCoverArt(photo, { kind: 'personalMix' }), photo);
+  assert.equal(savedCoverArt(saved[0]!), saved[0], 'records without an identity keep their cover');
+});

@@ -32,6 +32,7 @@ import { useSelectionStore } from '@/store/useSelectionStore';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import type { SongMetadata } from '@/types';
 import { sourceTitle, type Recommendation } from '@/utils/recommendation';
+import { savedCoverArt } from '@/features/home/personalCoverArt';
 import RefreshButton from '@/components/common/RefreshButton';
 import { errorMessage } from '@/utils/errorMessage';
 
@@ -110,7 +111,8 @@ export default function OnlinePlaylistDetail({
     }
   };
   const { playSong, playList, shufflePlay } = usePlaybackActions();
-  useContentArtworkTheme(playlist?.cover, active);
+  const cover = savedCoverArt(playlist?.cover, recommendation);
+  useContentArtworkTheme(cover, active);
 
   useEffect(() => {
     if (!provider) return;
@@ -178,7 +180,7 @@ export default function OnlinePlaylistDetail({
     name,
     ...(recommendation && { recommendation }),
     id: provider ? `${provider}/${target.id}` : target.id,
-    ...(personal && playlist?.cover && { cover: playlist.cover }),
+    ...(personal && cover && { cover }),
   };
   const playTrack = async (
     index: number,
@@ -274,7 +276,7 @@ export default function OnlinePlaylistDetail({
             <SharedCover source={transitionSource} className={detailCoverClassName}>
               {provider ? (
                 <OnlineMusicCover
-                  path={playlist?.cover ?? ''}
+                  path={cover ?? ''}
                   provider={provider}
                   playlistId={target.id}
                   fallbackCover={tracks.find((track) => track.cover)?.cover ?? ''}
@@ -282,7 +284,7 @@ export default function OnlinePlaylistDetail({
                   className="size-full"
                 />
               ) : (
-                <CoverImage src={playlist?.cover} thumbnail={768} />
+                <CoverImage src={cover} thumbnail={768} />
               )}
             </SharedCover>
           }

@@ -370,3 +370,15 @@ export function personalCoverArt(
   cache.set(key, uri);
   return uri;
 }
+
+/** A saved cover in the current language: generated artwork is drawn again, photos stay as they are. */
+export function savedCoverArt(
+  cover: string | null | undefined,
+  recommendation: Recommendation | undefined,
+): string | null | undefined {
+  if (!recommendation || !cover?.startsWith('data:image/svg+xml')) return cover;
+  // Some backgrounds depend on the place on the home page, which only the saved artwork still shows.
+  const background = (uri: string) => uri.split('%3Ctext', 1)[0];
+  const variants = [0, 1, 2, 3].map((index) => personalCoverArt(recommendation, 'square', index));
+  return variants.find((uri) => background(uri) === background(cover)) ?? variants[0];
+}

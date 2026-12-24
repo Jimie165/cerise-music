@@ -14,6 +14,7 @@ import CoverImage from '@/components/common/CoverImage';
 import ArtistPortrait from '@/components/common/ArtistPortrait';
 import { StationCard } from '@/features/online-music/OnlineRecommendations';
 import { recentItemTitle } from '@/utils/recentCollections';
+import { savedCoverArt } from '@/features/home/personalCoverArt';
 import { useArtistPhoto } from '@/features/library/useArtistPortraits';
 import { useHighlightMenu } from '@/features/online-music/useRecommendationActions';
 import PlaylistCoverCollage from '@/components/common/PlaylistCoverCollage';
@@ -208,7 +209,10 @@ export default function RecentCard({
               className="w-full h-full object-cover"
             />
           ) : item.cover_path ? (
-            <CoverImage src={item.cover_path} className="w-full h-full" />
+            <CoverImage
+              src={savedCoverArt(item.cover_path, item.recommendation)}
+              className="w-full h-full"
+            />
           ) : (
             <PlaylistGridCover item={item} />
           )
