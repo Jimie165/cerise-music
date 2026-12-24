@@ -1895,3 +1895,73 @@ window.runScenario = async () => {
     plugin: bridgedSources,
   });
 });
+
+await test('the library pages can list only favorites, with and without online music', async (t) => {
+  await runDomScenario(t, {
+    name: 'library-favorites',
+    source: `import '@/index.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import RetainedMediaPage from '@/components/layout/RetainedMediaPage';
+import Library from '@/features/library/Library';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import { useLibraryStore } from '@/store/useLibraryStore';
+import { useNavigationStore } from '@/store/useNavigationStore';
+
+window.runScenario = async () => {
+  const settle = (time = 300) => new Promise(resolve => setTimeout(resolve, time));
+  const expect = (label, actual, expected) => {
+    if (actual.join() !== expected) throw Error(label + ': ' + actual.join());
+  };
+  const songs = [['Ann', 'Mixed'], ['Bob', 'Mixed'], ['Bob', 'Plain']].map(([artist, album], index) =>
+    ({id: index + 1, path: 'p' + (index + 1), title: 't' + (index + 1), artist, album, duration: 60}));
+  window.cerise = {local: {invoke: async method => method === 'library.getLibrarySongs' ? songs : []}};
+  useLibraryStore.setState({favoriteSet: new Set([1]), favoritesLoaded: true,
+    favoriteArtists: new Map([['bob', {name: 'Bob', provider: null, id: null, cover: null}]])});
+  useOnlineMusicSettings.setState({enabled: true});
+  useNavigationStore.setState({currentPage: 'library', currentTab: 'songs'});
+  document.getElementById('root').style.height = '100vh';
+  flushSync(() => createRoot(document.getElementById('root')).render(
+    createElement('div', {className: 'main-content-query relative h-screen', 'data-main-content-query': ''},
+      createElement(RetainedMediaPage, {active: true, scrollKey: 1}, createElement(Library)))));
+  await settle(800);
+  const shown = async (tab, prefix) => {
+    useNavigationStore.setState({currentTab: tab});
+    await settle(500);
+    return [...document.querySelectorAll('[data-history-target^="' + prefix + '"]')]
+      .map(item => item.dataset.historyTarget.slice(prefix.length));
+  };
+  const albumNames = async () => (await shown('albums', 'album:')).length + ':' +
+    ['Mixed', 'Plain'].filter(name => [...document.querySelectorAll('span')].some(span => span.textContent === name)).join('+');
+  const menu = async () => {
+    const trigger = document.querySelector('[aria-label="筛选和排序"]');
+    trigger.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, pointerType: 'mouse'}));
+    trigger.click();
+    await settle();
+    return [...document.querySelectorAll('[role="menu"] button')];
+  };
+  const toggle = async () => {
+    (await menu()).find(button => button.textContent.trim() === '仅喜爱').click();
+    await settle();
+  };
+
+  expect('all songs', await shown('songs', 'p'), '1,2,3');
+  await toggle();
+  expect('favorite songs', await shown('songs', 'p'), '1');
+  expect('albums with a favorite song', [await albumNames()], '1:Mixed');
+  expect('favorite artists', await shown('artists', 'artist:'), 'Bob');
+  flushSync(() => useLibraryStore.setState({favoriteSet: new Set([3])}));
+  expect('songs follow the marks', await shown('songs', 'p'), '3');
+  await toggle();
+  expect('all songs again', await shown('songs', 'p'), '1,2,3');
+
+  flushSync(() => useOnlineMusicSettings.setState({enabled: false}));
+  expect('menu without online music', (await menu()).map(button => button.textContent.trim()), '仅喜爱,排序方式');
+  document.querySelector('[role="menu"] button').click();
+  await settle();
+  expect('favorite songs without online music', await shown('songs', 'p'), '3');
+};`,
+    plugin: sourceAliases,
+  });
+});

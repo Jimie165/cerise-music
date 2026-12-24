@@ -112,6 +112,7 @@ export default {
     toggle: '{{option}}，{{order}}，点击切换',
     allMusic: '全部音乐',
     localMusic: '本地音乐',
+    onlyFavorites: '仅喜爱',
   },
   dialogs: {
     openFile: '打开文件',

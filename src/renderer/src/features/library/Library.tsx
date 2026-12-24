@@ -24,7 +24,7 @@ import { useNavigationStore } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import type { SongMetadata } from '@/types';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
-import { buildAlbums, buildArtists } from '@/features/library/utils/grouping';
+import { artistNameKey, buildAlbums, buildArtists } from '@/features/library/utils/grouping';
 import { albumRecentItem } from '@/utils/musicItemUtils';
 import { artistRecentItem } from '@/utils/recentCollections';
 import { sortSongs, type SortKey, type SortOrder } from '@/utils/songSort';
@@ -48,6 +48,9 @@ function LibrarySortIcon({ className }: { className?: string }) {
   );
 }
 
+const filterFavoriteSongs = (songs: SongMetadata[], favorites: Set<number>) =>
+  songs.filter((song) => song.id !== undefined && favorites.has(song.id));
+
 export default function Library() {
   const { t } = useTranslation();
   const currentTab = useNavigationStore((state) =>
@@ -69,11 +72,13 @@ export default function Library() {
 
   const libraryVersion = useLibraryStore((state) => state.libraryVersion);
   const favoriteArtists = useLibraryStore((state) => state.favoriteArtists);
+  const favoriteSet = useLibraryStore((state) => state.favoriteSet);
   const { playSong, playList, shufflePlay } = usePlaybackActions();
   const push = useNavigationStore((state) => state.push);
 
   const [allSongs, setAllSongs] = useState<SongMetadata[]>([]);
   const [source, setSource] = useState<'all' | 'local' | 'online'>('all');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const onlineEnabled = useOnlineMusicSettings((s) => s.enabled);
   const librarySongs = useMemo(() => {
     if (!onlineEnabled || source === 'all') return allSongs;
@@ -81,19 +86,43 @@ export default function Library() {
   }, [allSongs, onlineEnabled, source]);
   useLoad(libraryVersion, () => libraryService.getLibrarySongs(), setAllSongs, { defer: true });
 
-  const albums = useMemo(() => {
+  const shownSongs = useMemo(
+    () => (favoritesOnly ? filterFavoriteSongs(librarySongs, favoriteSet) : librarySongs),
+    [favoritesOnly, librarySongs, favoriteSet],
+  );
+
+  const allAlbums = useMemo(() => {
     if (activeTab !== 'albums') return [];
     const list = buildAlbums(librarySongs, albumSortKey);
     return albumSortOrder === 'desc' ? list.reverse() : list;
   }, [activeTab, librarySongs, albumSortKey, albumSortOrder]);
+  // Albums carry no favorite mark of their own: one with a favorite song counts, and stays whole.
+  const albums = useMemo(
+    () =>
+      favoritesOnly
+        ? allAlbums.filter((album) => filterFavoriteSongs(album.songs, favoriteSet).length > 0)
+        : allAlbums,
+    [favoritesOnly, allAlbums, favoriteSet],
+  );
 
   const artists = useMemo(() => {
     if (activeTab !== 'artists') return [];
     // A loved artist without library songs only leads online.
     const loved = onlineEnabled && source !== 'local' ? [...favoriteArtists.values()] : [];
-    const list = buildArtists(librarySongs, loved);
+    const all = buildArtists(librarySongs, loved);
+    const list = favoritesOnly
+      ? all.filter((artist) => favoriteArtists.has(artistNameKey(artist.name)))
+      : all;
     return artistSortOrder === 'desc' ? list.reverse() : list;
-  }, [activeTab, librarySongs, onlineEnabled, source, favoriteArtists, artistSortOrder]);
+  }, [
+    activeTab,
+    librarySongs,
+    onlineEnabled,
+    source,
+    favoritesOnly,
+    favoriteArtists,
+    artistSortOrder,
+  ]);
 
   const handleOpenAlbum = (album: AlbumData, transitionSource?: CoverTransitionSource): void => {
     useSelectionStore.getState().clearSelection();
@@ -181,7 +210,7 @@ export default function Library() {
     const songs =
       activeTab === 'albums'
         ? albums.flatMap((album) => album.songs)
-        : sortSongs(librarySongs, songSorting.key ?? 'manual', songSorting.order);
+        : sortSongs(shownSongs, songSorting.key ?? 'manual', songSorting.order);
     if (!songs.length) return;
     void (
       shuffle
@@ -217,6 +246,7 @@ export default function Library() {
                 circleSize="size-7"
                 icon={LibrarySortIcon}
                 source={onlineEnabled ? { value: source, onChange: setSource } : undefined}
+                favoritesOnly={{ value: favoritesOnly, onChange: setFavoritesOnly }}
                 value={albumSortKey}
                 onChange={setAlbumSortKey}
                 order={{ value: albumSortOrder, onChange: setAlbumSortOrder }}
@@ -230,6 +260,7 @@ export default function Library() {
                 circleSize="size-7"
                 icon={LibrarySortIcon}
                 source={onlineEnabled ? { value: source, onChange: setSource } : undefined}
+                favoritesOnly={{ value: favoritesOnly, onChange: setFavoritesOnly }}
                 value={songSorting.key ?? 'manual'}
                 onChange={(key) =>
                   handleSongSortingChange({ key: key === 'manual' ? null : key, order: 'asc' })
@@ -252,6 +283,7 @@ export default function Library() {
                 circleSize="size-7"
                 icon={LibrarySortIcon}
                 source={onlineEnabled ? { value: source, onChange: setSource } : undefined}
+                favoritesOnly={{ value: favoritesOnly, onChange: setFavoritesOnly }}
                 value="name"
                 onChange={() => setArtistSortOrder('asc')}
                 order={{ value: artistSortOrder, onChange: setArtistSortOrder }}
@@ -268,7 +300,7 @@ export default function Library() {
           {activeTab === 'songs' && (
             <motion.div key="songs" {...pageMotion} className="h-full">
               <SongListView
-                songs={librarySongs}
+                songs={shownSongs}
                 onPlay={(song, index, options, songs) => {
                   void handlePlaySong(song, index, songs, options).catch(console.error);
                 }}

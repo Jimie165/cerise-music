@@ -121,6 +121,7 @@ export default {
     toggle: '{{option}}, {{order}}, click to switch',
     allMusic: 'All Music',
     localMusic: 'Local Music',
+    onlyFavorites: 'Only Favorites',
   },
   dialogs: {
     openFile: 'Open File',

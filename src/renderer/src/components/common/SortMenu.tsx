@@ -31,6 +31,7 @@ interface SortMenuProps<T extends string> {
   onChange: (value: T) => void;
   order?: { value: 'asc' | 'desc'; onChange: (value: 'asc' | 'desc') => void };
   source?: { value: Source; onChange: (value: Source) => void };
+  favoritesOnly?: { value: boolean; onChange: (value: boolean) => void };
   icon?: IconType;
   /** Draws the trigger as a tinted circle, beside other circle buttons. */
   circleSize?: 'size-7' | 'size-8';
@@ -43,6 +44,7 @@ export default function SortMenu<T extends string>({
   onChange,
   order,
   source,
+  favoritesOnly,
   icon: Icon = IoSwapVertical,
   circleSize,
   className,
@@ -61,7 +63,9 @@ export default function SortMenu<T extends string>({
   const reducedMotion = useReducedMotion();
   const sortButton = useRef<HTMLButtonElement>(null);
   const submenu = useRef<HTMLDivElement>(null);
-  const label = source ? t('sort.filterAndSort') : t('sort.sortBy');
+  // With filters in the menu, sorting moves into a submenu.
+  const hasFilters = Boolean(source || favoritesOnly);
+  const label = hasFilters ? t('sort.filterAndSort') : t('sort.sortBy');
 
   const sortOptions = (
     <>
@@ -71,7 +75,7 @@ export default function SortMenu<T extends string>({
             type="button"
             aria-pressed={value === option.value}
             aria-label={
-              !source && value === option.value && order && option.directional !== false
+              !hasFilters && value === option.value && order && option.directional !== false
                 ? t('sort.toggle', {
                     option: option.label,
                     order: order.value === 'asc' ? t('sort.ascending') : t('sort.descending'),
@@ -79,9 +83,9 @@ export default function SortMenu<T extends string>({
                 : option.label
             }
             onClick={() => {
-              if (!source && value === option.value && order && option.directional !== false) {
+              if (!hasFilters && value === option.value && order && option.directional !== false) {
                 order.onChange(order.value === 'asc' ? 'desc' : 'asc');
-              } else if (!source || option.value !== value) {
+              } else if (!hasFilters || option.value !== value) {
                 onChange(option.value);
               }
             }}
@@ -91,7 +95,7 @@ export default function SortMenu<T extends string>({
               <MenuCheckmark checked={value === option.value} />
               <span>{option.label}</span>
             </span>
-            {!source &&
+            {!hasFilters &&
               value === option.value &&
               order &&
               option.directional !== false &&
@@ -103,7 +107,7 @@ export default function SortMenu<T extends string>({
           </button>
         </MenuItem>
       ))}
-      {source && order && (
+      {hasFilters && order && (
         <>
           <div className="my-1 h-px bg-on-surface/10" />
           {(['asc', 'desc'] as const).map((direction) => (
@@ -170,9 +174,9 @@ export default function SortMenu<T extends string>({
             modal={false}
             transition
             anchor="bottom end"
-            className={clsx('w-44', dropdownPanelClassName, source && 'overflow-visible!')}
+            className={clsx('w-44', dropdownPanelClassName, hasFilters && 'overflow-visible!')}
             onKeyDownCapture={(event) => {
-              if (!source) return;
+              if (!hasFilters) return;
               const active = menuRef.current?.querySelector('[data-focus]');
               if (
                 active === sortButton.current &&
@@ -191,22 +195,38 @@ export default function SortMenu<T extends string>({
             }}
           >
             <MenuGlass />
-            {source ? (
+            {hasFilters ? (
               <>
-                {sources.map((item) => (
-                  <MenuItem key={item.value}>
+                {source &&
+                  sources.map((item) => (
+                    <MenuItem key={item.value}>
+                      <button
+                        type="button"
+                        aria-pressed={source.value === item.value}
+                        onPointerEnter={() => setShowSort(false)}
+                        onClick={() => source.onChange(item.value)}
+                        className={clsx(dropdownItemClassName, 'justify-start! gap-1! ps-1.5')}
+                      >
+                        <MenuCheckmark checked={source.value === item.value} />
+                        {t(item.label)}
+                      </button>
+                    </MenuItem>
+                  ))}
+                {source && favoritesOnly && <div className="my-1 h-px bg-on-surface/10" />}
+                {favoritesOnly && (
+                  <MenuItem>
                     <button
                       type="button"
-                      aria-pressed={source.value === item.value}
+                      aria-pressed={favoritesOnly.value}
                       onPointerEnter={() => setShowSort(false)}
-                      onClick={() => source.onChange(item.value)}
+                      onClick={() => favoritesOnly.onChange(!favoritesOnly.value)}
                       className={clsx(dropdownItemClassName, 'justify-start! gap-1! ps-1.5')}
                     >
-                      <MenuCheckmark checked={source.value === item.value} />
-                      {t(item.label)}
+                      <MenuCheckmark checked={favoritesOnly.value} />
+                      {t('sort.onlyFavorites')}
                     </button>
                   </MenuItem>
-                ))}
+                )}
                 <div className="my-1 h-px bg-on-surface/10" />
                 <div className="relative" onPointerEnter={() => setShowSort(true)}>
                   <MenuItem>
