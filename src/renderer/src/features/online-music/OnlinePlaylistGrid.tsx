@@ -85,7 +85,10 @@ function OnlinePlaylistCard({
         event.preventDefault();
         open(event.currentTarget);
       }}
-      className="group flex cursor-pointer flex-col rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+      className={clsx(
+        'group flex flex-col rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary',
+        !isSelectionMode && 'cursor-pointer',
+      )}
     >
       <SharedCover
         data-transition-cover={coverId}

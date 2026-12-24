@@ -197,6 +197,7 @@ export default function ArtistSplitView({
                   }}
                   className={clsx(
                     'flex h-full w-full items-center gap-3 rounded-md pl-2 text-left transition-colors',
+                    isNarrow && 'cursor-pointer',
                     isActive
                       ? 'bg-black/[0.07] dark:bg-white/9'
                       : 'hover:bg-black/[0.035] dark:hover:bg-white/5',

@@ -201,7 +201,6 @@ function LyricsLineItem({
       ? '[--lyrics-row-padding-top:calc(var(--np-lyric-font-size,clamp(1.76rem,4.73vmin,3.26rem))*0.22)] [--lyrics-row-padding-bottom:calc(var(--np-lyric-font-size,clamp(1.76rem,4.73vmin,3.26rem))*0.33)]'
       : '[--lyrics-row-padding-top:calc(var(--np-lyric-font-size,clamp(1.76rem,4.73vmin,3.26rem))*0.44)] [--lyrics-row-padding-bottom:var(--lyrics-row-padding-top)]',
     'pt-(--lyrics-row-padding-top) pb-(--lyrics-row-padding-bottom)',
-    canSeek ? 'cursor-pointer' : 'cursor-default',
     'text-white',
     isDuetRow
       ? 'text-right pl-[15%] origin-right'

@@ -137,6 +137,8 @@ export default function RecentCard({
   const isSelected = useSelectionStore((state) => selectable && state.selectedIds.has(item.id));
   const sharedCover = item.type === 'album' || item.type === 'playlist';
   const Cover = sharedCover ? SharedCover : 'div';
+  /** Files and folders have no page of their own: a click plays them. */
+  const opensDetail = item.type !== 'file' && item.type !== 'folder';
   const { t } = useTranslation();
   const description =
     item.songCount === undefined
@@ -180,7 +182,10 @@ export default function RecentCard({
       data-history-target={item.id}
       data-history-position={index}
       role="presentation"
-      className="group flex flex-col cursor-pointer relative select-none min-w-0"
+      className={clsx(
+        'group flex flex-col relative select-none min-w-0',
+        opensDetail && !isSelectionMode && 'cursor-pointer',
+      )}
       onClick={(e) => {
         void handleItemClick(item, e).catch(console.error);
       }}

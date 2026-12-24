@@ -16,19 +16,12 @@
   --online-detail-gutter-end: clamp(20px, 5cqw, 40px);
   --online-detail-gutter-start: calc(var(--online-detail-gutter-end) - 10px);
 }
-.online-detail :is(button:not(:disabled), a[href], summary) {
-  cursor: pointer;
-}
-.online-detail button.cover-card-button {
-  cursor: default;
-}
 .online-detail :is(button, summary):focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 3px;
 }
 .online-detail button:disabled {
   opacity: 0.4;
-  cursor: default;
 }
 .online-detail-status {
   padding: 100px 24px;
@@ -73,7 +66,6 @@
   font-size: 14px;
 }
 .online-detail-description summary {
-  cursor: pointer;
   font-weight: 600;
 }
 .online-detail-description p {

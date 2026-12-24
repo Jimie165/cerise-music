@@ -282,7 +282,7 @@ export const SongListItem = memo(
         </div>
 
         <div className="flex items-center gap-3 overflow-hidden">
-          <div className="w-11 h-11 rounded-cover-sm shrink-0 bg-neutral-200 dark:bg-neutral-800 overflow-hidden shadow-sm border border-neutral-200/10 relative group/cover cursor-pointer">
+          <div className="w-11 h-11 rounded-cover-sm shrink-0 bg-neutral-200 dark:bg-neutral-800 overflow-hidden shadow-sm border border-neutral-200/10 relative group/cover">
             <SongCoverOverlay
               song={song}
               className="w-full h-full"

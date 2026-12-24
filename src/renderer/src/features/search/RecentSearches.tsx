@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-hot-toast';
 import { useEffect, useRef, useState } from 'react';
+import clsx from 'clsx';
 import CoverImage from '@/components/common/CoverImage';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import CardPlayButton from '@/components/common/CardPlayButton';
@@ -269,7 +270,7 @@ export default function RecentSearches() {
                     <button
                       type="button"
                       aria-label={t('common.openItem', { name: title })}
-                      className="absolute inset-0 rounded-[inherit]"
+                      className="absolute inset-0 cursor-pointer rounded-[inherit]"
                       onClick={() => void open(item)}
                     />
                     {item.kind === 'album' && (
@@ -279,7 +280,11 @@ export default function RecentSearches() {
                 )}
               </div>
               <span className="min-w-0 text-left">
-                <button type="button" className="search-top-title" onClick={() => void open(item)}>
+                <button
+                  type="button"
+                  className={clsx('search-top-title', !song && 'cursor-pointer')}
+                  onClick={() => void open(item)}
+                >
                   {title}
                 </button>
                 <span className="search-top-subtitle block">{subtitle}</span>

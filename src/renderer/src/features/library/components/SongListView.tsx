@@ -251,7 +251,7 @@ export default function SongListView({
       onClick={() => allowSort && !disableSort && handleSort(colKey)}
       className={clsx(
         'flex h-4 items-center gap-1 select-none transition-colors',
-        allowSort && !disableSort && !isSelectionMode ? 'cursor-pointer hover:text-on-surface' : '',
+        allowSort && !disableSort && !isSelectionMode && 'hover:text-on-surface',
         allowSort && isSelectionMode && 'opacity-40 pointer-events-none',
         className,
       )}

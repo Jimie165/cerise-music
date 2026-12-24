@@ -249,7 +249,11 @@ export default function OnlineSearchResults({
           )}
         </div>
         <div className="min-w-0">
-          <button type="button" className="search-top-title" onClick={open}>
+          <button
+            type="button"
+            className={clsx('search-top-title', result.kind !== 'song' && 'cursor-pointer')}
+            onClick={open}
+          >
             {title}
           </button>
           <p className="search-top-subtitle">

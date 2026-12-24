@@ -19,7 +19,6 @@
 .recent-searches > header button {
   color: var(--color-primary);
   font-size: 14px;
-  cursor: pointer;
 }
 .recent-search-grid {
   display: grid;
@@ -31,9 +30,6 @@
   height: 80px;
   color: var(--color-on-surface);
   text-align: left;
-}
-.recent-searches button {
-  cursor: pointer;
 }
 .recent-searches button:focus-visible {
   outline: 2px solid var(--color-primary);
@@ -86,9 +82,6 @@
   position: relative;
   min-width: 0;
   color: var(--color-on-surface);
-}
-.search-results :is(button:not(:disabled), a[href], summary) {
-  cursor: pointer;
 }
 .search-results :is(button, summary):focus-visible {
   outline: 2px solid var(--color-primary);

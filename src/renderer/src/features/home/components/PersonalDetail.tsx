@@ -61,7 +61,7 @@ function PersonalAlbum({ song }: { song: SongMetadata }) {
       />
       <button
         type="button"
-        className="album-card-name"
+        className="album-card-name cursor-pointer"
         onClick={(e) => open(e.currentTarget.closest('article') ?? undefined)}
       >
         {name}

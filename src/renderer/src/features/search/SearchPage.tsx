@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { activityRecorder } from '@/services/activityService';
 import { useState, useEffect, useMemo, useRef } from 'react';
+import clsx from 'clsx';
 import type { SongMetadata } from '@/types';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { libraryService } from '@/services/libraryService';
@@ -416,7 +417,7 @@ export default function SearchPage() {
                                     : t('library.goToAlbum', { name: title })
                                 }
                                 onClick={(event) => open(event.currentTarget)}
-                                className="absolute inset-0 rounded-[inherit]"
+                                className="absolute inset-0 cursor-pointer rounded-[inherit]"
                               />
                               {item.kind === 'album' && (
                                 <CardPlayButton variant="compact" onClick={play} />
@@ -427,7 +428,10 @@ export default function SearchPage() {
                         <div className="min-w-0">
                           <button
                             type="button"
-                            className="search-top-title"
+                            className={clsx(
+                              'search-top-title',
+                              item.kind !== 'song' && 'cursor-pointer',
+                            )}
                             onClick={(event) => open(event.currentTarget.closest('article')!)}
                           >
                             {title}
@@ -490,10 +494,14 @@ export default function SearchPage() {
                             type="button"
                             aria-label={t('library.goToArtist', { name: artist.name })}
                             onClick={open}
-                            className="absolute inset-0 rounded-full"
+                            className="absolute inset-0 cursor-pointer rounded-full"
                           />
                         </SharedCover>
-                        <button type="button" className="search-artist-name" onClick={open}>
+                        <button
+                          type="button"
+                          className="search-artist-name cursor-pointer"
+                          onClick={open}
+                        >
                           {artist.name}
                         </button>
                       </article>
@@ -534,7 +542,7 @@ export default function SearchPage() {
                             type="button"
                             aria-label={t('library.goToAlbum', { name: album.name })}
                             onClick={(event) => open(event.currentTarget)}
-                            className="absolute inset-0 focus-visible:outline-primary focus-visible:outline-offset-[-3px]"
+                            className="absolute inset-0 cursor-pointer focus-visible:outline-primary focus-visible:outline-offset-[-3px]"
                           />
                           <div className="cover-reveal pointer-events-none absolute inset-0 [--cover-reveal-dim:rgb(0_0_0/0.2)] group-hover/cover:reveal-cover-actions group-focus-within/cover:reveal-cover-actions">
                             <CardPlayButton
@@ -557,7 +565,7 @@ export default function SearchPage() {
                         <button
                           type="button"
                           onClick={(event) => open(event.currentTarget.closest('article')!)}
-                          className="album-card-name"
+                          className="album-card-name cursor-pointer"
                         >
                           {album.name}
                         </button>

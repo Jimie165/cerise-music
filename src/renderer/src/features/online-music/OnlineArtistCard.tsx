@@ -42,7 +42,7 @@ export function ArtistArtwork({
         type="button"
         aria-label={t('library.goToArtist', { name: artist.name })}
         onClick={onOpen}
-        className={framed ? 'absolute inset-0 rounded-cover' : 'absolute inset-0 rounded-full'}
+        className={`absolute inset-0 cursor-pointer ${framed ? 'rounded-cover' : 'rounded-full'}`}
       />
     </SharedCover>
   );
@@ -83,7 +83,7 @@ export function ArtistCard({
   return (
     <article ref={ref} data-history-target={historyTarget} className="search-artist">
       <ArtistArtwork artist={artist} onOpen={open} framed={framed} />
-      <button type="button" className="search-artist-name" onClick={open}>
+      <button type="button" className="search-artist-name cursor-pointer" onClick={open}>
         {artist.name}
       </button>
     </article>

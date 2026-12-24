@@ -109,7 +109,7 @@ export function PlaybackProgressBar({
             onChange={handleSeekChange}
             aria-label={t('player.progress')}
             className={clsx(
-              'absolute inset-y-0 z-20 cursor-pointer touch-none opacity-0 transition-[left,right] disabled:cursor-default',
+              'absolute inset-y-0 z-20 touch-none opacity-0 transition-[left,right]',
               isDragging
                 ? `inset-x-[-1%] ${springIn}`
                 : 'inset-x-0 duration-650 ease-(--spring-bar-out)',

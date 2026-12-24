@@ -502,11 +502,7 @@ export default function NowPlayingQueue({
               </span>
             </CustomTooltip>
             {source.radio.error && (
-              <button
-                type="button"
-                onClick={retryRadioPlayback}
-                className="shrink-0 text-xs cursor-pointer"
-              >
+              <button type="button" onClick={retryRadioPlayback} className="shrink-0 text-xs">
                 {t('common.retry')}
               </button>
             )}
@@ -521,7 +517,7 @@ export default function NowPlayingQueue({
                 }
                 aria-pressed={!source.radio.disabled}
                 className={clsx(
-                  'group/toggle flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full p-1 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2',
+                  'group/toggle flex size-8 shrink-0 items-center justify-center rounded-full p-1 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2',
                   isContent
                     ? '[&_svg]:opacity-100 hover:opacity-80'
                     : 'text-white [&:hover_svg[data-selected=false]]:opacity-60',

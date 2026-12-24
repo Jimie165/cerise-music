@@ -286,7 +286,7 @@ function RankingRow({ entry, max }: { entry: RankingEntry; max: number }) {
         onClick={onOpen}
         className={clsx(
           rowClass,
-          'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
+          'cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
         )}
       >
         {content}

@@ -142,7 +142,7 @@ export function CollectionCard({
         <button
           aria-label={t('common.openItem', { name })}
           onClick={(event) => onOpen(event.currentTarget)}
-          className="size-full"
+          className="size-full cursor-pointer"
         >
           <CoverImage src={cover} className="size-full object-cover" />
         </button>
@@ -162,7 +162,7 @@ export function CollectionCard({
         </div>
       </SharedCover>
       <button
-        className="recommendation-collection-title"
+        className="recommendation-collection-title cursor-pointer"
         onClick={(event) => onOpen(event.currentTarget.closest('article')!)}
       >
         {name}
@@ -212,7 +212,7 @@ export function HighlightCard({
         )}
         <button
           aria-label={t('common.openItem', { name: item.title })}
-          className="absolute inset-0"
+          className={clsx('absolute inset-0', !item.station && 'cursor-pointer')}
           onClick={(event) => item.open(event.currentTarget)}
         />
         {item.portraits && <StationArtwork covers={item.portraits} />}
@@ -225,7 +225,12 @@ export function HighlightCard({
               onClick={() => item.play('play')}
             />
             <p>{item.reason}</p>
-            <button onClick={(event) => item.open(event.currentTarget)}>{item.title}</button>
+            <button
+              className={clsx(!item.station && 'cursor-pointer')}
+              onClick={(event) => item.open(event.currentTarget)}
+            >
+              {item.title}
+            </button>
             {item.subtitle && <span>{item.subtitle}</span>}
           </div>
         </div>
@@ -259,10 +264,7 @@ export function StationCard({
   return (
     <article
       role="presentation"
-      className={clsx(
-        'recommendation-collection group',
-        selectionMode && 'cursor-pointer select-none',
-      )}
+      className={clsx('recommendation-collection group', selectionMode && 'select-none')}
       onClick={
         selectionMode
           ? (event) => {

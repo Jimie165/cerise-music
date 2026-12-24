@@ -283,7 +283,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
                 ),
               })
             }
-            className="grid h-9 w-9 place-items-center rounded-full text-primary transition-colors hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-30"
+            className="grid h-9 w-9 place-items-center rounded-full text-primary transition-colors hover:bg-primary/10 disabled:opacity-30"
           >
             <IoChevronBack className="text-[26px]" />
           </button>
@@ -307,7 +307,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
                 ),
               })
             }
-            className="grid h-9 w-9 place-items-center rounded-full text-primary transition-colors hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-30"
+            className="grid h-9 w-9 place-items-center rounded-full text-primary transition-colors hover:bg-primary/10 disabled:opacity-30"
           >
             <IoChevronForward className="text-[26px]" />
           </button>

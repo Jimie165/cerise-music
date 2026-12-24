@@ -28,13 +28,6 @@
   background: color-mix(in srgb, var(--color-on-surface) 4%, transparent);
   pointer-events: none;
 }
-/* Album links use pointer cursor; cover play and menu buttons stay default. */
-.more-by-artist .album-card button {
-  cursor: pointer;
-}
-.more-by-artist .album-card button.cover-card-button {
-  cursor: default;
-}
 .more-by-artist h2 {
   margin-bottom: var(--section-heading-gap);
   font-size: 18px;

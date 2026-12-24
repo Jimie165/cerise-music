@@ -101,7 +101,7 @@ export function AlbumCover({
         ref={coverButtonRef}
         type="button"
         aria-label={t('library.goToAlbum', { name: album.name })}
-        className="absolute inset-0 focus-visible:outline-primary focus-visible:outline-offset-[-3px]"
+        className="absolute inset-0 cursor-pointer focus-visible:outline-primary focus-visible:outline-offset-[-3px]"
         onClick={open}
       />
       {compact ? (
@@ -172,7 +172,7 @@ export default function OnlineAlbumCard({
           onInteract?.();
           openOnlineAlbum(provider, album, event.currentTarget.closest('article') ?? undefined);
         }}
-        className="album-card-name"
+        className="album-card-name cursor-pointer"
       >
         {album.name}
       </button>

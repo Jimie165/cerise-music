@@ -50,7 +50,7 @@ export function QueueRowMenu(props: QueueRowMenuProps) {
       renderGroups={(render) => <QueueMenuGroups menu={props} render={render} />}
       variant="clean"
       buttonClassName={clsx(
-        'group/queue-menu w-8 h-8 flex items-center justify-center transition-colors cursor-pointer',
+        'group/queue-menu w-8 h-8 flex items-center justify-center transition-colors',
         isContent ? 'text-on-surface-variant hover:text-primary' : 'text-white/50 hover:text-white',
       )}
     >
@@ -116,7 +116,7 @@ function SongRow({
       <div
         role="presentation"
         className={clsx(
-          'relative rounded-cover-sm overflow-hidden shrink-0 bg-neutral-800 shadow-sm group-hover:shadow-md transition-all cursor-pointer',
+          'relative rounded-cover-sm overflow-hidden shrink-0 bg-neutral-800 shadow-sm group-hover:shadow-md transition-all',
           isContent && 'w-12 h-12',
         )}
         style={

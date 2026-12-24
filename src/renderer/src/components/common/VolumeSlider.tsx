@@ -100,7 +100,7 @@ export default function VolumeSlider({
           {...pointerDrag}
           onChange={handleVolumeChange}
           onKeyDown={onKeyDown}
-          className="absolute inset-0 z-20 h-full w-full cursor-pointer touch-none appearance-none opacity-0 [&::-webkit-slider-thumb]:h-px [&::-webkit-slider-thumb]:w-0 [&::-webkit-slider-thumb]:appearance-none"
+          className="absolute inset-0 z-20 h-full w-full touch-none appearance-none opacity-0 [&::-webkit-slider-thumb]:h-px [&::-webkit-slider-thumb]:w-0 [&::-webkit-slider-thumb]:appearance-none"
         />
       </div>
     </div>

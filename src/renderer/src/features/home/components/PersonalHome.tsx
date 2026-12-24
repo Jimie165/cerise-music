@@ -80,7 +80,7 @@ function PersonalTallMixCard({
         <button
           aria-label={t('common.openItem', { name })}
           onClick={(event) => onOpen(event.currentTarget)}
-          className="absolute inset-0 z-1"
+          className="absolute inset-0 z-1 cursor-pointer"
         />
         {subtitle && (
           <div className="personal-tall-footer">

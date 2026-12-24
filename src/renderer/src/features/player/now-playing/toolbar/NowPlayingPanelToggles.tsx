@@ -432,7 +432,7 @@ export default function NowPlayingPanelToggles({
               }}
               className={clsx(
                 segmentButtonClass,
-                lyricsDisabled ? 'cursor-not-allowed' : !isLyricsOpen && 'hover:bg-white/10',
+                !lyricsDisabled && !isLyricsOpen && 'hover:bg-white/10',
               )}
             />
             <button

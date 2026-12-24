@@ -313,7 +313,7 @@ export default function EditableContextMenu() {
               runEditCommand(command, menu.element);
               closeMenu();
             }}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left transition-colors enabled:hover:bg-on-surface/8 base-theme:enabled:hover:bg-surface-variant/40 disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left transition-colors enabled:hover:bg-on-surface/8 base-theme:enabled:hover:bg-surface-variant/40 disabled:opacity-40"
           >
             <Icon className="text-base opacity-70" />
             {label}

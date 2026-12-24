@@ -195,13 +195,6 @@
   aspect-ratio: 3 / 4;
   border-radius: var(--radius-cover-lg);
 }
-/* Same pointer rules as the online detail pages: links and actions show a hand. */
-.online-recommendations :is(button:not(:disabled), a[href]) {
-  cursor: pointer;
-}
-.online-recommendations button.cover-card-button {
-  cursor: default;
-}
 .online-recommendations button:not(.rounded-full):focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 3px;

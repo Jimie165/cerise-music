@@ -53,7 +53,7 @@ export default function SongCoverOverlay({
 
   return (
     <div
-      className={clsx('relative shrink-0 overflow-hidden group/overlay cursor-pointer', className)}
+      className={clsx('relative shrink-0 overflow-hidden group/overlay', className)}
       role="presentation"
       onClick={(event) => {
         event.stopPropagation();

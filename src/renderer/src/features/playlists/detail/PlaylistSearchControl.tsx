@@ -45,7 +45,7 @@ export default function PlaylistSearchControl({
           isSearchOpen
             ? 'w-56 mr-1 bg-on-surface/[0.06] focus-within:bg-on-surface/[0.09]'
             : [
-                'w-8 cursor-pointer',
+                'w-8',
                 circle
                   ? circleButtonSurface
                   : 'text-on-surface-variant hover:bg-menu-hover hover:text-on-surface',

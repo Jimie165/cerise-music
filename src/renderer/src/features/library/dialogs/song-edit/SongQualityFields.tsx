@@ -93,7 +93,7 @@ export default function SongQualityFields({ value, changing, onChange }: SongQua
                 key={option.value}
                 className={clsx(
                   'group relative flex items-center gap-3.5 px-4 py-3 transition-colors',
-                  changing ? 'cursor-wait' : 'cursor-pointer hover:bg-on-surface/5',
+                  changing ? 'cursor-wait' : 'hover:bg-on-surface/5',
                   selected && 'bg-primary/5',
                 )}
               >

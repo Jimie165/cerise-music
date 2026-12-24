@@ -200,7 +200,7 @@ export default function AlbumDetailView({
                         getCoverTransitionSource(event.currentTarget.closest('article')!),
                       )
                     }
-                    className="absolute inset-0 focus-visible:outline-primary focus-visible:outline-offset-[-3px]"
+                    className="absolute inset-0 cursor-pointer focus-visible:outline-primary focus-visible:outline-offset-[-3px]"
                   />
                   <div className="cover-reveal pointer-events-none absolute inset-0 group-hover/cover:reveal-cover-actions group-focus-within/cover:reveal-cover-actions">
                     <CardPlayButton
@@ -228,7 +228,7 @@ export default function AlbumDetailView({
                       getCoverTransitionSource(event.currentTarget.closest('article')!),
                     )
                   }
-                  className="album-card-name"
+                  className="album-card-name cursor-pointer"
                 >
                   {item.name}
                 </button>

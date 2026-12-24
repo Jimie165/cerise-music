@@ -90,7 +90,10 @@ export default function PlaylistCardsGrid({
                 setContextMenu(null);
                 setFavoritesContextMenu({ x: e.clientX, y: e.clientY });
               }}
-              className="group relative flex flex-col cursor-pointer select-none min-w-0"
+              className={clsx(
+                'group relative flex flex-col select-none min-w-0',
+                !isSelectionMode && 'cursor-pointer',
+              )}
             >
               <SharedCover
                 data-transition-cover="playlist-cover-favorites"
@@ -113,7 +116,7 @@ export default function PlaylistCardsGrid({
                       toggleSelection(favoritesSelectionId, 'playlist', pl);
                     }}
                     className={clsx(
-                      'absolute top-2.5 left-2.5 z-30 size-6 rounded-md flex items-center justify-center transition-all shadow-md cursor-pointer',
+                      'absolute top-2.5 left-2.5 z-30 size-6 rounded-md flex items-center justify-center transition-all shadow-md',
                       isSelected
                         ? 'selection-accent bg-primary text-on-primary opacity-100'
                         : 'bg-black/25 backdrop-blur-md text-white border border-white/30 opacity-100',
@@ -175,6 +178,7 @@ export default function PlaylistCardsGrid({
             name={playlist.name}
             count={playlist.song_count || 0}
             coverId={`playlist-cover-${playlist.id}`}
+            selecting={isSelectionMode}
             selected={isSelected}
             onOpen={(element) => {
               if (isSelectionMode) toggleSelection(id, 'playlist', playlist);
@@ -209,7 +213,7 @@ export default function PlaylistCardsGrid({
                   toggleSelection(id, 'playlist', playlist);
                 }}
                 className={clsx(
-                  'absolute top-2.5 left-2.5 z-30 size-6 rounded-md flex items-center justify-center transition-all shadow-md cursor-pointer',
+                  'absolute top-2.5 left-2.5 z-30 size-6 rounded-md flex items-center justify-center transition-all shadow-md',
                   isSelected
                     ? 'selection-accent bg-primary text-on-primary opacity-100'
                     : 'bg-black/25 backdrop-blur-md text-white border border-white/30 opacity-100',

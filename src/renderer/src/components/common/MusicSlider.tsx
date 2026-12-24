@@ -59,7 +59,7 @@ export default function MusicSlider({
     <div
       className={clsx(
         'playback-progress-interactive relative w-full group flex items-center h-4',
-        disabled && !loading && 'pointer-events-none cursor-not-allowed',
+        disabled && !loading && 'pointer-events-none',
         disabled && !loading && dimWhenDisabled && 'opacity-40',
         className,
       )}
@@ -122,10 +122,7 @@ export default function MusicSlider({
         disabled={disabled}
         {...pointerDrag}
         onChange={(e) => onChange(Number(e.target.value))}
-        className={clsx(
-          'absolute inset-0 w-full h-full opacity-0 z-10 touch-none',
-          disabled ? 'cursor-not-allowed' : 'cursor-pointer',
-        )}
+        className="absolute inset-0 w-full h-full opacity-0 z-10 touch-none"
       />
     </div>
   );

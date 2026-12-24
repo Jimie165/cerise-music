@@ -131,8 +131,8 @@ export default function NowPlayingControlsSection({
             className={clsx(
               'size-(--np-metadata-action-size) shrink-0 rounded-full flex items-center justify-center text-white',
               metadata && (typeof metadata.id === 'number' || Boolean(metadata.online))
-                ? 'group/favorite cursor-pointer'
-                : 'opacity-30 cursor-default',
+                ? 'group/favorite'
+                : 'opacity-30',
             )}
           >
             <StarIcon selected={favorite} cutout />

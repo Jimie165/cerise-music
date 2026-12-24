@@ -26,7 +26,7 @@ const toggleClass = (active: boolean, disabled = false) =>
     buttonClass,
     'size-7 text-[22px]',
     disabled
-      ? 'cursor-not-allowed text-on-surface/25 active:scale-100'
+      ? 'text-on-surface/25 active:scale-100'
       : active
         ? 'text-primary'
         : 'text-on-surface-variant hover:text-on-surface',
@@ -93,9 +93,7 @@ export function PlaybackControlButtons({
           className={clsx(
             buttonClass,
             isMini ? 'size-8 text-[30px]' : 'size-7 text-[26px]',
-            metadata
-              ? 'cursor-pointer text-on-surface hover:scale-105'
-              : 'cursor-not-allowed text-on-surface/25',
+            metadata ? 'text-on-surface hover:scale-105' : 'text-on-surface/25',
           )}
         >
           <NowPlayingTransportIcon icon={isPlaying ? 'pause' : 'play'} className="size-[1em]" />

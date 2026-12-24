@@ -172,7 +172,10 @@ export default function AlbumGridView({
             return (
               <div
                 role="presentation"
-                className="group flex flex-col cursor-pointer relative select-none min-w-0"
+                className={clsx(
+                  'group flex flex-col relative select-none min-w-0',
+                  !isSelectionMode && 'cursor-pointer',
+                )}
                 onClick={(e) => handleItemClick(album, e)}
                 onContextMenu={(e) => handleContextMenu(e, album)}
               >
@@ -256,7 +259,8 @@ export default function AlbumGridView({
                       role="presentation"
                       className={clsx(
                         'mt-px block w-fit max-w-full truncate text-[13px] leading-[1.35] text-on-surface-variant',
-                        canOpenArtist && 'hover:text-primary hover:underline transition-colors',
+                        canOpenArtist &&
+                          'cursor-pointer hover:text-primary hover:underline transition-colors',
                       )}
                       onClick={(e) => {
                         if (canOpenArtist) {

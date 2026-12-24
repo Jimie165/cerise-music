@@ -616,7 +616,7 @@ export default function OnlineDetailPage({
                           </span>
                           <button
                             type="button"
-                            className="online-latest-title"
+                            className="online-latest-title cursor-pointer"
                             onClick={(event) =>
                               openOnlineAlbum(
                                 target.provider,

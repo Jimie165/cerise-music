@@ -124,7 +124,7 @@ export default function RestoreExcludedSongsDialog({
                     const checked = selectedIds.has(id);
                     return (
                       <li key={id}>
-                        <label className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 hover:bg-surface-container transition-colors">
+                        <label className="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-surface-container transition-colors">
                           <input
                             type="checkbox"
                             checked={checked}
@@ -164,7 +164,7 @@ export default function RestoreExcludedSongsDialog({
                       void handleRestore().catch(console.error);
                     }}
                     disabled={selectedIds.size === 0 || restoring}
-                    className="rounded-full bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container px-4 py-2 text-sm font-medium text-on-primary hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="rounded-full bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container px-4 py-2 text-sm font-medium text-on-primary hover:brightness-110 disabled:opacity-50"
                   >
                     {restoring
                       ? t('settings.library.restoring')

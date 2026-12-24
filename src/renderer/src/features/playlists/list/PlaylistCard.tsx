@@ -9,6 +9,8 @@ interface PlaylistCardProps {
   count: number;
   coverId: string;
   cover: ReactNode;
+  /** The grid is in selection mode, so a click selects instead of opening. */
+  selecting?: boolean;
   selected?: boolean;
   onOpen: (element: HTMLDivElement) => void;
   onContextMenu?: MouseEventHandler<HTMLDivElement>;
@@ -21,6 +23,7 @@ export default function PlaylistCard({
   count,
   coverId,
   cover,
+  selecting = false,
   selected = false,
   onOpen,
   onContextMenu,
@@ -39,7 +42,10 @@ export default function PlaylistCard({
         onOpen(event.currentTarget);
       }}
       onContextMenu={onContextMenu}
-      className="group relative flex cursor-pointer flex-col select-none min-w-0 focus-visible:outline-2 focus-visible:outline-primary"
+      className={clsx(
+        'group relative flex flex-col select-none min-w-0 focus-visible:outline-2 focus-visible:outline-primary',
+        !selecting && 'cursor-pointer',
+      )}
     >
       <SharedCover
         data-transition-cover={coverId}
