@@ -1965,3 +1965,135 @@ window.runScenario = async () => {
     plugin: sourceAliases,
   });
 });
+
+await test('cover shelves fill their row with whole columns at every width', async (t) => {
+  await runDomScenario(t, {
+    name: 'shelf-columns',
+    source: `import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import HorizontalShelf from '@/components/common/HorizontalShelf';
+import NearbyShelf from '@/components/common/NearbyShelf';
+import '@/features/online-music/OnlineRecommendations.css';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const settle = () => new Promise(resolve => setTimeout(resolve, 100));
+  const shelf = className => createElement(HorizontalShelf, {key: className, label: className, className},
+    Array.from({length: 12}, (_, id) => createElement('div', {key: id, style: {height: 20}})));
+  const cards = shelf('recommendation-collection-shelf');
+  const portraits = shelf('recommendation-feature-shelf');
+  const root = createRoot(document.getElementById('root'));
+  const kinds = ['recent-shelf', 'album-shelf', 'recommendation-collection-shelf', 'recommendation-feature-shelf'];
+  // Content width, then the columns of cover and portrait shelves.
+  for (const [width, covers, features] of [[440, 2, 2], [600, 3, 2], [914, 4, 3], [1154, 5, 4],
+    [1420, 6, 5], [1634, 7, 6], [1762, 7, 6], [2274, 8, 7], [3150, 8, 7]]) {
+    flushSync(() => root.render(createElement('div', {key: width, 'data-scroll-viewport': '',
+      style: {width: width + 60, height: 600, overflowY: 'auto', scrollbarWidth: 'none'}},
+      createElement('div', {className: 'online-recommendations', style: {margin: '0 30px'}},
+        shelf('recent-shelf'), shelf('album-shelf'),
+        createElement(NearbyShelf, null, cards), createElement(NearbyShelf, {layout: 'featured'}, portraits),
+        createElement('div', {style: {height: 9000}}),
+        createElement(NearbyShelf, null, cards), createElement(NearbyShelf, {layout: 'featured'}, portraits)))));
+    const nearby = [...document.querySelectorAll('.nearby-shelf')];
+    const [cardSpace, portraitSpace] = nearby.slice(2).map(item => item.childElementCount ? 0 : item.offsetHeight);
+    await settle();
+    const widths = kinds.map(kind => {
+      const items = [...document.querySelector('.horizontal-shelf.' + kind + ' > div').children];
+      const count = kind === 'recommendation-feature-shelf' ? features : covers;
+      const left = items[0].getBoundingClientRect().left;
+      const row = items[count - 1].getBoundingClientRect().right - left;
+      check(Math.abs(row - width) < 1, kind + ' fills ' + width + ' with ' + count + ' columns: ' + row);
+      return items[0].getBoundingClientRect().width;
+    });
+    check(Math.abs(cardSpace - widths[2] - 66) < 1, 'a distant shelf reserves its height: ' + [width, cardSpace, widths[2]]);
+    check(Math.abs(portraitSpace - widths[3] * 4 / 3 - 16) < 1, 'and so does a portrait one: ' + [width, portraitSpace, widths[3]]);
+  }
+};`,
+    plugin: sourceAliases,
+  });
+});
+
+await test('cover grids show up to eight columns, with or without a full row', async (t) => {
+  await runDomScenario(t, {
+    name: 'grid-columns',
+    source: `import '@/index.css';
+import '@/features/online-music/OnlineDetailPage.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { getGridColumnCount, getSparseGridStyle } from '@/utils/gridLayout';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const root = createRoot(document.getElementById('root'));
+  const columns = selector => getComputedStyle(document.querySelector(selector)).gridTemplateColumns.split(' ').map(parseFloat);
+  // Content width, then the columns of the cover grid and of the online album grid.
+  for (const [width, covers, albums] of [[914, 4, 4], [1279, 5, 5], [1420, 6, 6], [1634, 7, 7], [1762, 7, 7], [2274, 8, 8]]) {
+    const render = style => flushSync(() => root.render(createElement('div', {style: {width}},
+      createElement('div', {className: 'content-grid-large-host'}, createElement('div', {className: 'grid content-grid-large', style})),
+      createElement('div', {className: 'search-results', style: {containerType: 'inline-size', containerName: 'content-width'}},
+        createElement('div', {className: 'album-grid'})))));
+    render();
+    const full = columns('.content-grid-large');
+    check(full.length === covers && getGridColumnCount(width, 'large') === covers, width + ' covers: ' + full);
+    check(columns('.album-grid').length === albums, width + ' albums: ' + columns('.album-grid'));
+    // One item short of a row, the cards stay about as large as in a full one.
+    render(getSparseGridStyle(width, covers - 1, 24, 'large'));
+    const sparse = columns('.content-grid-large');
+    check(sparse.length === covers - 1 && sparse[0] >= full[0] - 4 && sparse[0] < full[0] * 1.3,
+      width + ' sparse: ' + sparse + ' full: ' + full);
+  }
+};`,
+    plugin: sourceAliases,
+    styled: true,
+  });
+});
+
+await test('recent covers keep their size while home loads and with few items', async (t) => {
+  await runDomScenario(t, {
+    name: 'recent-cover-size',
+    source: `import '@/index.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import ScrollArea from '@/components/common/ScrollArea';
+import PersonalHome from '@/features/home/components/PersonalHome';
+import RecentGrid from '@/features/home/components/RecentGrid';
+import RecentShelf from '@/features/home/components/RecentShelf';
+import { PersonalHomeContext } from '@/features/home/usePersonalHome';
+
+window.runScenario = async () => {
+  window.cerise = {local: {resourceUrl: async () => null, invoke: async () => []}, online: {catalog: async () => ({items: []})}};
+  const playback = {contextMenu: null, setContextMenu() {}, handleItemClick() {}, handleContextMenu() {}, playItem() {}};
+  const none = {artistStations: [], stations: [], dailyMixes: [], mixes: [], moods: [], shelves: [], similarArtistShelves: [], memories: []};
+  const song = {id: 1, path: 'p1', title: 't', artist: 'a', album: 'b', duration: 1};
+  const feed = {picks: {...none, personalMix: {recommendation: {kind: 'personalMix'}, songs: [song]}}, releases: [], cutoff: 0, seeds: []};
+  const home = state => ({error: '', refresh() {}, ...state});
+  // The accounts are still being read, then recommendations are being made, then they are there.
+  const states = [undefined, home({loading: true}), home({loading: false, feed})];
+  const root = createRoot(document.getElementById('root'));
+  const seen = [];
+  const measure = async (name, width, columns, element) => {
+    flushSync(() => root.render(createElement('div', {key: name + width, className: 'main-content-query relative',
+      'data-main-content-query': '', style: {width, height: 900}}, createElement(ScrollArea, {className: 'h-full'}, element))));
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const cover = document.querySelector('[data-history-target] [data-shelf-cover]')?.getBoundingClientRect().width;
+    // A row of few covers may leave room at its end, but none of them outgrows a full row's by much.
+    if (!cover || cover > ((width + 24) / columns - 24) * 1.25) seen.push([name, width, cover].join(' '));
+  };
+  for (const [width, columns] of [[1100, 5], [1762, 7]])
+    for (const count of [1, 3, 12]) {
+      const items = Array.from({length: count}, (_, id) =>
+        ({id: 'song:' + id, type: 'song', title: 't' + id, description: 'a', path: 'p' + id, cover_path: null}));
+      for (const [index, value] of states.entries())
+        await measure('shelf ' + index + ' ' + count, width, columns, createElement(PersonalHomeContext.Provider, {value},
+          createElement(PersonalHome, {recent: createElement(RecentShelf, {items, playback, empty: null}), empty: null})));
+      await measure('grid ' + count, width, columns, createElement(RecentGrid, {items, playback, active: false}));
+    }
+  if (seen.length) throw Error('state, items, window and cover width: ' + seen.join(', '));
+};`,
+    plugin: sourceAliases,
+    styled: true,
+  });
+});

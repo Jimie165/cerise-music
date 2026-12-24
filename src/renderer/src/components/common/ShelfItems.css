@@ -19,34 +19,52 @@
 .song-shelf {
   --shelf-item-width: calc((100% - 48px) / 3);
 }
+/* Cover shelves fill their row with whole columns, so no cover is cut off at the end of it. */
+.album-shelf,
+.recent-shelf,
+.recommendation-collection-shelf,
+.recommendation-feature-shelf {
+  --cover-columns: 2;
+  --shelf-columns: var(--cover-columns);
+  --shelf-gap: 24px;
+  --shelf-row: 100%;
+  --shelf-item-width: calc(
+    (var(--shelf-row) + var(--shelf-gap)) / var(--shelf-columns) - var(--shelf-gap)
+  );
+  @container content-width (min-width: 520px) {
+    --cover-columns: 3;
+  }
+  @container content-width (min-width: 710px) {
+    --cover-columns: 4;
+  }
+  @container content-width (min-width: 1010px) {
+    --cover-columns: 5;
+  }
+  @container content-width (min-width: 1340px) {
+    --cover-columns: 6;
+  }
+  @container content-width (min-width: 1600px) {
+    --cover-columns: 7;
+  }
+  @container content-width (min-width: 2000px) {
+    --cover-columns: 8;
+  }
+}
 .album-shelf {
-  --shelf-item-width: calc((100% - 20px) / 2);
   --shelf-gap: 20px;
 }
-@container content-width (min-width: 520px) {
-  .album-shelf {
-    --shelf-item-width: calc((100% - 40px) / 3);
-  }
+/* NearbyShelf also uses this width in heights, where a percentage would not refer to the row. */
+.recommendation-collection-shelf,
+.recommendation-feature-shelf {
+  --shelf-row: 100cqw;
 }
-@container content-width (min-width: 710px) {
-  .album-shelf {
-    --shelf-item-width: calc((100% - 60px) / 4);
-  }
-}
-@container content-width (min-width: 1010px) {
-  .album-shelf {
-    --shelf-item-width: calc((100% - 80px) / 5);
-  }
-}
-@container content-width (min-width: 1340px) {
-  .album-shelf {
-    --shelf-item-width: calc((100% - 100px) / 6);
-  }
-}
-@container content-width (min-width: 2000px) {
-  .album-shelf {
-    --shelf-item-width: calc((100% - 120px) / 7);
-  }
+/* Portrait covers are larger: one column fewer, and wide enough for the text on them. */
+.recommendation-feature-shelf {
+  --shelf-columns: max(2, var(--cover-columns) - 1);
+  --shelf-item-width: max(
+    200px,
+    (var(--shelf-row) + var(--shelf-gap)) / var(--shelf-columns) - var(--shelf-gap)
+  );
 }
 .shelf-song-column {
   min-width: 0;

@@ -647,7 +647,7 @@ export default function OnlineRecommendations({
             <div
               aria-label={t('online.loadingRecommendations')}
               aria-busy="true"
-              className="recommendation-skeleton recommendation-feature-skeleton"
+              className="recommendation-skeleton recommendation-feature-skeleton recommendation-feature-shelf"
             >
               {[0, 1, 2, 3].map((n) => (
                 <span key={n} />

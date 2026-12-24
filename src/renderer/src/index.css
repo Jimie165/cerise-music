@@ -912,7 +912,7 @@ body {
     }
   }
 
-  /* 封面网格组件，一行最多 6 个。按网格自身容器的宽度换列，
+  /* 封面网格组件，一行最多 8 个。按网格自身容器的宽度换列，
      展开播放队列变窄时列数随之减少，而不只是卡片缩小。 */
   .content-grid-large-host {
     container: cover-grid / inline-size;
@@ -944,6 +944,18 @@ body {
   @container cover-grid (min-width: 1280px) {
     .content-grid-large {
       grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+  }
+
+  @container cover-grid (min-width: 1600px) {
+    .content-grid-large {
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+  }
+
+  @container cover-grid (min-width: 2000px) {
+    .content-grid-large {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
     }
   }
 

@@ -28,15 +28,7 @@
 .recommendation-heading > button:disabled {
   opacity: 0.4;
 }
-.recommendation-feature-shelf {
-  --shelf-item-width: clamp(200px, 21vw, 270px);
-}
-.recommendation-collection-shelf,
-.recent-shelf {
-  --shelf-item-width: clamp(155px, 17vw, 215px);
-}
 .recommendation-feature {
-  flex: 0 0 clamp(200px, 21vw, 270px);
   min-width: 0;
 }
 .recommendation-feature-cover {
@@ -83,7 +75,6 @@
   text-overflow: ellipsis;
 }
 .recommendation-collection {
-  flex: 0 0 clamp(155px, 17vw, 215px);
   min-width: 0;
 }
 .recommendation-collection-cover {
@@ -197,8 +188,11 @@
     animation: none;
   }
 }
+.recommendation-feature-skeleton {
+  gap: var(--shelf-gap);
+}
 .recommendation-feature-skeleton span {
-  flex-basis: clamp(200px, 21vw, 270px);
+  flex-basis: var(--shelf-item-width);
   aspect-ratio: 3 / 4;
   border-radius: var(--radius-cover-lg);
 }
@@ -215,9 +209,6 @@
   border-radius: 5px;
 }
 @media (max-width: 700px) {
-  .recommendation-feature {
-    flex-basis: 210px;
-  }
   .online-recommendations {
     gap: 28px;
   }
@@ -254,7 +245,6 @@
 }
 /* 3:4 portrait editorial mix & replay cards */
 .personal-tall-card {
-  flex: 0 0 clamp(200px, 21vw, 270px);
   min-width: 0;
 }
 .personal-tall-cover {

@@ -422,6 +422,21 @@
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 28px 20px;
 }
+@container content-width (min-width: 1340px) {
+  .album-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+@container content-width (min-width: 1600px) {
+  .album-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+}
+@container content-width (min-width: 2000px) {
+  .album-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
 .online-detail-artist :is(button, a):hover {
   text-decoration: none;
 }

@@ -208,7 +208,8 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
   const { menu, setHighlightMenu } = useHighlightMenu();
   const { playAlbum } = useAlbumActions();
   const hasFavorites = useLibraryStore((s) => s.favoriteSet.size > 0);
-  if (!home) return recent;
+  // Shelves size their covers by this container.
+  if (!home) return <div className="online-recommendations">{recent}</div>;
   const { feed, loading, refresh, error } = home;
   const picks = feed?.picks;
   const refreshButton = (
@@ -231,7 +232,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
           <div
             aria-label={t('online.loadingRecommendations')}
             aria-busy="true"
-            className="recommendation-skeleton recommendation-feature-skeleton"
+            className="recommendation-skeleton recommendation-feature-skeleton recommendation-feature-shelf"
           >
             {[1, 2, 3, 4].map((n) => (
               <span key={n} />
