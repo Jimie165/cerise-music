@@ -25,6 +25,7 @@ import { parseLyrics } from '@/utils/lyrics/parseLyrics';
 import LyricsLineItem from '@/features/player/lyrics/LyricsLineItem';
 import LyricsPanel from '@/features/player/lyrics/LyricsPanel';
 import { useThemeStore } from '@/store/useThemeStore';
+import { applyLanguage } from '@/i18n/index';
 import '@/index.css';
 
 window.runScenario = async () => {
@@ -311,6 +312,29 @@ window.runScenario = async () => {
   renderPause(false, 11);
   await waitFor(() => Math.abs(opacity(nextWord) - 0.2 / 0.85) < 0.001, 'the shared layer fades to the resting brightness');
   check(getComputedStyle(nextGlyph).willChange === 'auto', 'resting rows release the compositor hint');
+
+  // The automatic translation follows the interface language; a chosen language stays.
+  const [translatedLine, chineseOnlyLine] = parseLyrics({ rawText: \`<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>
+    <p begin="1" end="2">月<span ttm:role="x-translation" xml:lang="zh-Hant-TW">繁體</span><span ttm:role="x-translation" xml:lang="en-US">English</span><span ttm:role="x-translation" xml:lang="zh-Hans-CN">简体</span></p>
+    <p begin="2" end="3">日<span ttm:role="x-translation" xml:lang="zh-Hans-CN">仅中文</span></p>
+  </div></body></tt>\` }).lines;
+  flushSync(() => root.render(<>
+    <LyricsLineItem {...props} line={translatedLine} isActive={false} />
+    <LyricsLineItem {...props} line={chineseOnlyLine} isActive={false} />
+  </>));
+  const checkTranslations = (expected, message) => {
+    const shown = Array.from(document.querySelectorAll('[data-lyrics-annotation="translation"]'), node => node.textContent).join('/');
+    check(shown === expected, message + ', found ' + shown);
+  };
+  const chooseTranslation = language => flushSync(() => useThemeStore.getState().setLyricsTranslationLanguage(language));
+  checkTranslations('简体/仅中文', 'a Chinese interface shows Simplified Chinese');
+  flushSync(() => applyLanguage('en'));
+  checkTranslations('English/仅中文', 'an English interface shows English when there is one');
+  chooseTranslation('zh-hant-tw');
+  checkTranslations('繁體/仅中文', 'a chosen language wins over the interface language');
+  chooseTranslation('auto');
+  flushSync(() => applyLanguage('zh-CN'));
+  checkTranslations('简体/仅中文', 'the lines on screen follow the language back');
 
   // A continuous, fast English line needs masks only around its travelling fill head.
   const fastWords = Array.from({ length: 24 }, (_, index) => {

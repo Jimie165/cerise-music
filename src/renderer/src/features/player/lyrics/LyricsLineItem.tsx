@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import {
   memo,
@@ -16,6 +17,7 @@ import KaraokeWordReflow from '@/features/player/lyrics/KaraokeWordReflow';
 import { interludeGapEase } from '@/features/player/lyrics/constants';
 import { splitCjkWordsByChar } from '@/features/player/lyrics/lyricCharSplitting';
 import { useThemeStore } from '@/store/useThemeStore';
+import { lineTranslation } from '@/utils/lyrics/lineTranslation';
 
 const performanceLyricsFadeDurationMs = 450;
 
@@ -88,6 +90,7 @@ function LyricsLineItem({
   staticInactiveKaraoke = false,
   onBackgroundHeight,
 }: LyricsLineItemProps) {
+  const { i18n } = useTranslation();
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
   const translationVisible = useThemeStore((state) => state.lyricsTranslationVisible);
   const translationLanguage = useThemeStore((state) => state.lyricsTranslationLanguage);
@@ -371,12 +374,7 @@ function LyricsLineItem({
       </MainLyricsText>
       {(
         [
-          [
-            'translation',
-            translationLanguage === 'auto'
-              ? line.translation
-              : (line.translations?.[translationLanguage] ?? line.translation),
-          ],
+          ['translation', lineTranslation(line, translationLanguage, i18n.language)],
           ['romanization', hasWordRomanization ? null : line.romanization],
         ] as const
       ).map(

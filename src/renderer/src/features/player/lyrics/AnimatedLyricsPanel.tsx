@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import LyricsScrollbar from '@/features/player/scrollbar/LyricsScrollbar';
 import clsx from 'clsx';
 import { flushSync } from 'react-dom';
@@ -73,6 +74,7 @@ function AnimatedLyricsPanel({
   variant = 'side',
   narrowControlsVisible = true,
 }: LyricsPanelProps) {
+  const { i18n } = useTranslation();
   const isPlaying = usePlayerStore(selectPlaybackAdvancing);
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
   const lyricFloatMode = useThemeStore((state) => state.lyricFloatMode);
@@ -505,6 +507,7 @@ function AnimatedLyricsPanel({
       lyricFloatMode,
       lyricKerningEnabled,
       translationLanguage,
+      i18n.language,
       translationVisible,
       romanizationVisible,
     ].join('|'),
