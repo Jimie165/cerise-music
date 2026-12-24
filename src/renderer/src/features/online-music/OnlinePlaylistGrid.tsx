@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { IoCheckmarkCircle, IoEllipseOutline } from 'react-icons/io5';
@@ -35,6 +36,7 @@ function OnlinePlaylistCard({
   onPlay,
   onAddToQueue,
 }: Omit<OnlinePlaylistGridProps, 'playlists'> & { playlist: OnlinePlaylist }) {
+  const { t } = useTranslation();
   const loadedCount = useSyncExternalStore(subscribeOnlinePlaylistTracks, () =>
     onlinePlaylistTrackCount(provider, playlist.id),
   );
@@ -116,7 +118,7 @@ function OnlinePlaylistCard({
               <MusicContextMenu
                 className="absolute bottom-3 right-3"
                 variant="cover"
-                tooltipText="更多"
+                tooltipText={t('player.more')}
                 groups={menuItems}
               />
             )}
@@ -132,7 +134,8 @@ function OnlinePlaylistCard({
         {playlist.name}
       </h3>
       <p className="truncate text-xs leading-snug text-on-surface-variant">
-        {playlist.owned ? '自建歌单' : '收藏歌单'} · {count} 首
+        {playlist.owned ? t('online.myPlaylist') : t('online.subscribedPlaylist')} ·{' '}
+        {t('online.trackCount', { count })}
       </p>
     </div>
   );

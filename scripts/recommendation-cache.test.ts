@@ -104,7 +104,7 @@ await test('home recommendations reuse content and isolate request lifetimes', a
 });
 
 await test('playlist loading repairs recent counts only after the full list succeeds', async (t) => {
-  const updates: { id: string; description: string }[] = [];
+  const updates: { id: string; songCount: number }[] = [];
   const full = Promise.withResolvers<{ id: string }[]>();
   const globals = globalThis as unknown as Record<string, unknown>;
   globals['__playlistCountTest'] = {
@@ -114,8 +114,8 @@ await test('playlist loading repairs recent counts only after the full list succ
     fetchAllPlaylistTracks: () => full.promise,
     useLibraryStore: {
       getState: () => ({
-        updateRecentItemDescription: (id: string, description: string) =>
-          updates.push({ id, description }),
+        updateRecentItemSongCount: (id: string, songCount: number) =>
+          updates.push({ id, songCount }),
       }),
     },
   };
@@ -155,7 +155,7 @@ await test('playlist loading repairs recent counts only after the full list succ
   assert.equal(updates.length, 0);
   full.resolve([{ id: 'first' }, { id: 'second' }, { id: 'third' }]);
   await entry.all;
-  assert.deepEqual(updates, [{ id: 'online-playlist://qq/123', description: '3 首歌曲' }]);
+  assert.deepEqual(updates, [{ id: 'online-playlist://qq/123', songCount: 3 }]);
 });
 
 const cacheHooks = registerHooks({

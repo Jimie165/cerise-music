@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type { ReactNode, Ref } from 'react';
 import clsx from 'clsx';
 import { IoPlay } from 'react-icons/io5';
@@ -41,6 +42,7 @@ export default function DetailHeader({
   /** Buttons after play and shuffle. */
   actions?: ReactNode;
 }) {
+  const { t } = useTranslation();
   return (
     <div ref={ref} className="@container">
       <header
@@ -80,7 +82,7 @@ export default function DetailHeader({
               className={`${playButtonClassName} px-5`}
             >
               {playing ? <LoadingRing className="size-4.5" /> : <IoPlay className="text-[18px]" />}
-              播放
+              {t('common.play')}
             </button>
             <button
               type="button"
@@ -89,7 +91,7 @@ export default function DetailHeader({
               className={`${playButtonClassName} px-4`}
             >
               <ShuffleIcon className="text-[16px]" />
-              随机播放
+              {t('common.shuffle')}
             </button>
             {actions}
           </div>

@@ -1,3 +1,4 @@
+import i18n from '@/i18n/index';
 import { getCurrentPlaylistDetail, useNavigationStore } from '@/store/useNavigationStore';
 import {
   isOnlineDetailTarget,
@@ -65,7 +66,7 @@ export function navigateFromQueueContext(
 
   if (id === 'favorites' || id === 'playlist:favorites') {
     if (!showingPlaylist('favorites'))
-      navigationStore.openPlaylistDetail({ id: 'favorites', name: '喜爱歌曲' });
+      navigationStore.openPlaylistDetail({ id: 'favorites', name: i18n.t('common.favoriteSongs') });
     onNavigate();
     return;
   }
@@ -74,7 +75,7 @@ export function navigateFromQueueContext(
     const pid = parseInt(id || '0');
     if (pid) {
       if (!showingPlaylist(pid))
-        navigationStore.openPlaylistDetail({ id: pid, name: name || '播放列表' });
+        navigationStore.openPlaylistDetail({ id: pid, name: name || i18n.t('common.playlist') });
       onNavigate();
     }
     return;

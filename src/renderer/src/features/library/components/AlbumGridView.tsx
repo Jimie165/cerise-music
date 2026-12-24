@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import SharedCover from '@/components/common/SharedCover';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
@@ -52,6 +53,7 @@ export default function AlbumGridView({
   hideYear = false,
   coverScope = 'library-albums',
 }: AlbumGridViewProps) {
+  const { t } = useTranslation();
   const gridHostRef = useRef<HTMLDivElement>(null);
   const mainContentWidth = useMainContentWidth(
     getSparseGridBreakpoints(albums.length, 'large'),
@@ -148,9 +150,9 @@ export default function AlbumGridView({
         isOpen={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         onConfirm={confirmDelete}
-        title="从资料库删除"
+        title={t('menu.deleteFromLibrary')}
         description={albumToDelete ? getLibraryDeleteMessage([albumToDelete]) : ''}
-        confirmText="删除"
+        confirmText={t('common.delete')}
         type="danger"
       />
 
@@ -221,7 +223,7 @@ export default function AlbumGridView({
                       <SmartMusicContextMenu
                         className="absolute bottom-2.5 right-2.5"
                         variant="cover"
-                        tooltipText="更多"
+                        tooltipText={t('player.more')}
                         items={album}
                         context={hideArtist ? 'artist_detail' : 'library'}
                         onPlay={() => onPlayAlbum(album)}

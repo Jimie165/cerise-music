@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { SettingsGroup, SettingsRow } from '@/features/settings/components/SettingsControls';
@@ -7,6 +8,7 @@ import RefreshButton from '@/components/common/RefreshButton';
 import { errorMessage } from '@/utils/errorMessage';
 
 export default function LibraryRefreshSection() {
+  const { t } = useTranslation();
   const triggerLibraryUpdate = useLibraryStore((s) => s.triggerLibraryUpdate);
   const refreshFavorites = useLibraryStore((s) => s.refreshFavorites);
   const refreshLibrarySnapshots = useLibraryStore((s) => s.refreshLibrarySnapshots);
@@ -19,7 +21,7 @@ export default function LibraryRefreshSection() {
       triggerLibraryUpdate();
       await refreshFavorites();
       await refreshLibrarySnapshots();
-      toast.success('资料库已刷新', { id: 'refresh-music-library' });
+      toast.success(t('settings.library.refreshed'), { id: 'refresh-music-library' });
     } catch (error) {
       console.error('Failed to refresh music library', error);
       toast.error(errorMessage(error, 'refreshLibrary'), { id: 'refresh-music-library' });
@@ -30,16 +32,21 @@ export default function LibraryRefreshSection() {
 
   return (
     <SettingsGroup>
-      <SettingsRow label="刷新资料库" description="重新扫描文件夹并更新元数据">
+      <SettingsRow
+        label={t('settings.library.refresh')}
+        description={t('settings.library.refreshInfo')}
+      >
         <RefreshButton
-          label="刷新资料库"
+          label={t('settings.library.refresh')}
           refreshing={isRefreshingMusic}
           onClick={() => {
             void handleRefreshMusicLibrary().catch(console.error);
           }}
           className="settings-control rounded-md font-medium"
         >
-          {isRefreshingMusic ? '刷新中…' : '刷新'}
+          {isRefreshingMusic
+            ? t('settings.library.refreshing')
+            : t('settings.library.refreshAction')}
         </RefreshButton>
       </SettingsRow>
     </SettingsGroup>

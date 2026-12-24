@@ -1,15 +1,10 @@
+import { useTranslation } from 'react-i18next';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import clsx from 'clsx';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { SiDolby } from 'react-icons/si';
 import { audioQualityLabel, dolbyName } from '@/features/online-music/audioQuality';
 import losslessIcon from '@/assets/lossless-icon.png';
-
-function badgeLabel(quality: string): string | null {
-  if (quality === 'hires') return '高解析度无损';
-  if (quality === 'lossless') return '无损';
-  return null;
-}
 
 // Outgoing badge shrinks slightly on exit; incoming badge fades in at full size.
 function badgeMotion(reduced: boolean | null) {
@@ -30,6 +25,7 @@ export default function OnlineAudioQuality({
   className?: string;
   variant?: 'text' | 'badge';
 }) {
+  const { t } = useTranslation();
   const reducedMotion = useReducedMotion();
   const quality = usePlayerStore((state) =>
     state.playbackPath === path ? state.audioQuality : null,
@@ -38,12 +34,21 @@ export default function OnlineAudioQuality({
   const shown = !!path && !!quality && (path.startsWith('online://') || !!dolby);
   if (variant === 'text')
     return shown ? (
-      <span aria-label={`当前播放音质：${audioQualityLabel(quality)}`} className={className}>
+      <span
+        aria-label={t('online.currentQuality', { quality: audioQualityLabel(quality) })}
+        className={className}
+      >
         {audioQualityLabel(quality)}
       </span>
     ) : null;
 
-  const label = shown && !dolby ? badgeLabel(quality) : null;
+  const label = !shown
+    ? null
+    : quality === 'hires'
+      ? t('settings.online.hiResLossless')
+      : quality === 'lossless'
+        ? t('settings.online.lossless')
+        : null;
   const key = dolby ?? label;
   const fullLabel = quality ? audioQualityLabel(quality) : '';
   return (
@@ -52,7 +57,7 @@ export default function OnlineAudioQuality({
         <motion.span
           key={key}
           {...badgeMotion(reducedMotion)}
-          aria-label={dolby ? fullLabel : `当前播放音质：${fullLabel}`}
+          aria-label={dolby ? fullLabel : t('online.currentQuality', { quality: fullLabel })}
           // Sized in em relative to surrounding time labels.
           className={clsx(
             'inline-flex font-medium leading-[1.45] whitespace-nowrap',

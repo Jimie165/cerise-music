@@ -5,6 +5,7 @@
  * PersonalPlaylistDetail headers, and artwork-derived theme colors.
  */
 
+import i18n from '@/i18n/index';
 import { recommendationTitle, type MoodId, type Recommendation } from '@/utils/recommendation';
 
 const cache = new Map<string, string>();
@@ -296,7 +297,7 @@ function replayArtwork(year: string, height: number) {
       <use href="#fold" fill="url(#top)" filter="url(#soft)"/>
       <use href="#fold" fill="url(#top)" mask="url(#sharp)"/>
     </g>
-    ${caption(233 + shift, '音乐回忆')}
+    ${caption(233 + shift, i18n.t('recommendations.replay'))}
     <g transform="translate(0 ${326 + shift})" fill="white" fill-rule="evenodd">
       <path d="M40 0H72L51 74H28Z"/>
       ${Array.from(digits)
@@ -307,6 +308,16 @@ function replayArtwork(year: string, height: number) {
         .join('')}
     </g>
   </svg>`;
+}
+
+/** The font size at which a line fits the 600-wide artwork, `size` at most. */
+function fittingSize(line: string, size: number): number {
+  // Han characters are square; Latin letters average a little over half as wide.
+  const ems = Array.from(line).reduce(
+    (sum, char) => sum + (/\p{Script=Han}/u.test(char) ? 1 : 0.56),
+    0,
+  );
+  return Math.min(size, Math.floor(540 / ems));
 }
 
 export function personalCoverArt(
@@ -340,14 +351,15 @@ export function personalCoverArt(
     : foldedSilkBackground(kind, width, height, index);
   let textLayer: string;
   if (mix) {
-    const lines = kind === 'personalMix' ? ['你的', '精选集'] : [title];
+    const lines =
+      kind === 'personalMix' ? i18n.t('recommendations.personalMixArtwork').split('\n') : [title];
     const baseline = height / 2 + 32 - (lines.length - 1) * 51;
-    textLayer = `<g fill="white" stroke="white" stroke-width="2.5" stroke-linejoin="round" font-size="87" text-anchor="middle" font-family="'PingFang SC','Microsoft YaHei',system-ui,sans-serif">
+    textLayer = `<g fill="white" stroke="white" stroke-width="2.5" stroke-linejoin="round" font-size="${Math.min(...lines.map((line) => fittingSize(line, 87)))}" text-anchor="middle" font-family="'PingFang SC','Microsoft YaHei',system-ui,sans-serif">
       ${lines.map((line, i) => `<text x="300" y="${baseline + i * 102}">${escapeXml(line)}</text>`).join('')}
     </g>`;
   } else {
     const cy = shape === 'portrait' ? 425 : 326;
-    const fontSize = title.length >= 5 ? 74 : 86;
+    const fontSize = fittingSize(title, title.length >= 5 ? 74 : 86);
     textLayer = `
       <text x="300" y="${cy}" text-anchor="middle" fill="#ffffff" font-size="${fontSize}" font-weight="750"
         font-family="'PingFang SC','Microsoft YaHei',system-ui,sans-serif">${escapeXml(title)}</text>`;

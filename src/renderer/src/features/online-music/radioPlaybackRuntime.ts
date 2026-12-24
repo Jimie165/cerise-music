@@ -7,7 +7,6 @@ import {
 } from '@/features/online-music/onlineMusicService';
 import { loadRecommendation } from '@/features/online-music/onlineRecommendationCache';
 import { listenDesktopEvent } from '@/services/eventService';
-import { errorMessage } from '@/utils/errorMessage';
 
 let pending: { sessionId: string; promise: Promise<void> } | null = null;
 const workers = new Set<() => void>();
@@ -141,8 +140,8 @@ export function startRadioRuntime() {
                 error: additions.length
                   ? undefined
                   : radio.provider === 'personal'
-                    ? '暂时没有新的推荐歌曲'
-                    : '平台暂未返回新的歌曲',
+                    ? 'NO_NEW_SONGS: 暂时没有新的推荐歌曲'
+                    : 'NO_NEW_SONGS: 平台暂未返回新的歌曲',
                 retryAfter: additions.length ? 0 : Date.now() + 60_000,
               },
             },
@@ -159,7 +158,7 @@ export function startRadioRuntime() {
                 radio: {
                   ...context.radio,
                   loading: false,
-                  error: errorMessage(reason),
+                  error: reason instanceof Error ? reason.message : String(reason),
                   retryAfter: Date.now() + 60_000,
                 },
               },

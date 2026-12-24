@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { IoArrowBack, IoChevronForward, IoClose, IoSearch } from 'react-icons/io5';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -39,6 +40,7 @@ export default function OnlineLyricsSearch({
   onDismiss,
   onApply,
 }: Props) {
+  const { t } = useTranslation();
   const originalQuery = [title, artist, album]
     .map((value) => value.trim())
     .filter(Boolean)
@@ -69,7 +71,7 @@ export default function OnlineLyricsSearch({
   }, []);
   const providerOrder = useOnlineLyricsSettingsStore((state) => state.providerOrder);
   const sourceOptions = [
-    { value: 'all', label: '全部来源' },
+    { value: 'all', label: t('lyricsSearch.allSources') },
     ...orderedLyricsProviders(providerOrder).map(([value, label]) => ({ value, label })),
   ];
   const visibleResults = useMemo(
@@ -97,7 +99,7 @@ export default function OnlineLyricsSearch({
     async (keyword: string, source: string) => {
       keyword = keyword.trim();
       if (!keyword) {
-        setSearchMessage('请输入搜索关键词');
+        setSearchMessage(t('lyricsSearch.keywordsRequired'));
         return;
       }
       const id = ++searchRevision.current;
@@ -114,12 +116,18 @@ export default function OnlineLyricsSearch({
         ([key]) => source === 'all' || source === key,
       );
       const found = new Map<string, OnlineLyricsCandidate[]>();
-      const statuses = new Map<string, string>(sources.map(([key]) => [key, '搜索中…']));
+      const statuses = new Map<string, string>(
+        sources.map(([key]) => [key, t('lyricsSearch.searching')]),
+      );
       const publish = () => {
         if (searchRevision.current !== id) return;
         setResults([...found.values()].flat());
         setSearchMessage(
-          sources.map(([key, label]) => `${label}：${statuses.get(key)}`).join(' · '),
+          sources
+            .map(([key, label]) =>
+              t('lyricsSearch.sourceStatus', { source: label, status: statuses.get(key) ?? '' }),
+            )
+            .join(' · '),
         );
       };
       publish();
@@ -139,7 +147,7 @@ export default function OnlineLyricsSearch({
               title.trim() &&
               title.trim() !== sourceQuery.trim()
             ) {
-              statuses.set(key, '正在按歌名补搜…');
+              statuses.set(key, t('lyricsSearch.searchingByTitle'));
               publish();
               result = await onlineLyricsService.search(title.trim(), key);
               if (searchRevision.current !== id) return;
@@ -148,18 +156,22 @@ export default function OnlineLyricsSearch({
             statuses.set(
               key,
               result.errors.length
-                ? `请求失败（${result.errors.join('；')}）`
-                : `${result.candidates.length} 条`,
+                ? t('lyricsSearch.failed', {
+                    reason: result.errors
+                      .map((reason) => errorMessage(reason, 'search'))
+                      .join('; '),
+                  })
+                : t('lyricsSearch.found', { count: result.candidates.length }),
             );
           } catch (error) {
-            statuses.set(key, `请求失败（${errorMessage(error)}）`);
+            statuses.set(key, t('lyricsSearch.failed', { reason: errorMessage(error, 'search') }));
           }
           publish();
         }),
       );
       if (searchRevision.current === id) setSearching(false);
     },
-    [title, artist, originalQuery, providerOrder],
+    [title, artist, originalQuery, providerOrder, t],
   );
   const runInitialSearch = useEffectEvent(() => {
     if (useOnlineLyricsSettingsStore.getState().searchOnOpenEnabled) {
@@ -183,14 +195,14 @@ export default function OnlineLyricsSearch({
     setSelected(candidate);
     setPreview(null);
     setBusy(true);
-    setMessage('正在获取歌词…');
+    setMessage(t('lyricsSearch.loading'));
     try {
       const detail = await load(candidate, true);
       if (revision.current !== id) return;
       setPreview(detail);
       setMessage('');
     } catch (error) {
-      if (revision.current === id) setMessage(errorMessage(error));
+      if (revision.current === id) setMessage(errorMessage(error, 'loadLyrics'));
     } finally {
       if (revision.current === id) setBusy(false);
     }
@@ -213,21 +225,21 @@ export default function OnlineLyricsSearch({
   return (
     <div
       className="flex h-full min-h-0 flex-col bg-transparent p-6 text-on-surface"
-      aria-label="选择在线歌词"
+      aria-label={t('lyricsSearch.title')}
     >
       <div className="mb-4 flex items-center gap-3">
         <button
           type="button"
-          aria-label="返回"
+          aria-label={t('common.back')}
           onClick={selected ? back : onClose}
           className="grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-primary/10"
         >
           <IoArrowBack className="h-5 w-5" />
         </button>
-        <h3 className="flex-1 font-semibold">选择在线歌词</h3>
+        <h3 className="flex-1 font-semibold">{t('lyricsSearch.title')}</h3>
         <button
           type="button"
-          aria-label="关闭歌曲编辑"
+          aria-label={t('lyricsSearch.close')}
           onClick={onDismiss}
           className="grid h-8 w-8 place-items-center transition-colors hover:text-primary"
         >
@@ -249,7 +261,7 @@ export default function OnlineLyricsSearch({
             <>
               <div className="flex gap-2">
                 <input
-                  aria-label="歌词搜索关键词"
+                  aria-label={t('lyricsSearch.keywords')}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   onKeyDown={(event) => {
@@ -269,23 +281,25 @@ export default function OnlineLyricsSearch({
                   className={`${button} inline-flex items-center gap-1.5 border-transparent bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary transition-[background-color,box-shadow,transform] duration-150 enabled:hover:bg-primary/85 base-theme:dark:enabled:hover:bg-primary-container/80 enabled:hover:shadow-md enabled:active:scale-[0.97] enabled:active:bg-primary/75 base-theme:dark:enabled:active:bg-primary-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transform-none`}
                 >
                   <IoSearch className={searching ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} />
-                  {searching ? '搜索中…' : '搜索'}
+                  {searching ? t('lyricsSearch.searching') : t('common.search')}
                 </button>
               </div>
               <div className="my-2 flex items-center justify-between text-xs text-neutral-500">
-                <span>可输入歌名、艺人或专辑</span>
+                <span>{t('lyricsSearch.hint')}</span>
                 <button
                   type="button"
                   onClick={() => setQuery(originalQuery)}
                   className="rounded-md px-2 py-1 text-primary transition-[background-color,transform] duration-150 hover:bg-primary/10 active:scale-[0.97] active:bg-primary/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transform-none"
                 >
-                  恢复原始信息
+                  {t('lyricsSearch.reset')}
                 </button>
               </div>
               <div className="my-3 flex items-center justify-between">
-                <span className="text-sm font-medium">搜索结果（{visibleResults.length}）</span>
+                <span className="text-sm font-medium">
+                  {t('lyricsSearch.results', { number: visibleResults.length })}
+                </span>
                 <SettingsPopup
-                  label="歌词来源"
+                  label={t('lyricsSearch.source')}
                   value={provider}
                   onChange={setProvider}
                   options={sourceOptions}
@@ -323,7 +337,7 @@ export default function OnlineLyricsSearch({
                             )
                               .toString()
                               .padStart(2, '0')}`
-                          : '时长未知'}{' '}
+                          : t('lyricsSearch.unknownDuration')}{' '}
                         · ID: {item.id}
                       </span>
                       <OnlineLyricsResultBadges
@@ -349,7 +363,7 @@ export default function OnlineLyricsSearch({
                 </div>
               </div>
               <div className="mb-3 flex flex-wrap items-center gap-2 text-sm font-semibold">
-                歌词预览 {preview && <OnlineLyricsBadges details={preview} />}
+                {t('lyricsSearch.preview')} {preview && <OnlineLyricsBadges details={preview} />}
               </div>
               <div className="lyrics-editor-scrollbar min-h-0 flex-1 overflow-y-auto">
                 {message && (
@@ -393,7 +407,7 @@ export default function OnlineLyricsSearch({
           onClick={onClose}
           className={`${button} text-on-surface-variant hover:bg-on-surface/5 hover:text-on-surface`}
         >
-          取消
+          {t('common.cancel')}
         </button>
         {selected && (
           <button
@@ -404,7 +418,7 @@ export default function OnlineLyricsSearch({
             }}
             className={`${button} border-transparent bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary hover:bg-primary/90 base-theme:dark:hover:bg-primary-container/80`}
           >
-            使用此歌词
+            {t('lyricsSearch.use')}
           </button>
         )}
       </div>

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useRef, useState } from 'react';
 import { IoInformation, IoPlay } from 'react-icons/io5';
 import { circleButtonClassName } from '@/components/common/circleButton';
@@ -51,6 +52,7 @@ export default function OnlineArtistHeader({
   onPlay: () => void;
   onInfo: () => void;
 }) {
+  const { t } = useTranslation();
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const banner = artist.banner;
   const content = (
@@ -60,7 +62,7 @@ export default function OnlineArtistHeader({
         {artist.description && (
           <button
             type="button"
-            aria-label="艺人信息"
+            aria-label={t('online.artistInfo')}
             className={`${circleButtonClassName} online-artist-info size-9`}
             onClick={onInfo}
           >
@@ -69,7 +71,7 @@ export default function OnlineArtistHeader({
         )}
         <button
           type="button"
-          aria-label={`播放 ${artist.name}`}
+          aria-label={t('common.playItem', { name: artist.name })}
           className="online-artist-play"
           aria-busy={busy}
           disabled={!playable || busy}

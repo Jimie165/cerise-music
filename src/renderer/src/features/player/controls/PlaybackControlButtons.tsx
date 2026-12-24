@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import { NowPlayingGlyph } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
@@ -50,6 +51,7 @@ export function PlaybackControlButtons({
   handleBtnShuffle,
   handleBtnRepeat,
 }: PlaybackControlButtonsProps) {
+  const { t } = useTranslation();
   return (
     <div
       className={clsx(
@@ -58,11 +60,11 @@ export function PlaybackControlButtons({
       )}
     >
       <div className={clsx(isMini && 'hidden')}>
-        <CustomTooltip text={isRadio ? '电台不支持随机播放' : '随机播放'}>
+        <CustomTooltip text={isRadio ? t('player.shuffleUnavailable') : t('common.shuffle')}>
           <button
             onClick={isRadio ? undefined : handleBtnShuffle}
             disabled={isRadio}
-            aria-label="随机播放"
+            aria-label={t('common.shuffle')}
             aria-pressed={!isRadio && isShuffling}
             className={toggleClass(!isRadio && isShuffling, isRadio)}
           >
@@ -71,21 +73,23 @@ export function PlaybackControlButtons({
         </CustomTooltip>
       </div>
 
-      <CustomTooltip text="上一首">
+      <CustomTooltip text={t('common.previous')}>
         <button
           onClick={handlePrev}
-          aria-label="上一首"
+          aria-label={t('common.previous')}
           className={clsx(skipClass(false), isMini && 'hidden')}
         >
           <NowPlayingTransportIcon icon="previous" className="size-[1em]" />
         </button>
       </CustomTooltip>
 
-      <CustomTooltip text={!metadata ? '没有歌曲' : isPlaying ? '暂停' : '播放'}>
+      <CustomTooltip
+        text={!metadata ? t('player.noSong') : isPlaying ? t('common.pause') : t('common.play')}
+      >
         <button
           onClick={metadata ? togglePlay : undefined}
           disabled={!metadata}
-          aria-label={isPlaying ? '暂停' : '播放'}
+          aria-label={isPlaying ? t('common.pause') : t('common.play')}
           className={clsx(
             buttonClass,
             isMini ? 'size-8 text-[30px]' : 'size-7 text-[26px]',
@@ -98,8 +102,8 @@ export function PlaybackControlButtons({
         </button>
       </CustomTooltip>
 
-      <CustomTooltip text="下一首">
-        <button onClick={handleNext} aria-label="下一首" className={skipClass(isMini)}>
+      <CustomTooltip text={t('common.next')}>
+        <button onClick={handleNext} aria-label={t('common.next')} className={skipClass(isMini)}>
           <NowPlayingTransportIcon icon="next" className="size-[1em]" />
         </button>
       </CustomTooltip>
@@ -108,18 +112,18 @@ export function PlaybackControlButtons({
         <CustomTooltip
           text={
             isRadio
-              ? '电台不支持重复播放'
+              ? t('player.repeatUnavailable')
               : repeatMode === 'off'
-                ? '重复播放已关闭'
+                ? t('player.repeatOff')
                 : repeatMode === 'all'
-                  ? '重复播放全部'
-                  : '单曲循环'
+                  ? t('player.repeatAll')
+                  : t('player.repeatOne')
           }
         >
           <button
             onClick={isRadio ? undefined : handleBtnRepeat}
             disabled={isRadio}
-            aria-label="重复播放"
+            aria-label={t('common.repeat')}
             className={toggleClass(!isRadio && repeatMode !== 'off', isRadio)}
           >
             <NowPlayingGlyph icon="repeat" repeatOne={!isRadio && repeatMode === 'one'} />

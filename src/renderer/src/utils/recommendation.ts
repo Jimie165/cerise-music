@@ -1,3 +1,5 @@
+import i18n from '@/i18n/index';
+
 export type MoodId = 'love' | 'blue' | 'happy' | 'focus' | 'heartbreak' | 'energy' | 'chill';
 
 /**
@@ -15,7 +17,9 @@ export type Recommendation =
         | 'discoveryRadio'
         | 'recommendedAlbums'
         | 'likedAlbums'
-        | 'favoriteArtists';
+        | 'favoriteArtists'
+        | 'dailySongs'
+        | 'guessYouLike';
     }
   | { kind: 'mood'; mood: MoodId }
   | { kind: 'yearMemory'; year: string }
@@ -23,16 +27,6 @@ export type Recommendation =
   | { kind: 'similarAlbums'; album: string }
   | { kind: 'numberedMix'; number: number }
   | { kind: 'artistMix' | 'artistRadio' | 'similarArtists'; artist: string; name: string };
-
-const MOOD_TITLES: Record<MoodId, string> = {
-  love: '爱情',
-  blue: '心情有点 Blue',
-  happy: '开心能量棒',
-  focus: '凝神专注',
-  heartbreak: '心碎',
-  energy: '精力充沛',
-  chill: '乐享悠闲',
-};
 
 export function recommendationKey(recommendation: Recommendation): string {
   const { kind } = recommendation;
@@ -58,40 +52,22 @@ export function recommendationKey(recommendation: Recommendation): string {
 
 export function recommendationTitle(recommendation: Recommendation): string {
   switch (recommendation.kind) {
-    case 'personalMix':
-      return '你的精选集';
-    case 'discoveryMix':
-      return '音乐新发现';
-    case 'favoritesMix':
-      return '爱不释耳';
-    case 'replayMix':
-      return '久违的好歌';
-    case 'personalRadio':
-      return '我的电台';
-    case 'discoveryRadio':
-      return '探索电台';
-    case 'recommendedAlbums':
-      return '今日推荐';
-    case 'likedAlbums':
-      return '收录你喜爱歌曲的专辑';
-    case 'favoriteArtists':
-      return '喜爱的艺人';
     case 'mood':
-      return MOOD_TITLES[recommendation.mood];
+      return i18n.t(`recommendations.mood.${recommendation.mood}`);
     case 'yearMemory':
-      return `${recommendation.year} 音乐回忆`;
+      return i18n.t('recommendations.yearMemory', { year: recommendation.year });
     case 'decadeAlbums':
-      return `${recommendation.decade} 年代`;
+      return i18n.t('recommendations.decadeAlbums', { decade: recommendation.decade });
     case 'similarAlbums':
-      return `更多相似作品 · ${recommendation.album}`;
+      return i18n.t('recommendations.similarAlbums', { album: recommendation.album });
     case 'numberedMix':
-      return `热门合辑 ${recommendation.number}`;
+      return i18n.t('recommendations.numberedMix', { number: recommendation.number });
     case 'artistMix':
-      return `${recommendation.name} 合辑`;
     case 'artistRadio':
-      return `${recommendation.name}与类似艺人`;
     case 'similarArtists':
-      return `更多相似艺人 · ${recommendation.name}`;
+      return i18n.t(`recommendations.${recommendation.kind}`, { name: recommendation.name });
+    default:
+      return i18n.t(`recommendations.${recommendation.kind}`);
   }
 }
 

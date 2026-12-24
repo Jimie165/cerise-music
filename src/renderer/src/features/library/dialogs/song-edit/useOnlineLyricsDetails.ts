@@ -58,7 +58,7 @@ export function useOnlineLyricsDetails() {
           key,
           cancel: () => {
             pending.current.delete(key);
-            reject(new Error('歌词信息请求已取消'));
+            reject(new Error('CANCELLED: 歌词信息请求已取消'));
           },
           run: () => {
             void (async () => {
@@ -67,7 +67,7 @@ export function useOnlineLyricsDetails() {
                 const text = onlineLyricsText(payload);
                 const document = parseLyrics({ rawText: text });
                 if (!document.lines.some((line) => line.text.trim()))
-                  throw new Error('此候选没有可用歌词');
+                  throw new Error('NO_LYRICS: 此候选没有可用歌词');
                 const value = { text, document, format: payload.format };
                 cache.current.set(key, value);
                 if (mounted.current) setDetails((current) => new Map(current).set(key, value));

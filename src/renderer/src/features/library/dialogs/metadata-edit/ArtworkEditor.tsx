@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { useThemeStore } from '@/store/useThemeStore';
 import { createPortal } from 'react-dom';
@@ -26,30 +27,6 @@ export interface ArtworkSlot {
   /** 专辑内各歌曲的封面不一致。 */
   mixed?: boolean;
 }
-
-const VIDEO_FILTER = { name: 'MP4 视频', extensions: ['mp4'] };
-const KINDS: Record<
-  ArtworkKind,
-  {
-    label: string;
-    badge: string;
-    filter: { name: string; extensions: string[] };
-    hint?: string;
-  }
-> = {
-  static: {
-    label: '静态封面',
-    badge: '静态',
-    filter: { name: '图片', extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp'] },
-  },
-  video: { label: '方形动态封面', badge: '方形动态', filter: VIDEO_FILTER },
-  portrait: {
-    label: '竖版动态封面',
-    badge: '竖版动态',
-    filter: VIDEO_FILTER,
-    hint: '窄窗口时铺满播放页顶部',
-  },
-};
 
 interface ArtworkEditorProps {
   song?: SongMetadata;
@@ -110,6 +87,7 @@ export default function ArtworkEditor({
   onRemove,
   onError,
 }: ArtworkEditorProps) {
+  const { t } = useTranslation();
   const [page, setPage] = useState(() => ({
     kind: ARTWORK_KINDS.find((kind) => kind !== 'static' && artwork[kind].path) ?? 'static',
     direction: 1,
@@ -131,8 +109,8 @@ export default function ArtworkEditor({
   if (menuPosition && (!canRemove || menuPosition.kind !== kind)) setMenuPosition(null);
   const addLocked = kind !== 'static' && missingSongCover;
   const removeHint = videoCoversEnabled
-    ? '请先移除动态封面'
-    : '请先开启“显示动态封面”并移除动态封面';
+    ? t('artwork.removeAnimatedFirst')
+    : t('artwork.turnOnAnimatedFirst', { setting: t('settings.appearance.animatedArt') });
   const index = ARTWORK_KINDS.indexOf(kind);
   const ratio = kind === 'portrait' ? 3 / 4 : 1;
   const showKind = !readOnly && showVideoPages;
@@ -143,7 +121,14 @@ export default function ArtworkEditor({
 
   const handleSelect = async () => {
     try {
-      const selected = await openFileDialog({ multiple: false, filters: [KINDS[kind].filter] });
+      const selected = await openFileDialog({
+        multiple: false,
+        filters: [
+          kind === 'static'
+            ? { name: t('artwork.images'), extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp'] }
+            : { name: t('artwork.videos'), extensions: ['mp4'] },
+        ],
+      });
       const selectedPath = getSelectedPath(selected);
       if (selectedPath) {
         onSelect(kind, selectedPath);
@@ -151,7 +136,7 @@ export default function ArtworkEditor({
       }
     } catch (error) {
       console.error('Failed to select artwork', error);
-      onError('选择封面失败');
+      onError(t('errors.chooseArtwork'));
     }
   };
 
@@ -163,7 +148,7 @@ export default function ArtworkEditor({
 
   const actions = (
     <div className="flex items-center gap-2">
-      <CustomTooltip disabled={!addLocked} text="请先设置静态封面">
+      <CustomTooltip disabled={!addLocked} text={t('artwork.addStaticFirst')}>
         <button
           disabled={addLocked}
           type="button"
@@ -173,7 +158,7 @@ export default function ArtworkEditor({
           className="inline-flex h-9 items-center gap-1.5 rounded-md px-2 text-[15px] font-medium text-primary transition-colors hover:bg-primary/10 disabled:pointer-events-none disabled:opacity-40"
         >
           <IoAdd className="text-[24px]" />
-          添加封面
+          {t('artwork.add')}
         </button>
       </CustomTooltip>
       {slot.custom && (
@@ -185,7 +170,7 @@ export default function ArtworkEditor({
             className="inline-flex h-9 items-center gap-1.5 rounded-md px-2 text-[15px] font-medium text-red-500 transition-colors hover:bg-red-500/10 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 disabled:pointer-events-none disabled:opacity-40"
           >
             <IoTrashOutline className="text-[20px]" />
-            移除封面
+            {t('artwork.remove')}
           </button>
         </CustomTooltip>
       )}
@@ -197,7 +182,7 @@ export default function ArtworkEditor({
     target && (
       <ShelfArrow
         direction={next ? 'next' : 'previous'}
-        aria-label={`显示${KINDS[target].label}`}
+        aria-label={t('artwork.show', { kind: t(`artwork.kinds.${target}`) })}
         onClick={() => showPage(target)}
         className={clsx(
           'absolute top-1/2 -translate-y-1/2 opacity-0 transition-opacity duration-150 [--shelf-arrow-height:40px] [--shelf-arrow-width:20px] group-hover:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none',
@@ -208,6 +193,7 @@ export default function ArtworkEditor({
 
   const videoPage = (target: 'video' | 'portrait') => {
     const url = videoUrls[target];
+    const kindName = t(`artwork.kinds.${target}`);
     if (url && url !== failedVideo) {
       return (
         <video
@@ -217,11 +203,11 @@ export default function ArtworkEditor({
           muted
           loop
           playsInline
-          aria-label={`${KINDS[target].label}预览`}
+          aria-label={t('artwork.preview', { kind: kindName })}
           className="h-full w-full object-cover"
           onError={() => {
             setFailedVideo(url);
-            onError(`无法预览此${KINDS[target].label}`);
+            onError(t('artwork.previewFailed', { kind: kindName }));
           }}
         />
       );
@@ -231,12 +217,12 @@ export default function ArtworkEditor({
     return (
       <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
         <IoVideocamOutline
-          aria-label={`未设置${KINDS[target].label}`}
+          aria-label={t('artwork.unset', { kind: kindName })}
           className="text-6xl text-on-surface-variant/40"
         />
         {artwork[other].path && (
           <span className="text-sm text-on-surface-variant">
-            {target === 'video' ? '将从竖版裁切显示' : '将使用方形动态封面'}
+            {target === 'video' ? t('artwork.cropFromPortrait') : t('artwork.useSquare')}
           </span>
         )}
       </div>
@@ -295,15 +281,15 @@ export default function ArtworkEditor({
       {showLabels && (
         <div className="mt-2 flex w-[min(460px,100%)] shrink-0 items-center justify-between gap-2">
           {showKind && (
-            <CustomTooltip text={KINDS[kind].hint ?? ''} disabled={!KINDS[kind].hint}>
+            <CustomTooltip text={t('artwork.portraitInfo')} disabled={kind !== 'portrait'}>
               <span className="rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-white backdrop-blur-md">
-                {KINDS[kind].badge}
+                {t(`artwork.badges.${kind}`)}
               </span>
             </CustomTooltip>
           )}
           {slot.mixed && (
             <span className="ml-auto rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-white backdrop-blur-md">
-              多个封面
+              {t('artwork.multiple')}
             </span>
           )}
         </div>
@@ -320,7 +306,7 @@ export default function ArtworkEditor({
             [
               {
                 id: removeMenuId,
-                label: '移除封面',
+                label: t('artwork.remove'),
                 icon: IoTrashOutline,
                 variant: 'danger',
                 onClick: handleRemove,

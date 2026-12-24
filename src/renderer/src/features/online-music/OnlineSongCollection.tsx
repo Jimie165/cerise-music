@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type { ComponentProps } from 'react';
 import LoadingRing from '@/components/common/LoadingRing';
 import SongListView from '@/features/library/components/SongListView';
@@ -25,25 +26,26 @@ export default function OnlineSongCollection({
   error: string;
   onRetry: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <>
       <OnlineCollectionHeader name={name} title={title} />
       <SongListView {...listProps} enableDelete={false} disableSort footerSpacerClassName="h-0" />
       {loading && (
         <p aria-live="polite" className="detail-secondary">
-          <LoadingRing label="正在加载…" />
+          <LoadingRing label={t('online.loading')} />
         </p>
       )}
       {error && (
         <p role="alert" className="online-albums-error">
           {error}
           <button type="button" onClick={onRetry}>
-            重试
+            {t('common.retry')}
           </button>
         </p>
       )}
       {!loading && !error && !listProps.songs.length && (
-        <p className="detail-secondary">没有找到匹配的歌曲</p>
+        <p className="detail-secondary">{t('search.noMatchingSongs')}</p>
       )}
     </>
   );

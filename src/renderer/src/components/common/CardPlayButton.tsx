@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import CoverPlaybackIcon from '@/components/common/CoverPlaybackIcon';
 import CustomTooltip from '@/components/common/CustomTooltip';
 
@@ -12,10 +13,11 @@ export default function CardPlayButton({
   className,
   variant = 'cover',
 }: CardPlayButtonProps) {
+  const { t } = useTranslation();
   const compact = variant === 'compact';
   return (
     <CustomTooltip
-      text="播放"
+      text={t('common.play')}
       className={`${compact ? 'compact-cover-play pointer-events-none absolute inset-0 z-10 bg-black/30 opacity-0 transition-opacity duration-200 group-hover/cover:opacity-100 group-focus-within/cover:opacity-100 motion-reduce:transition-none' : 'absolute bottom-3 left-3 z-10'} ${className || ''}`}
     >
       <button
@@ -24,7 +26,7 @@ export default function CardPlayButton({
           e.stopPropagation();
           onClick(e);
         }}
-        aria-label="播放"
+        aria-label={t('common.play')}
         className={
           compact
             ? 'pointer-events-auto grid size-8 place-items-center rounded-full focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset'

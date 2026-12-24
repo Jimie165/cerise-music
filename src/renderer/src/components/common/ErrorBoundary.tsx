@@ -1,3 +1,4 @@
+import i18n from '@/i18n/index';
 import { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 
@@ -34,11 +35,9 @@ export class ErrorBoundary extends Component<Props, State> {
       return (
         <div className="flex h-full w-full flex-col items-center justify-center p-8 text-center text-neutral-600 dark:text-neutral-400">
           <h2 className="mb-2 text-xl font-semibold text-neutral-900 dark:text-neutral-100">
-            哎呀，出错了
+            {i18n.t('app.viewError')}
           </h2>
-          <p className="mb-4 max-w-md text-sm opacity-80">
-            加载此视图时遇到问题。请尝试关闭并重新打开。
-          </p>
+          <p className="mb-4 max-w-md text-sm opacity-80">{i18n.t('app.viewErrorInfo')}</p>
           {this.state.error && (
             <pre className="mb-4 max-w-lg overflow-auto rounded bg-neutral-100 p-2 text-left text-xs dark:bg-neutral-800">
               {this.state.error.message}

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { DialogBackdrop, DialogPanel } from '@/components/common/DialogSurface';
 import { Fragment, useState, useEffect } from 'react';
 import { Dialog, Transition, TransitionChild, DialogTitle } from '@headlessui/react';
@@ -29,6 +30,7 @@ export default function EditPlaylistDialog({
   initialDescription,
   initialCover,
 }: PlaylistFormDialogProps) {
+  const { t } = useTranslation();
   const isCreate = mode === 'create';
   const [name, setName] = useState(initialName);
   const [description, setDescription] = useState(initialDescription || '');
@@ -51,7 +53,7 @@ export default function EditPlaylistDialog({
         multiple: false,
         filters: [
           {
-            name: 'Images',
+            name: t('artwork.images'),
             extensions: ['png', 'jpg', 'jpeg', 'webp'],
           },
         ],
@@ -109,7 +111,7 @@ export default function EditPlaylistDialog({
                       as="h3"
                       className="text-lg font-bold leading-6 text-on-surface mb-6 text-center w-full"
                     >
-                      {isCreate ? '新建播放列表' : '编辑播放列表'}
+                      {isCreate ? t('playlists.new') : t('playlists.edit')}
                     </DialogTitle>
 
                     <div className="flex flex-col items-center gap-2 mb-6 cursor-pointer">
@@ -143,7 +145,7 @@ export default function EditPlaylistDialog({
                           className="inline-flex items-center gap-1 mt-1 text-xs text-red-500 hover:text-red-600 font-medium"
                         >
                           <IoTrashOutline className="text-sm" />
-                          删除自定义封面
+                          {t('playlists.removeArtwork')}
                         </button>
                       )}
                     </div>
@@ -154,7 +156,7 @@ export default function EditPlaylistDialog({
                           type="text"
                           value={name}
                           onChange={(e) => setName(e.target.value)}
-                          placeholder="播放列表标题"
+                          placeholder={t('playlists.titlePlaceholder')}
                           className="w-full px-3 py-2.5 pr-10 rounded-lg bg-transparent border border-(--dialog-outline-color) focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary text-on-surface placeholder:text-on-surface-variant/60"
                           required
                         />
@@ -173,7 +175,7 @@ export default function EditPlaylistDialog({
                         <textarea
                           value={description}
                           onChange={(e) => setDescription(e.target.value)}
-                          placeholder="描述 (可选)"
+                          placeholder={t('playlists.description')}
                           rows={3}
                           className="w-full px-3 py-2.5 pr-10 rounded-lg bg-transparent border border-(--dialog-outline-color) focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary text-on-surface placeholder:text-on-surface-variant/60 resize-none"
                         />
@@ -197,7 +199,7 @@ export default function EditPlaylistDialog({
                       onClick={onClose}
                       disabled={loading}
                     >
-                      取消
+                      {t('common.cancel')}
                     </button>
                     <button
                       type="submit"
@@ -206,11 +208,11 @@ export default function EditPlaylistDialog({
                     >
                       {loading
                         ? isCreate
-                          ? '创建中...'
-                          : '保存中...'
+                          ? t('playlists.creating')
+                          : t('common.saving')
                         : isCreate
-                          ? '创建'
-                          : '完成'}
+                          ? t('playlists.create')
+                          : t('common.done')}
                     </button>
                   </div>
                 </form>

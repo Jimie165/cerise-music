@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import i18n from '@/i18n/index';
 import { clearPersonalHome } from '@/features/home/usePersonalHome';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -66,6 +68,7 @@ function PlatformPanel({
   accounts: OnlineAccount[];
   onProviderChange: (provider: MusicProvider) => void;
 }) {
+  const { t } = useTranslation();
   const reducedMotion = useReducedMotion();
   const [playlists, setPlaylists] = useState<OnlinePlaylist[]>([]);
   const [page, setPage] = useState(1);
@@ -84,7 +87,7 @@ function PlatformPanel({
 
   const { playList, shufflePlay } = usePlaybackActions();
 
-  const providerMeta = musicProviders.find((item) => item.id === provider);
+  const providerName = musicProviders.find((item) => item.id === provider)!.name;
   const connected = Boolean(account?.connected);
 
   const load = useCallback(
@@ -159,7 +162,7 @@ function PlatformPanel({
           clearOnlinePlaylistCache(provider);
           setLogin(null);
           await refreshAccounts();
-          toast.success('账号已连接');
+          toast.success(i18n.t('online.signIn.connected'));
           return;
         }
         if (status === 'expired' || status === 'cancelled' || status === 'web_required') return;
@@ -231,7 +234,7 @@ function PlatformPanel({
       setPlaylists([]);
       setHasMore(false);
       await refreshAccounts();
-      toast.success('已断开账号连接');
+      toast.success(t('online.signIn.disconnected'));
     } catch (err) {
       toast.error(errorMessage(err));
     }
@@ -246,7 +249,7 @@ function PlatformPanel({
       const items = await entry.all;
       if (!alive.current) return;
       if (!items.length) {
-        toast.error('歌单中暂无歌曲');
+        toast.error(t('online.noPlaylistSongs'));
         return;
       }
       const selection = first.length
@@ -286,7 +289,7 @@ function PlatformPanel({
       const tracks = await loadOnlinePlaylistTracks(provider, playlist).all;
       if (!alive.current) return;
       if (!tracks.length) {
-        toast.error('歌单中暂无歌曲');
+        toast.error(t('online.noPlaylistSongs'));
         return;
       }
       useLibraryStore.getState().addMultipleToNext(tracks.map(onlineTrackMetadata), true, {
@@ -294,7 +297,7 @@ function PlatformPanel({
         name: playlist.name,
         id: `${provider}/${playlist.id}`,
       });
-      toast.success(`已加入 ${tracks.length} 首歌曲`);
+      toast.success(t('online.songsAdded', { count: tracks.length }));
     } catch (error) {
       if (alive.current) toast.error(errorMessage(error));
     } finally {
@@ -305,14 +308,14 @@ function PlatformPanel({
   const actions = (
     <div className="flex items-center gap-2.5">
       <RefreshButton
-        label="刷新歌单列表"
+        label={t('online.refreshPlaylists')}
         refreshing={loading}
         disabled={!connected}
         onClick={() => void load(1, true)}
       />
       <Popover className="relative">
         <PopoverButton
-          aria-label="账号与音乐平台"
+          aria-label={t('online.accountAndService')}
           className="grid size-8 place-items-center rounded-full text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary"
         >
           <MusicPlatformIcon provider={provider} className="size-7" />
@@ -325,7 +328,9 @@ function PlatformPanel({
           {({ close }) => (
             <>
               <MenuGlass />
-              <p className="px-2 pt-1 text-xs font-medium text-on-surface-variant">音乐平台</p>
+              <p className="px-2 pt-1 text-xs font-medium text-on-surface-variant">
+                {t('online.services')}
+              </p>
               <div className="my-2 space-y-1">
                 {musicProviders.map((item) => (
                   <button
@@ -348,8 +353,8 @@ function PlatformPanel({
                         {accounts.find((acc) => acc.provider === item.id && acc.connected)
                           ?.nickname ||
                           (accounts.some((acc) => acc.provider === item.id && acc.connected)
-                            ? '已连接'
-                            : '未登录')}
+                            ? t('online.connected')
+                            : t('online.notSignedIn'))}
                       </span>
                     </span>
                     {provider === item.id && <IoCheckmark aria-hidden="true" className="text-lg" />}
@@ -359,10 +364,10 @@ function PlatformPanel({
               <div className="border-t border-outline-variant/30 pt-2">
                 <p className="truncate px-2 py-1 text-xs text-on-surface-variant">
                   {account?.expired
-                    ? '登录已过期，请重新登录'
+                    ? t('online.sessionExpired')
                     : account?.connected
-                      ? account.nickname || `用户 ${account.user_id}`
-                      : `登录${providerMeta?.name}，查看个人歌单`}
+                      ? account.nickname || t('online.user', { id: account.user_id })
+                      : t('online.signInInfo', { provider: providerName })}
                 </p>
                 <button
                   type="button"
@@ -376,14 +381,14 @@ function PlatformPanel({
                 >
                   {account?.connected ? <IoLogOutOutline /> : <IoLogInOutline />}
                   {account?.connected
-                    ? '退出当前账号'
+                    ? t('online.signIn.out')
                     : connecting
-                      ? '连接中…'
+                      ? t('online.signIn.connecting')
                       : account?.expired
-                        ? '重新登录'
+                        ? t('online.signIn.again')
                         : provider === 'qq'
-                          ? '网页登录'
-                          : '扫码登录'}
+                          ? t('online.signIn.web')
+                          : t('online.signIn.qr')}
                 </button>
                 {provider === 'netease' && !account?.connected && (
                   <button
@@ -395,7 +400,7 @@ function PlatformPanel({
                     }}
                     className={clsx(dropdownItemClassName, 'disabled:opacity-40')}
                   >
-                    官网授权登录
+                    {t('online.signIn.official')}
                   </button>
                 )}
               </div>
@@ -408,7 +413,7 @@ function PlatformPanel({
 
   return (
     <PageContainer
-      title="在线音乐"
+      title={t('common.onlineMusic')}
       compactHeader
       actions={actions}
       className="library-inset text-on-surface"
@@ -429,7 +434,7 @@ function PlatformPanel({
                   type="button"
                   onClick={cancelLogin}
                   className="absolute top-4 right-4 p-2 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-on-surface/5 transition-colors"
-                  aria-label="关闭"
+                  aria-label={t('common.close')}
                 >
                   <IoClose className="text-xl" />
                 </button>
@@ -438,19 +443,19 @@ function PlatformPanel({
                   <IoQrCodeOutline />
                 </div>
                 <DialogTitle as="h3" className="text-lg font-bold text-on-surface">
-                  {login.web ? '网页授权登录' : '扫码授权登录'}
+                  {login.web ? t('online.signIn.webTitle') : t('online.signIn.qrTitle')}
                 </DialogTitle>
                 <p className="mt-1 text-xs text-on-surface-variant max-w-xs">
                   {login.web
-                    ? '请在弹出的官方网页窗口中登录你的音乐账号完成授权'
-                    : `使用${providerMeta?.name ?? '音乐平台'}手机客户端扫描二维码登录`}
+                    ? t('online.signIn.webInfo')
+                    : t('online.signIn.qrInfo', { provider: providerName })}
                 </p>
 
                 {login.image && (
                   <div className="relative my-5 p-3 rounded-2xl bg-white shadow-md border border-black/5">
                     <img
                       src={login.image}
-                      alt="扫码登录二维码"
+                      alt={t('online.signIn.qrCode')}
                       className="size-48 rounded-xl object-contain"
                     />
                   </div>
@@ -471,20 +476,20 @@ function PlatformPanel({
                   )}
                   <span>
                     {loginStatus === 'web_required'
-                      ? '平台安全限制，请使用官网窗口授权登录'
+                      ? t('online.signIn.status.webRequired')
                       : loginStatus === 'error'
-                        ? '登录授权失败，请重试'
+                        ? t('online.signIn.status.failed')
                         : loginStatus === 'checking'
-                          ? '正在确认登录授权…'
+                          ? t('online.signIn.status.checking')
                           : loginStatus === 'expired'
-                            ? '二维码已失效，请重新生成'
+                            ? t('online.signIn.status.expired')
                             : loginStatus === 'cancelled'
-                              ? '登录窗口已关闭'
+                              ? t('online.signIn.status.cancelled')
                               : loginStatus === 'confirm'
-                                ? '手机已扫码，请在手机端点击确认登录'
+                                ? t('online.signIn.status.confirm')
                                 : login.web
-                                  ? '等待网页端登录完成…'
-                                  : '等待扫描中，请勿关闭窗口'}
+                                  ? t('online.signIn.status.waitingWeb')
+                                  : t('online.signIn.status.waiting')}
                   </span>
                 </div>
 
@@ -495,7 +500,7 @@ function PlatformPanel({
                       onClick={() => void connect(true)}
                       className="w-full py-2.5 rounded-full bg-primary text-on-primary text-xs font-semibold shadow-sm hover:scale-[1.01] transition-transform"
                     >
-                      打开官网授权
+                      {t('online.signIn.openOfficial')}
                     </button>
                   )}
                   {loginStatus === 'error' && (
@@ -504,7 +509,7 @@ function PlatformPanel({
                       onClick={retryLogin}
                       className="w-full py-2.5 rounded-full bg-primary text-on-primary text-xs font-semibold shadow-sm hover:scale-[1.01] transition-transform"
                     >
-                      重试登录确认
+                      {t('online.signIn.retry')}
                     </button>
                   )}
                   <button
@@ -512,7 +517,7 @@ function PlatformPanel({
                     onClick={cancelLogin}
                     className="w-full py-2.5 rounded-full bg-on-surface/5 hover:bg-on-surface/10 text-xs font-medium text-on-surface transition-colors"
                   >
-                    取消
+                    {t('common.cancel')}
                   </button>
                 </div>
               </DialogPanel>
@@ -542,7 +547,7 @@ function PlatformPanel({
               disabled={loading || connecting}
               className="shrink-0 font-semibold underline hover:opacity-80"
             >
-              重试
+              {t('common.retry')}
             </button>
           </div>
         )}
@@ -550,16 +555,16 @@ function PlatformPanel({
         {!connected ? (
           <div className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-2xl bg-surface-container-high/40 px-6 text-center">
             <IoCloudOutline aria-hidden="true" className="text-4xl text-primary/70" />
-            <h2 className="text-xl font-semibold text-on-surface">你的音乐，在这里继续</h2>
+            <h2 className="text-xl font-semibold text-on-surface">{t('online.introTitle')}</h2>
             <p className="max-w-sm text-sm leading-6 text-on-surface-variant">
-              点击右上角的平台图标连接音乐账号，查看自建和收藏歌单。
+              {t('online.introInfo')}
             </p>
           </div>
         ) : (
           <>
             {!playlists.length && !loading && !error && (
               <p className="py-12 text-center text-sm text-on-surface-variant">
-                账号中暂时没有可读取的歌单
+                {t('online.noPlaylists')}
               </p>
             )}
             <OnlinePlaylistGrid
@@ -585,7 +590,7 @@ function PlatformPanel({
 
         {loading && (
           <p aria-live="polite" className="py-6 text-center text-sm text-on-surface-variant">
-            <LoadingRing label="正在加载…" />
+            <LoadingRing label={t('online.loading')} />
           </p>
         )}
 
@@ -599,7 +604,7 @@ function PlatformPanel({
               className="inline-flex items-center gap-2 px-6 py-2 rounded-full border border-black/10 dark:border-white/10 bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface transition-all disabled:opacity-40 select-none shadow-xs"
             >
               {loading && <LoadingRing className="size-4" />}
-              加载更多
+              {t('online.loadMore')}
             </button>
           </div>
         )}

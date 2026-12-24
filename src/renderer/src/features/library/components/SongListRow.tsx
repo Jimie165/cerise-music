@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import { canOpenSongAlbum, canOpenSongArtist } from '@/utils/musicItemUtils';
 import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
@@ -68,6 +69,7 @@ function SongListRowImpl({
   onRowClick: (e: React.MouseEvent, song: SongMetadata) => void;
   onSelect: (song: SongMetadata) => void;
 }) {
+  const { t } = useTranslation();
   const id = getMusicItemId(song);
   const hasOnlineArtistLinks = Boolean(song.online?.artists?.length && !isSelectionMode);
   // Songs without artist / album info have no page to open, so their names are plain text.
@@ -105,7 +107,10 @@ function SongListRowImpl({
     >
       {/* Same position as the star in local playlists (SongListItem). */}
       <div className="flex items-center justify-center">
-        <CustomTooltip text={isFav ? '取消喜爱' : '喜爱'} placement="top">
+        <CustomTooltip
+          text={isFav ? t('common.undoFavorite') : t('common.favorite')}
+          placement="top"
+        >
           <button
             onClick={(e) => {
               e.stopPropagation();

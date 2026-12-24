@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type { ReactNode } from 'react';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import SectionTitleButton from '@/components/common/SectionTitleButton';
@@ -16,7 +17,8 @@ export default function MoreByArtistShelf({
   onOpenAll?: () => void;
   children: ReactNode;
 }) {
-  const label = `更多${artist}的作品`;
+  const { t } = useTranslation();
+  const label = t('shelf.moreByArtist', { artist });
   return (
     <section className="more-by-artist">
       <h2>

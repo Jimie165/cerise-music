@@ -226,13 +226,13 @@ export async function handlePlaybackFailure(
       );
       const next = queue.playlist[nextIndex];
       if (!next?.path || visitedIndices.has(nextIndex)) {
-        toast.error('没有可继续播放的歌曲，请稍后重试', { id: 'audio-playback-failure' });
+        toast.error(i18n.t('player.noPlayableSongs'), { id: 'audio-playback-failure' });
         return;
       }
       visitedIndices.add(nextIndex);
       searchIndex = nextIndex;
       if (failedAudioPaths.has(next.path)) continue;
-      toast.error('音频获取失败，已跳过', { id: 'audio-playback-failure' });
+      toast.error(i18n.t('player.skipped'), { id: 'audio-playback-failure' });
       useLibraryStore.getState().setCurrentSongIndex(nextIndex);
       try {
         const snapshot = await loadAudio(next.path, next, 'auto');

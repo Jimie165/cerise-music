@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { toast } from 'react-hot-toast';
 import { useMemo, useCallback } from 'react';
 import type { ElementType, ReactNode } from 'react';
@@ -75,13 +76,14 @@ interface UseSongOperationsOptions {
 }
 
 export function useSongOperations(options: UseSongOperationsOptions) {
+  const { t } = useTranslation();
   const {
     items,
     context,
     playlistId,
     onSelect,
     hideSelect = false,
-    selectText = '选择',
+    selectText = t('common.select'),
     isSelected = false,
     onPlay,
     onShuffle,
@@ -118,9 +120,9 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     return {
       type: 'playlist_detail',
       id: String(playlistId),
-      name: detail?.id === playlistId ? detail.name : '播放列表',
+      name: detail?.id === playlistId ? detail.name : t('common.playlist'),
     };
-  }, [context, playlistId]);
+  }, [context, playlistId, t]);
 
   const count = items.length;
   const isSingle = count === 1;
@@ -230,20 +232,20 @@ export function useSongOperations(options: UseSongOperationsOptions) {
   }, [items, onAddToQueue, clearSelection, playlistSource]);
 
   const handleAddToPlaylist = useCallback(async () => {
-    const loading = toast.loading('正在读取歌曲…');
+    const loading = toast.loading(t('menu.loadingSongs'));
     try {
       const songs = await resolveSongsFromItems(items);
       if (songs.length)
         openAddToPlaylist(songs, {
           fromPlaylist: items.some((item) => getMusicItemType(item) === 'playlist'),
         });
-      else toast.error('没有可添加的歌曲');
+      else toast.error(t('menu.noSongsToAdd'));
     } catch (error) {
       toast.error(errorMessage(error, 'loadPlaylist'));
     } finally {
       toast.dismiss(loading);
     }
-  }, [items, openAddToPlaylist]);
+  }, [items, openAddToPlaylist, t]);
 
   const handleAddToLibrary = useCallback(async () => {
     try {
@@ -259,12 +261,12 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       await libraryService.addOnlineSongs([...ids]);
       triggerLibraryUpdate();
       clearSelection();
-      toast.success('已添加到资料库');
+      toast.success(t('menu.addedToLibrary'));
     } catch (error) {
       console.error(error);
-      toast.error('添加到资料库失败');
+      toast.error(t('errors.addToLibrary'));
     }
-  }, [items, triggerLibraryUpdate, clearSelection]);
+  }, [items, triggerLibraryUpdate, clearSelection, t]);
 
   const handleFavorite = useCallback(async () => {
     if (favoriteArtistName !== undefined) {
@@ -408,6 +410,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     });
 
     const groups = buildSongMenuGroups({
+      t,
       items,
       context,
       count,
@@ -487,6 +490,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     onShowProperties,
     count,
     handleDeleteFromLibrary,
+    t,
   ]);
 
   return {

@@ -15,7 +15,7 @@ export async function playRecentOnlineArtist(item: RecentItem, shuffle = false) 
       throw new Error('无效的在线艺人来源');
     const id = decodeURIComponent(url.pathname.slice(1));
     const tracks = await fetchAllArtistSongs(provider, id);
-    if (!tracks.length) throw new Error('艺人暂无可播放歌曲');
+    if (!tracks.length) throw new Error('NO_SONGS: 艺人暂无可播放歌曲');
     const songs = tracks.map(onlineTrackMetadata);
     await playbackActions.playList({
       songs,

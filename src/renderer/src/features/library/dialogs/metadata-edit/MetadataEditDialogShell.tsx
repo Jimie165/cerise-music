@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { DialogBackdrop, DialogPanel } from '@/components/common/DialogSurface';
 import { Fragment } from 'react';
 import type React from 'react';
@@ -47,6 +48,7 @@ export default function MetadataEditDialogShell<T extends string>({
   children,
   replacementView,
 }: MetadataEditDialogShellProps<T>) {
+  const { t } = useTranslation();
   const reducedMotion = useReducedMotion();
   const button =
     'rounded-lg border border-(--dialog-outline-color) px-4 py-2 text-sm font-medium transition-colors disabled:opacity-40';
@@ -83,7 +85,7 @@ export default function MetadataEditDialogShell<T extends string>({
                   <div className="relative shrink-0 px-6 pt-7">
                     <button
                       type="button"
-                      aria-label="关闭编辑信息"
+                      aria-label={t('edit.close')}
                       onClick={onClose}
                       disabled={saving}
                       className="absolute right-6 top-4 grid h-8 w-8 place-items-center text-on-surface transition-colors hover:text-[#ff2d46] disabled:opacity-50"
@@ -141,14 +143,14 @@ export default function MetadataEditDialogShell<T extends string>({
                         disabled={saving}
                         className={`${button} text-on-surface-variant hover:bg-on-surface/5 hover:text-on-surface`}
                       >
-                        取消
+                        {t('common.cancel')}
                       </button>
                       <button
                         type="submit"
                         disabled={saving}
                         className={`${button} border-transparent bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary hover:bg-primary/90 base-theme:dark:hover:bg-primary-container/80`}
                       >
-                        {saving ? '保存中...' : '完成'}
+                        {saving ? t('common.saving') : t('common.done')}
                       </button>
                     </div>
                   </div>

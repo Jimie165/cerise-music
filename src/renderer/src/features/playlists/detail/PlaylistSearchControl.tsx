@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { IoSearch, IoClose } from 'react-icons/io5';
 import { circleButtonSurface } from '@/components/common/circleButton';
@@ -23,12 +24,13 @@ export default function PlaylistSearchControl({
   suppressTooltip,
   setSuppressTooltip,
   circle = false,
-  placeholder = '搜索播放列表内...',
+  placeholder,
 }: PlaylistSearchControlProps) {
+  const { t } = useTranslation();
   const disabled = useSelectionStore((state) => state.isSelectionMode);
   return (
     <CustomTooltip
-      text="搜索"
+      text={t('common.search')}
       placement="bottom"
       show={suppressTooltip ? false : undefined}
       disabled={isSearchOpen || disabled}
@@ -63,7 +65,7 @@ export default function PlaylistSearchControl({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={placeholder}
+            placeholder={placeholder ?? t('playlists.searchIn')}
             className={clsx(
               'bg-transparent border-none focus:outline-none text-sm text-on-surface ml-2 placeholder:text-on-surface-variant/50 transition-all duration-300',
               isSearchOpen ? 'w-full opacity-100' : 'w-0 opacity-0 pointer-events-none',

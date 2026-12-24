@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useThemeStore } from '@/store/useThemeStore';
 import { AnimatePresence, motion } from 'framer-motion';
 
@@ -11,6 +12,7 @@ import {
 } from '@/features/settings/components/SettingsControls';
 
 export default function AppearanceSection() {
+  const { t } = useTranslation();
   const {
     theme,
     setTheme,
@@ -50,66 +52,66 @@ export default function AppearanceSection() {
 
   return (
     <>
-      <SettingsGroup title="应用外观">
-        <SettingsRow label="主题模式">
+      <SettingsGroup title={t('settings.appearance.app')}>
+        <SettingsRow label={t('settings.appearance.theme')}>
           <SettingsSegmented
-            label="主题模式"
+            label={t('settings.appearance.theme')}
             value={theme}
             onChange={setTheme}
             options={[
-              { value: 'light', label: '浅色' },
-              { value: 'dark', label: '深色' },
-              { value: 'system', label: '自动' },
+              { value: 'light', label: t('settings.appearance.light') },
+              { value: 'dark', label: t('settings.appearance.dark') },
+              { value: 'system', label: t('settings.appearance.auto') },
             ]}
           />
         </SettingsRow>
 
         <SettingsRow
-          label="页面背景跟随封面"
-          description="根据专辑封面或播放列表第一首歌曲的封面颜色，自动调整详情页背景"
+          label={t('settings.appearance.artworkBackground')}
+          description={t('settings.appearance.artworkBackgroundInfo')}
         >
           <SettingsSwitch
-            label="页面背景跟随封面"
+            label={t('settings.appearance.artworkBackground')}
             checked={artworkBackgroundEnabled}
             onChange={setArtworkBackgroundEnabled}
           />
         </SettingsRow>
-        <SettingsRow label="显示动态封面">
+        <SettingsRow label={t('settings.appearance.animatedArt')}>
           <SettingsSwitch
-            label="显示动态封面"
+            label={t('settings.appearance.animatedArt')}
             checked={videoCoversEnabled}
             onChange={setVideoCoversEnabled}
           />
         </SettingsRow>
-        <SettingsRow label="更多的过渡动画">
+        <SettingsRow label={t('settings.appearance.moreTransitions')}>
           <SettingsSwitch
-            label="更多的过渡动画"
+            label={t('settings.appearance.moreTransitions')}
             checked={moreTransitionsEnabled}
             onChange={setMoreTransitionsEnabled}
           />
         </SettingsRow>
       </SettingsGroup>
 
-      <SettingsGroup title="播放页">
+      <SettingsGroup title={t('settings.appearance.nowPlaying')}>
         <SettingsRow
-          label="后台保持界面更新"
-          description="最小化时持续更新歌词和进度，会增加后台资源占用"
+          label={t('settings.appearance.backgroundUpdates')}
+          description={t('settings.appearance.backgroundUpdatesInfo')}
         >
           <SettingsSwitch
-            label="后台保持界面更新"
+            label={t('settings.appearance.backgroundUpdates')}
             checked={backgroundPlaybackSync}
             onChange={setBackgroundPlaybackSync}
           />
         </SettingsRow>
         {/* Player Effect Selection */}
-        <SettingsRow label="播放页效果">
+        <SettingsRow label={t('settings.appearance.effects')}>
           <SettingsPopup
-            label="播放页效果"
+            label={t('settings.appearance.effects')}
             value={playerEffectMode}
             onChange={setPlayerEffectMode}
             options={[
-              { value: 'performance', label: '性能优先' },
-              { value: 'animation', label: '动画优先' },
+              { value: 'performance', label: t('settings.appearance.effectsPerformance') },
+              { value: 'animation', label: t('settings.appearance.effectsAnimation') },
             ]}
           />
         </SettingsRow>
@@ -123,19 +125,22 @@ export default function AppearanceSection() {
               transition={{ duration: 0.22, ease: 'easeInOut' }}
               className="overflow-hidden"
             >
-              <SettingsRow label="音乐律动背景" description="背景会随低频和鼓点轻微律动">
+              <SettingsRow
+                label={t('settings.appearance.reactiveBackground')}
+                description={t('settings.appearance.reactiveBackgroundInfo')}
+              >
                 <SettingsSwitch
-                  label="音乐律动背景"
+                  label={t('settings.appearance.reactiveBackground')}
                   checked={reactiveBackgroundEnabled}
                   onChange={setReactiveBackgroundEnabled}
                 />
               </SettingsRow>
               <SettingsRow
-                label="歌词渲染优化"
-                description="用 WebGL 绘制非当前歌词行，提升歌词动画性能"
+                label={t('settings.appearance.gpuLyrics')}
+                description={t('settings.appearance.gpuLyricsInfo')}
               >
                 <SettingsSwitch
-                  label="歌词渲染优化"
+                  label={t('settings.appearance.gpuLyrics')}
                   checked={gpuLyricsEnabled}
                   onChange={setGpuLyricsEnabled}
                 />
@@ -143,26 +148,26 @@ export default function AppearanceSection() {
             </motion.div>
           )}
         </AnimatePresence>
-        <SettingsRow label="歌词上浮幅度">
+        <SettingsRow label={t('settings.appearance.floatAmount')}>
           <SettingsPopup
-            label="歌词上浮幅度"
+            label={t('settings.appearance.floatAmount')}
             value={lyricFloatAmplitude}
             onChange={setLyricFloatAmplitude}
             options={[
-              { value: 'low', label: '低' },
-              { value: 'medium', label: '中' },
-              { value: 'high', label: '高' },
+              { value: 'low', label: t('settings.appearance.low') },
+              { value: 'medium', label: t('settings.appearance.medium') },
+              { value: 'high', label: t('settings.appearance.high') },
             ]}
           />
         </SettingsRow>
-        <SettingsRow label="歌词上浮方式">
+        <SettingsRow label={t('settings.appearance.floatMode')}>
           <SettingsPopup
-            label="歌词上浮方式"
+            label={t('settings.appearance.floatMode')}
             value={lyricFloatMode}
             onChange={setLyricFloatMode}
             options={[
-              { value: 'word', label: '逐词组上浮' },
-              { value: 'character', label: '逐字符上浮' },
+              { value: 'word', label: t('settings.appearance.floatByWord') },
+              { value: 'character', label: t('settings.appearance.floatByCharacter') },
             ]}
           />
         </SettingsRow>
@@ -177,11 +182,11 @@ export default function AppearanceSection() {
               className="overflow-hidden"
             >
               <SettingsRow
-                label="CJK 歌词逐字拆分"
-                description="多字音节按单字依次上浮，并按每个字分到的时长判断长音强调"
+                label={t('settings.appearance.splitCjk')}
+                description={t('settings.appearance.splitCjkInfo')}
               >
                 <SettingsSwitch
-                  label="CJK 歌词逐字拆分"
+                  label={t('settings.appearance.splitCjk')}
                   checked={lyricCjkCharSplit}
                   onChange={setLyricCjkCharSplit}
                 />
@@ -190,25 +195,28 @@ export default function AppearanceSection() {
           )}
         </AnimatePresence>
         <SettingsRow
-          label="歌词字距优化"
-          description="优化逐字歌词中的字母间距，使文字排列更加自然"
+          label={t('settings.appearance.kerning')}
+          description={t('settings.appearance.kerningInfo')}
         >
           <SettingsSwitch
-            label="歌词字距优化"
+            label={t('settings.appearance.kerning')}
             checked={lyricKerningEnabled}
             onChange={setLyricKerningEnabled}
           />
         </SettingsRow>
-        <SettingsRow label="显示歌词滚动条">
+        <SettingsRow label={t('settings.appearance.lyricsScrollBar')}>
           <SettingsSwitch
-            label="显示歌词滚动条"
+            label={t('settings.appearance.lyricsScrollBar')}
             checked={lyricsScrollbarEnabled}
             onChange={setLyricsScrollbarEnabled}
           />
         </SettingsRow>
-        <SettingsRow label="歌词背景混合" description="让歌词与背后的画面以增亮方式混合">
+        <SettingsRow
+          label={t('settings.appearance.blendLyrics')}
+          description={t('settings.appearance.blendLyricsInfo')}
+        >
           <SettingsSwitch
-            label="歌词背景混合"
+            label={t('settings.appearance.blendLyrics')}
             checked={lyricLineBlendEnabled}
             onChange={setLyricLineBlendEnabled}
           />

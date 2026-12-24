@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import type React from 'react';
 import CoverImage from '@/components/common/CoverImage';
@@ -31,12 +32,8 @@ interface EditAlbumDialogProps {
 
 type Tab = 'details' | 'artwork';
 
-const tabs: Array<{ id: Tab; label: string }> = [
-  { id: 'details', label: '详细信息' },
-  { id: 'artwork', label: '封面' },
-];
-
 export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDialogProps) {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<Tab>('details');
   const [values, setValues] = useState<AlbumEditFormValues | null>(null);
   const [originals, setOriginals] = useState<AlbumOriginalMetadata | null>(null);
@@ -181,12 +178,12 @@ export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDia
   const displayedCoverPath = getAlbumEditCoverPath(album, resolvedValues);
   const displayedAlbumName = resolvedValues.fields.album.dirty
     ? resolvedValues.fields.album.mixed
-      ? '混合'
-      : resolvedValues.fields.album.value || '未知专辑'
+      ? t('edit.mixed')
+      : resolvedValues.fields.album.value || t('common.unknownAlbum')
     : album.name;
   const displayedAlbumArtist = resolvedValues.fields.albumArtist.mixed
-    ? '混合'
-    : resolvedValues.fields.albumArtist.value || '未知专辑艺人';
+    ? t('edit.mixed')
+    : resolvedValues.fields.albumArtist.value || t('edit.unknownAlbumArtist');
 
   return (
     <MetadataEditDialogShell
@@ -196,7 +193,7 @@ export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDia
       onSubmit={(event) => {
         void handleSubmit(event).catch(console.error);
       }}
-      title="编辑专辑信息"
+      title={t('edit.album')}
       cover={
         <CoverImage
           song={album.songs[0]}
@@ -213,11 +210,14 @@ export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDia
             {displayedAlbumArtist}
           </div>
           <div className="truncate text-[15px] leading-6 text-on-surface-variant">
-            {album.songs.length} 首歌曲
+            {t('common.songCount', { count: album.songs.length })}
           </div>
         </>
       }
-      tabs={tabs}
+      tabs={[
+        { id: 'details', label: t('edit.details') },
+        { id: 'artwork', label: t('artwork.title') },
+      ]}
       activeTab={activeTab}
       onTabChange={setActiveTab}
       tabLayoutId="edit-album-tab-underline"

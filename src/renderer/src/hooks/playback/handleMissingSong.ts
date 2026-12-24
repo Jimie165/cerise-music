@@ -1,3 +1,4 @@
+import i18n from '@/i18n/index';
 import toast from 'react-hot-toast';
 import { libraryService } from '@/services/libraryService';
 import { useDialogStore } from '@/store/useDialogStore';
@@ -28,14 +29,14 @@ export function handleMissingSong(error: unknown, song: SongMetadata): boolean {
         store.triggerPlaylistUpdate();
       } catch (removeError) {
         console.error('Failed to remove missing song', removeError);
-        toast.error('删除失败，请重试');
+        toast.error(i18n.t('errors.deleteSong'));
       }
     },
     canRemove
-      ? `“${song.title}”的文件可能已被移动或删除。要从资料库删除这首歌吗？删除后会取消喜爱，并从播放列表和播放队列中移除。`
-      : `“${song.title}”的文件可能已被移动或删除，请检查后重试。`,
-    '找不到歌曲文件',
-    canRemove ? '从资料库删除' : '知道了',
+      ? i18n.t('dialogs.missingSong', { title: song.title })
+      : i18n.t('dialogs.missingFile', { title: song.title }),
+    i18n.t('dialogs.fileNotFound'),
+    canRemove ? i18n.t('menu.deleteFromLibrary') : i18n.t('dialogs.gotIt'),
   );
   return true;
 }

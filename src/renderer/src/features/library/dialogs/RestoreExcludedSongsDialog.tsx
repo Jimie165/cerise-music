@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { DialogBackdrop, DialogPanel } from '@/components/common/DialogSurface';
 import { Fragment, useEffect, useState } from 'react';
 import { Dialog, DialogTitle, Transition, TransitionChild } from '@headlessui/react';
@@ -25,6 +26,7 @@ export default function RestoreExcludedSongsDialog({
   onClose,
   onRestore,
 }: RestoreExcludedSongsDialogProps) {
+  const { t } = useTranslation();
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [restoring, setRestoring] = useState(false);
 
@@ -87,7 +89,7 @@ export default function RestoreExcludedSongsDialog({
                     </div>
                     <div className="min-w-0">
                       <DialogTitle className="text-lg font-medium text-on-surface">
-                        重新添加歌曲
+                        {t('settings.library.restoreSongs')}
                       </DialogTitle>
                       <p className="mt-0.5 truncate text-xs text-on-surface-variant">
                         {folderPath}
@@ -95,20 +97,23 @@ export default function RestoreExcludedSongsDialog({
                     </div>
                   </div>
                   <p className="mt-3 text-sm text-on-surface-variant">
-                    这些歌曲之前已从资料库删除。
+                    {t('settings.library.restoreSongsInfo')}
                   </p>
                 </div>
 
                 <div className="flex items-center justify-between border-y border-outline-variant/40 bg-surface-container/40 px-5 py-2.5">
                   <span className="text-xs text-on-surface-variant">
-                    已选择 {selectedIds.size} / {allIds.length}
+                    {t('settings.library.restoreSelection', {
+                      selected: selectedIds.size,
+                      total: allIds.length,
+                    })}
                   </span>
                   <button
                     type="button"
                     className="text-xs font-medium text-primary hover:underline"
                     onClick={() => setSelectedIds(allSelected ? new Set() : new Set(allIds))}
                   >
-                    {allSelected ? '取消全选' : '全选'}
+                    {allSelected ? t('common.deselectAll') : t('common.selectAll')}
                   </button>
                 </div>
 
@@ -131,10 +136,10 @@ export default function RestoreExcludedSongsDialog({
                           </div>
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium text-on-surface">
-                              {song.title || '未知歌曲'}
+                              {song.title || t('common.unknownSong')}
                             </p>
                             <p className="truncate text-xs text-on-surface-variant">
-                              {song.artist || '未知艺人'}
+                              {song.artist || t('common.unknownArtist')}
                               {song.album ? ` · ${song.album}` : ''}
                             </p>
                           </div>
@@ -151,7 +156,7 @@ export default function RestoreExcludedSongsDialog({
                     disabled={restoring}
                     className="rounded-full px-4 py-2 text-sm font-medium text-on-surface-variant hover:bg-surface-container disabled:opacity-50"
                   >
-                    取消
+                    {t('common.cancel')}
                   </button>
                   <button
                     type="button"
@@ -161,7 +166,9 @@ export default function RestoreExcludedSongsDialog({
                     disabled={selectedIds.size === 0 || restoring}
                     className="rounded-full bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container px-4 py-2 text-sm font-medium text-on-primary hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {restoring ? '正在添加…' : `添加 ${selectedIds.size} 首`}
+                    {restoring
+                      ? t('settings.library.restoring')
+                      : t('settings.library.restore', { count: selectedIds.size })}
                   </button>
                 </div>
               </DialogPanel>

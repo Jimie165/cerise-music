@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import {
   canRestoreAlbumField,
@@ -29,6 +30,7 @@ export default function AlbumInfoFields({
   onChange,
   onRestore,
 }: AlbumInfoFieldsProps) {
+  const { t } = useTranslation();
   const fieldProps = (key: AlbumEditFieldKey) => ({
     value: fields[key].value,
     mixed: fields[key].mixed,
@@ -39,12 +41,12 @@ export default function AlbumInfoFields({
 
   return (
     <div className="space-y-0">
-      <MetadataEditField label="专辑" {...fieldProps('album')} />
-      <MetadataEditField label="艺人" {...fieldProps('artist')} />
-      <MetadataEditField label="专辑艺人" {...fieldProps('albumArtist')} />
-      <MetadataEditField label="流派" {...fieldProps('genre')} />
+      <MetadataEditField label={t('properties.album')} {...fieldProps('album')} />
+      <MetadataEditField label={t('properties.artist')} {...fieldProps('artist')} />
+      <MetadataEditField label={t('edit.albumArtist')} {...fieldProps('albumArtist')} />
+      <MetadataEditField label={t('edit.genre')} {...fieldProps('genre')} />
       <MetadataEditField
-        label="年份"
+        label={t('edit.year')}
         {...fieldProps('year')}
         error={errors.year}
         inputMode="numeric"
@@ -52,7 +54,7 @@ export default function AlbumInfoFields({
       <MetadataEditFieldPair>
         <MetadataEditField
           compact
-          label="音轨"
+          label={t('edit.trackNumber')}
           {...fieldProps('trackNumber')}
           error={errors.trackNumber}
           inputMode="numeric"
@@ -60,7 +62,7 @@ export default function AlbumInfoFields({
         <MetadataEditFieldSeparator />
         <MetadataEditField
           compact
-          label="总音轨"
+          label={t('edit.trackTotal')}
           {...fieldProps('trackTotal')}
           error={errors.trackTotal}
           inputMode="numeric"
@@ -69,7 +71,7 @@ export default function AlbumInfoFields({
       <MetadataEditFieldPair>
         <MetadataEditField
           compact
-          label="光盘"
+          label={t('edit.discNumber')}
           {...fieldProps('discNumber')}
           error={errors.discNumber}
           inputMode="numeric"
@@ -77,7 +79,7 @@ export default function AlbumInfoFields({
         <MetadataEditFieldSeparator />
         <MetadataEditField
           compact
-          label="总光盘"
+          label={t('edit.discTotal')}
           {...fieldProps('discTotal')}
           error={errors.discTotal}
           inputMode="numeric"

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useId, useRef } from 'react';
 import clsx from 'clsx';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -15,23 +16,23 @@ import { musicProviders } from '@/features/online-music/types';
 import type { MusicProvider } from '@/features/online-music/types';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { useNavigationStore } from '@/store/useNavigationStore';
-import type { SearchSource } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
 
-const sources: { value: SearchSource; label: string }[] = [
-  { value: 'online', label: '在线音乐' },
-  { value: 'library', label: '你的资料库' },
-];
+const sources = [
+  { value: 'online', label: 'common.onlineMusic' },
+  { value: 'library', label: 'search.yourLibrary' },
+] as const;
 
 export function PlatformMenu({
   provider: activeProvider,
   providers,
-  label = '搜索平台',
+  label,
 }: {
   provider?: MusicProvider;
   providers?: MusicProvider[];
   label?: string;
 }) {
+  const { t } = useTranslation();
   const storedProvider = useOnlineMusicSettings((state) => state.provider);
   const setProvider = useOnlineMusicSettings((state) => state.setProvider);
   const provider = activeProvider ?? storedProvider;
@@ -50,7 +51,10 @@ export function PlatformMenu({
           <CustomTooltip text={current?.name ?? ''} disabled={open || !current} placement="bottom">
             <MenuButton
               ref={triggerRef}
-              aria-label={`${label}：${current?.name ?? ''}`}
+              aria-label={t('search.currentService', {
+                label: label ?? t('search.service'),
+                service: current?.name ?? '',
+              })}
               className={clsx(
                 'grid size-8 place-items-center rounded-full text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary',
                 open && 'bg-primary/10',
@@ -91,6 +95,7 @@ export function PlatformMenu({
 }
 
 export default function SearchSourceSwitch() {
+  const { t } = useTranslation();
   const source = useNavigationStore((state) => state.searchSource);
   const setSource = useNavigationStore((state) => state.setSearchSource);
   const reducedMotion = useReducedMotion();
@@ -141,7 +146,7 @@ export default function SearchSourceSwitch() {
                   }
                 />
               )}
-              <span className="relative">{item.label}</span>
+              <span className="relative">{t(item.label)}</span>
             </button>
           );
         })}

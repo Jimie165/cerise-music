@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import MoreIcon from '@/components/common/MoreIcon';
 import CustomTooltip from '@/components/common/CustomTooltip';
@@ -49,7 +50,8 @@ import {
   canNavigateFromQueueContext,
   navigateFromQueueContext,
 } from '@/features/player/utils/queueContextNavigation';
-import { sourceTitle } from '@/utils/recommendation';
+import { queueSourceTitle } from '@/utils/historyContext';
+import { describeError } from '@/utils/errorMessage';
 import { QueueRowMenu, SortableQueueItem } from '@/features/player/queue/SortableQueueItem';
 import QueueRowTransition, {
   QUEUE_ENTER_WINDOW_MS,
@@ -120,6 +122,7 @@ export default function NowPlayingQueue({
   narrowControlsVisible = true,
   onClose,
 }: NowPlayingQueueProps) {
+  const { t } = useTranslation();
   useEffect(() => {
     window.dispatchEvent(new Event('cerise:history-roots'));
     return () => {
@@ -450,7 +453,7 @@ export default function NowPlayingQueue({
               : 'text-[clamp(0.75rem,1.5vw,0.875rem)] text-white',
           )}
         >
-          队列中的下一首歌
+          {t('queue.playingNext')}
         </span>
         <button
           onClick={clearQueue}
@@ -461,11 +464,11 @@ export default function NowPlayingQueue({
               : 'text-[clamp(0.625rem,1.2vw,0.75rem)] text-white/60 hover:text-white',
           )}
         >
-          清空队列
+          {t('queue.clear')}
         </button>
       </div>
     ),
-    [clearQueue, isContent],
+    [clearQueue, isContent, t],
   );
 
   const renderContextHeader = useCallback(
@@ -481,19 +484,21 @@ export default function NowPlayingQueue({
         {source?.radio ? (
           <>
             <CustomTooltip
-              text={source.radio.error ?? ''}
+              text={source.radio.error ? describeError(source.radio.error) : ''}
               disabled={!source.radio.error}
               className="block min-w-0 flex-1"
             >
               <span className="block truncate">
-                {sourceTitle(source.recommendation, source.name)}
                 {source.radio.disabled
-                  ? ''
-                  : source.radio.loading
-                    ? ' · 正在续歌…'
-                    : source.radio.error
-                      ? ' · 续歌失败'
-                      : ' · 自动连播中'}
+                  ? queueSourceTitle(source)
+                  : t(
+                      source.radio.loading
+                        ? 'queue.autoPlayLoading'
+                        : source.radio.error
+                          ? 'queue.autoPlayFailed'
+                          : 'queue.autoPlayOn',
+                      { name: queueSourceTitle(source) },
+                    )}
               </span>
             </CustomTooltip>
             {source.radio.error && (
@@ -502,14 +507,18 @@ export default function NowPlayingQueue({
                 onClick={retryRadioPlayback}
                 className="shrink-0 text-xs cursor-pointer"
               >
-                重试
+                {t('common.retry')}
               </button>
             )}
-            <CustomTooltip text={source.radio.disabled ? '开启自动连播' : '关闭自动连播'}>
+            <CustomTooltip
+              text={source.radio.disabled ? t('queue.turnOnAutoPlay') : t('queue.turnOffAutoPlay')}
+            >
               <button
                 type="button"
                 onClick={toggleRadioPlayback}
-                aria-label={source.radio.disabled ? '开启自动连播' : '关闭自动连播'}
+                aria-label={
+                  source.radio.disabled ? t('queue.turnOnAutoPlay') : t('queue.turnOffAutoPlay')
+                }
                 aria-pressed={!source.radio.disabled}
                 className={clsx(
                   'group/toggle flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full p-1 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2',
@@ -520,7 +529,9 @@ export default function NowPlayingQueue({
                 )}
               >
                 <QueueSourceLabel
-                  label={source.radio.disabled ? '开启自动连播' : '关闭自动连播'}
+                  label={
+                    source.radio.disabled ? t('queue.turnOnAutoPlay') : t('queue.turnOffAutoPlay')
+                  }
                   blend={!isContent}
                   className={clsx(
                     'block',
@@ -536,12 +547,12 @@ export default function NowPlayingQueue({
             </CustomTooltip>
           </>
         ) : !onNavigate || !canNavigateFromQueueContext(source) ? (
-          <span>下一首</span>
+          <span>{t('queue.continue')}</span>
         ) : (
           <>
-            <span className="shrink-0 whitespace-nowrap">下一首歌来自:</span>
+            <span className="shrink-0 whitespace-nowrap">{t('queue.from')}</span>
             <QueueSourceLabel
-              label={source?.name || '播放列表'}
+              label={source ? queueSourceTitle(source) : ''}
               blend={!isContent}
               onClick={() => navigateFromQueueContext(source, onNavigate)}
               className={clsx(
@@ -557,7 +568,7 @@ export default function NowPlayingQueue({
         )}
       </div>
     ),
-    [isContent, onNavigate],
+    [isContent, onNavigate, t],
   );
 
   const renderVirtualItem = useCallback(
@@ -593,7 +604,7 @@ export default function NowPlayingQueue({
                 : 'text-white/30 text-[clamp(0.6875rem,1.2vw,0.75rem)] italic',
             )}
           >
-            没有待播放的歌曲
+            {t('queue.empty')}
           </div>
         );
       }
@@ -617,6 +628,7 @@ export default function NowPlayingQueue({
       );
     },
     [
+      t,
       handlePlay,
       handleRemove,
       onNavigate,
@@ -749,7 +761,9 @@ export default function NowPlayingQueue({
   const pinnedHeaderSlot = pinnedSection && (
     <div className="shrink-0" data-queue-blend-frame={isContent ? undefined : ''}>
       {pinnedSection === 'current' ? (
-        <h3 className="h-10 px-2 flex items-center text-sm font-bold text-on-surface">当前播放</h3>
+        <h3 className="h-10 px-2 flex items-center text-sm font-bold text-on-surface">
+          {t('queue.nowPlaying')}
+        </h3>
       ) : pinnedSection === 'user' ? (
         // 收起时下方列表随之上移；清空完成后列表内的下一分区标题恰好接替固定位置。
         <QueueRowTransition enteredAt={enterTimes.get('user-header')} exiting={userQueueExiting}>
@@ -783,12 +797,12 @@ export default function NowPlayingQueue({
               : 'text-[clamp(0.8125rem,1.4vw,0.9375rem)] text-white',
           )}
         >
-          {isContent ? '队列' : '播放队列'}
+          {isContent ? t('queue.title') : t('common.queue')}
         </span>
         {isContent && (
           <button
             onClick={onClose}
-            aria-label="关闭播放队列"
+            aria-label={t('queue.close')}
             className="grid h-8 w-8 place-items-center rounded-full text-on-surface-variant hover:bg-on-surface/5 hover:text-on-surface transition-colors"
           >
             <IoClose className="text-xl" />

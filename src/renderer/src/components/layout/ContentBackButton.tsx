@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { IoChevronBack } from 'react-icons/io5';
 import { usePageAppearance } from '@/hooks/usePageAppearance';
 import { pageGlassTone } from '@/utils/liquidGlass';
@@ -5,6 +6,7 @@ import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 import { useNavigationStore } from '@/store/useNavigationStore';
 
 export default function ContentBackButton({ left, onBack }: { left: number; onBack: () => void }) {
+  const { t } = useTranslation();
   const canGoBack = useNavigationStore(
     ({ mainHistory, hasOverlay, activePlaylistDetail }) =>
       mainHistory.length > 0 ||
@@ -16,7 +18,7 @@ export default function ContentBackButton({ left, onBack }: { left: number; onBa
   return (
     <button
       type="button"
-      aria-label="返回"
+      aria-label={t('common.back')}
       data-tauri-drag-region="false"
       data-glass-tone={appearance}
       onClick={onBack}

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import {
   useCallback,
   useEffect,
@@ -50,6 +51,7 @@ export default function NowPlayingTopBar({
   onVolumeChange,
   compactVolume,
 }: NowPlayingTopBarProps) {
+  const { t } = useTranslation();
   const [volumeExpanded, setVolumeExpanded] = useState(false);
   // 只有点击展开/自动收起时才过渡宽度。玻璃透镜贴图随尺寸逐帧重建，跨窄窗口断点缩放窗口时
   // 重建跟不上，旧的圆形贴图会被拉伸成扁椭圆，因此布局切换时直接跳到目标宽度。
@@ -94,12 +96,12 @@ export default function NowPlayingTopBar({
         <div data-tauri-drag-region aria-hidden="true" className="absolute inset-0" />
       )}
       <GlassCapsule className="gap-[calc(var(--np-toggle)*0.05)] px-[calc(var(--np-toggle)*0.083)]">
-        <button onClick={onClose} aria-label="关闭正在播放" className={buttonClass}>
+        <button onClick={onClose} aria-label={t('player.close')} className={buttonClass}>
           <SectionChevron className="h-[65%] rotate-90" />
         </button>
         <button
           onClick={toggleFullscreen}
-          aria-label={isFullscreen ? '退出全屏' : '进入全屏'}
+          aria-label={isFullscreen ? t('player.exitFullScreen') : t('player.enterFullScreen')}
           className={buttonClass}
         >
           {isFullscreen ? (
@@ -129,7 +131,7 @@ export default function NowPlayingTopBar({
         >
           <div className="flex shrink-0 items-center pl-[calc(var(--np-toggle)*0.4)] pr-[calc(var(--np-toggle)*0.216)]">
             <SettingsSlider
-              label="音量"
+              label={t('common.volume')}
               value={volume}
               min={0}
               max={100}
@@ -147,7 +149,7 @@ export default function NowPlayingTopBar({
         {compactVolume ? (
           <button
             onClick={() => morphVolume(!volumeExpanded)}
-            aria-label="音量"
+            aria-label={t('common.volume')}
             aria-expanded={volumeExpanded}
             className={clsx(volumeIconClass, 'transition-colors hover:bg-white/10')}
           >

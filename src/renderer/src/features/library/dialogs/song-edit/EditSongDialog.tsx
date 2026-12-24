@@ -1,6 +1,8 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import type React from 'react';
 import { IoChevronBack, IoChevronForward } from 'react-icons/io5';
+import i18n from '@/i18n/index';
 import type { SongMetadata } from '@/types';
 import CoverImage from '@/components/common/CoverImage';
 import CustomTooltip from '@/components/common/CustomTooltip';
@@ -35,13 +37,6 @@ interface EditSongDialogProps {
 
 type Tab = 'details' | 'artwork' | 'lyrics' | 'quality';
 
-const tabs: Array<{ id: Tab; label: string }> = [
-  { id: 'details', label: '详细信息' },
-  { id: 'artwork', label: '封面' },
-  { id: 'lyrics', label: '歌词' },
-];
-const onlineTabs: Array<{ id: Tab; label: string }> = [...tabs, { id: 'quality', label: '音质' }];
-
 const LYRICS_OFFSET_STEP_MS = 100;
 const LYRICS_OFFSET_LIMIT_MS = 5000;
 
@@ -51,13 +46,12 @@ function formatSeconds(seconds: number) {
     : seconds.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
 }
 
-const LYRICS_OFFSET_STEP_LABEL = `${formatSeconds(LYRICS_OFFSET_STEP_MS / 1000)} 秒`;
+const LYRICS_OFFSET_STEP = formatSeconds(LYRICS_OFFSET_STEP_MS / 1000);
 
 function formatLyricsOffset(offsetMs: number) {
-  if (offsetMs === 0) return '歌词偏移：0 秒';
-  const seconds = Math.abs(offsetMs) / 1000;
-  const secondsStr = formatSeconds(seconds);
-  return offsetMs > 0 ? `延后 ${secondsStr} 秒` : `提前 ${secondsStr} 秒`;
+  if (offsetMs === 0) return i18n.t('lyrics.noOffset');
+  const seconds = formatSeconds(Math.abs(offsetMs) / 1000);
+  return i18n.t(offsetMs > 0 ? 'lyrics.later' : 'lyrics.earlier', { seconds });
 }
 
 function isSameSong(a: SongMetadata | null, b: SongMetadata) {
@@ -66,6 +60,7 @@ function isSameSong(a: SongMetadata | null, b: SongMetadata) {
 }
 
 export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialogProps) {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<Tab>('details');
   const [values, setValues] = useState<SongEditFormValues | null>(null);
   const [originalValues, setOriginalValues] = useState<SongEditFormValues | null>(null);
@@ -265,14 +260,20 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
   if (!song || !resolvedValues) return null;
 
   const displayedCoverPath = getSongEditCoverPath(song, resolvedValues);
+  const tabs: Array<{ id: Tab; label: string }> = [
+    { id: 'details', label: t('edit.details') },
+    { id: 'artwork', label: t('artwork.title') },
+    { id: 'lyrics', label: t('common.lyrics') },
+  ];
+  if (isOnline) tabs.push({ id: 'quality', label: t('edit.quality') });
 
   const lyricsFooter =
     activeTab === 'lyrics' ? (
       <div className="flex min-w-0 items-center gap-1">
-        <CustomTooltip text={`歌词延后 ${LYRICS_OFFSET_STEP_LABEL}`} placement="top">
+        <CustomTooltip text={t('lyrics.delay', { seconds: LYRICS_OFFSET_STEP })} placement="top">
           <button
             type="button"
-            aria-label={`歌词延后 ${LYRICS_OFFSET_STEP_LABEL}`}
+            aria-label={t('lyrics.delay', { seconds: LYRICS_OFFSET_STEP })}
             disabled={resolvedValues.lyricsOffsetMs >= LYRICS_OFFSET_LIMIT_MS}
             onClick={() =>
               handleChange({
@@ -293,10 +294,10 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
         >
           {formatLyricsOffset(resolvedValues.lyricsOffsetMs)}
         </span>
-        <CustomTooltip text={`歌词提前 ${LYRICS_OFFSET_STEP_LABEL}`} placement="top">
+        <CustomTooltip text={t('lyrics.advance', { seconds: LYRICS_OFFSET_STEP })} placement="top">
           <button
             type="button"
-            aria-label={`歌词提前 ${LYRICS_OFFSET_STEP_LABEL}`}
+            aria-label={t('lyrics.advance', { seconds: LYRICS_OFFSET_STEP })}
             disabled={resolvedValues.lyricsOffsetMs <= -LYRICS_OFFSET_LIMIT_MS}
             onClick={() =>
               handleChange({
@@ -322,7 +323,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
       onSubmit={(event) => {
         void handleSubmit(event).catch(console.error);
       }}
-      title="编辑歌曲信息"
+      title={t('edit.song')}
       cover={
         <CoverImage
           song={song}
@@ -338,14 +339,14 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
             {resolvedValues.title || song.title}
           </div>
           <div className="truncate text-[15px] leading-6 text-on-surface-variant">
-            {resolvedValues.artist || '未知艺人'}
+            {resolvedValues.artist || t('common.unknownArtist')}
           </div>
           <div className="truncate text-[15px] leading-6 text-on-surface-variant">
-            {resolvedValues.album || '未知专辑'}
+            {resolvedValues.album || t('common.unknownAlbum')}
           </div>
         </>
       }
-      tabs={isOnline ? onlineTabs : tabs}
+      tabs={tabs}
       activeTab={activeTab}
       onTabChange={setActiveTab}
       tabLayoutId="edit-song-tab-underline"

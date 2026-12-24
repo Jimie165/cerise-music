@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { AnimatePresence, motion, useReducedMotion, type Variants } from 'framer-motion';
@@ -13,7 +14,11 @@ import {
   type Period,
 } from '@/features/settings/listeningPeriods';
 
-const CURRENT = { week: '回到本周', month: '回到本月', year: '回到今年' };
+const CURRENT = {
+  week: 'listeningStats.thisWeek',
+  month: 'listeningStats.thisMonth',
+  year: 'listeningStats.thisYear',
+} as const;
 type Move = 'previous' | 'next' | 'in' | 'out';
 /** Pages slide in the direction of time; zooming between weeks and months scales them. */
 const MOVES: Record<
@@ -47,6 +52,7 @@ interface PeriodNavigatorProps {
 
 /** Steps through periods, or opens a calendar from the label to jump to a distant one. */
 export default function PeriodNavigator(props: PeriodNavigatorProps) {
+  const { t } = useTranslation();
   const { period, now, first, onChange } = props;
   const label = periodLabel(period, now);
   const labelClass =
@@ -54,7 +60,7 @@ export default function PeriodNavigator(props: PeriodNavigatorProps) {
   return (
     <div className="flex items-center gap-1">
       <StepButton
-        label="上一段时间"
+        label={t('listeningStats.previousPeriod')}
         disabled={first === null || period.from <= first}
         onClick={() => onChange(periodAt(period.kind, period.from - 1))}
       >
@@ -63,7 +69,7 @@ export default function PeriodNavigator(props: PeriodNavigatorProps) {
       {first !== null && first < periodAt(period.kind, now).from ? (
         <Popover>
           <PopoverButton
-            aria-label={`选择时间，当前为${label}`}
+            aria-label={t('listeningStats.choosePeriod', { period: label })}
             className={clsx(
               labelClass,
               'transition-colors hover:bg-on-surface/8 data-open:bg-on-surface/8',
@@ -98,7 +104,7 @@ export default function PeriodNavigator(props: PeriodNavigatorProps) {
         <span className={labelClass}>{label}</span>
       )}
       <StepButton
-        label="下一段时间"
+        label={t('listeningStats.nextPeriod')}
         disabled={period.to > now}
         onClick={() => onChange(periodAt(period.kind, period.to))}
       >
@@ -115,6 +121,7 @@ function PeriodCalendar({
   first,
   onChange,
 }: PeriodNavigatorProps & { first: number }) {
+  const { t } = useTranslation();
   const { kind } = period;
   const shown = Math.min(period.to - 1, now);
   const [cursor, setCursor] = useState(shown);
@@ -162,7 +169,7 @@ function PeriodCalendar({
       <>
         <div className="mb-2 flex items-center justify-between">
           <StepButton
-            label={weeks ? '上个月' : '上一年'}
+            label={weeks ? t('listeningStats.previousMonth') : t('listeningStats.previousYear')}
             disabled={page.from <= first}
             onClick={() => turn('previous', page.from - 1)}
           >
@@ -171,7 +178,11 @@ function PeriodCalendar({
           {kind === 'week' && first < periodAt('month', now).from ? (
             <button
               type="button"
-              aria-label={`${title}，${weeks ? '选择月份' : '返回月历'}`}
+              aria-label={
+                weeks
+                  ? t('listeningStats.chooseMonth', { month: title })
+                  : t('listeningStats.backToWeeks', { year: title })
+              }
               onClick={() => turn(weeks ? 'out' : 'in', cursor)}
               className={clsx(
                 'flex h-7 items-center gap-1 rounded-full px-3 text-[13px] font-semibold text-on-surface transition-colors hover:bg-menu-hover',
@@ -191,7 +202,7 @@ function PeriodCalendar({
             <span className="text-[13px] font-semibold text-on-surface">{title}</span>
           )}
           <StepButton
-            label={weeks ? '下个月' : '下一年'}
+            label={weeks ? t('listeningStats.nextMonth') : t('listeningStats.nextYear')}
             disabled={page.to > now}
             onClick={() => turn('next', page.to)}
           >
@@ -222,8 +233,8 @@ function PeriodCalendar({
                         aria-hidden="true"
                         className="grid grid-cols-7 pb-1 text-center text-[11px] text-on-surface-variant"
                       >
-                        {['一', '二', '三', '四', '五', '六', '日'].map((day) => (
-                          <span key={day}>{day}</span>
+                        {periodAt('week', cursor).bars.map(({ from }) => (
+                          <span key={from}>{formatDate(from, { weekday: 'narrow' })}</span>
                         ))}
                       </div>
                       <div className="flex flex-col">
@@ -271,7 +282,7 @@ function PeriodCalendar({
                               turn('in', from);
                             }}
                           >
-                            {formatDate(from, { month: 'numeric' })}
+                            {formatDate(from, { month: 'short' })}
                           </button>
                         );
                       })}
@@ -302,7 +313,7 @@ function PeriodCalendar({
               onClick={() => onChange(periodAt(kind, now))}
               className="mt-2 h-8 w-full rounded-lg text-[13px] font-medium text-primary transition-colors hover:bg-menu-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
             >
-              {CURRENT[kind]}
+              {t(CURRENT[kind])}
             </button>
           </motion.div>
         )}

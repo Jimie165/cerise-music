@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useHomeAccounts } from '@/features/home/useHomeAccounts';
 import type { ReactNode } from 'react';
 import toast from 'react-hot-toast';
@@ -33,6 +34,7 @@ export default function HomeRecommendations({
   recentShelf: ReactNode;
   recentGrid: ReactNode;
 }) {
+  const { t } = useTranslation();
   const enabled = useOnlineMusicSettings((state) => state.enabled);
   const personalized = useOnlineMusicSettings(isPersonalizedActive);
   const preferred = useOnlineMusicSettings((state) => state.provider);
@@ -47,7 +49,7 @@ export default function HomeRecommendations({
     try {
       const tracks = await loadOnlinePlaylistTracks(provider, playlist).all;
       if (!tracks.length) {
-        toast.error('歌单中暂无歌曲');
+        toast.error(t('online.noPlaylistSongs'));
         return;
       }
       const songs = tracks.map(onlineTrackMetadata);
@@ -63,7 +65,7 @@ export default function HomeRecommendations({
       if (mode === 'add') useAddToPlaylistStore.getState().open(songs, { fromPlaylist: true });
       else if (mode === 'queue') {
         useLibraryStore.getState().addMultipleToNext(songs, true, context);
-        toast.success('已加入播放队列');
+        toast.success(t('menu.addedToQueue'));
       } else if (mode === 'shuffle') await shufflePlay({ songs, context, options });
       else await playList({ songs, startIndex: 0, context, options });
     } catch (reason) {
@@ -79,7 +81,7 @@ export default function HomeRecommendations({
       headerActions={(refreshing) => (
         <div className="flex items-center gap-2">
           <RefreshButton
-            label="刷新推荐"
+            label={t('home.refreshRecommendations')}
             refreshing={refreshing}
             onClick={() => {
               refreshFailedOnlineCovers();
@@ -90,7 +92,7 @@ export default function HomeRecommendations({
           <PlatformMenu
             provider={provider}
             providers={connected.map((item) => item.provider)}
-            label="推荐音乐平台"
+            label={t('home.service')}
           />
         </div>
       )}

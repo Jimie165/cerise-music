@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import ArtistPortrait from '@/components/common/ArtistPortrait';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
@@ -40,6 +41,7 @@ import '@/features/online-music/OnlineRecommendations.css';
 import type { QueueContext } from '@/utils/historyContext';
 import { createRadioPlaybackController } from '@/features/online-music/startRadioPlayback';
 import { sortAlbumSongs } from '@/utils/songSort';
+import { recommendationSource } from '@/utils/recommendation';
 import RefreshButton from '@/components/common/RefreshButton';
 
 import {
@@ -132,12 +134,13 @@ export function CollectionCard({
   onPlay: (mode: PlayMode) => void;
   subtitle?: string;
 }) {
+  const { t } = useTranslation();
   const layoutId = useId();
   return (
     <article data-music-context-target className="recommendation-collection group">
       <SharedCover layoutId={layoutId} data-shelf-cover className="recommendation-collection-cover">
         <button
-          aria-label={`打开${name}`}
+          aria-label={t('common.openItem', { name })}
           onClick={(event) => onOpen(event.currentTarget)}
           className="size-full"
         >
@@ -148,7 +151,7 @@ export function CollectionCard({
           <MusicContextMenu
             className="absolute bottom-3 right-3"
             variant="cover"
-            tooltipText="更多"
+            tooltipText={t('player.more')}
             type="playlist"
             hideSelect
             onPlay={() => onPlay('play')}
@@ -189,6 +192,7 @@ export function HighlightCard({
   item: Highlight;
   onMenu: (item: Highlight, x: number, y: number) => void;
 }) {
+  const { t } = useTranslation();
   const layoutId = useId();
   const Cover = item.station ? 'div' : SharedCover;
   return (
@@ -207,7 +211,7 @@ export function HighlightCard({
           <CoverImage src={item.cover} thumbnail={768} className="size-full object-cover" />
         )}
         <button
-          aria-label={`打开${item.title}`}
+          aria-label={t('common.openItem', { name: item.title })}
           className="absolute inset-0"
           onClick={(event) => item.open(event.currentTarget)}
         />
@@ -249,6 +253,7 @@ export function StationCard({
   };
   onContextMenu?: (event: MouseEvent) => void;
 }) {
+  const { t } = useTranslation();
   const selectionMode = selection?.mode ?? false;
   const isSelected = selection?.selected ?? false;
   return (
@@ -297,7 +302,7 @@ export function StationCard({
         {item.portraits && <StationArtwork covers={item.portraits} />}
         {!selectionMode && (
           <button
-            aria-label={`播放${item.title}`}
+            aria-label={t('common.playItem', { name: item.title })}
             aria-busy={busy}
             disabled={disabled}
             onClick={() => item.play('play')}
@@ -350,22 +355,27 @@ function SectionStatus({
   empty: boolean;
   retry: () => void;
 }) {
+  const { t } = useTranslation();
   if (error)
     return (
       <div role="alert" className="recommendation-status">
         <span>{error}</span>
-        <button onClick={retry}>重试</button>
+        <button onClick={retry}>{t('common.retry')}</button>
       </div>
     );
   if (loading && empty)
     return (
-      <div aria-label="正在加载推荐" className="recommendation-skeleton" aria-busy="true">
+      <div
+        aria-label={t('online.loadingRecommendations')}
+        className="recommendation-skeleton"
+        aria-busy="true"
+      >
         {[0, 1, 2, 3, 4].map((n) => (
           <span key={n} />
         ))}
       </div>
     );
-  if (empty) return <p className="recommendation-status">平台暂未提供推荐内容</p>;
+  if (empty) return <p className="recommendation-status">{t('online.noRecommendations')}</p>;
   return null;
 }
 export default function OnlineRecommendations({
@@ -387,6 +397,7 @@ export default function OnlineRecommendations({
   onOpenPlaylist: (playlist: OnlinePlaylist, card: HTMLElement, tracks?: OnlineTrack[]) => void;
   onPlayPlaylist: (playlist: OnlinePlaylist, mode: PlayMode) => void;
 }) {
+  const { t } = useTranslation();
   const fetchDaily = useCallback(() => onlineMusicService.dailySongs(provider), [provider]);
   const fetchFm = useCallback(() => onlineMusicService.personalFm(provider), [provider]);
   const fetchCollections = useCallback(
@@ -422,7 +433,7 @@ export default function OnlineRecommendations({
     setTuning(busy);
     try {
       const tracks = await load();
-      if (!tracks.length) throw new Error('暂无可播放的歌曲');
+      if (!tracks.length) throw new Error('NO_SONGS: 暂无可播放的歌曲');
       play(tracks, context, mode);
     } catch (reason) {
       toast.error(errorMessage(reason));
@@ -472,19 +483,22 @@ export default function OnlineRecommendations({
   const { setHighlightMenu, menu } = useHighlightMenu();
   const { playSong } = usePlaybackActions();
   const playCollection = useCollectionActions();
-  const recommendationContext = (id: string, name: string): QueueContext => ({
+  const dailySongs = recommendationSource({ kind: 'dailySongs' });
+  const guessYouLike = recommendationSource({ kind: 'guessYouLike' });
+  type Source = Pick<QueueContext, 'name' | 'recommendation'>;
+  const recommendationContext = (id: string, source: Source): QueueContext => ({
     type: 'online-music',
-    name,
+    ...source,
     id: `${provider}/card-${id}`,
   });
-  const playTrack = (tracks: OnlineTrack[], index: number, name: string) => {
+  const playTrack = (tracks: OnlineTrack[], index: number, source: Source) => {
     const songs = tracks.map(onlineTrackMetadata);
     void playSong({
       song: songs[index],
       index,
       playlist: songs,
       options: { restartIfCurrent: true, disableShuffle: true },
-      context: { type: 'online-music', name, id: provider },
+      context: { type: 'online-music', ...source, id: provider },
     }).catch((reason) => toast.error(errorMessage(reason)));
   };
   const play = (tracks: OnlineTrack[], context: QueueContext, mode: PlayMode = 'play') => {
@@ -512,7 +526,7 @@ export default function OnlineRecommendations({
     collection.kind === 'playlist'
       ? {
           key: `playlist:${collection.playlist.id}`,
-          reason: '专属推荐',
+          reason: t('online.madeForYou'),
           title: collection.playlist.name,
           subtitle: playlistArtists[collection.playlist.id] ?? '',
           cover: collection.playlist.cover,
@@ -521,17 +535,21 @@ export default function OnlineRecommendations({
         }
       : {
           key: `songs:${collection.id}`,
-          reason: '专属推荐',
+          reason: t('online.madeForYou'),
           title: collection.name,
           subtitle: artistsOf(collection.tracks),
           cover: collection.tracks[0]?.cover ?? '',
           open: (element) => open(collection, element),
           play: (mode) =>
-            play(collection.tracks, recommendationContext(collection.id, collection.name), mode),
+            play(
+              collection.tracks,
+              recommendationContext(collection.id, { name: collection.name }),
+              mode,
+            ),
         };
   const stationHighlight = (station: { id: string; name: string }, art: number): Highlight => ({
     key: `station:${station.id}`,
-    reason: '专属电台',
+    reason: t('online.stations'),
     title: station.name,
     subtitle: '',
     cover: art,
@@ -541,9 +559,9 @@ export default function OnlineRecommendations({
   });
   const albumHighlight = (album: OnlineAlbum): Highlight => ({
     key: `album:${album.id}`,
-    reason: '最新发行',
+    reason: t('online.newRelease'),
     title: album.name,
-    subtitle: album.artists.map((artist) => artist.name).join('、'),
+    subtitle: album.artists.map((artist) => artist.name).join(t('common.listSeparator')),
     cover: album.cover,
     open: (element) => openOnlineAlbum(provider, album, element),
     play: (mode) =>
@@ -567,13 +585,13 @@ export default function OnlineRecommendations({
     if (daily.items.length)
       add({
         key: 'daily',
-        reason: '每日推荐',
-        title: '今日歌单',
+        reason: dailySongs.name,
+        title: t('online.todaysPlaylist'),
         subtitle: artistsOf(daily.items),
         cover: daily.items[0]?.cover ?? '',
         open: (element) =>
-          open({ kind: 'songs', id: 'daily', name: '每日推荐', tracks: daily.items }, element),
-        play: (mode) => play(daily.items, recommendationContext('daily', '每日推荐'), mode),
+          open({ kind: 'songs', id: 'daily', name: dailySongs.name, tracks: daily.items }, element),
+        play: (mode) => play(daily.items, recommendationContext('daily', dailySongs), mode),
       });
     // New releases already come from the artists in the user's playlists.
     releases.items.slice(0, 2).forEach((album) => add(albumHighlight(album)));
@@ -606,13 +624,13 @@ export default function OnlineRecommendations({
       {(!highlightsReady || !!highlights.length) && (
         <section aria-labelledby="highlight-recommendations-title">
           <header className="recommendation-heading">
-            <h2 id="highlight-recommendations-title">专属精选</h2>
+            <h2 id="highlight-recommendations-title">{t('online.topPicks')}</h2>
             {headerActions?.(sources.some((source) => source.refreshing))}
           </header>
           {highlightsReady ? (
             <NearbyShelf layout="featured">
               <HorizontalShelf
-                label="专属精选"
+                label={t('online.topPicks')}
                 className="recommendation-feature-shelf"
                 alignToCover
               >
@@ -627,7 +645,7 @@ export default function OnlineRecommendations({
             </NearbyShelf>
           ) : (
             <div
-              aria-label="正在加载推荐"
+              aria-label={t('online.loadingRecommendations')}
               aria-busy="true"
               className="recommendation-skeleton recommendation-feature-skeleton"
             >
@@ -650,11 +668,14 @@ export default function OnlineRecommendations({
               {!!tracks.length && (
                 <button
                   onClick={() =>
-                    play(tracks, recommendationContext(`feed-${section.id}`, section.title))
+                    play(
+                      tracks,
+                      recommendationContext(`feed-${section.id}`, { name: section.title }),
+                    )
                   }
                 >
                   <IoPlay aria-hidden="true" />
-                  播放全部
+                  {t('online.playAll')}
                 </button>
               )}
             </header>
@@ -664,7 +685,7 @@ export default function OnlineRecommendations({
                   label={section.title}
                   subtitle="artist"
                   songs={tracks.map(onlineTrackMetadata)}
-                  onPlay={(index) => playTrack(tracks, index, section.title)}
+                  onPlay={(index) => playTrack(tracks, index, { name: section.title })}
                 />
               </NearbyShelf>
             )}
@@ -701,46 +722,46 @@ export default function OnlineRecommendations({
       })}
       <section aria-labelledby="daily-recommendations-title">
         <header className="recommendation-heading">
-          <h2 id="daily-recommendations-title">每日推荐</h2>
+          <h2 id="daily-recommendations-title">{dailySongs.name}</h2>
           <button
             disabled={!daily.items.length || daily.loading}
-            onClick={() => play(daily.items, recommendationContext('daily', '每日推荐'))}
+            onClick={() => play(daily.items, recommendationContext('daily', dailySongs))}
           >
             <IoPlay aria-hidden="true" />
-            播放全部
+            {t('online.playAll')}
           </button>
         </header>
         <SectionStatus {...daily} empty={!daily.items.length} retry={() => void daily.load()} />
         {!!daily.items.length && (
           <NearbyShelf layout="songs">
             <SongShelf
-              label="每日推荐"
+              label={dailySongs.name}
               subtitle="artist"
               songs={daily.items.map(onlineTrackMetadata)}
-              onPlay={(index) => playTrack(daily.items, index, '每日推荐')}
+              onPlay={(index) => playTrack(daily.items, index, dailySongs)}
             />
           </NearbyShelf>
         )}
       </section>
       <section aria-labelledby="fm-recommendations-title">
         <header className="recommendation-heading">
-          <h2 id="fm-recommendations-title">猜你喜欢</h2>
+          <h2 id="fm-recommendations-title">{guessYouLike.name}</h2>
           <RefreshButton
-            label="换一批推荐"
+            label={t('online.refreshRecommendations')}
             refreshing={fm.refreshing}
             onClick={() => void fm.load()}
           >
-            换一批
+            {t('online.refresh')}
           </RefreshButton>
         </header>
         <SectionStatus {...fm} empty={!fm.items.length} retry={() => void fm.load()} />
         {!!fm.items.length && (
           <NearbyShelf layout="songs">
             <SongShelf
-              label="猜你喜欢"
+              label={guessYouLike.name}
               subtitle="artist"
               songs={fm.items.map(onlineTrackMetadata)}
-              onPlay={(index) => playTrack(fm.items, index, '猜你喜欢')}
+              onPlay={(index) => playTrack(fm.items, index, guessYouLike)}
             />
           </NearbyShelf>
         )}
@@ -749,7 +770,7 @@ export default function OnlineRecommendations({
         <section aria-labelledby="playlist-recommendations-title">
           <header className="recommendation-heading">
             <h2 id="playlist-recommendations-title">
-              {provider === 'kugou' ? '为你推荐' : '推荐歌单'}
+              {provider === 'kugou' ? t('online.forYou') : t('online.recommendedPlaylists')}
             </h2>
           </header>
           <SectionStatus
@@ -760,7 +781,7 @@ export default function OnlineRecommendations({
           {!!collections.items.length && (
             <NearbyShelf>
               <HorizontalShelf
-                label="推荐精选"
+                label={t('online.recommended')}
                 className="recommendation-collection-shelf"
                 alignToCover
               >
@@ -781,7 +802,11 @@ export default function OnlineRecommendations({
                       onPlay={(mode) => {
                         if (playlist) onPlayPlaylist(playlist, mode);
                         else if (collection.kind === 'songs')
-                          play(collection.tracks, recommendationContext(collection.id, name), mode);
+                          play(
+                            collection.tracks,
+                            recommendationContext(collection.id, { name }),
+                            mode,
+                          );
                       }}
                     />
                   );
@@ -793,11 +818,11 @@ export default function OnlineRecommendations({
       )}
       <section aria-labelledby="station-recommendations-title">
         <header className="recommendation-heading">
-          <h2 id="station-recommendations-title">专属电台</h2>
+          <h2 id="station-recommendations-title">{t('online.stations')}</h2>
         </header>
         <NearbyShelf>
           <HorizontalShelf
-            label="专属电台"
+            label={t('online.stations')}
             className="recommendation-collection-shelf"
             alignToCover
           >
@@ -823,10 +848,10 @@ export default function OnlineRecommendations({
             <h2 id="release-recommendations-title">
               {releases.items.length > 0 ? (
                 <SectionTitleButton onClick={() => openOnlineReleases(provider, accountId)}>
-                  最新发行
+                  {t('online.newReleases')}
                 </SectionTitleButton>
               ) : (
-                '最新发行'
+                t('online.newReleases')
               )}
             </h2>
           </header>
@@ -838,7 +863,7 @@ export default function OnlineRecommendations({
           {!!releases.items.length && (
             <NearbyShelf>
               <HorizontalShelf
-                label="最新发行"
+                label={t('online.newReleases')}
                 className="recommendation-collection-shelf"
                 alignToCover
               >
@@ -858,10 +883,10 @@ export default function OnlineRecommendations({
                 <SectionTitleButton
                   onClick={() => openOnlineFollowedArtists(provider, accountId, artists.items)}
                 >
-                  喜爱的艺人
+                  {t('online.favoriteArtists')}
                 </SectionTitleButton>
               ) : (
-                '喜爱的艺人'
+                t('online.favoriteArtists')
               )}
             </h2>
           </header>
@@ -873,7 +898,7 @@ export default function OnlineRecommendations({
           {!!artists.items.length && (
             <NearbyShelf>
               <HorizontalShelf
-                label="喜爱的艺人"
+                label={t('online.favoriteArtists')}
                 className="recommendation-collection-shelf"
                 alignToCover
               >

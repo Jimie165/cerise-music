@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { activityRecorder } from '@/services/activityService';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import type { SongMetadata } from '@/types';
@@ -39,6 +40,7 @@ type TopSearchItem =
   | { kind: 'song'; song: SongMetadata; index: number };
 
 export default function SearchPage() {
+  const { t } = useTranslation();
   const query = useNavigationStore((state) => state.searchQuery);
   const setSearchQuery = useNavigationStore((state) => state.setSearchQuery);
   const libraryVersion = useLibraryStore((s) => s.libraryVersion);
@@ -56,7 +58,7 @@ export default function SearchPage() {
   const [results, setResults] = useState<SongMetadata[]>([]);
   const [completedQuery, setCompletedQuery] = useState<string | null>(null);
   const loading = Boolean(query.trim()) && completedQuery !== query;
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState(false);
 
   const { playSong, playList } = usePlaybackActions();
   const push = useNavigationStore((state) => state.push);
@@ -81,12 +83,12 @@ export default function SearchPage() {
     const performSearch = async (): Promise<void> => {
       if (!query.trim()) {
         setResults([]);
-        setError(null);
+        setError(false);
         setCompletedQuery(query);
         return;
       }
 
-      setError(null);
+      setError(false);
 
       const record = searchRecorded.current ? null : await activityRecorder();
       if (isCancelled) return;
@@ -115,7 +117,7 @@ export default function SearchPage() {
               status: 'error',
               message: String(err),
             }).catch(console.error);
-          setError('搜索失败，请稍后重试');
+          setError(true);
         }
       } finally {
         if (!isCancelled) {
@@ -200,7 +202,7 @@ export default function SearchPage() {
         console.error('Failed to record search interaction', recordError);
         return null;
       });
-    return { type: 'search', name: '搜索', searchInteractionId };
+    return { type: 'search', name: t('common.search'), searchInteractionId };
   };
 
   const handlePlay = async (
@@ -286,8 +288,8 @@ export default function SearchPage() {
           <input
             ref={inputRef}
             type="search"
-            aria-label={online ? '搜索在线音乐' : '搜索资料库'}
-            placeholder="搜索歌曲、艺人或专辑"
+            aria-label={online ? t('search.online') : t('search.library')}
+            placeholder={t('search.placeholder')}
             value={query}
             onChange={(event) => updateQuery(event.target.value)}
             className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-on-surface outline-none placeholder:text-on-surface-variant [&::-webkit-search-cancel-button]:appearance-none"
@@ -295,7 +297,7 @@ export default function SearchPage() {
           {query && (
             <button
               type="button"
-              aria-label="清除搜索"
+              aria-label={t('search.clear')}
               onClick={() => {
                 updateQuery('');
                 inputRef.current?.focus();
@@ -315,7 +317,7 @@ export default function SearchPage() {
           <div className="flex flex-col items-center gap-5 pt-16 pb-6 text-center text-on-surface-variant">
             <IoSearch aria-hidden="true" className="size-12" />
             <p className="text-base leading-6 font-semibold">
-              {online ? '搜索在线音乐' : '在资料库中搜索'}
+              {online ? t('search.online') : t('search.inLibrary')}
             </p>
           </div>
         </>
@@ -331,14 +333,14 @@ export default function SearchPage() {
         </div>
       ) : error ? (
         <div className="flex flex-col h-64 items-center justify-center text-primary">
-          <p className="text-[15px] font-medium">{error}</p>
+          <p className="text-[15px] font-medium">{t('search.failed')}</p>
         </div>
       ) : hasAnyResults ? (
         <div className="search-results pt-4">
           <div className="search-sections">
             {topResults.length > 0 && (
               <section>
-                <h2>最佳结果</h2>
+                <h2>{t('search.topResults')}</h2>
                 <div className="search-top-grid">
                   {topResults.map((item) => {
                     const play = (): void => {
@@ -367,10 +369,10 @@ export default function SearchPage() {
                           : item.song.title;
                     const subtitle =
                       item.kind === 'artist'
-                        ? `艺人 · ${item.artist.count} 首歌曲`
+                        ? t('search.artistSongs', { count: item.artist.count })
                         : item.kind === 'album'
-                          ? `专辑 · ${item.album.artist}`
-                          : `歌曲 · ${item.song.artist}`;
+                          ? t('search.album', { artist: item.album.artist })
+                          : t('search.song', { artist: item.song.artist });
                     return (
                       <article
                         key={`top-${item.kind}-${title}-${item.kind === 'song' ? item.index : ''}`}
@@ -408,7 +410,11 @@ export default function SearchPage() {
                               )}
                               <button
                                 type="button"
-                                aria-label={`前往${item.kind === 'artist' ? '艺人' : '专辑'} ${title}`}
+                                aria-label={
+                                  item.kind === 'artist'
+                                    ? t('library.goToArtist', { name: title })
+                                    : t('library.goToAlbum', { name: title })
+                                }
                                 onClick={(event) => open(event.currentTarget)}
                                 className="absolute inset-0 rounded-[inherit]"
                               />
@@ -445,7 +451,7 @@ export default function SearchPage() {
                           variant="clean"
                           buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
                           onPlay={play}
-                          tooltipText="更多操作"
+                          tooltipText={t('common.more')}
                         />
                       </article>
                     );
@@ -456,8 +462,12 @@ export default function SearchPage() {
 
             {matchingArtists.length > 0 && (
               <section>
-                <h2>艺人</h2>
-                <HorizontalShelf label="艺人" className="search-artist-shelf" alignToCover>
+                <h2>{t('common.artists')}</h2>
+                <HorizontalShelf
+                  label={t('common.artists')}
+                  className="search-artist-shelf"
+                  alignToCover
+                >
                   {matchingArtists.map((artist) => {
                     const open = (): void => openArtist(artist);
                     return (
@@ -478,7 +488,7 @@ export default function SearchPage() {
                           />
                           <button
                             type="button"
-                            aria-label={`前往艺人 ${artist.name}`}
+                            aria-label={t('library.goToArtist', { name: artist.name })}
                             onClick={open}
                             className="absolute inset-0 rounded-full"
                           />
@@ -495,8 +505,8 @@ export default function SearchPage() {
 
             {matchingAlbums.length > 0 && (
               <section>
-                <h2>专辑</h2>
-                <HorizontalShelf label="专辑" className="album-shelf" alignToCover>
+                <h2>{t('common.albums')}</h2>
+                <HorizontalShelf label={t('common.albums')} className="album-shelf" alignToCover>
                   {matchingAlbums.map((album) => {
                     const open = (card: HTMLElement): void => openAlbum(album, card);
                     const play = (): void => {
@@ -522,7 +532,7 @@ export default function SearchPage() {
                           />
                           <button
                             type="button"
-                            aria-label={`前往专辑 ${album.name}`}
+                            aria-label={t('library.goToAlbum', { name: album.name })}
                             onClick={(event) => open(event.currentTarget)}
                             className="absolute inset-0 focus-visible:outline-primary focus-visible:outline-offset-[-3px]"
                           />
@@ -535,7 +545,7 @@ export default function SearchPage() {
                             <SmartMusicContextMenu
                               className="pointer-events-auto absolute right-3 bottom-3"
                               variant="cover"
-                              tooltipText="更多"
+                              tooltipText={t('player.more')}
                               items={album}
                               context="library"
                               onPlay={play}
@@ -561,11 +571,11 @@ export default function SearchPage() {
 
             {matchingSongs.length > 0 && (
               <section>
-                <h2>歌曲</h2>
+                <h2>{t('common.songs')}</h2>
                 <SongShelf
                   songs={matchingSongs}
                   subtitle="artist"
-                  label="歌曲"
+                  label={t('common.songs')}
                   onPlay={(index) => {
                     void handlePlay(matchingSongs[index], index, { restartIfCurrent: true }).catch(
                       console.error,
@@ -580,10 +590,10 @@ export default function SearchPage() {
         <div className="flex flex-col h-64 items-center justify-center text-on-surface-variant">
           <IoSearch aria-hidden="true" className="mb-3 text-[56px] text-on-surface-variant/45" />
           <p className="text-[22px] leading-7 font-bold tracking-[-0.015em] text-on-surface">
-            没有找到相关结果
+            {t('search.noResults')}
           </p>
           <p className="mt-1.5 text-[15px] leading-5 text-on-surface-variant">
-            尝试搜索其他歌曲、艺人或专辑名称
+            {t('search.noResultsInfo')}
           </p>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Virtuoso } from 'react-virtuoso';
@@ -106,6 +107,7 @@ export default function ArtistSplitView({
   onShuffleAlbum,
   onOpenAlbum,
 }: ArtistSplitViewProps) {
+  const { t } = useTranslation();
   const contentWidth = useMainContentWidth(SPLIT_BREAKPOINTS);
   const isNarrow = contentWidth > 0 && contentWidth < SPLIT_MIN_WIDTH;
   const [paneKey] = useState(() => useNavigationStore.getState().scrollKey);
@@ -173,7 +175,7 @@ export default function ArtistSplitView({
       >
         <nav
           ref={listRef}
-          aria-label="艺人"
+          aria-label={t('common.artists')}
           onScroll={(e) => {
             paneStates.set(paneKey, { selectedName, listTop: e.currentTarget.scrollTop });
           }}
@@ -231,7 +233,7 @@ export default function ArtistSplitView({
                           aria-hidden="true"
                           className="ml-1.5 shrink-0 text-[11px] text-primary"
                         />
-                        <span className="sr-only">已喜爱</span>
+                        <span className="sr-only">{t('library.favorited')}</span>
                       </>
                     )}
                   </span>
@@ -270,10 +272,10 @@ export default function ArtistSplitView({
             className="mt-5 flex h-9 items-center justify-center gap-1.5 rounded-full bg-primary px-5 text-[14px] font-semibold text-on-primary transition-[opacity,scale] hover:opacity-90 active:scale-97 disabled:opacity-40"
           >
             <IoRadio className="text-[18px]" />
-            播放电台
+            {t('library.startStation')}
           </button>
           <p className="mt-4 max-w-sm text-[13px] leading-5 text-on-surface-variant">
-            添加 {selected.name} 的音乐后会显示在这里，也可以播放电台，欣赏类似音乐。
+            {t('library.startStationInfo', { artist: selected.name })}
           </p>
         </section>
       )}
@@ -298,13 +300,13 @@ export default function ArtistSplitView({
             [
               {
                 id: 'station',
-                label: '播放电台',
+                label: t('library.startStation'),
                 icon: IoRadio,
                 onClick: () => void startStation(contextMenu.loved!),
               },
               {
                 id: 'favorite',
-                label: '取消喜爱',
+                label: t('common.undoFavorite'),
                 icon: IoStar,
                 onClick: () =>
                   void useLibraryStore.getState().toggleFavoriteArtist(contextMenu.loved!),

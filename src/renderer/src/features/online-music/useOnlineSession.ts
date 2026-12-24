@@ -1,3 +1,4 @@
+import i18n from '@/i18n/index';
 import { useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { listenDesktopEvent } from '@/services/eventService';
@@ -10,7 +11,7 @@ export function useOnlineSession(): void {
     const notify = (provider: MusicProvider) => {
       if (!active) return;
       const names = { qq: 'QQ 音乐', netease: '网易云音乐', kugou: '酷狗音乐' };
-      toast.error(`${names[provider]} 授权已过期，请到在线音乐重新连接账号`, {
+      toast.error(i18n.t('online.sessionExpiredInfo', { provider: names[provider] }), {
         id: `session-expired-${provider}`,
         duration: 6000,
       });

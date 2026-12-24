@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type React from 'react';
 import { IoArrowUndo } from 'react-icons/io5';
 import clsx from 'clsx';
@@ -33,6 +34,7 @@ export function MetadataEditField({
   compact = false,
   readOnly = false,
 }: MetadataEditFieldProps) {
+  const { t } = useTranslation();
   return (
     <label className={compact ? 'block' : 'block border-b border-(--dialog-divider-color) py-3'}>
       <span className="mb-1 block text-[13px] text-on-surface-variant">{label}</span>
@@ -47,18 +49,18 @@ export function MetadataEditField({
               onChange('');
             }
           }}
-          placeholder={mixed ? '混合' : placeholder}
+          placeholder={mixed ? t('edit.mixed') : placeholder}
           inputMode={inputMode}
           className={clsx(textInputClass, canRestore && 'pr-12')}
         />
         {!readOnly && canRestore && onRestore && (
           <CustomTooltip
-            text={`恢复${label}`}
+            text={t('edit.restore', { label })}
             className="absolute right-0 top-1/2 -translate-y-[calc(50%+0.25rem)]"
           >
             <button
               type="button"
-              aria-label={`恢复${label}`}
+              aria-label={t('edit.restore', { label })}
               onClick={onRestore}
               className="grid h-8 w-10 place-items-center rounded-md border border-(--dialog-outline-color) bg-on-surface/5 text-on-surface-variant shadow-sm transition-colors hover:border-primary hover:text-primary active:scale-95 base-theme:bg-surface base-theme:text-primary base-theme:hover:bg-primary-container"
             >

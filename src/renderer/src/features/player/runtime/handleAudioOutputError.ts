@@ -1,3 +1,4 @@
+import i18n from '@/i18n/index';
 import toast from 'react-hot-toast';
 import { usePlayerStore } from '@/store/usePlayerStore';
 
@@ -14,5 +15,5 @@ export function handleAudioOutputError(error: AudioOutputError) {
     usePlayerStore.setState({ isPlaying: false, isAudioLoaded: false });
   }
   console.error('Audio output recovery failed', error.message);
-  toast.error('音频输出恢复失败，请检查输出设备后重试');
+  toast.error(i18n.t('player.outputError'));
 }

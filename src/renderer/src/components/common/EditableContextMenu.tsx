@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MenuGlass } from '@/components/common/MenuSurface';
@@ -154,6 +155,7 @@ async function pasteClipboardText(element: EditableElement) {
 }
 
 export default function EditableContextMenu() {
+  const { t } = useTranslation();
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [commandAvailability, setCommandAvailability] = useState<EditCommandAvailability>({
     undo: false,
@@ -236,21 +238,36 @@ export default function EditableContextMenu() {
   const selected = hasSelection(menu.element);
   const items = [
     {
-      label: '撤销',
+      label: t('menu.undo'),
       icon: IoArrowUndo,
       command: 'undo' as const,
       disabled: readOnly || !commandAvailability.undo,
     },
     {
-      label: '重做',
+      label: t('menu.redo'),
       icon: IoArrowRedo,
       command: 'redo' as const,
       disabled: readOnly || !commandAvailability.redo,
     },
-    { label: '剪切', icon: IoCutOutline, command: 'cut' as const, disabled: readOnly || !selected },
-    { label: '复制', icon: IoCopyOutline, command: 'copy' as const, disabled: !selected },
-    { label: '粘贴', icon: IoClipboardOutline, command: 'paste' as const, disabled: readOnly },
-    { label: '全选', icon: IoCheckmarkDoneOutline, command: 'selectAll' as const, disabled: false },
+    {
+      label: t('menu.cut'),
+      icon: IoCutOutline,
+      command: 'cut' as const,
+      disabled: readOnly || !selected,
+    },
+    { label: t('menu.copy'), icon: IoCopyOutline, command: 'copy' as const, disabled: !selected },
+    {
+      label: t('menu.paste'),
+      icon: IoClipboardOutline,
+      command: 'paste' as const,
+      disabled: readOnly,
+    },
+    {
+      label: t('common.selectAll'),
+      icon: IoCheckmarkDoneOutline,
+      command: 'selectAll' as const,
+      disabled: false,
+    },
   ];
 
   return createPortal(

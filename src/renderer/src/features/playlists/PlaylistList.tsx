@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { IoMusicalNote } from 'react-icons/io5';
@@ -24,6 +25,7 @@ import type { PlaylistListItem, PlaylistSortKey } from '@/features/playlists/pla
 import { sortSongs, type SortOrder } from '@/utils/songSort';
 
 export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
+  const { t } = useTranslation();
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [playlistCoverPaths, setPlaylistCoverPaths] = useState<Record<number, string[]>>({});
   const [loadedFavoritesCount, setFavoritesCount] = useState(0);
@@ -138,7 +140,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
     // Construct Favorites Pseudo-Playlist
     const favoritesItem: PlaylistListItem = {
       id: 'favorites',
-      name: '喜爱歌曲',
+      name: t('common.favoriteSongs'),
       description: null,
       cover_path: null,
       created_at: favoritesDates?.created_at ?? '',
@@ -154,7 +156,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
         (playlist.id === 'favorites' && 'favorites'.includes(query)),
     );
     return sortPlaylists(list, sortKey, sortOrder);
-  }, [playlists, searchQuery, sortKey, sortOrder, favoritesCount, favoritesDates]);
+  }, [playlists, searchQuery, sortKey, sortOrder, favoritesCount, favoritesDates, t]);
 
   // Handle Select All Request
   useEffect(() => {
@@ -247,7 +249,8 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
       id: `playlist:${pl.id}`,
       type: 'playlist' as const,
       title: pl.name,
-      description: `${songs.length} 首歌曲`,
+      description: '',
+      songCount: songs.length,
       cover: null,
       cover_path: pl.cover_path || null,
       path: songs[0]?.path || '',
@@ -300,8 +303,9 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
       const recentItem = {
         id: `playlist:favorites`,
         type: 'playlist' as const,
-        title: '喜爱歌曲',
-        description: `${songs.length} 首歌曲`,
+        title: t('common.favoriteSongs'),
+        description: '',
+        songCount: songs.length,
         cover: null,
         cover_path: null,
         path: songs[0]?.path || '',
@@ -315,7 +319,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
           options: { recentItem },
           context: {
             type: 'playlist_detail',
-            name: '喜爱歌曲',
+            name: t('common.favoriteSongs'),
             id: 'favorites',
           },
         });
@@ -327,7 +331,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
           options: { restartIfCurrent: true, recentItem },
           context: {
             type: 'playlist_detail',
-            name: '喜爱歌曲',
+            name: t('common.favoriteSongs'),
             id: 'favorites',
           },
         });
@@ -364,7 +368,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
 
   return (
     <PageContainer
-      title="播放列表"
+      title={t('common.playlists')}
       compactHeader
       className="library-inset"
       actions={
@@ -390,7 +394,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
       {/* Toolbar */}
       <div className="mb-5 flex h-14 items-center justify-between gap-3 pb-2">
         <div className="min-w-0 truncate text-sm font-medium text-on-surface-variant">
-          {filteredPlaylists.length} 个播放列表
+          {t('playlists.count', { count: filteredPlaylists.length })}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <PlaylistSearchControl
@@ -400,7 +404,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
             setSearchQuery={setSearchQuery}
             suppressTooltip={suppressSearchTooltip}
             setSuppressTooltip={setSuppressSearchTooltip}
-            placeholder="搜索播放列表..."
+            placeholder={t('playlists.search')}
           />
           <SortMenu
             value={sortKey}
@@ -410,11 +414,11 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
             }}
             order={{ value: sortOrder, onChange: setSortOrder }}
             options={[
-              { value: 'name', label: '名称' },
-              { value: 'created_at', label: '添加日期' },
-              { value: 'last_played_at', label: '上次播放日期' },
-              { value: 'updated_at', label: '更新日期' },
-              { value: 'type', label: '播放列表类型', directional: false },
+              { value: 'name', label: t('common.name') },
+              { value: 'created_at', label: t('playlists.dateAdded') },
+              { value: 'last_played_at', label: t('playlists.lastPlayed') },
+              { value: 'updated_at', label: t('playlists.dateUpdated') },
+              { value: 'type', label: t('playlists.type'), directional: false },
             ]}
           />
         </div>
@@ -468,8 +472,8 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
             {
               id: 'playlist:favorites',
               type: 'playlist',
-              name: '喜爱歌曲',
-              title: '喜爱歌曲',
+              name: t('common.favoriteSongs'),
+              title: t('common.favoriteSongs'),
             } as unknown as Playlist
           }
           context="playlist_list"
@@ -485,7 +489,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
           <div className="w-16 h-16 rounded-full bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center mb-4">
             <IoMusicalNote className="text-3xl" />
           </div>
-          <p className="text-base font-medium">暂无播放列表</p>
+          <p className="text-base font-medium">{t('playlists.empty')}</p>
         </div>
       )}
     </PageContainer>

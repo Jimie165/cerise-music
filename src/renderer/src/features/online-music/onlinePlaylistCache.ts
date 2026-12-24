@@ -63,9 +63,9 @@ export function loadOnlinePlaylistTracks(
         if (cache.get(key) === entry) listeners.forEach((listener) => listener());
         useLibraryStore
           .getState()
-          .updateRecentItemDescription(
+          .updateRecentItemSongCount(
             `online-playlist://${provider}/${encodeURIComponent(playlist.id)}`,
-            `${tracks.length} 首歌曲`,
+            tracks.length,
           );
         return tracks;
       })

@@ -1,3 +1,4 @@
+import i18n from '@/i18n/index';
 import { onlineTrackMetadata } from '@/features/online-music/onlineMusicService';
 import { albumIdentity } from '@/features/home/genreMatch';
 import {
@@ -548,12 +549,12 @@ export function usePersonalHome() {
         if (!retried) return load(true);
         if (onHome()) {
           setFeed(previous ?? initial);
-          setError('歌单已更新，请重新刷新');
+          setError(i18n.t('home.playlistsUpdated'));
         }
       };
       if (!currentDirectories()) return retry();
       const partial = results.some((r) => r.failed);
-      if (partial && onHome()) setError('部分在线曲目加载失败');
+      if (partial && onHome()) setError(i18n.t('home.partlyFailed'));
       if (partial && previous) return;
       const extra = results.flatMap((r) => r.songs);
       const saved = new Set(results.flatMap((r) => [...r.saved]));
@@ -706,7 +707,7 @@ export function usePersonalHome() {
         .catch((reason: unknown) => {
           if (active()) {
             console.error('个性化推荐生成失败', reason);
-            if (onHome()) setError('无法生成个性化推荐');
+            if (onHome()) setError(i18n.t('home.failed'));
           }
         })
         .finally(() => {

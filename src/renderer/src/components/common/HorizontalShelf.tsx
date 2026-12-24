@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { Children, useContext, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { NavigationScrollKeyContext } from '@/components/common/navigationScrollKeyContext';
@@ -46,6 +47,7 @@ export default function HorizontalShelf({
   className = '',
   alignToCover = false,
 }: HorizontalShelfProps) {
+  const { t } = useTranslation();
   const viewport = useRef<HTMLDivElement>(null);
   const cancelShelfWheel = useRef<(() => void) | null>(null);
   const scheduleEdges = useRef<(() => void) | null>(null);
@@ -281,14 +283,14 @@ export default function HorizontalShelf({
       </div>
       <ShelfArrow
         direction="previous"
-        aria-label={`${label}：向左浏览`}
+        aria-label={t('shelf.scrollLeft', { label })}
         disabled={!edges.previous}
         onClick={() => move(-1)}
         className="horizontal-shelf-arrow horizontal-shelf-previous"
       />
       <ShelfArrow
         direction="next"
-        aria-label={`${label}：向右浏览`}
+        aria-label={t('shelf.scrollRight', { label })}
         disabled={!edges.next}
         onClick={() => move(1)}
         className="horizontal-shelf-arrow horizontal-shelf-next"

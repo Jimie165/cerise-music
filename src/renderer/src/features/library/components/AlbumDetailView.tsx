@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import AlbumDetailHeader from '@/features/library/components/AlbumDetailHeader';
 import {
   findIncompleteOnlineAlbum,
@@ -6,6 +7,7 @@ import {
 import { findOnlineArtistTrack } from '@/features/library/utils/grouping';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
+import { formatTotalDuration } from '@/utils/time';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
@@ -58,6 +60,7 @@ export default function AlbumDetailView({
   onPlayAlbum,
   onOpenArtistAlbums,
 }: AlbumDetailViewProps) {
+  const { t } = useTranslation();
   const openEditAlbum = useDialogStore((state) => state.openEditAlbum);
   const clearSelection = useSelectionStore((state) => state.clearSelection);
   const albumSizes = useOnlineAlbumSizes((state) => state.sizes);
@@ -71,15 +74,6 @@ export default function AlbumDetailView({
 
   const track = findOnlineArtistTrack(album.songs, album.artist);
   const incompleteAlbum = findIncompleteOnlineAlbum(album.songs, albumSizes);
-
-  const formatDuration = (sec: number) => {
-    const h = Math.floor(sec / 3600);
-    const m = Math.floor((sec % 3600) / 60);
-    if (h > 0) {
-      return `${h} 小时 ${m} 分钟`;
-    }
-    return `${m} 分钟`;
-  };
 
   return (
     <div className="page-content-inset flex flex-col h-full relative isolate">
@@ -117,7 +111,9 @@ export default function AlbumDetailView({
           <>
             {album.songs[0]?.genre && <span>{album.songs[0].genre}</span>}
             {album.songs[0]?.genre && album.songs[0].year ? <span>·</span> : null}
-            {album.songs[0]?.year ? <span>{album.songs[0].year}年</span> : null}
+            {album.songs[0]?.year ? (
+              <span>{t('common.year', { year: album.songs[0].year })}</span>
+            ) : null}
           </>
         }
         onPlay={onPlayAll}
@@ -127,7 +123,7 @@ export default function AlbumDetailView({
             className="ml-auto"
             buttonClassName={`${circleButtonClassName} size-7 text-primary! [&_svg]:size-4`}
             variant="clean"
-            tooltipText="更多"
+            tooltipText={t('player.more')}
             items={album}
             context="album_detail"
             onPlay={onPlayAll}
@@ -155,9 +151,12 @@ export default function AlbumDetailView({
           footerSpacerClassName="h-2"
         />
         <footer className="mt-6 pt-2 text-[13px] leading-4.5 text-on-surface-variant">
-          {album.songs[0]?.year ? <p>{album.songs[0].year}年</p> : null}
+          {album.songs[0]?.year ? <p>{t('common.year', { year: album.songs[0].year })}</p> : null}
           <p>
-            {album.songs.length} 首歌曲、{formatDuration(totalDuration)}
+            {t('common.songsAndDuration', {
+              count: album.songs.length,
+              duration: formatTotalDuration(totalDuration),
+            })}
           </p>
         </footer>
         {incompleteAlbum && (
@@ -165,7 +164,7 @@ export default function AlbumDetailView({
             className="mt-8 text-[13px] leading-4.5 font-semibold text-on-surface-variant"
             onClick={() => void openOnlineTrackDetail(incompleteAlbum, 'album', clearSelection)}
           >
-            显示完整专辑
+            {t('library.showCompleteAlbum')}
           </SectionTitleButton>
         )}
       </div>
@@ -194,7 +193,7 @@ export default function AlbumDetailView({
                   />
                   <button
                     type="button"
-                    aria-label={`前往专辑 ${item.name}`}
+                    aria-label={t('library.goToAlbum', { name: item.name })}
                     onClick={(event) =>
                       onOpenAlbum(
                         item,
@@ -212,7 +211,7 @@ export default function AlbumDetailView({
                     <SmartMusicContextMenu
                       className="pointer-events-auto absolute bottom-3 right-3"
                       variant="cover"
-                      tooltipText="更多"
+                      tooltipText={t('player.more')}
                       items={item}
                       context="library"
                       onPlay={() => onPlayAlbum(item)}
@@ -233,7 +232,7 @@ export default function AlbumDetailView({
                 >
                   {item.name}
                 </button>
-                {year > 0 && <span className="detail-secondary">{year}年</span>}
+                {year > 0 && <span className="detail-secondary">{t('common.year', { year })}</span>}
               </article>
             );
           })}

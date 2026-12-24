@@ -33,22 +33,26 @@ export default function GeneralSettingsSection() {
   return (
     <>
       <SettingsGroup>
-        <SettingsRow label={t('settings.language')}>
+        <SettingsRow label={t('settings.general.language')}>
           <SettingsPopup
-            label={t('settings.language')}
+            label={t('settings.general.language')}
             value={language}
             onChange={setLanguage}
             options={[
-              { value: 'system', label: t('settings.systemLanguage') },
+              { value: 'system', label: t('settings.general.systemLanguage') },
               { value: 'zh-CN', label: '简体中文' },
               { value: 'en', label: 'English' },
             ]}
           />
         </SettingsRow>
       </SettingsGroup>
-      <SettingsGroup title="播放">
-        <SettingsRow label="智能混音">
-          <SettingsSwitch label="智能混音" checked={autoMixEnabled} onChange={setAutoMixEnabled} />
+      <SettingsGroup title={t('settings.general.playback')}>
+        <SettingsRow label={t('settings.general.autoMix')}>
+          <SettingsSwitch
+            label={t('settings.general.autoMix')}
+            checked={autoMixEnabled}
+            onChange={setAutoMixEnabled}
+          />
         </SettingsRow>
         <AnimatePresence initial={false}>
           {autoMixEnabled && (
@@ -61,32 +65,32 @@ export default function GeneralSettingsSection() {
               className="overflow-hidden"
             >
               <SettingsRow
-                label="混音风格"
+                label={t('settings.general.autoMixStyle')}
                 description={
                   {
-                    conservative: '优先保留演唱和自然收尾',
-                    standard: '兼顾歌曲完整性与衔接效果',
-                    aggressive: '允许跳过或遮盖人声，优先连续混音',
+                    conservative: t('settings.general.autoMixConservativeInfo'),
+                    standard: t('settings.general.autoMixStandardInfo'),
+                    aggressive: t('settings.general.autoMixAggressiveInfo'),
                   }[autoMixMode]
                 }
               >
                 <SettingsSegmented
-                  label="混音风格"
+                  label={t('settings.general.autoMixStyle')}
                   value={autoMixMode}
                   onChange={setAutoMixMode}
                   options={[
-                    { value: 'conservative', label: '保守' },
-                    { value: 'standard', label: '标准' },
-                    { value: 'aggressive', label: '激进' },
+                    { value: 'conservative', label: t('settings.general.autoMixConservative') },
+                    { value: 'standard', label: t('settings.general.autoMixStandard') },
+                    { value: 'aggressive', label: t('settings.general.autoMixAggressive') },
                   ]}
                 />
               </SettingsRow>
             </motion.div>
           )}
         </AnimatePresence>
-        <SettingsRow label="交叉渐入渐出">
+        <SettingsRow label={t('settings.general.crossfade')}>
           <SettingsSwitch
-            label="交叉渐入渐出"
+            label={t('settings.general.crossfade')}
             checked={crossfadeEnabled}
             onChange={setCrossfadeEnabled}
           />
@@ -101,46 +105,49 @@ export default function GeneralSettingsSection() {
               transition={{ duration: 0.22, ease: 'easeInOut' }}
               className="overflow-hidden"
             >
-              <SettingsRow label="过渡时长">
+              <SettingsRow label={t('settings.general.crossfadeDuration')}>
                 <SettingsSlider
-                  label="交叉渐入渐出时长（秒）"
+                  label={t('settings.general.crossfadeSlider')}
                   min={1}
                   max={12}
                   value={crossfadeSeconds}
                   onChange={setCrossfadeSeconds}
                 />
-                <output className="w-10 text-right text-sm tabular-nums text-on-surface-variant">
-                  {crossfadeSeconds} 秒
+                <output className="w-12 text-right text-sm tabular-nums text-on-surface-variant">
+                  {t('settings.general.seconds', { seconds: crossfadeSeconds })}
                 </output>
               </SettingsRow>
             </motion.div>
           )}
         </AnimatePresence>
-        <SettingsRow label="音量平衡" description="将歌曲播放音量调节到相同水平">
+        <SettingsRow
+          label={t('settings.general.soundCheck')}
+          description={t('settings.general.soundCheckInfo')}
+        >
           <SettingsSwitch
-            label="音量平衡"
+            label={t('settings.general.soundCheck')}
             checked={volumeBalanceEnabled}
             onChange={setVolumeBalanceEnabled}
           />
         </SettingsRow>
         <SettingsRow
-          label="获取音频失败时自动跳过"
-          description="确认音频无法获取时播放下一首，缓冲时不会跳过"
+          label={t('settings.general.skipUnavailable')}
+          description={t('settings.general.skipUnavailableInfo')}
         >
           <SettingsSwitch
-            label="获取音频失败时自动跳过"
+            label={t('settings.general.skipUnavailable')}
             checked={skipUnavailableAudio}
             onChange={setSkipUnavailableAudio}
           />
         </SettingsRow>
       </SettingsGroup>
-      <SettingsGroup title="浏览">
+      <SettingsGroup title={t('settings.general.browsing')}>
         <SettingsRow
-          label="保留浏览状态"
-          description="通过侧栏切换页面时，回到上次停留的界面和位置"
+          label={t('settings.general.keepPosition')}
+          description={t('settings.general.keepPositionInfo')}
         >
           <SettingsSwitch
-            label="保留浏览状态"
+            label={t('settings.general.keepPosition')}
             checked={keepScrollPosition}
             onChange={setKeepScrollPosition}
           />

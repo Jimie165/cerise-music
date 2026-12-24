@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import SectionTitleButton from '@/components/common/SectionTitleButton';
 import RecentCard, { RecentContextMenu } from '@/features/home/components/RecentCard';
@@ -18,6 +19,7 @@ export default function RecentShelf({
   playback: ReturnType<typeof useRecentPlayback>;
   empty: React.ReactNode;
 }) {
+  const { t } = useTranslation();
   const shown = items.slice(0, SHELF_LIMIT);
   return (
     <section aria-labelledby="recent-shelf-title">
@@ -27,15 +29,15 @@ export default function RecentShelf({
             <SectionTitleButton
               onClick={() => useNavigationStore.getState().push({ type: 'recent_history' })}
             >
-              最近播放
+              {t('home.recentlyPlayed')}
             </SectionTitleButton>
           ) : (
-            '最近播放'
+            t('home.recentlyPlayed')
           )}
         </h2>
       </header>
       {shown.length ? (
-        <HorizontalShelf label="最近播放" className="recent-shelf" alignToCover>
+        <HorizontalShelf label={t('home.recentlyPlayed')} className="recent-shelf" alignToCover>
           {shown.map((item, index) => (
             <RecentCard
               key={item.id}

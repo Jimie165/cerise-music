@@ -84,12 +84,12 @@ await test('the language follows the setting, or the system', (t) => {
   t.after(() => applyLanguage('zh-CN'));
   const system = t.mock.getter(navigator, 'language', () => 'zh-TW');
   applyLanguage('system');
-  assert.equal(i18n.t('settings.language'), '语言');
+  assert.equal(i18n.t('settings.general.language'), '语言');
   system.mock.mockImplementation(() => 'ja');
   applyLanguage('system');
-  assert.equal(i18n.t('settings.language'), 'Language');
+  assert.equal(i18n.t('settings.general.language'), 'Language');
   applyLanguage('zh-CN');
-  assert.equal(i18n.t('settings.language'), '语言');
+  assert.equal(i18n.t('settings.general.language'), '语言');
 });
 
 await test('errors are shown in the interface language', (t) => {
@@ -112,7 +112,7 @@ await test('errors are shown in the interface language', (t) => {
     errorMessage('AUDIO_UNAVAILABLE: NOT_CONNECTED: SOURCE_SWITCH_FAILED: 请先连接账号'),
     'Sign in to your account to continue.',
   );
-  assert.equal(errorMessage(unknown, 'save'), 'Couldn’t save your changes.');
+  assert.equal(errorMessage(unknown, 'save'), 'Unable to save your changes.');
   assert.equal(errorMessage(unknown), 'Something went wrong. Try again.');
   assert.deepEqual(
     logged.mock.calls.map((call) => (call.arguments as unknown[])[0]).slice(-1),

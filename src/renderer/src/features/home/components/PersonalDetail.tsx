@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import {
   isPersonalizedActive,
   useOnlineMusicSettings,
@@ -131,13 +132,16 @@ export function GridCards({ grid }: { grid: Extract<PersonalGrid, { songs: SongM
 }
 
 export default function PersonalDetail({ grid }: { grid: PersonalGrid }) {
+  const { t } = useTranslation();
   return (
     <div className="online-detail">
       <DetailScrollHeader />
       <div className="online-detail-content even-inset pb-10">
         <header className="online-collection-heading">
           <h1>
-            {grid.kind === 'releases' ? '最新发行' : recommendationTitle(grid.recommendation)}
+            {grid.kind === 'releases'
+              ? t('online.newReleases')
+              : recommendationTitle(grid.recommendation)}
           </h1>
         </header>
         {grid.kind === 'releases' ? (

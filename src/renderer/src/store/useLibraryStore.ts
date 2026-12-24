@@ -22,6 +22,7 @@ import {
   refreshFavoritesFn,
   toggleFavoriteFn,
 } from '@/store/actions/favoriteActions';
+import i18n from '@/i18n/index';
 import { artistNameKey } from '@/features/library/utils/grouping';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { libraryService } from '@/services/libraryService';
@@ -66,7 +67,7 @@ interface LibraryState {
   addToRecent: (item: RecentItem) => void;
   removeFromRecent: (id: string) => void;
   updateRecentItemCover: (id: string, newCoverPath: string | null) => void;
-  updateRecentItemDescription: (id: string, description: string) => void;
+  updateRecentItemSongCount: (id: string, songCount: number) => void;
   setPlaylist: (songs: SongMetadata[], context: QueueContext | null) => void;
   updateSongInQueues: (song: SongMetadata) => void;
   setCurrentSongIndex: (index: number, direction?: QueueAdvanceDirection) => void;
@@ -457,15 +458,13 @@ export const useLibraryStore = create<LibraryState>()(
           ),
         })),
 
-      updateRecentItemDescription: (id, description) =>
+      updateRecentItemSongCount: (id, songCount) =>
         set((state) => {
-          if (
-            !state.recentHistory.some((item) => item.id === id && item.description !== description)
-          )
+          if (!state.recentHistory.some((item) => item.id === id && item.songCount !== songCount))
             return state;
           return {
             recentHistory: state.recentHistory.map((item) =>
-              item.id === id ? { ...item, description } : item,
+              item.id === id ? { ...item, songCount } : item,
             ),
           };
         }),
@@ -613,7 +612,7 @@ export const useLibraryStore = create<LibraryState>()(
       toggleFavorite: async (song) => {
         try {
           if (!(await toggleFavoriteFn(song, get, set))) {
-            toast.error('请先将歌曲加入资料库再标记喜爱', { id: 'favorite-unavailable' });
+            toast.error(i18n.t('errors.favoriteNotInLibrary'), { id: 'favorite-unavailable' });
             return;
           }
           if (
@@ -630,11 +629,11 @@ export const useLibraryStore = create<LibraryState>()(
             error instanceof Error &&
             error.message.includes('NOT_FOUND: Song is not in the library')
           ) {
-            toast.error('请先将歌曲加入资料库再标记喜爱', { id: 'favorite-unavailable' });
+            toast.error(i18n.t('errors.favoriteNotInLibrary'), { id: 'favorite-unavailable' });
             return;
           }
           console.error('Failed to toggle favorite', error);
-          toast.error('更新喜爱状态失败，请重试');
+          toast.error(i18n.t('errors.updateFavorite'));
         }
       },
 
@@ -658,7 +657,7 @@ export const useLibraryStore = create<LibraryState>()(
           });
         } catch (error) {
           console.error('Failed to toggle favorite artist', error);
-          toast.error('更新喜爱状态失败，请重试');
+          toast.error(i18n.t('errors.updateFavorite'));
         }
       },
 
@@ -683,9 +682,17 @@ export const useLibraryStore = create<LibraryState>()(
     {
       name: 'library-store',
       storage: safeStorage,
-      version: 1,
+      version: 2,
       migrate: (persisted) => {
-        const state = persisted as LibraryState;
+        const saved = persisted as LibraryState & { recentHistory?: RecentItem[] };
+        const state = {
+          ...saved,
+          // Song counts used to be saved as text.
+          recentHistory: (saved.recentHistory ?? []).map((item) => {
+            const count = /^(\d+) 首歌曲$/.exec(item.description)?.[1];
+            return count ? { ...item, description: '', songCount: Number(count) } : item;
+          }),
+        };
         if (
           state.playlistIds?.length === state.playlist.length &&
           state.originalPlaylistIds?.length === state.originalPlaylist.length

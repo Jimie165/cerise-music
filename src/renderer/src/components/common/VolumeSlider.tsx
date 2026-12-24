@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type React from 'react';
 import { useState } from 'react';
 import clsx from 'clsx';
@@ -19,6 +20,7 @@ export default function VolumeSlider({
   onDraggingChange,
   onKeyDown,
 }: VolumeSliderProps) {
+  const { t } = useTranslation();
   const volume = usePlayerStore((s) => s.volume);
   const { setVolume: commitVolume } = usePlaybackActions();
   const [localVolume, setLocalVolume] = useState(volume);
@@ -94,7 +96,7 @@ export default function VolumeSlider({
           min="0"
           max="100"
           value={displayVolume}
-          aria-label="音量"
+          aria-label={t('common.volume')}
           {...pointerDrag}
           onChange={handleVolumeChange}
           onKeyDown={onKeyDown}

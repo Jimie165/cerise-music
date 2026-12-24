@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { IoTimeOutline } from 'react-icons/io5';
@@ -86,6 +87,7 @@ export default function SongListView({
   sortControl,
   onEndReached,
 }: SongListViewProps) {
+  const { t } = useTranslation();
   const gridGapClass = 'gap-2';
   const paddingClass = 'pr-2';
 
@@ -337,7 +339,7 @@ export default function SongListView({
               index > 0 ? 'pt-8' : 'pt-3',
             )}
           >
-            第 {disc} 张光盘
+            {t('library.disc', { number: disc })}
           </h2>
         )}
         <SongListRow
@@ -390,9 +392,11 @@ export default function SongListView({
         )}
       >
         <div />
-        {renderHeaderCell('标题', 'title', 'pl-0', !disableSort)}
-        {!effectiveHideArtist && renderHeaderCell('艺人', 'artist', undefined, !disableSort)}
-        {!effectiveHideAlbum && renderHeaderCell('专辑', 'album', undefined, !disableSort)}
+        {renderHeaderCell(t('properties.title'), 'title', 'pl-0', !disableSort)}
+        {!effectiveHideArtist &&
+          renderHeaderCell(t('properties.artist'), 'artist', undefined, !disableSort)}
+        {!effectiveHideAlbum &&
+          renderHeaderCell(t('properties.album'), 'album', undefined, !disableSort)}
         {renderHeaderCell(
           <IoTimeOutline className="text-base" />,
           'duration',

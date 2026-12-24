@@ -50,7 +50,7 @@ export function useAlbumActions() {
           )
         : (await libraryService.getLibrarySongs()).filter((s) => songMatchesAlbum(s, name, artist));
       if (useNavigationStore.getState().activeOverlay !== origin) return;
-      if (!songs.length) throw new Error('专辑暂无可用曲目');
+      if (!songs.length) throw new Error('NO_SONGS: 专辑暂无可用曲目');
       play(
         sortAlbumSongs(songs),
         {

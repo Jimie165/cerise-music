@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useLoad } from '@/hooks/useLoad';
 import { useState } from 'react';
 import { toast } from 'react-hot-toast';
@@ -12,14 +13,8 @@ const EMPTY_IGNORED_DIRS: ScopedIgnoredDirNames = {
   music: [],
 };
 
-const SCOPE_CONFIG = {
-  common: {
-    emptyText: '尚未配置忽略目录',
-    placeholder: '输入忽略的目录名',
-  },
-};
-
 export default function IgnoredDirsSection() {
+  const { t } = useTranslation();
   const [ignoredDirs, setIgnoredDirs] = useState<ScopedIgnoredDirNames>(EMPTY_IGNORED_DIRS);
   const [input, setInput] = useState('');
   const [savingIgnored, setSavingIgnored] = useState(false);
@@ -42,7 +37,7 @@ export default function IgnoredDirsSection() {
       setIgnoredDirs(saved);
     } catch (e) {
       console.error(e);
-      toast.error('保存忽略列表失败', { id: 'ignored-dirs' });
+      toast.error(t('errors.saveIgnored'), { id: 'ignored-dirs' });
     } finally {
       setSavingIgnored(false);
     }
@@ -76,14 +71,15 @@ export default function IgnoredDirsSection() {
   };
 
   const renderDirs = () => {
-    const config = SCOPE_CONFIG.common;
     const dirs = ignoredDirs.common;
 
     return (
       <div className="space-y-2.5 px-3.5 py-3">
         <div className="flex flex-wrap gap-1.5">
           {dirs.length === 0 && (
-            <span className="text-xs text-on-surface-variant/70">{config.emptyText}</span>
+            <span className="text-xs text-on-surface-variant/70">
+              {t('settings.library.noIgnored')}
+            </span>
           )}
           {dirs.map((name) => (
             <div
@@ -91,11 +87,11 @@ export default function IgnoredDirsSection() {
               className="settings-subtle inline-flex items-center gap-1 rounded-md py-0.5 pl-2 pr-1 text-[13px] text-on-surface"
             >
               {name}
-              <CustomTooltip text="移除">
+              <CustomTooltip text={t('common.remove')}>
                 <button
                   disabled={savingIgnored}
                   onClick={() => removeIgnoredDir(name)}
-                  aria-label={`移除 ${name}`}
+                  aria-label={t('settings.library.removeIgnored', { name })}
                   className="flex h-4 w-4 items-center justify-center rounded-full text-on-surface-variant hover:bg-on-surface/10 hover:text-on-surface active:scale-90"
                 >
                   <IoClose className="text-xs" />
@@ -115,7 +111,7 @@ export default function IgnoredDirsSection() {
                 addIgnoredDir();
               }
             }}
-            placeholder={config.placeholder}
+            placeholder={t('settings.library.ignoredPlaceholder')}
             className="settings-control flex-1 rounded-md px-2.5 py-1 text-[13px] text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:ring-2 focus:ring-primary/50"
           />
           <button
@@ -128,7 +124,7 @@ export default function IgnoredDirsSection() {
                 : 'bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary hover:brightness-110',
             )}
           >
-            添加
+            {t('common.add')}
           </button>
         </div>
       </div>
@@ -136,10 +132,7 @@ export default function IgnoredDirsSection() {
   };
 
   return (
-    <SettingsGroup
-      title="忽略目录"
-      footer="扫描时会跳过名称匹配以下任一项的目录（不区分大小写）。常用于排除项目目录里的非音乐内容。"
-    >
+    <SettingsGroup title={t('settings.library.ignored')} footer={t('settings.library.ignoredInfo')}>
       {renderDirs()}
     </SettingsGroup>
   );

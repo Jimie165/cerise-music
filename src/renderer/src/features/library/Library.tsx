@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useLoad } from '@/hooks/useLoad';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { pageMotion } from '@/utils/viewTransition';
@@ -48,6 +49,7 @@ function LibrarySortIcon({ className }: { className?: string }) {
 }
 
 export default function Library() {
+  const { t } = useTranslation();
   const currentTab = useNavigationStore((state) =>
     state.currentPage === 'library' ? state.currentTab : state.lastLibraryTab,
   );
@@ -137,7 +139,7 @@ export default function Library() {
       options,
       context: {
         type: 'library',
-        name: '资料库',
+        name: t('common.library'),
         id: 'library',
       },
     });
@@ -186,13 +188,18 @@ export default function Library() {
         ? shufflePlay({
             songs,
             recordSelectedSong: true,
-            context: { type: 'library', name: '资料库', id: 'library' },
+            context: { type: 'library', name: t('common.library'), id: 'library' },
           })
         : handlePlaySong(songs[0], 0, songs, { restartIfCurrent: true, disableShuffle: true })
     ).catch(console.error);
   };
 
-  const pageTitle = activeTab === 'albums' ? '专辑' : activeTab === 'artists' ? '艺人' : '歌曲';
+  const pageTitle =
+    activeTab === 'albums'
+      ? t('common.albums')
+      : activeTab === 'artists'
+        ? t('common.artists')
+        : t('common.songs');
 
   return (
     <PageContainer
@@ -214,8 +221,8 @@ export default function Library() {
                 onChange={setAlbumSortKey}
                 order={{ value: albumSortOrder, onChange: setAlbumSortOrder }}
                 options={[
-                  { value: 'name', label: '按名称' },
-                  { value: 'artist', label: '按艺人' },
+                  { value: 'name', label: t('library.byName') },
+                  { value: 'artist', label: t('library.byArtist') },
                 ]}
               />
             ) : activeTab === 'songs' ? (
@@ -233,11 +240,11 @@ export default function Library() {
                     handleSongSortingChange(changeSongListSorting(songSorting, { order })),
                 }}
                 options={[
-                  { value: 'manual', label: '默认顺序' },
-                  { value: 'title', label: '标题' },
-                  { value: 'artist', label: '艺人' },
-                  { value: 'album', label: '专辑' },
-                  { value: 'duration', label: '时长' },
+                  { value: 'manual', label: t('library.defaultOrder') },
+                  { value: 'title', label: t('properties.title') },
+                  { value: 'artist', label: t('properties.artist') },
+                  { value: 'album', label: t('properties.album') },
+                  { value: 'duration', label: t('properties.duration') },
                 ]}
               />
             ) : (
@@ -248,7 +255,7 @@ export default function Library() {
                 value="name"
                 onChange={() => setArtistSortOrder('asc')}
                 order={{ value: artistSortOrder, onChange: setArtistSortOrder }}
-                options={[{ value: 'name', label: '名称' }]}
+                options={[{ value: 'name', label: t('common.name') }]}
               />
             )
           }

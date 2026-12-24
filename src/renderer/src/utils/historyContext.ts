@@ -1,6 +1,7 @@
 import type { HistoryContextType } from '@shared/local-api';
 import type { MusicProvider } from '@shared/music-catalog';
-import type { Recommendation } from '@/utils/recommendation';
+import i18n from '@/i18n/index';
+import { sourceTitle, type Recommendation } from '@/utils/recommendation';
 
 export interface StationArtwork {
   art: number;
@@ -14,6 +15,7 @@ export type RadioSession = {
   sessionId: string;
   disabled?: boolean;
   loading?: boolean;
+  /** The original message; describeError turns it into the text to show. */
   error?: string;
   retryAfter?: number;
 } & (
@@ -38,6 +40,13 @@ export interface QueueContext {
   searchInteractionId?: number | null;
   radio?: RadioSession;
   station?: StationArtwork;
+}
+
+/** Queues are saved with their name, so names of app pages follow the current language here. */
+export function queueSourceTitle({ type, id, name, recommendation }: QueueContext): string {
+  if (type === 'library') return i18n.t('common.library');
+  if (id === 'favorites' || id === 'playlist:favorites') return i18n.t('common.favoriteSongs');
+  return sourceTitle(recommendation, name) || i18n.t('common.playlist');
 }
 
 export function stationContext(

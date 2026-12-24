@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import i18n from '@/i18n/index';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import clsx from 'clsx';
@@ -53,7 +55,7 @@ const message = (error: unknown) => errorMessage(error, 'load');
 function onlineReleaseDate(value: string) {
   if (!/^\d{11,}$/.test(value)) return value;
   const date = new Date(Number(value));
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-CN');
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(i18n.language);
 }
 
 export default function OnlineDetailPage({
@@ -73,6 +75,7 @@ export default function OnlineDetailPage({
   transitionSource?: CoverTransitionSource;
   playVideo: boolean;
 }) {
+  const { t } = useTranslation();
   const artistSnapshot = kind === 'artist' && section === 'songs' ? initialArtist : undefined;
   const cacheKey = `${target.provider}/${kind}/${target.id}/${section ?? ''}`;
   // A page shown before opens with its last content, which the requests below then refresh.
@@ -321,7 +324,7 @@ export default function OnlineDetailPage({
     const isCurrent = () => useNavigationStore.getState().activeOverlay === activeOverlay;
     setPlayingArtist(true);
     const notification = songPagination.has_more
-      ? toast.loading('正在读取艺人全部歌曲…')
+      ? toast.loading(t('online.loadingArtistSongs'))
       : undefined;
     try {
       const tracks = await fetchAllArtistSongs(
@@ -332,7 +335,7 @@ export default function OnlineDetailPage({
       );
       if (!isCurrent()) return;
       const songs = tracks.map(onlineTrackMetadata);
-      if (!songs.length) throw new Error('艺人暂无可播放歌曲');
+      if (!songs.length) throw new Error('NO_SONGS: 艺人暂无可播放歌曲');
       await playList({
         songs,
         context,
@@ -354,7 +357,7 @@ export default function OnlineDetailPage({
   const albumCard = (item: OnlineAlbum) => (
     <OnlineAlbumCard key={item.id} album={item} provider={target.provider} />
   );
-  const year = (value: string) => onlineReleaseDate(value).slice(0, 4);
+  const year = (value: string) => /\d{4}/.exec(onlineReleaseDate(value))?.[0] ?? '';
   const topSongs = metadata.slice(0, 24);
   const latest = albums[0];
   const overviewAlbums = albums.slice(0, 10);
@@ -434,13 +437,13 @@ export default function OnlineDetailPage({
                     album?.album.language ||
                     (album?.album.kind && !/^\d+$/.test(album.album.kind)
                       ? album.album.kind
-                      : '专辑')}
+                      : t('properties.album'))}
                 </span>
                 {album &&
                   [year(album.album.release_date)].filter(Boolean).map((value) => (
                     <Fragment key={value}>
                       <span>·</span>
-                      <span>{value}年</span>
+                      <span>{t('common.year', { year: value })}</span>
                     </Fragment>
                   ))}
               </>
@@ -452,7 +455,7 @@ export default function OnlineDetailPage({
         )}
         {loading && (
           <div aria-live="polite" className="online-detail-status">
-            <LoadingRing label="正在加载…" />
+            <LoadingRing label={t('online.loading')} />
           </div>
         )}
         {error && (
@@ -467,7 +470,7 @@ export default function OnlineDetailPage({
                 setRetry((value) => value + 1);
               }}
             >
-              重试
+              {t('common.retry')}
             </button>
           </div>
         )}
@@ -475,7 +478,7 @@ export default function OnlineDetailPage({
           <>
             {album && (
               <>
-                <section aria-label="专辑曲目">
+                <section aria-label={t('online.albumTracks')}>
                   <SongListView
                     songs={metadata}
                     onPlay={(song, index, options, songs) => {
@@ -495,14 +498,18 @@ export default function OnlineDetailPage({
                 <footer className="mt-6 pt-2 text-[13px] leading-4.5 text-on-surface-variant">
                   <p>{onlineReleaseDate(album.album.release_date)}</p>
                   <p>
-                    {metadata.length} 首歌曲，
-                    {Math.round(metadata.reduce((sum, song) => sum + song.duration, 0) / 60)} 分钟
+                    {t('online.songsAndMinutes', {
+                      count: metadata.length,
+                      minutes: Math.round(
+                        metadata.reduce((sum, song) => sum + song.duration, 0) / 60,
+                      ),
+                    })}
                   </p>
                   {album.album.company && <p>{album.album.company}</p>}
                 </footer>
                 {album.album.description && (
                   <details className="online-detail-description">
-                    <summary>专辑介绍</summary>
+                    <summary>{t('online.aboutAlbum')}</summary>
                     <p>{album.album.description}</p>
                   </details>
                 )}
@@ -536,7 +543,7 @@ export default function OnlineDetailPage({
                   <>
                     <OnlineSongCollection
                       name={artist.name}
-                      title="歌曲排行"
+                      title={t('shelf.topSongs')}
                       songs={metadata}
                       onPlay={(song, _index, options) =>
                         playArtistTrack(metadata.indexOf(song), options)
@@ -556,7 +563,7 @@ export default function OnlineDetailPage({
                   </>
                 ) : (
                   <>
-                    <OnlineCollectionHeader name={artist.name} title="专辑" />
+                    <OnlineCollectionHeader name={artist.name} title={t('common.albums')} />
                     <div className="album-grid">{albums.map(albumCard)}</div>
                     {albumsError && (
                       <p role="alert" className="online-albums-error">
@@ -569,14 +576,14 @@ export default function OnlineDetailPage({
                             setRetry((value) => value + 1);
                           }}
                         >
-                          重试
+                          {t('common.retry')}
                         </button>
                       </p>
                     )}
                     <div ref={albumEndRef} aria-hidden="true" className="h-px" />
                     {loadingAlbums && (
                       <p aria-live="polite" className="detail-secondary">
-                        <LoadingRing label="正在加载…" />
+                        <LoadingRing label={t('online.loading')} />
                       </p>
                     )}
                   </>
@@ -598,7 +605,7 @@ export default function OnlineDetailPage({
                 >
                   {latest && (
                     <section className="online-latest-release">
-                      <h2>最新发行</h2>
+                      <h2>{t('online.latestRelease')}</h2>
                       <div data-music-context-target className="online-latest-card">
                         <OnlineAlbumCover album={latest} provider={target.provider} />
                         <div className="online-latest-text">
@@ -620,7 +627,9 @@ export default function OnlineDetailPage({
                             {latest.name}
                           </button>
                           {latestCount !== undefined && (
-                            <span className="detail-secondary">{latestCount} 首歌曲</span>
+                            <span className="detail-secondary">
+                              {t('common.songCount', { count: latestCount })}
+                            </span>
                           )}
                         </div>
                       </div>
@@ -632,7 +641,7 @@ export default function OnlineDetailPage({
                         <SectionTitleButton
                           onClick={() => openOnlineArtistCollection(target, 'songs', artist)}
                         >
-                          歌曲排行
+                          {t('shelf.topSongs')}
                         </SectionTitleButton>
                       </h2>
                       <SongShelf songs={topSongs} onPlay={playArtistTrack} />
@@ -645,13 +654,13 @@ export default function OnlineDetailPage({
                       <SectionTitleButton
                         onClick={() => openOnlineArtistCollection(target, 'albums')}
                       >
-                        专辑
+                        {t('common.albums')}
                       </SectionTitleButton>
                     ) : (
-                      '专辑'
+                      t('common.albums')
                     )}
                   </h2>
-                  <HorizontalShelf label="专辑" className="album-shelf" alignToCover>
+                  <HorizontalShelf label={t('common.albums')} className="album-shelf" alignToCover>
                     {overviewAlbums.map(albumCard)}
                   </HorizontalShelf>
                   {albumsError && (
@@ -665,7 +674,7 @@ export default function OnlineDetailPage({
                           setRetry((value) => value + 1);
                         }}
                       >
-                        重试
+                        {t('common.retry')}
                       </button>
                     </p>
                   )}

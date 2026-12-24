@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useState, useEffect } from 'react';
 import { usePageAppearance } from '@/hooks/usePageAppearance';
 import { pageGlassTone } from '@/utils/liquidGlass';
@@ -125,6 +126,7 @@ export default function Sidebar({
   isOverlay = false,
   onRequestClose,
 }: SidebarProps) {
+  const { t } = useTranslation();
   // The collapsed layout follows the width animation: it applies only once folding has finished.
   const [folded, setFolded] = useState(collapsedTarget);
   const [previousTarget, setPreviousTarget] = useState(collapsedTarget);
@@ -199,7 +201,7 @@ export default function Sidebar({
       />
       <aside
         data-glass-tone={appearance}
-        aria-label="主导航侧栏"
+        aria-label={t('sidebar.label')}
         className={clsx(
           'relative isolate flex flex-col h-full overflow-hidden rounded-3xl transition-[width] duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
           isOverlay && !collapsedTarget ? 'w-50' : 'w-full',
@@ -222,7 +224,7 @@ export default function Sidebar({
               <button
                 type="button"
                 onClick={() => handleNavigate('home')}
-                aria-label="Cerise Music 主页"
+                aria-label={t('sidebar.appHome')}
                 className="flex min-w-0 items-center gap-2 px-2 py-1 text-left rounded-md focus-visible:outline-2 focus-visible:outline-primary"
               >
                 <span className="flex size-6 shrink-0 items-center justify-center">
@@ -242,7 +244,7 @@ export default function Sidebar({
                   <button
                     type="button"
                     onClick={onToggle}
-                    aria-label="收起侧边栏"
+                    aria-label={t('sidebar.collapse')}
                     disabled={collapsedTarget}
                     className="flex size-7 items-center justify-center rounded-full text-on-surface/70 hover:bg-black/6 dark:hover:bg-white/8 hover:text-on-surface disabled:opacity-0 motion-safe:transition-[background-color,color,opacity] motion-safe:duration-150"
                   >
@@ -256,7 +258,7 @@ export default function Sidebar({
               <button
                 type="button"
                 onClick={onToggle}
-                aria-label="展开侧边栏"
+                aria-label={t('sidebar.expand')}
                 className="group grid size-8 place-items-center rounded-lg text-on-surface/80 hover:bg-black/6 dark:hover:bg-white/8 transition-colors"
               >
                 <AppLogo
@@ -277,14 +279,14 @@ export default function Sidebar({
           <div className="flex flex-col">
             <SidebarEntry
               icon={<IoSearch />}
-              label="搜索"
+              label={t('sidebar.search')}
               isActive={activeId === 'search'}
               collapsed={collapsedTarget}
               onClick={() => handleNavigate('search')}
             />
             <SidebarEntry
               icon={<IoHomeOutline />}
-              label="主页"
+              label={t('sidebar.home')}
               isActive={activeId === 'home'}
               collapsed={collapsedTarget}
               onClick={() => handleNavigate('home')}
@@ -298,7 +300,7 @@ export default function Sidebar({
             >
               <SidebarEntry
                 icon={<IoCloudOutline />}
-                label="在线音乐"
+                label={t('common.onlineMusic')}
                 isActive={activeId === 'online-music'}
                 collapsed={collapsedTarget}
                 onClick={() => handleNavigate('online-music')}
@@ -307,25 +309,27 @@ export default function Sidebar({
           </div>
 
           {/* Library Section (.navigation-items__header) */}
-          <SidebarSectionLabel collapsed={collapsedTarget}>资料库</SidebarSectionLabel>
+          <SidebarSectionLabel collapsed={collapsedTarget}>
+            {t('common.library')}
+          </SidebarSectionLabel>
           <div className="flex flex-col">
             <SidebarEntry
               icon={<IoMusicalNoteOutline />}
-              label="歌曲"
+              label={t('common.songs')}
               isActive={activeId === 'library' && currentTab === 'songs'}
               collapsed={collapsedTarget}
               onClick={() => handleNavigate('library', 'songs')}
             />
             <SidebarEntry
               icon={<IoAlbumsOutline />}
-              label="专辑"
+              label={t('common.albums')}
               isActive={activeId === 'library' && currentTab === 'albums'}
               collapsed={collapsedTarget}
               onClick={() => handleNavigate('library', 'albums')}
             />
             <SidebarEntry
               icon={<IoMicOutline />}
-              label="艺人"
+              label={t('common.artists')}
               isActive={activeId === 'library' && currentTab === 'artists'}
               collapsed={collapsedTarget}
               onClick={() => handleNavigate('library', 'artists')}
@@ -333,21 +337,23 @@ export default function Sidebar({
           </div>
 
           {/* Playlists Section (.navigation-items__header) */}
-          <SidebarSectionLabel collapsed={collapsedTarget}>播放列表</SidebarSectionLabel>
+          <SidebarSectionLabel collapsed={collapsedTarget}>
+            {t('common.playlists')}
+          </SidebarSectionLabel>
           <div className="flex flex-col">
             <SidebarEntry
               icon={<IoAppsOutline />}
-              label="所有播放列表"
+              label={t('sidebar.allPlaylists')}
               isActive={activeId === 'playlists' && activePlaylistDetail === null}
               collapsed={collapsedTarget}
               onClick={() => handleNavigate('playlists')}
             />
             <SidebarEntry
               icon={<FavoritesIcon />}
-              label="喜爱歌曲"
+              label={t('common.favoriteSongs')}
               isActive={activeId === 'playlists' && activePlaylistDetail?.id === 'favorites'}
               collapsed={collapsedTarget}
-              onClick={() => handleOpenPlaylist('favorites', '喜爱歌曲')}
+              onClick={() => handleOpenPlaylist('favorites', t('common.favoriteSongs'))}
             />
             {!collapsed && (
               <div
@@ -376,7 +382,7 @@ export default function Sidebar({
         <div className="shrink-0 border-t border-black/6 dark:border-white/6 px-3 py-2">
           <SidebarEntry
             icon={<IoSettingsOutline />}
-            label="设置"
+            label={t('settings.title')}
             isActive={activeId === 'settings'}
             collapsed={collapsedTarget}
             onClick={() => handleNavigate('settings')}

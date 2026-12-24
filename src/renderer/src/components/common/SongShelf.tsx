@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
@@ -8,19 +9,20 @@ export default function SongShelf({
   songs,
   onPlay,
   subtitle = 'album',
-  label = '歌曲排行',
+  label,
 }: {
   songs: SongMetadata[];
   onPlay: (index: number) => void;
   subtitle?: 'album' | 'artist';
   label?: string;
 }) {
+  const { t } = useTranslation();
   const columns = Array.from({ length: Math.ceil(songs.length / 3) }, (_, index) =>
     songs.slice(index * 3, index * 3 + 3),
   );
   return (
     <HorizontalShelf
-      label={label}
+      label={label ?? t('shelf.topSongs')}
       className={subtitle === 'artist' ? 'song-shelf song-shelf-with-artists' : 'song-shelf'}
     >
       {columns.map((column, columnIndex) => (
@@ -67,7 +69,7 @@ export default function SongShelf({
                   onPlay={() => onPlay(index)}
                   variant="clean"
                   buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
-                  tooltipText="更多操作"
+                  tooltipText={t('common.more')}
                 />
               </div>
             );

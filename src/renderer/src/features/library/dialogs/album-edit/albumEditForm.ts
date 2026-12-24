@@ -1,3 +1,4 @@
+import i18n from '@/i18n/index';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import {
   artworkRequest,
@@ -50,17 +51,12 @@ const makeField = (values: string[]): AlbumEditFieldState => {
 };
 
 const numberValue = (value: number | null | undefined) => value?.toString() ?? '';
-const numericFields = new Set<AlbumEditFieldKey>([
-  'year',
-  'trackNumber',
-  'trackTotal',
-  'discNumber',
-  'discTotal',
-]);
+const numericFields = ['year', 'trackNumber', 'trackTotal', 'discNumber', 'discTotal'] as const;
+type NumericFieldKey = (typeof numericFields)[number];
 
 const normalizeFieldValue = (field: AlbumEditFieldKey, value: string) => {
   const trimmed = value.trim();
-  return numericFields.has(field) && trimmed ? String(Number(trimmed)) : trimmed;
+  return numericFields.some((key) => key === field) && trimmed ? String(Number(trimmed)) : trimmed;
 };
 
 const getSongFieldValue = (song: SongMetadata, field: AlbumEditFieldKey) => {
@@ -150,15 +146,14 @@ export function getAlbumEditCoverPath(album: AlbumData, values: ArtworkFieldValu
 
 function validateOptionalNumber(
   field: AlbumEditFieldState,
-  key: AlbumEditFieldKey,
-  label: string,
+  key: NumericFieldKey,
   errors: AlbumEditFormErrors,
 ) {
   const value = field.value.trim();
   if (!value) return;
   const number = Number(value);
   if (!Number.isInteger(number) || number < 0) {
-    errors[key] = `${label}需要是非负整数`;
+    errors[key] = i18n.t(`edit.invalid.${key}`);
   }
 }
 
@@ -243,17 +238,10 @@ export function buildUpdateAlbumDetailsRequest(
     .map((song) => song.id)
     .filter((id): id is number => typeof id === 'number');
   const fields = values.fields;
-  const numericFields: Array<[AlbumEditFieldKey, string]> = [
-    ['year', '年份'],
-    ['trackNumber', '曲号'],
-    ['trackTotal', '总曲数'],
-    ['discNumber', '碟号'],
-    ['discTotal', '总碟数'],
-  ];
-  numericFields.forEach(([key, label]) => {
+  numericFields.forEach((key) => {
     const field = fields[key];
     if (field.dirty && !field.restoreOriginal) {
-      validateOptionalNumber(field, key, label, errors);
+      validateOptionalNumber(field, key, errors);
     }
   });
 

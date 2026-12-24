@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
 import MoreIcon from '@/components/common/MoreIcon';
@@ -13,6 +14,7 @@ import { IoClose, IoEllipseOutline, IoCheckmarkCircle } from 'react-icons/io5';
 const fadeVariants = { hidden: { opacity: 0 }, visible: { opacity: 1 } };
 
 export default function SelectionMenuBar({ leftOffset }: { leftOffset: number }) {
+  const { t } = useTranslation();
   const {
     isSelectionMode,
     selectedIds,
@@ -195,7 +197,7 @@ export default function SelectionMenuBar({ leftOffset }: { leftOffset: number })
 
               <div className="flex items-center gap-2 shrink-0">
                 <span className="font-semibold text-on-surface whitespace-nowrap text-sm">
-                  已选择 {count} 项
+                  {t('menu.selected', { count })}
                 </span>
                 <button
                   onClick={() => clearSelection()}
@@ -233,7 +235,7 @@ export default function SelectionMenuBar({ leftOffset }: { leftOffset: number })
                 {overflowActions.length > 0 && (
                   <MusicContextMenu
                     variant="clean"
-                    tooltipText="更多操作"
+                    tooltipText={t('common.more')}
                     buttonClassName="p-2 rounded-xl hover:bg-on-surface/8 shrink-0 text-on-surface-variant"
                     groups={[
                       overflowActions.map((action) => ({

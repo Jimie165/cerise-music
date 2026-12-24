@@ -64,7 +64,7 @@ export async function playArtistStation(favorite: FavoriteArtist) {
     for (const pool of guestPools)
       if (round < pool.length && isNew(pool[round])) guestSongs.push(pool[round]);
   const songs = interleaveLead(ownSongs, guestSongs, STATION_SONGS);
-  if (!songs.length) throw new Error('暂无可播放的歌曲');
+  if (!songs.length) throw new Error('NO_SONGS: 暂无可播放的歌曲');
 
   // The station artwork shows the artist with two similar ones, or none of them.
   const covers = new Set([cover, ...guests.map((guest) => guest.cover)].filter(Boolean));

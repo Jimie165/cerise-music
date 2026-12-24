@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { DialogBackdrop, DialogPanel } from '@/components/common/DialogSurface';
 import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
@@ -75,6 +76,7 @@ function PlaylistSheetCover({ playlist, version }: { playlist: Playlist; version
 }
 
 export default function AddToPlaylistSheet() {
+  const { t } = useTranslation();
   const { isOpen, close, songsToAdd, fromPlaylist, reversed, setReversed } = useAddToPlaylistStore(
     useShallow((state) => ({
       isOpen: state.isOpen,
@@ -145,17 +147,17 @@ export default function AddToPlaylistSheet() {
     useSelectionStore.getState().clearSelection();
     library.triggerLibraryUpdate();
     library.triggerPlaylistUpdate();
-    if (added < requested) toast(`已添加 ${added} 首，跳过 ${requested - added} 首不可用的歌曲`);
+    if (added < requested) toast(t('playlists.addedPartly', { added, count: requested - added }));
     close();
   };
 
   const reportFailure = (error: unknown) => {
     if (error instanceof Error && error.message.includes('NOT_FOUND: No available songs to add')) {
-      toast.error('没有可添加的歌曲，请先将歌曲重新加入资料库');
+      toast.error(t('errors.noSongsToAdd'));
       return;
     }
     console.error('Failed to add songs to playlist', error);
-    toast.error('添加失败，请重试');
+    toast.error(t('errors.addToPlaylist'));
   };
 
   const handleCreateConfirm = async (name: string, description?: string, coverPath?: string) => {
@@ -167,7 +169,7 @@ export default function AddToPlaylistSheet() {
         if (coverPath) await libraryService.updatePlaylistCover(playlist.id, coverPath);
       } catch (error) {
         console.error('Failed to update playlist details', error);
-        toast.error('播放列表已创建，但未能保存完整的描述或封面');
+        toast.error(t('errors.savePlaylistDetails'));
       }
       finishAdd(playlist.id, playlist.song_count, songs.length);
     } catch (error) {
@@ -260,16 +262,16 @@ export default function AddToPlaylistSheet() {
                       className="text-lg font-medium leading-6 text-on-surface flex items-center gap-2"
                     >
                       <AddToPlaylistIcon className="text-lg" />
-                      添加到播放列表
+                      {t('playlists.addTo')}
                     </DialogTitle>
                     {fromPlaylist && (
                       <SettingsSegmented
-                        label="加入顺序"
+                        label={t('playlists.order')}
                         value={reversed ? 'reversed' : 'original'}
                         onChange={(value) => setReversed(value === 'reversed')}
                         options={[
-                          { value: 'original', label: '原顺序' },
-                          { value: 'reversed', label: '倒序' },
+                          { value: 'original', label: t('playlists.originalOrder') },
+                          { value: 'reversed', label: t('playlists.reversedOrder') },
                         ]}
                       />
                     )}
@@ -284,14 +286,16 @@ export default function AddToPlaylistSheet() {
                       <div className="w-12 h-12 rounded-cover-sm bg-on-surface/8 flex items-center justify-center text-on-surface-variant group-hover:text-primary transition-colors">
                         <IoAdd className="text-2xl" />
                       </div>
-                      <span className="font-medium text-primary">新建播放列表</span>
+                      <span className="font-medium text-primary">{t('playlists.new')}</span>
                     </button>
 
                     {loading ? (
-                      <div className="text-center py-4 text-on-surface-variant">加载中...</div>
+                      <div className="text-center py-4 text-on-surface-variant">
+                        {t('common.loadingItems')}
+                      </div>
                     ) : playlistResult?.items === null ? (
                       <div role="alert" className="text-center py-4 text-on-surface-variant">
-                        无法加载播放列表
+                        {t('playlists.loadFailed')}
                       </div>
                     ) : (
                       playlists.map((pl) => (
@@ -307,7 +311,7 @@ export default function AddToPlaylistSheet() {
                           <div className="flex flex-col">
                             <span className="font-medium text-on-surface truncate">{pl.name}</span>
                             <span className="text-xs text-on-surface-variant">
-                              {pl.song_count || 0} 首歌曲
+                              {t('common.songCount', { count: pl.song_count || 0 })}
                             </span>
                           </div>
                         </button>
@@ -325,7 +329,7 @@ export default function AddToPlaylistSheet() {
         onClose={closeDuplicateDialog}
         type="info"
         fullWidthActions
-        title="发现重复歌曲"
+        title={t('playlists.duplicates')}
         icon={
           <div className="w-10 h-10 rounded-full bg-on-surface/8 flex items-center justify-center shrink-0">
             <IoAddCircleOutline className="text-xl text-primary" />
@@ -333,14 +337,14 @@ export default function AddToPlaylistSheet() {
         }
         description={
           <>
-            <p>有一些重复项目正在添加到播放列表。你要添加这些重复项目，还是跳过？</p>
+            <p>{t('playlists.duplicatesInfo')}</p>
             <p className="text-xs text-on-surface-variant/75 mt-2">
-              检测到 {duplicateDialogState.duplicates.length} 首重复歌曲。
+              {t('playlists.duplicateCount', { count: duplicateDialogState.duplicates.length })}
             </p>
           </>
         }
-        cancelText="添加"
-        confirmText="跳过"
+        cancelText={t('common.add')}
+        confirmText={t('playlists.skip')}
         onCancel={() => {
           void confirmAddDuplicates(true).catch(console.error);
         }}

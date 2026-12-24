@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { toast } from 'react-hot-toast';
 
+import i18n from '@/i18n/index';
 import { useUpdateStore } from '@/store/useUpdateStore';
 
 export function useAutoUpdateCheck() {
@@ -15,7 +16,7 @@ export function useAutoUpdateCheck() {
     void checkForUpdates()
       .then((result) => {
         if (result.updateAvailable) {
-          toast(`新版本 v${result.latestRelease.version} 可用`, {
+          toast(i18n.t('app.updateAvailable', { version: result.latestRelease.version }), {
             id: 'auto-update-check',
           });
         }

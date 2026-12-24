@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useState, useRef, useEffect } from 'react';
 import type React from 'react';
 import { flushSync } from 'react-dom';
@@ -27,6 +28,7 @@ export default function ExtraControls({
   canShowQueue,
   onToggleQueue,
 }: ExtraControlsProps) {
+  const { t } = useTranslation();
   const volume = usePlayerStore((s) => s.volume);
   const { setVolume: commitVolume } = usePlaybackActions();
   const [localVolume, setLocalVolume] = useState(volume);
@@ -148,14 +150,14 @@ export default function ExtraControls({
   // 音量条展开时覆盖其左侧的按钮，这些按钮淡出并让出指针。
   const coveredButtonClass = volumeOpen && 'pointer-events-none opacity-0';
   const queueButton = (
-    <CustomTooltip text="播放队列">
+    <CustomTooltip text={t('common.queue')}>
       <button
         onClick={() => {
           onToggleQueue();
           setVolumeOpen(false);
           setShowCompactMenu(false);
         }}
-        aria-label="播放队列"
+        aria-label={t('common.queue')}
         aria-expanded={isQueueOpen}
         aria-controls="content-play-queue"
         className={clsx(
@@ -198,13 +200,13 @@ export default function ExtraControls({
         )}
       >
         <div className="flex items-center justify-end gap-2">
-          <CustomTooltip text="属性">
+          <CustomTooltip text={t('menu.properties')}>
             <button
               onClick={() => {
                 onInfoClick();
                 closeCompactMenu();
               }}
-              aria-label="属性"
+              aria-label={t('menu.properties')}
               className={clsx(utilityButtonClass, coveredButtonClass)}
             >
               <IoInformationCircleOutline className="text-[18px]" />
@@ -222,12 +224,18 @@ export default function ExtraControls({
         />
       </div>
 
-      <CustomTooltip text={`音量: ${localVolume}%`} disabled={volumeOpen}>
+      <CustomTooltip text={t('player.volumeLevel', { volume: localVolume })} disabled={volumeOpen}>
         <button
           data-volume-button
           onClick={handleVolumeButtonClick}
           onKeyDown={handleVolumeKeyDown}
-          aria-label={volumeOpen ? (localVolume > 0 ? '静音' : '取消静音') : '音量'}
+          aria-label={
+            volumeOpen
+              ? localVolume > 0
+                ? t('player.mute')
+                : t('player.unmute')
+              : t('common.volume')
+          }
           aria-expanded={volumeOpen}
           className={clsx(utilityButtonClass, 'relative')}
         >
@@ -244,10 +252,10 @@ export default function ExtraControls({
       </div>
 
       <div className={clsx(mode === 'compact' ? 'block' : 'hidden')}>
-        <CustomTooltip text="更多" disabled={showCompactMenu}>
+        <CustomTooltip text={t('player.more')} disabled={showCompactMenu}>
           <button
             onClick={toggleCompactMenu}
-            aria-label="更多"
+            aria-label={t('player.more')}
             className={clsx(utilityButtonClass, showCompactMenu && 'text-on-surface')}
           >
             <MoreIcon />

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { toast } from 'react-hot-toast';
 import { useEffect, useRef, useState } from 'react';
 import CoverImage from '@/components/common/CoverImage';
@@ -51,6 +52,7 @@ const knownSongs = new Map<string, SongMetadata[]>();
 const noSongs: SongMetadata[] = [];
 
 export default function RecentSearches() {
+  const { t } = useTranslation();
   const items = useSearchHistory((state) => state.items);
   const enabled = useOnlineMusicSettings((state) => state.enabled);
   const visible = items.filter((item) => enabled || searchHistorySource(item) === 'local');
@@ -116,17 +118,17 @@ export default function RecentSearches() {
         current.searchQuery !== origin.searchQuery
       )
         return;
-      if (!songs.length) throw new Error('暂无可播放的歌曲');
+      if (!songs.length) throw new Error('NO_SONGS: 暂无可播放的歌曲');
       if (item.kind === 'album') songs = sortAlbumSongs(songs);
       const context: QueueContext =
         item.kind === 'song'
-          ? { type: 'search', name: '最近搜索' }
+          ? { type: 'search', name: t('search.recent') }
           : item.source === 'local'
             ? { type: `${item.kind}_detail`, name: item.name, id: item.name }
             : { type: `online_${item.kind}`, name: item.name, id: `${item.source}/${item.id}` };
       if (action === 'queue') {
         useLibraryStore.getState().addMultipleToNext(songs, true, context);
-        toast.success('已加入播放队列');
+        toast.success(t('menu.addedToQueue'));
       } else if (action === 'add') {
         useAddToPlaylistStore.getState().open(songs);
       } else if (item.kind === 'song') {
@@ -184,10 +186,16 @@ export default function RecentSearches() {
           return;
         if (item.kind === 'album') {
           const album = buildAlbums(songs, 'name')[0];
-          if (!album) throw new Error('资料库中已找不到这张专辑');
+          if (!album) {
+            toast.error(t('search.albumRemoved'));
+            return;
+          }
           useNavigationStore.getState().push({ type: 'album_detail', data: album });
         } else {
-          if (!songs.length) throw new Error('资料库中已找不到这位艺人');
+          if (!songs.length) {
+            toast.error(t('search.artistRemoved'));
+            return;
+          }
           openGroupedArtist(songs, {
             name: item.name,
             cover: item.cover,
@@ -205,9 +213,9 @@ export default function RecentSearches() {
   return (
     <section className="recent-searches" aria-labelledby="recent-searches-title">
       <header>
-        <h2 id="recent-searches-title">最近搜索</h2>
+        <h2 id="recent-searches-title">{t('search.recent')}</h2>
         <button type="button" onClick={() => useSearchHistory.getState().clear()}>
-          清除
+          {t('common.clear')}
         </button>
       </header>
       <div className="recent-search-grid" aria-busy={busy}>
@@ -218,10 +226,10 @@ export default function RecentSearches() {
           const title = item.kind === 'song' ? item.song.title : item.name;
           const subtitle =
             item.kind === 'song'
-              ? `歌曲 · ${item.song.artist}`
+              ? t('search.song', { artist: item.song.artist })
               : item.kind === 'album'
-                ? `专辑 · ${item.artist}`
-                : '艺人';
+                ? t('search.album', { artist: item.artist })
+                : t('properties.artist');
           const key =
             item.kind === 'song'
               ? item.song.path
@@ -261,7 +269,7 @@ export default function RecentSearches() {
                     )}
                     <button
                       type="button"
-                      aria-label={`打开${title}`}
+                      aria-label={t('common.openItem', { name: title })}
                       className="absolute inset-0 rounded-[inherit]"
                       onClick={() => void open(item)}
                     />
@@ -278,7 +286,7 @@ export default function RecentSearches() {
                 <span className="search-top-subtitle block">{subtitle}</span>
                 <span className="recent-search-origin">
                   {source === 'local'
-                    ? '搜索资料库'
+                    ? t('search.fromLibrary')
                     : musicProviders.find((provider) => provider.id === source)?.name}
                 </span>
               </span>
@@ -292,7 +300,7 @@ export default function RecentSearches() {
                   buttonClassName={menuButtonClass}
                   onPlay={() => void act(item, 'play')}
                   onDelete={remove}
-                  tooltipText="更多操作"
+                  tooltipText={t('common.more')}
                 />
               ) : (
                 <MusicContextMenu
@@ -301,7 +309,7 @@ export default function RecentSearches() {
                   hideSelect
                   variant="clean"
                   buttonClassName={menuButtonClass}
-                  tooltipText="更多操作"
+                  tooltipText={t('common.more')}
                   onPlay={item.kind === 'album' ? () => void act(item, 'play') : undefined}
                   onShuffle={item.kind === 'album' ? () => void act(item, 'shuffle') : undefined}
                   onAddToQueue={item.kind === 'album' ? () => void act(item, 'queue') : undefined}
@@ -309,7 +317,7 @@ export default function RecentSearches() {
                   onShowAlbum={item.kind === 'album' ? () => void open(item) : undefined}
                   onShowArtist={item.kind === 'artist' ? () => void open(item) : undefined}
                   onDelete={remove}
-                  deleteText="删除记录"
+                  deleteText={t('search.removeRecent')}
                 />
               )}
             </article>

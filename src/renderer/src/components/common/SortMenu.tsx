@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useCallback, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
@@ -18,9 +19,9 @@ import {
 } from '@/components/common/MenuSurface';
 
 const sources = [
-  { value: 'all', label: '全部音乐' },
-  { value: 'local', label: '本地音乐' },
-  { value: 'online', label: '在线音乐' },
+  { value: 'all', label: 'sort.allMusic' },
+  { value: 'local', label: 'sort.localMusic' },
+  { value: 'online', label: 'common.onlineMusic' },
 ] as const;
 type Source = (typeof sources)[number]['value'];
 
@@ -46,6 +47,7 @@ export default function SortMenu<T extends string>({
   circleSize,
   className,
 }: SortMenuProps<T>) {
+  const { t } = useTranslation();
   const disabled = useSelectionStore((state) => state.isSelectionMode);
   const [suppressTooltip, setSuppressTooltip] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -59,7 +61,7 @@ export default function SortMenu<T extends string>({
   const reducedMotion = useReducedMotion();
   const sortButton = useRef<HTMLButtonElement>(null);
   const submenu = useRef<HTMLDivElement>(null);
-  const label = source ? '筛选和排序' : '排序方式';
+  const label = source ? t('sort.filterAndSort') : t('sort.sortBy');
 
   const sortOptions = (
     <>
@@ -70,7 +72,10 @@ export default function SortMenu<T extends string>({
             aria-pressed={value === option.value}
             aria-label={
               !source && value === option.value && order && option.directional !== false
-                ? `${option.label}，${order.value === 'asc' ? '升序' : '降序'}，点击切换`
+                ? t('sort.toggle', {
+                    option: option.label,
+                    order: order.value === 'asc' ? t('sort.ascending') : t('sort.descending'),
+                  })
                 : option.label
             }
             onClick={() => {
@@ -110,7 +115,7 @@ export default function SortMenu<T extends string>({
                 className={clsx(dropdownItemClassName, 'justify-start! gap-1! ps-1.5')}
               >
                 <MenuCheckmark checked={order.value === direction} />
-                {direction === 'asc' ? '升序' : '降序'}
+                {direction === 'asc' ? t('sort.ascending') : t('sort.descending')}
               </button>
             </MenuItem>
           ))}
@@ -198,7 +203,7 @@ export default function SortMenu<T extends string>({
                       className={clsx(dropdownItemClassName, 'justify-start! gap-1! ps-1.5')}
                     >
                       <MenuCheckmark checked={source.value === item.value} />
-                      {item.label}
+                      {t(item.label)}
                     </button>
                   </MenuItem>
                 ))}
@@ -216,7 +221,7 @@ export default function SortMenu<T extends string>({
                       }}
                       className={clsx(dropdownItemClassName, 'ps-5.5', showSort && 'bg-menu-hover')}
                     >
-                      排序方式
+                      {t('sort.sortBy')}
                       <IoChevronForward aria-hidden="true" />
                     </button>
                   </MenuItem>
@@ -225,7 +230,7 @@ export default function SortMenu<T extends string>({
                       <motion.div
                         ref={submenu}
                         role="menu"
-                        aria-label="排序方式"
+                        aria-label={t('sort.sortBy')}
                         initial={{ opacity: 0, scale: reducedMotion ? 1 : 0.9 }}
                         animate={{ opacity: 1, scale: 1, pointerEvents: 'auto' }}
                         exit={{ opacity: 0, scale: reducedMotion ? 1 : 0.9, pointerEvents: 'none' }}

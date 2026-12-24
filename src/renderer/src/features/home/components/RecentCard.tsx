@@ -6,13 +6,14 @@ import { useLoad } from '@/hooks/useLoad';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { libraryService } from '@/services/libraryService';
+import { useTranslation } from 'react-i18next';
 import type { RecentItem, SongMetadata } from '@/types';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
 import CoverImage from '@/components/common/CoverImage';
 import ArtistPortrait from '@/components/common/ArtistPortrait';
 import { StationCard } from '@/features/online-music/OnlineRecommendations';
-import { sourceTitle } from '@/utils/recommendation';
+import { recentItemTitle } from '@/utils/recentCollections';
 import { useArtistPhoto } from '@/features/library/useArtistPortraits';
 import { useHighlightMenu } from '@/features/online-music/useRecommendationActions';
 import PlaylistCoverCollage from '@/components/common/PlaylistCoverCollage';
@@ -53,7 +54,7 @@ function RecentStation({
       <StationCard
         item={{
           key: item.id,
-          title: sourceTitle(item.recommendation, item.title),
+          title: recentItemTitle(item),
           reason: '',
           subtitle: '',
           station: true,
@@ -135,7 +136,11 @@ export default function RecentCard({
   const isSelected = useSelectionStore((state) => selectable && state.selectedIds.has(item.id));
   const sharedCover = item.type === 'album' || item.type === 'playlist';
   const Cover = sharedCover ? SharedCover : 'div';
-  const description = `${item.description}${item.album ? ` · ${item.album}` : ''}`;
+  const { t } = useTranslation();
+  const description =
+    item.songCount === undefined
+      ? `${item.description}${item.album ? ` · ${item.album}` : ''}`
+      : t('common.songCount', { count: item.songCount });
   const coverSong = useMemo<SongMetadata>(
     () => ({
       title: item.title,
@@ -250,7 +255,7 @@ export default function RecentCard({
             <SmartMusicContextMenu
               className="absolute bottom-2.5 right-2.5"
               variant="cover"
-              tooltipText="更多"
+              tooltipText={t('player.more')}
               items={item}
               context="recent"
               onPlay={() => {
@@ -275,7 +280,7 @@ export default function RecentCard({
             isSelected ? 'text-primary font-medium' : 'text-on-surface font-normal',
           )}
         >
-          {sourceTitle(item.recommendation, item.title)}
+          {recentItemTitle(item)}
         </span>
         {description && (
           <span className="mt-px block w-fit max-w-full truncate text-[13px] leading-[1.35] text-on-surface-variant">

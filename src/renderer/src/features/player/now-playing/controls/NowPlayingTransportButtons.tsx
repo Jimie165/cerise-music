@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useLayoutEffect, useRef } from 'react';
@@ -53,12 +54,13 @@ export function NowPlayingPlayPauseButton({
   playOffset: number;
 }) {
   const reduceMotion = useReducedMotion();
+  const { t } = useTranslation();
   const icon = isPlaying ? 'pause' : 'play';
   const artwork = transportIcons[icon];
   return (
     <button
       onClick={onClick}
-      aria-label={isPlaying ? '暂停' : '播放'}
+      aria-label={isPlaying ? t('common.pause') : t('common.play')}
       className={clsx(transportButtonClass, className)}
     >
       <PressHighlight />
@@ -203,6 +205,7 @@ export function NowPlayingSkipButton({
     </span>
   );
 
+  const { t } = useTranslation();
   return (
     <button
       onClick={() => {
@@ -210,7 +213,7 @@ export function NowPlayingSkipButton({
         if (!reduceMotion) playShift();
         onClick();
       }}
-      aria-label={direction === 'next' ? '下一首' : '上一首'}
+      aria-label={direction === 'next' ? t('common.next') : t('common.previous')}
       className={clsx(transportButtonClass, className)}
     >
       {/* 双三角形视觉重心偏向底边一侧，高亮圆心朝后方微调 3%。 */}

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type {
   SongEditFormErrors,
   SongEditFormValues,
@@ -45,6 +46,7 @@ export default function SongInfoFields({
   onChange,
   readOnly = false,
 }: SongInfoFieldsProps) {
+  const { t } = useTranslation();
   const restoreField = (field: InfoFieldKey) => {
     if (!originalValues) return;
     onChange({ [field]: originalValues[field] });
@@ -54,7 +56,7 @@ export default function SongInfoFields({
     <div className="space-y-0">
       <MetadataEditField
         readOnly={readOnly}
-        label="标题"
+        label={t('properties.title')}
         value={values.title}
         onChange={(title) => onChange({ title })}
         canRestore={canRestoreField(values, originalValues, 'title')}
@@ -63,7 +65,7 @@ export default function SongInfoFields({
       />
       <MetadataEditField
         readOnly={readOnly}
-        label="专辑"
+        label={t('properties.album')}
         value={values.album}
         onChange={(album) => onChange({ album })}
         canRestore={canRestoreField(values, originalValues, 'album')}
@@ -71,7 +73,7 @@ export default function SongInfoFields({
       />
       <MetadataEditField
         readOnly={readOnly}
-        label="艺人"
+        label={t('properties.artist')}
         value={values.artist}
         onChange={(artist) => onChange({ artist })}
         canRestore={canRestoreField(values, originalValues, 'artist')}
@@ -79,7 +81,7 @@ export default function SongInfoFields({
       />
       <MetadataEditField
         readOnly={readOnly}
-        label="专辑艺人"
+        label={t('edit.albumArtist')}
         value={values.albumArtist}
         onChange={(albumArtist) => onChange({ albumArtist })}
         canRestore={canRestoreField(values, originalValues, 'albumArtist')}
@@ -87,7 +89,7 @@ export default function SongInfoFields({
       />
       <MetadataEditField
         readOnly={readOnly}
-        label="流派"
+        label={t('edit.genre')}
         value={values.genre}
         onChange={(genre) => onChange({ genre })}
         canRestore={canRestoreField(values, originalValues, 'genre')}
@@ -95,7 +97,7 @@ export default function SongInfoFields({
       />
       <MetadataEditField
         readOnly={readOnly}
-        label="年份"
+        label={t('edit.year')}
         value={values.year}
         onChange={(year) => onChange({ year })}
         canRestore={canRestoreField(values, originalValues, 'year')}
@@ -107,7 +109,7 @@ export default function SongInfoFields({
         <MetadataEditField
           readOnly={readOnly}
           compact
-          label="音轨"
+          label={t('edit.trackNumber')}
           value={values.trackNumber}
           onChange={(trackNumber) => onChange({ trackNumber })}
           canRestore={canRestoreField(values, originalValues, 'trackNumber')}
@@ -119,7 +121,7 @@ export default function SongInfoFields({
         <MetadataEditField
           readOnly={readOnly}
           compact
-          label="总音轨"
+          label={t('edit.trackTotal')}
           value={values.trackTotal}
           onChange={(trackTotal) => onChange({ trackTotal })}
           canRestore={canRestoreField(values, originalValues, 'trackTotal')}
@@ -132,7 +134,7 @@ export default function SongInfoFields({
         <MetadataEditField
           readOnly={readOnly}
           compact
-          label="光盘"
+          label={t('edit.discNumber')}
           value={values.discNumber}
           onChange={(discNumber) => onChange({ discNumber })}
           canRestore={canRestoreField(values, originalValues, 'discNumber')}
@@ -144,7 +146,7 @@ export default function SongInfoFields({
         <MetadataEditField
           readOnly={readOnly}
           compact
-          label="总光盘"
+          label={t('edit.discTotal')}
           value={values.discTotal}
           onChange={(discTotal) => onChange({ discTotal })}
           canRestore={canRestoreField(values, originalValues, 'discTotal')}

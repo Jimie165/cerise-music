@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useMemo, type ReactNode } from 'react';
 import PageContainer from '@/components/layout/PageContainer';
 import { isOnlineRecentItem } from '@/features/online-music/onlineMusicService';
@@ -36,6 +37,7 @@ function HomeRecentShelf({ playback, empty }: { playback: RecentPlayback; empty:
 }
 
 function HomeRecentGrid({ playback, empty }: { playback: RecentPlayback; empty: ReactNode }) {
+  const { t } = useTranslation();
   const active = useNavigationStore((state) => state.currentPage === 'home' && !state.hasOverlay);
   const recentHistory = useVisibleRecentHistory();
   return (
@@ -43,7 +45,7 @@ function HomeRecentGrid({ playback, empty }: { playback: RecentPlayback; empty: 
       {/* The grid below pads its first row by 12px. */}
       <div className="mb-[calc(var(--section-heading-gap)-12px)] flex items-center justify-between">
         <h2 className="text-[17px] font-bold leading-5.5 tracking-[-0.015em] text-on-surface">
-          最近播放
+          {t('home.recentlyPlayed')}
         </h2>
       </div>
       {recentHistory.length === 0 ? (
@@ -56,6 +58,7 @@ function HomeRecentGrid({ playback, empty }: { playback: RecentPlayback; empty: 
 }
 
 export default function MusicGrid() {
+  const { t } = useTranslation();
   const personalOnline = useOnlineMusicSettings((s) => isPersonalizedActive(s) && s.enabled);
   const playback = useRecentPlayback();
   const { handleOpenFolder, handleOpenFile } = playback;
@@ -66,7 +69,7 @@ export default function MusicGrid() {
 
   return (
     <PageContainer
-      title="主页"
+      title={t('sidebar.home')}
       headerDivider={false}
       actions={
         <OpenFileMenu

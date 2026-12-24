@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useLoad } from '@/hooks/useLoad';
 import { useState } from 'react';
 import { toast } from 'react-hot-toast';
@@ -16,6 +17,7 @@ async function fetchAudioOutputs() {
 }
 
 export default function AudioOutputSection() {
+  const { t } = useTranslation();
   const preferredDevice = useAudioOutputStore((s) => s.preferredDevice);
   const activeDevice = useAudioOutputStore((s) => s.activeDevice);
   const setPreferredDevice = useAudioOutputStore((s) => s.setPreferredDevice);
@@ -29,7 +31,9 @@ export default function AudioOutputSection() {
   const selectedAudioOutputLabel = selectedAudioOutput
     ? (audioOutputs.find((device) => device.id === selectedAudioOutput)?.name ??
       selectedAudioOutput)
-    : `跟随系统默认${activeDeviceName ? `（当前：${activeDeviceName}）` : ''}`;
+    : activeDeviceName
+      ? t('settings.general.systemOutputDevice', { device: activeDeviceName })
+      : t('settings.general.systemOutput');
 
   const reloadAudioOutputs = async () => {
     try {
@@ -56,10 +60,10 @@ export default function AudioOutputSection() {
   }
 
   return (
-    <SettingsGroup title="音频输出">
-      <SettingsRow label="输出设备">
+    <SettingsGroup title={t('settings.general.audioOutput')}>
+      <SettingsRow label={t('settings.general.outputDevice')}>
         <SettingsPopup
-          label="输出设备"
+          label={t('settings.general.outputDevice')}
           value={selectedAudioOutput}
           onChange={(deviceId) => {
             void handleAudioOutputChange(deviceId).catch(console.error);
@@ -68,13 +72,17 @@ export default function AudioOutputSection() {
           options={[
             {
               value: '',
-              label: '跟随系统默认',
-              description: activeDeviceName ? `当前：${activeDeviceName}` : undefined,
+              label: t('settings.general.systemOutput'),
+              description: activeDeviceName
+                ? t('settings.general.currentDevice', { device: activeDeviceName })
+                : undefined,
             },
             ...audioOutputs.map((d) => ({
               value: d.id,
               label: d.name,
-              description: d.is_system_default ? '系统默认设备' : undefined,
+              description: d.is_system_default
+                ? t('settings.general.systemDefaultDevice')
+                : undefined,
             })),
           ]}
         />

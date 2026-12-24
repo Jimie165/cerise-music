@@ -1,8 +1,10 @@
+import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { IoCheckmark, IoChevronBack } from 'react-icons/io5';
 import { useId, useCallback, useState, type CSSProperties } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Menu, MenuButton, MenuItems } from '@headlessui/react';
+import i18n from '@/i18n/index';
 import type { LyricsDocument } from '@/types';
 import AnimatedMenuBody from '@/components/common/AnimatedMenuBody';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
@@ -130,10 +132,10 @@ function TranslationLanguageIcon({ className }: { className?: string }) {
   );
 }
 function languageLabel(language: string): string {
-  if (language === 'auto') return '自动';
-  if (language === 'und') return '未标注语言';
+  if (language === 'auto') return i18n.t('lyrics.autoLanguage');
+  if (language === 'und') return i18n.t('lyrics.unknownLanguage');
   try {
-    return new Intl.DisplayNames(['zh-CN'], { type: 'language' }).of(language) ?? language;
+    return new Intl.DisplayNames(i18n.language, { type: 'language' }).of(language) ?? language;
   } catch {
     return language;
   }
@@ -237,6 +239,7 @@ export default function NowPlayingPanelToggles({
   onToggleLyrics,
   onToggleQueue,
 }: NowPlayingPanelTogglesProps) {
+  const { t } = useTranslation();
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
   const [menuSession, setMenuSession] = useState(0);
   const resetSubmenu = useCallback(() => {
@@ -282,14 +285,20 @@ export default function NowPlayingPanelToggles({
     {
       id: 'translation',
       available: hasTranslation,
-      label: translationVisible && hasTranslation ? '隐藏翻译' : '显示翻译',
+      label:
+        translationVisible && hasTranslation
+          ? t('lyrics.hideTranslation')
+          : t('lyrics.showTranslation'),
       Icon: translationVisible && hasTranslation ? HideTranslationIcon : ShowTranslationIcon,
       toggle: () => setTranslationVisible(!translationVisible),
     },
     {
       id: 'pronunciation',
       available: hasRomanization,
-      label: romanizationVisible && hasRomanization ? '隐藏发音' : '显示发音',
+      label:
+        romanizationVisible && hasRomanization
+          ? t('lyrics.hidePronunciation')
+          : t('lyrics.showPronunciation'),
       Icon: romanizationVisible && hasRomanization ? HidePronunciationIcon : ShowPronunciationIcon,
       toggle: () => setRomanizationVisible(!romanizationVisible),
     },
@@ -298,7 +307,7 @@ export default function NowPlayingPanelToggles({
     ? [
         {
           id: 'back',
-          label: '翻译语言',
+          label: t('lyrics.translationLanguage'),
           icon: IoChevronBack,
           keepOpen: true,
           onClick: () => setLanguageMenuOpen(false),
@@ -323,7 +332,7 @@ export default function NowPlayingPanelToggles({
           ? [
               {
                 id: 'languages',
-                label: '翻译语言',
+                label: t('lyrics.translationLanguage'),
                 icon: TranslationLanguageIcon,
                 keepOpen: true,
                 onClick: () => setLanguageMenuOpen(true),
@@ -359,7 +368,7 @@ export default function NowPlayingPanelToggles({
                   transition={translateTransition}
                 >
                   <MenuButton
-                    aria-label="歌词翻译与发音"
+                    aria-label={t('lyrics.translationAndPronunciation')}
                     className="group/toggle relative isolate flex size-(--np-toggle) items-center justify-center rounded-full text-white"
                   >
                     <LiquidGlassSurface tone={nowPlayingGlassTone} visible={!annotationsVisible} />
@@ -414,7 +423,7 @@ export default function NowPlayingPanelToggles({
             />
             <button
               type="button"
-              aria-label="歌词"
+              aria-label={t('common.lyrics')}
               aria-pressed={isLyricsOpen}
               data-glass-fade-item
               aria-disabled={lyricsDisabled}
@@ -428,7 +437,7 @@ export default function NowPlayingPanelToggles({
             />
             <button
               type="button"
-              aria-label="播放队列"
+              aria-label={t('common.queue')}
               aria-pressed={isQueueOpen}
               data-glass-fade-item
               onClick={onToggleQueue}

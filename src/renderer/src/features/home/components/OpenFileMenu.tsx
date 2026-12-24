@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { Menu, MenuButton, MenuItems, MenuItem } from '@headlessui/react';
 import { IoDocumentOutline, IoFolderOpenOutline, IoChevronDown } from 'react-icons/io5';
 import clsx from 'clsx';
@@ -12,6 +13,7 @@ interface OpenFileMenuProps {
 }
 
 export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuProps) {
+  const { t } = useTranslation();
   const disabled = useSelectionStore((state) => state.isSelectionMode);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -39,7 +41,7 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
               className="inline-flex items-center gap-1.5 pl-3.5 pr-3 text-[13px] font-semibold transition-colors hover:bg-on-surface/4 focus:outline-none"
             >
               <IoDocumentOutline className="text-[16px] text-primary" aria-hidden="true" />
-              <span>打开</span>
+              <span>{t('home.open')}</span>
             </button>
 
             <span className="my-1.5 w-px bg-on-surface/10 dark:bg-white/12" aria-hidden="true" />
@@ -47,7 +49,7 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
             <MenuButton
               disabled={disabled}
               ref={triggerRef}
-              aria-label="选择打开方式"
+              aria-label={t('home.chooseOpen')}
               className="group grid w-8 place-items-center pr-0.5 text-on-surface-variant transition-colors hover:bg-on-surface/4 hover:text-on-surface focus:outline-none"
             >
               <IoChevronDown
@@ -75,7 +77,7 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
                 className="group flex w-full items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-menu-hover data-focus:bg-menu-hover"
               >
                 <IoDocumentOutline className="text-[16px] text-primary" aria-hidden="true" />
-                <span className="font-medium">打开音乐文件</span>
+                <span className="font-medium">{t('home.openFile')}</span>
               </button>
             </MenuItem>
 
@@ -86,7 +88,7 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
                 className="group flex w-full items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-menu-hover data-focus:bg-menu-hover"
               >
                 <IoFolderOpenOutline className="text-[16px] text-primary" aria-hidden="true" />
-                <span className="font-medium">打开音乐文件夹</span>
+                <span className="font-medium">{t('home.openFolder')}</span>
               </button>
             </MenuItem>
           </MenuItems>

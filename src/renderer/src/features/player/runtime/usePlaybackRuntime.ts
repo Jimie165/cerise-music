@@ -1,4 +1,6 @@
 import { createPlaybackSessionEvents } from '@/features/player/runtime/playbackSessionEvents';
+import i18n from '@/i18n/index';
+import { errorMessage } from '@/utils/errorMessage';
 import { useEffect, useRef } from 'react';
 import { listenDesktopEvent } from '@/services/eventService';
 import { audioService } from '@/services/audioService';
@@ -176,8 +178,13 @@ function usePlaybackRuntime() {
         // A restarted core numbers its sessions afresh; drop the old one so its events apply.
         playbackSessionId: 0,
       });
-      if (error.restarting) toast.error('播放服务意外中断，请重新播放');
-      else toast.error(`本地音乐服务不可用：${error.message}`);
+      if (error.restarting) toast.error(i18n.t('player.interrupted'));
+      else
+        toast.error(
+          i18n.t('player.serviceUnavailable', {
+            reason: errorMessage(error.message, 'restartApp'),
+          }),
+        );
     });
     // Recording failures never interrupt playback; they are surfaced for diagnosis only.
     void register<{ method: string; message: string }>('history:error', (error) =>

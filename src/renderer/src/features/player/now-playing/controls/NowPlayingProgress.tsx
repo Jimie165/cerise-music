@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import MusicSlider from '@/components/common/MusicSlider';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import type { SongMetadata } from '@/types';
@@ -21,6 +22,7 @@ export default function NowPlayingProgress({
   onMouseUp,
   variant,
 }: NowPlayingProgressProps) {
+  const { t } = useTranslation();
   const currentTime = usePlayerStore((state) => state.currentTime);
   const transitioning = usePlayerStore((state) => state.autoMixEnabled && state.mixing);
   const loading = usePlaybackLoadingVisible();
@@ -95,9 +97,9 @@ export default function NowPlayingProgress({
           aria-hidden={!transitioning}
           className={`np-progress-shift relative col-start-2 row-start-1 justify-self-center mix-blend-plus-lighter transition-[opacity,filter] duration-500 ease-out ${transitioning ? 'opacity-100 blur-[0px]' : 'opacity-0 blur-[2px]'}`}
         >
-          <span className="smart-mix-label">过渡</span>
+          <span className="smart-mix-label">{t('player.mixing')}</span>
           <span aria-hidden="true" data-active={transitioning} className="smart-mix-shine">
-            过渡
+            {t('player.mixing')}
           </span>
         </span>
         <span

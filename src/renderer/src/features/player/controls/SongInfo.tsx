@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import { openSongAlbum, openSongArtist } from '@/features/library/libraryNavigation';
 import { canOpenSongAlbum, canOpenSongArtist } from '@/utils/musicItemUtils';
@@ -26,6 +27,7 @@ export default function SongInfo({
   onToggleFullScreen,
   isMini = false,
 }: SongInfoProps) {
+  const { t } = useTranslation();
   const metadata = activeSong ?? restoringSong;
   const isFavorite = useLibraryStore((s) =>
     metadata && s.favoritesLoaded ? s.isFavorite(metadata) : metadata?.is_favorite,
@@ -39,7 +41,7 @@ export default function SongInfo({
         <button
           ref={coverRef}
           type="button"
-          aria-label="展开正在播放"
+          aria-label={t('player.open')}
           disabled={!!restoringSong}
           onClick={onToggleFullScreen}
           className="group/cover relative mr-2 flex size-8.5 shrink-0 items-center justify-center overflow-hidden rounded-cover-sm bg-surface-container shadow-sm ring-1 ring-(--player-cover-ring) transition-transform duration-150 hover:scale-105 focus-visible:scale-105"
@@ -62,7 +64,7 @@ export default function SongInfo({
               leadingFade="6px"
               resetToken={`title-${metadata?.path || metadata?.title || 'empty'}`}
             >
-              <span className="whitespace-nowrap">{metadata?.title || '未播放音乐'}</span>
+              <span className="whitespace-nowrap">{metadata?.title || t('common.notPlaying')}</span>
             </OverflowMarquee>
             {isFavorite && <IoStar className="text-primary text-xs shrink-0" />}
           </div>

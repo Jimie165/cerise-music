@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import StarIcon from '@/components/common/StarIcon';
@@ -35,6 +36,7 @@ export default function NowPlayingControlsSection({
   toggleRepeat,
   repeatMode,
 }: NowPlayingControlsSectionProps) {
+  const { t } = useTranslation();
   const favorite = useLibraryStore((state) =>
     metadata && state.favoritesLoaded ? state.isFavorite(metadata) : Boolean(metadata?.is_favorite),
   );
@@ -61,7 +63,7 @@ export default function NowPlayingControlsSection({
             behavior="auto-then-hover"
             className="text-[max(0.8125rem,calc(var(--np-control-base)*0.05))] font-bold text-white leading-tight"
           >
-            <h1 className="whitespace-nowrap">{metadata?.title || '未播放音乐'}</h1>
+            <h1 className="whitespace-nowrap">{metadata?.title || t('common.notPlaying')}</h1>
           </OverflowMarquee>
           <OverflowMarquee
             resetToken={`meta-${marqueeResetToken}-${metadata?.path || metadata?.artist || 'empty'}`}
@@ -91,7 +93,7 @@ export default function NowPlayingControlsSection({
                   linkClassName="hover:underline hover:opacity-75 active:opacity-50"
                 />
               ) : (
-                metadata?.artist || '未知艺人'
+                metadata?.artist || t('common.unknownArtist')
               )}
             </span>
             {metadata?.album && (
@@ -123,7 +125,7 @@ export default function NowPlayingControlsSection({
                 void toggleFavorite(metadata).catch(console.error);
               }
             }}
-            aria-label={favorite ? '取消收藏' : '收藏'}
+            aria-label={favorite ? t('common.undoFavorite') : t('common.favorite')}
             aria-pressed={favorite}
             disabled={!metadata || (typeof metadata.id !== 'number' && !metadata.online)}
             className={clsx(
@@ -161,7 +163,7 @@ export default function NowPlayingControlsSection({
         {!isRadio && (
           <button
             onClick={toggleShuffle}
-            aria-label="随机播放"
+            aria-label={t('common.shuffle')}
             className={clsx(
               'absolute top-1/2 left-[3.7%] ml-[calc(-0.07*var(--np-control-base))] mt-[calc(-0.07*var(--np-control-base))] size-[calc(var(--np-control-base)*0.14)] flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
             )}
@@ -195,7 +197,7 @@ export default function NowPlayingControlsSection({
         {!isRadio && (
           <button
             onClick={toggleRepeat}
-            aria-label="重复播放"
+            aria-label={t('common.repeat')}
             className={clsx(
               'absolute top-1/2 left-[96.3%] ml-[calc(-0.07*var(--np-control-base))] mt-[calc(-0.07*var(--np-control-base))] size-[calc(var(--np-control-base)*0.14)] flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
             )}

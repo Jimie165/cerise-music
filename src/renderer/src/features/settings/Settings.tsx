@@ -1,8 +1,8 @@
+import { useTranslation } from 'react-i18next';
 import { viewMotion } from '@/utils/viewTransition';
 import { useRef } from 'react';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { IconType } from 'react-icons';
 import {
   IoFolder,
   IoInformationCircleOutline,
@@ -35,22 +35,23 @@ import MusicFoldersSection from '@/features/settings/components/MusicFoldersSect
 import PersonalizationSection from '@/features/settings/components/PersonalizationSection';
 
 function AutoAddSettings() {
+  const { t } = useTranslation();
   const favorites = useOnlineMusicSettings((s) => s.addFavoritesToLibrary);
   const playlists = useOnlineMusicSettings((s) => s.addPlaylistSongsToLibrary);
   const { setAddFavoritesToLibrary, setAddPlaylistSongsToLibrary } =
     useOnlineMusicSettings.getState();
   return (
-    <SettingsGroup title="在线歌曲自动添加到资料库">
-      <SettingsRow label="喜爱歌曲时">
+    <SettingsGroup title={t('settings.library.autoAdd')}>
+      <SettingsRow label={t('settings.library.autoAddFavorites')}>
         <SettingsSwitch
-          label="喜爱歌曲时"
+          label={t('settings.library.autoAddFavorites')}
           checked={favorites}
           onChange={setAddFavoritesToLibrary}
         />
       </SettingsRow>
-      <SettingsRow label="添加到播放列表时">
+      <SettingsRow label={t('settings.library.autoAddPlaylists')}>
         <SettingsSwitch
-          label="添加到播放列表时"
+          label={t('settings.library.autoAddPlaylists')}
           checked={playlists}
           onChange={setAddPlaylistSongsToLibrary}
         />
@@ -59,21 +60,20 @@ function AutoAddSettings() {
   );
 }
 
-type SettingsTab = 'general' | 'appearance' | 'files' | 'personalization' | 'online' | 'about';
-
 const WIDE_TABS_WIDTH = 560;
 const TAB_BREAKPOINTS = [WIDE_TABS_WIDTH];
 
-const TABS: { id: SettingsTab; label: string; icon: IconType }[] = [
-  { id: 'general', label: '通用', icon: IoOptionsOutline },
-  { id: 'appearance', label: '外观', icon: IoColorPaletteOutline },
-  { id: 'files', label: '资料库', icon: IoFolder },
-  { id: 'personalization', label: '个性化', icon: IoSparklesOutline },
-  { id: 'online', label: '在线', icon: IoCloudOutline },
-  { id: 'about', label: '关于', icon: IoInformationCircleOutline },
-];
+const TABS = [
+  { id: 'general', title: 'settings.general.title', icon: IoOptionsOutline },
+  { id: 'appearance', title: 'settings.appearance.title', icon: IoColorPaletteOutline },
+  { id: 'files', title: 'settings.library.title', icon: IoFolder },
+  { id: 'personalization', title: 'settings.personalization.title', icon: IoSparklesOutline },
+  { id: 'online', title: 'settings.online.title', icon: IoCloudOutline },
+  { id: 'about', title: 'settings.about.title', icon: IoInformationCircleOutline },
+] as const;
 
 export default function Settings() {
+  const { t } = useTranslation();
   const currentTab = useNavigationStore((state) =>
     state.currentPage === 'settings' ? state.currentTab : state.lastSettingsTab,
   );
@@ -83,7 +83,7 @@ export default function Settings() {
   const showTabLabels = useMainContentWidth(TAB_BREAKPOINTS, tabsContainer) >= WIDE_TABS_WIDTH;
 
   return (
-    <PageContainer title="设置" className="even-inset">
+    <PageContainer title={t('settings.title')} className="even-inset">
       {/* Light mode: a grey page so the white option cards (and the glass on them) stand out. */}
       <ContentBackground>
         <div className="absolute inset-0 bg-surface-container dark:bg-transparent" />
@@ -92,7 +92,7 @@ export default function Settings() {
         <div ref={tabsContainer} className="mb-7 flex justify-center">
           <div
             role="tablist"
-            aria-label="设置分类"
+            aria-label={t('settings.tabs')}
             className={clsx(
               'inline-flex max-w-full items-center overflow-x-auto scrollbar-hidden rounded-full p-1 bg-black/5 dark:bg-white/8',
               showTabLabels ? 'gap-1' : 'gap-1.5',
@@ -100,11 +100,12 @@ export default function Settings() {
           >
             {TABS.map((tab) => {
               const Icon = tab.icon;
+              const label = t(tab.title);
               const selected = tab.id === activeTab;
               return (
                 <CustomTooltip
                   key={tab.id}
-                  text={tab.label}
+                  text={label}
                   disabled={showTabLabels}
                   className="shrink-0"
                 >
@@ -112,7 +113,7 @@ export default function Settings() {
                     type="button"
                     role="tab"
                     aria-selected={selected}
-                    aria-label={tab.label}
+                    aria-label={label}
                     onClick={() => setActiveTab(tab.id)}
                     className={clsx(
                       'relative flex h-8 items-center justify-center gap-1.5 rounded-full text-[13px] transition-colors select-none',
@@ -137,7 +138,7 @@ export default function Settings() {
                       )}
                     />
                     {showTabLabels && (
-                      <span className="relative z-10 whitespace-nowrap">{tab.label}</span>
+                      <span className="relative z-10 whitespace-nowrap">{label}</span>
                     )}
                   </button>
                 </CustomTooltip>

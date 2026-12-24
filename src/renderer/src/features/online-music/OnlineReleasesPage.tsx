@@ -1,3 +1,6 @@
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import i18n from '@/i18n/index';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import LoadingRing from '@/components/common/LoadingRing';
@@ -26,20 +29,6 @@ function getMondayStart(timestamp: number): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() - (day - 1)).getTime();
 }
 
-function formatGroupLabel(
-  bucketTime: number,
-  currentWeekStart: number,
-  currentYear: number,
-): string {
-  if (bucketTime >= currentWeekStart) return '本周';
-  if (bucketTime >= currentWeekStart - 7 * DAY_MS) return '上周';
-  const date = new Date(bucketTime);
-  const year = date.getFullYear();
-  const month = date.getMonth() + 1;
-  const day = date.getDate();
-  return year === currentYear ? `${month}月${day}日` : `${year}年${month}月${day}日`;
-}
-
 type SourcedAlbum = OnlineAlbum & { provider: MusicProvider };
 interface ReleaseGroup {
   key: string;
@@ -47,7 +36,7 @@ interface ReleaseGroup {
   albums: SourcedAlbum[];
 }
 
-function groupReleasesByTime(albums: SourcedAlbum[]): ReleaseGroup[] {
+function groupReleasesByTime(albums: SourcedAlbum[], t: TFunction): ReleaseGroup[] {
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentWeekStart = getMondayStart(now.getTime());
@@ -56,20 +45,24 @@ function groupReleasesByTime(albums: SourcedAlbum[]): ReleaseGroup[] {
   for (const album of albums) {
     const time = parseReleaseTime(album.release_date);
     let key = 'unknown';
-    let label = '更早';
+    let label: string = t('online.earlier');
     if (!Number.isNaN(time) && time > 0) {
       if (time >= currentWeekStart) {
         key = `week:${currentWeekStart}`;
-        label = '本周';
+        label = t('online.thisWeek');
       } else if (time >= currentWeekStart - 7 * DAY_MS) {
         const lastWeekStart = currentWeekStart - 7 * DAY_MS;
         key = `week:${lastWeekStart}`;
-        label = '上周';
+        label = t('online.lastWeek');
       } else {
         const date = new Date(time);
         const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
         key = `day:${dayStart}`;
-        label = formatGroupLabel(dayStart, currentWeekStart, currentYear);
+        label = date.toLocaleDateString(i18n.language, {
+          year: date.getFullYear() === currentYear ? undefined : 'numeric',
+          month: 'long',
+          day: 'numeric',
+        });
       }
     }
     const existing = groups.get(key);
@@ -115,6 +108,7 @@ export default function OnlineReleasesPage({
   provider: MusicProvider;
   accountId: string;
 }) {
+  const { t } = useTranslation();
   const cacheKey = `${provider}:${accountId}/releases`;
   const [albums, setAlbums] = useState<OnlineAlbum[]>(
     () => recommendationEntry<OnlineAlbum>(cacheKey).items ?? [],
@@ -156,11 +150,11 @@ export default function OnlineReleasesPage({
       <DetailScrollHeader />
       <div className="online-detail-content even-inset pb-10">
         <header className="online-collection-heading">
-          <h1>最新发行</h1>
+          <h1>{t('online.newReleases')}</h1>
         </header>
         {loading && albums.length === 0 && (
           <div aria-live="polite" className="online-detail-status">
-            <LoadingRing label="正在加载…" />
+            <LoadingRing label={t('online.loading')} />
           </div>
         )}
         {error && albums.length === 0 && (
@@ -175,11 +169,13 @@ export default function OnlineReleasesPage({
                 setRetry((value) => value + 1);
               }}
             >
-              重试
+              {t('common.retry')}
             </button>
           </div>
         )}
-        {!loading && !error && !albums.length && <p className="detail-secondary">暂无最新发行</p>}
+        {!loading && !error && !albums.length && (
+          <p className="detail-secondary">{t('online.noReleases')}</p>
+        )}
         <ReleaseGroups albums={items} />
       </div>
     </div>
@@ -187,7 +183,8 @@ export default function OnlineReleasesPage({
 }
 
 export function ReleaseGroups({ albums }: { albums: SourcedAlbum[] }) {
-  const groups = useMemo(() => groupReleasesByTime(albums), [albums]);
+  const { t } = useTranslation();
+  const groups = useMemo(() => groupReleasesByTime(albums, t), [albums, t]);
   return (
     <>
       {' '}

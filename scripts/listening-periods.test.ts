@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+registerHooks({
+  resolve: (specifier, context, next) =>
+    next(
+      specifier.startsWith('@/')
+        ? pathToFileURL(resolve('src/renderer/src', specifier.slice(2) + '.ts')).href
+        : specifier,
+      context,
+    ),
+});
 
 interface Range {
   from: number;

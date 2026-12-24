@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import CoverImage from '@/components/common/CoverImage';
 import ArtistPortrait from '@/components/common/ArtistPortrait';
 import SharedCover from '@/components/common/SharedCover';
@@ -21,6 +22,7 @@ export function ArtistArtwork({
   onOpen: () => void;
   framed?: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <SharedCover
       data-shelf-cover
@@ -37,7 +39,7 @@ export function ArtistArtwork({
       )}
       <button
         type="button"
-        aria-label={`前往艺人 ${artist.name}`}
+        aria-label={t('library.goToArtist', { name: artist.name })}
         onClick={onOpen}
         className={framed ? 'absolute inset-0 rounded-cover' : 'absolute inset-0 rounded-full'}
       />

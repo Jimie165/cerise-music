@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import i18n from '@/i18n/index';
 import type { SongMetadata } from '@/types';
 import { useState } from 'react';
 import { IoCheckmarkCircle, IoEllipseOutline, IoPlay, IoTrashOutline } from 'react-icons/io5';
@@ -13,9 +15,13 @@ import type { Highlight, PlayMode } from '@/features/online-music/OnlineRecommen
 import { errorMessage } from '@/utils/errorMessage';
 export const artistsOf = (tracks: { artist: string }[]): string => {
   const names = [...new Set(tracks.map((track) => track.artist).filter(Boolean))];
-  return names.length > 3 ? `${names.slice(0, 3).join('、')} 等` : names.join('、');
+  const separator = i18n.t('common.listSeparator');
+  return names.length > 3
+    ? i18n.t('online.artistsAndMore', { artists: names.slice(0, 3).join(separator) })
+    : names.join(separator);
 };
 export function useCollectionActions() {
+  const { t } = useTranslation();
   const { playList, shufflePlay } = usePlaybackActions();
   return (songs: SongMetadata[], context: QueueContext, mode: PlayMode, startIndex = 0) => {
     if (mode === 'add') {
@@ -24,7 +30,7 @@ export function useCollectionActions() {
     }
     if (mode === 'queue') {
       useLibraryStore.getState().addMultipleToNext(songs, true, context);
-      toast.success('已加入播放队列');
+      toast.success(t('menu.addedToQueue'));
       return;
     }
     void (
@@ -39,6 +45,7 @@ export function useHighlightMenu(options?: {
   onSelect?: () => void;
   isSelected?: boolean;
 }) {
+  const { t } = useTranslation();
   const [highlightMenu, setHighlightMenu] = useState<{
     item: Highlight;
     x: number;
@@ -54,7 +61,7 @@ export function useHighlightMenu(options?: {
           ? [
               {
                 id: 'play',
-                label: `播放“${highlightMenu.item.title}”`,
+                label: t('online.playStation', { name: highlightMenu.item.title }),
                 icon: IoPlay,
                 onClick: () => highlightMenu.item.play('play'),
               },
@@ -62,25 +69,25 @@ export function useHighlightMenu(options?: {
           : [
               {
                 id: 'play',
-                label: '播放',
+                label: t('common.play'),
                 icon: IoPlay,
                 onClick: () => highlightMenu.item.play('play'),
               },
               {
                 id: 'shuffle',
-                label: '随机播放',
+                label: t('common.shuffle'),
                 icon: ShuffleIcon,
                 onClick: () => highlightMenu.item.play('shuffle'),
               },
               {
                 id: 'queue',
-                label: '加入播放队列',
+                label: t('menu.addToQueue'),
                 icon: AddToQueueIcon,
                 onClick: () => highlightMenu.item.play('queue'),
               },
               {
                 id: 'add-to',
-                label: '添加到播放列表...',
+                label: t('menu.addToPlaylist'),
                 icon: AddToPlaylistIcon,
                 onClick: () => highlightMenu.item.play('add'),
               },
@@ -90,7 +97,7 @@ export function useHighlightMenu(options?: {
               [
                 {
                   id: 'delete',
-                  label: '删除记录',
+                  label: t('menu.deleteRecord'),
                   icon: IoTrashOutline,
                   variant: 'danger' as const,
                   onClick: options.onRemove,
@@ -103,7 +110,7 @@ export function useHighlightMenu(options?: {
               [
                 {
                   id: 'select',
-                  label: options.isSelected ? '取消选择' : '选择',
+                  label: options.isSelected ? t('menu.deselect') : t('common.select'),
                   icon: options.isSelected ? IoCheckmarkCircle : IoEllipseOutline,
                   onClick: options.onSelect,
                 },

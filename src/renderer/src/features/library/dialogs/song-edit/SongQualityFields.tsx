@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { IoCheckmark } from 'react-icons/io5';
 import { audioQualityLabel } from '@/features/online-music/audioQuality';
@@ -12,13 +13,14 @@ interface SongQualityFieldsProps {
 }
 
 const qualityLabels = {
-  standard: '高效',
-  high: '高质量',
-  lossless: '无损',
-  hires: '高解析度无损',
-};
+  standard: 'settings.online.highEfficiency',
+  high: 'settings.online.highQuality',
+  lossless: 'settings.online.lossless',
+  hires: 'settings.online.hiResLossless',
+} as const;
 
 export default function SongQualityFields({ value, changing, onChange }: SongQualityFieldsProps) {
+  const { t } = useTranslation();
   const defaultQuality = useOnlineMusicSettings((state) => state.quality);
   const actualQuality = usePlayerStore((state) =>
     state.isAudioLoaded ? state.audioQuality : null,
@@ -29,28 +31,28 @@ export default function SongQualityFields({ value, changing, onChange }: SongQua
   const options = [
     {
       value: 'default',
-      label: '跟随默认音质',
-      description: `当前默认：${qualityLabels[defaultQuality]}`,
+      label: t('songQuality.useDefault'),
+      description: t('songQuality.currentDefault', { quality: t(qualityLabels[defaultQuality]) }),
     },
     {
       value: 'standard',
-      label: '高效',
+      label: t('settings.online.highEfficiency'),
       description: 'MP3 128 kbps',
     },
     {
       value: 'high',
-      label: '高质量',
+      label: t('settings.online.highQuality'),
       description: 'MP3 320 kbps',
     },
     {
       value: 'lossless',
-      label: '无损',
-      description: 'FLAC（最高 16 位/44.1 kHz）',
+      label: t('settings.online.lossless'),
+      description: t('songQuality.losslessInfo'),
     },
     {
       value: 'hires',
-      label: '高解析度无损',
-      description: 'FLAC（最高 24 位/192 kHz）',
+      label: t('settings.online.hiResLossless'),
+      description: t('songQuality.hiResInfo'),
     },
   ] satisfies Array<{
     value: OnlineQuality | 'default';
@@ -61,26 +63,27 @@ export default function SongQualityFields({ value, changing, onChange }: SongQua
   return (
     <div className="space-y-5 py-1 text-on-surface">
       <section
-        aria-label="当前播放音质"
+        aria-label={t('songQuality.current')}
         className="rounded-2xl border border-(--dialog-outline-color) bg-on-surface/3 px-4 py-3.5"
       >
         <p className="truncate text-xs text-on-surface-variant">
-          当前播放{playingTitle ? ` · ${playingTitle}` : ''}
+          {t('songQuality.nowPlaying')}
+          {playingTitle ? ` · ${playingTitle}` : ''}
         </p>
         <p aria-live="polite" className="mt-1 wrap-break-word text-sm font-medium">
           {changing
-            ? '正在切换音质…'
+            ? t('songQuality.changing')
             : actualQuality
               ? audioQualityLabel(actualQuality)
               : playingTitle
-                ? '暂无音质信息'
-                : '尚未播放歌曲'}
+                ? t('songQuality.unavailable')
+                : t('songQuality.notPlaying')}
         </p>
       </section>
 
       <fieldset disabled={changing} aria-describedby="song-quality-help" className="min-w-0">
         <legend className="mb-2.5 px-1 text-[13px] font-medium text-on-surface-variant">
-          此歌曲的音质
+          {t('songQuality.title')}
         </legend>
         <div className="overflow-hidden rounded-2xl border border-(--dialog-outline-color) bg-on-surface/3">
           {options.map((option, index) => {
@@ -131,7 +134,7 @@ export default function SongQualityFields({ value, changing, onChange }: SongQua
         </div>
       </fieldset>
       <p id="song-quality-help" className="px-1 text-xs leading-5 text-on-surface-variant">
-        选择后立即生效并自动保存。实际音质取决于平台音源和账号权限，无法提供时会自动选择可用音质。
+        {t('songQuality.info')}
       </p>
     </div>
   );

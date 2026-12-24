@@ -3,7 +3,6 @@ import type { OnlineLyricsCandidate, OnlineLyricsPayload } from '@shared/online-
 export type { OnlineLyricsCandidate, OnlineLyricsPayload } from '@shared/online-api';
 
 export const lyricsProviders = [
-  ['all', '全部来源'],
   ['amll', 'AMLL 社区'],
   ['qq', 'QQ 音乐'],
   ['kugou', '酷狗音乐'],
@@ -12,12 +11,11 @@ export const lyricsProviders = [
 ] as const;
 
 export function orderedLyricsProviders(order: readonly string[]) {
-  const sources = lyricsProviders.filter(([id]) => id !== 'all');
-  return [...sources].sort(([a], [b]) => {
+  return [...lyricsProviders].sort(([a], [b]) => {
     const position = (id: string) =>
       order.includes(id)
         ? order.indexOf(id)
-        : order.length + sources.findIndex(([source]) => source === id);
+        : order.length + lyricsProviders.findIndex(([source]) => source === id);
     return position(a) - position(b);
   });
 }

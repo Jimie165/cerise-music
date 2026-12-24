@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import {
   DndContext,
   closestCenter,
@@ -26,6 +27,7 @@ import { useOnlineLyricsSettingsStore } from '@/features/settings/useOnlineLyric
 import { orderedLyricsProviders } from '@/services/onlineLyricsService';
 
 function SourceRow({ id, label, index }: { id: string; label: string; index: number }) {
+  const { t } = useTranslation();
   const {
     attributes,
     listeners,
@@ -47,7 +49,7 @@ function SourceRow({ id, label, index }: { id: string; label: string; index: num
           type="button"
           {...attributes}
           {...listeners}
-          aria-label={`拖动调整${label}优先级`}
+          aria-label={t('settings.online.reorderSource', { source: label })}
           className="cursor-grab touch-none rounded-md p-2 text-on-surface-variant transition-colors hover:bg-on-surface/10 active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-primary"
         >
           <IoMenu className="text-xl" />
@@ -58,6 +60,7 @@ function SourceRow({ id, label, index }: { id: string; label: string; index: num
 }
 
 export default function OnlineLyricsSection() {
+  const { t } = useTranslation();
   const autoFetchEnabled = useOnlineLyricsSettingsStore((state) => state.autoFetchEnabled);
   const setAutoFetchEnabled = useOnlineLyricsSettingsStore((state) => state.setAutoFetchEnabled);
   const searchOnOpenEnabled = useOnlineLyricsSettingsStore((state) => state.searchOnOpenEnabled);
@@ -80,31 +83,31 @@ export default function OnlineLyricsSection() {
   };
   return (
     <div className="space-y-7">
-      <SettingsGroup title="在线歌词">
+      <SettingsGroup title={t('settings.online.lyrics')}>
         <SettingsRow
-          label="播放时自动获取歌词"
-          description="歌曲没有自定义歌词时，自动查找并保存合适的歌词"
+          label={t('settings.online.autoLyrics')}
+          description={t('settings.online.autoLyricsInfo')}
         >
           <SettingsSwitch
-            label="播放时自动获取歌词"
+            label={t('settings.online.autoLyrics')}
             checked={autoFetchEnabled}
             onChange={setAutoFetchEnabled}
           />
         </SettingsRow>
         <SettingsRow
-          label="打开搜索时立即检索"
-          description="在歌曲编辑中打开歌词搜索时，立即检索并显示结果"
+          label={t('settings.online.searchOnOpen')}
+          description={t('settings.online.searchOnOpenInfo')}
         >
           <SettingsSwitch
-            label="打开搜索时立即检索"
+            label={t('settings.online.searchOnOpen')}
             checked={searchOnOpenEnabled}
             onChange={setSearchOnOpenEnabled}
           />
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup
-        title="歌词来源优先级"
-        footer="拖动右侧三横杠调整顺序，越靠上越优先。歌词不匹配时会换用其他来源。适用于手动搜索和自动获取。"
+        title={t('settings.online.lyricsSources')}
+        footer={t('settings.online.lyricsSourcesInfo')}
       >
         <DndContext
           sensors={sensors}

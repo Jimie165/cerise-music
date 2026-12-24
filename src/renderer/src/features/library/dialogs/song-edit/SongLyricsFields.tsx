@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useEffect, useRef, useState } from 'react';
 import { IoAttach, IoCheckmark, IoSearch } from 'react-icons/io5';
 import { openFileDialog, readLocalTextFile } from '@/services/dialogService';
 import { audioService } from '@/services/audioService';
@@ -22,6 +23,7 @@ export default function SongLyricsFields({
   onError,
   onSearchOnline,
 }: SongLyricsFieldsProps) {
+  const { t } = useTranslation();
   const [embeddedLyrics, setEmbeddedLyrics] = useState('');
   const searchPath = usePlayerStore((state) => state.autoLyricsSearchPath);
   const acquiredLyrics = usePlayerStore((state) =>
@@ -67,10 +69,6 @@ export default function SongLyricsFields({
   const displayText = customEnabled ? values.lyricsText : embeddedLyrics;
   const searching = Boolean(songPath && searchPath === songPath && !displayText.trim());
   const showEmptyState = (!customEnabled || searching) && displayText.trim().length === 0;
-  const customCheckboxLabel = useMemo(
-    () => (customEnabled ? '关闭自定义歌词' : '开启自定义歌词'),
-    [customEnabled],
-  );
   const handleToggleCustom = () => {
     edited.current = true;
     if (customEnabled) {
@@ -88,7 +86,7 @@ export default function SongLyricsFields({
     try {
       const selected = await openFileDialog({
         multiple: false,
-        filters: [{ name: '歌词文件', extensions: ['lrc', 'ttml', 'txt'] }],
+        filters: [{ name: t('lyrics.files'), extensions: ['lrc', 'ttml', 'txt'] }],
       });
       const lyricsPath = getSelectedPath(selected);
       if (!lyricsPath) return;
@@ -102,7 +100,7 @@ export default function SongLyricsFields({
       });
     } catch (error) {
       console.error('Failed to read lyrics file', error);
-      onError('读取歌词文件失败');
+      onError(t('errors.readLyricsFile'));
     }
   };
 
@@ -110,7 +108,7 @@ export default function SongLyricsFields({
     <div className="relative flex h-full min-h-0 flex-col">
       <div className="relative min-h-0 flex-1 border border-outline-variant/40 bg-on-surface/3">
         <textarea
-          aria-label="歌词内容"
+          aria-label={t('lyrics.content')}
           aria-busy={searching}
           value={displayText}
           onChange={(event) => {
@@ -131,13 +129,13 @@ export default function SongLyricsFields({
             {searching ? (
               <>
                 <LoadingRing className="mb-4 size-12 text-primary" />
-                <div className="text-[18px]">正在搜索歌词...</div>
+                <div className="text-[18px]">{t('lyrics.finding')}</div>
               </>
             ) : (
               <>
-                <div className="text-[18px]">无可用歌词</div>
+                <div className="text-[18px]">{t('lyrics.none')}</div>
                 <div className="mt-1 text-[16px] text-on-surface-variant">
-                  此歌曲没有任何可用的歌词。
+                  {t('lyrics.noneInfo')}
                 </div>
               </>
             )}
@@ -148,7 +146,7 @@ export default function SongLyricsFields({
       <div className="mt-2 flex h-10 shrink-0 items-center justify-between gap-3">
         <button
           type="button"
-          aria-label={customCheckboxLabel}
+          aria-label={customEnabled ? t('lyrics.turnOffCustom') : t('lyrics.turnOnCustom')}
           onClick={handleToggleCustom}
           className="flex items-center gap-3"
         >
@@ -157,7 +155,7 @@ export default function SongLyricsFields({
           >
             <IoCheckmark className="text-base" />
           </span>
-          <span className="text-[15px] text-on-surface">自定义歌词</span>
+          <span className="text-[15px] text-on-surface">{t('lyrics.custom')}</span>
         </button>
 
         <div className="flex items-center gap-2">
@@ -169,7 +167,7 @@ export default function SongLyricsFields({
             className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-transparent px-3 text-sm font-medium text-primary hover:bg-primary/10 transition-colors"
           >
             <IoAttach className="h-5 w-5 shrink-0" />
-            选择本地歌词
+            {t('lyrics.chooseFile')}
           </button>
           <button
             type="button"
@@ -177,7 +175,7 @@ export default function SongLyricsFields({
             className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-primary px-3 text-sm font-medium text-primary transition-colors hover:bg-primary/10"
           >
             <IoSearch className="h-5 w-5 shrink-0" />
-            在线搜索歌词
+            {t('lyrics.searchOnline')}
           </button>
         </div>
       </div>

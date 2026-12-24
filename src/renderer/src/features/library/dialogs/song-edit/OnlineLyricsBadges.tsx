@@ -1,34 +1,37 @@
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { useEffect, useRef } from 'react';
 import type { LyricsDocument } from '@/types';
 import type { OnlineLyricsCandidate } from '@/services/onlineLyricsService';
 import type { OnlineLyricsDetails } from '@/features/library/dialogs/song-edit/useOnlineLyricsDetails';
 
-function onlineLyricsTags(format: string, document: LyricsDocument): string[] {
+function onlineLyricsTags(t: TFunction, format: string, document: LyricsDocument): string[] {
   return [
     format === 'ttml'
       ? 'TTML'
       : document.timing_mode === 'word'
-        ? '逐字'
+        ? t('lyrics.wordByWord')
         : document.timing_mode === 'line'
-          ? '逐行'
-          : '纯文本',
+          ? t('lyrics.lineByLine')
+          : t('lyrics.plainText'),
     ...(document.lines.some(
       (line) => line.translation?.trim() || line.backgroundLine?.translation?.trim(),
     )
-      ? ['翻译']
+      ? [t('lyrics.translation')]
       : []),
     ...(document.lines.some(
       (line) => line.romanization?.trim() || line.backgroundLine?.romanization?.trim(),
     )
-      ? ['音译']
+      ? [t('lyrics.pronunciation')]
       : []),
   ];
 }
 
 export function OnlineLyricsBadges({ details }: { details: OnlineLyricsDetails }) {
+  const { t } = useTranslation();
   return (
     <span className="flex flex-wrap gap-1.5">
-      {onlineLyricsTags(details.format, details.document).map((tag) => (
+      {onlineLyricsTags(t, details.format, details.document).map((tag) => (
         <span
           key={tag}
           className="rounded-full border border-primary/60 px-2 py-0.5 text-xs font-normal leading-4 text-primary"
@@ -49,6 +52,7 @@ export function OnlineLyricsResultBadges({
   details: OnlineLyricsDetails | null | undefined;
   load: (candidate: OnlineLyricsCandidate) => Promise<OnlineLyricsDetails>;
 }) {
+  const { t } = useTranslation();
   const element = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (details !== undefined || !element.current) return;
@@ -66,7 +70,7 @@ export function OnlineLyricsResultBadges({
         <OnlineLyricsBadges details={details} />
       ) : (
         <span className="text-xs text-neutral-500">
-          {details === null ? '歌词信息暂不可用' : '正在读取歌词信息…'}
+          {details === null ? t('lyrics.detailsUnavailable') : t('lyrics.loadingDetails')}
         </span>
       )}
     </span>

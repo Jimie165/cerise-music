@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import i18n from '@/i18n/index';
 import { openSongAlbum, openSongArtist } from '@/features/library/libraryNavigation';
 import { memo } from 'react';
 import { IoStar, IoStarOutline } from 'react-icons/io5';
@@ -22,7 +24,7 @@ const getSongId = (song: SongMetadata, index: number) => {
 const songSource = (song: SongMetadata) =>
   song.online
     ? (musicProviders.find((provider) => provider.id === song.online?.provider)?.name ?? '')
-    : '本地资料库';
+    : i18n.t('library.localLibrary');
 
 const SongListItemMenu = memo(
   ({
@@ -129,6 +131,7 @@ export const SongListItem = memo(
     context?: MusicMenuContext;
     isFav?: boolean;
   }) => {
+    const { t } = useTranslation();
     // Songs without artist / album info have no page to open, so their names are plain text.
     const artistLinked = !isSelectionMode && canOpenSongArtist(song);
     const albumLinked = !isSelectionMode && canOpenSongAlbum(song);
@@ -255,7 +258,10 @@ export const SongListItem = memo(
         )}
 
         <div className="flex justify-center items-center">
-          <CustomTooltip text={isFav ? '取消喜爱' : '喜爱'} placement="top">
+          <CustomTooltip
+            text={isFav ? t('common.undoFavorite') : t('common.favorite')}
+            placement="top"
+          >
             <button
               onClick={(e) => {
                 e.stopPropagation();

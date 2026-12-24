@@ -1,7 +1,8 @@
+import i18n from '@/i18n/index';
 import { withoutQueueMetadata } from '@/store/actions/queueActions';
 import type { RecentItem, SongMetadata } from '@/types';
 import type { QueueContext } from '@/utils/historyContext';
-import { recommendationKey } from '@/utils/recommendation';
+import { recommendationKey, sourceTitle } from '@/utils/recommendation';
 import type { MusicProvider, OnlineDetailTarget } from '@shared/music-catalog';
 
 function recentTracks(songs: SongMetadata[]): SongMetadata[] {
@@ -43,6 +44,12 @@ export function getRecentOnlineAlbum(item: RecentItem): OnlineDetailTarget | und
   );
 }
 
+/** Items are saved with their title; names given by the app follow the current language. */
+export const recentItemTitle = (item: RecentItem): string =>
+  item.id === 'playlist:favorites'
+    ? i18n.t('common.favoriteSongs')
+    : sourceTitle(item.recommendation, item.title);
+
 export function playlistSnapshotItem(songs: SongMetadata[], context?: QueueContext): RecentItem {
   const tracks = recentTracks(songs);
   const album =
@@ -56,10 +63,11 @@ export function playlistSnapshotItem(songs: SongMetadata[], context?: QueueConte
     id,
     path: id,
     type: album ? 'album' : 'playlist',
-    title: context?.name ?? '播放列表',
+    title: context?.name ?? i18n.t('common.playlist'),
     ...(context?.recommendation && { recommendation: context.recommendation }),
     ...(album && { artist: tracks[0]?.artist }),
-    description: `${tracks.length} 首歌曲`,
+    description: '',
+    songCount: tracks.length,
     ...(context?.station
       ? { station: context.station }
       : { cover_path: context?.cover || tracks.find((song) => song.cover_path)?.cover_path }),

@@ -157,7 +157,8 @@ export function onlinePlaylistItem(
     path: id,
     type: 'playlist',
     title: playlist.name,
-    description: `${playlist.count} 首歌曲`,
+    description: '',
+    songCount: playlist.count,
     cover_path: playlist.cover,
     lastPlayed: Date.now(),
   };

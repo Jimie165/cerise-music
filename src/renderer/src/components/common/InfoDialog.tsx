@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { DialogPanel, DialogBackdrop } from '@/components/common/DialogSurface';
 import { useState, useEffect } from 'react';
 import { Dialog, DialogTitle } from '@headlessui/react';
@@ -20,13 +21,8 @@ interface InfoDialogProps {
   description?: string;
 }
 
-export default function InfoDialog({
-  isOpen,
-  onClose,
-  song,
-  title = '属性',
-  description,
-}: InfoDialogProps) {
+export default function InfoDialog({ isOpen, onClose, song, title, description }: InfoDialogProps) {
+  const { t } = useTranslation();
   const storeMetadata = usePlayerStore((state) => state.metadata);
   const initialMetadata = song || storeMetadata;
 
@@ -34,7 +30,7 @@ export default function InfoDialog({
     | (SongMetadata & { quality?: string; source_provider?: MusicProvider; source_path?: string })
     | null
   >(null);
-  const [metadataError, setMetadataError] = useState('');
+  const [metadataFailed, setMetadataFailed] = useState(false);
   const requestedQuality = useOnlineMusicSettings((state) =>
     initialMetadata?.path ? state.qualityFor(initialMetadata.path) : state.quality,
   );
@@ -50,7 +46,7 @@ export default function InfoDialog({
     if (!isOpen || description !== undefined || !initialMetadata?.path) return;
     let cancelled = false;
     const read = async (): Promise<void> => {
-      setMetadataError('');
+      setMetadataFailed(false);
       try {
         const details = initialMetadata.online
           ? await onlineMusicService.audioDetails(
@@ -68,9 +64,7 @@ export default function InfoDialog({
       } catch (error) {
         if (!cancelled) {
           setFullMetadata(initialMetadata);
-          setMetadataError(
-            initialMetadata.online ? '音源信息暂时无法读取，请稍后重试' : '文件信息暂时无法读取',
-          );
+          setMetadataFailed(true);
         }
         console.error('Failed to fetch metadata details', error);
       }
@@ -95,35 +89,37 @@ export default function InfoDialog({
   const onlineQuality = fullMetadata?.path === initialMetadata?.path ? fullMetadata?.quality : null;
   const quality = playingQuality || onlineQuality;
   // A Dolby source is labelled by how it plays; its format is Atmos either way.
-  const audioFormat = dolbyName(quality) ? '杜比全景声' : quality && audioQualityLabel(quality);
+  const audioFormat = dolbyName(quality)
+    ? t('settings.online.dolbyAtmos')
+    : quality && audioQualityLabel(quality);
   const sourceProvider =
     fullMetadata?.path === initialMetadata?.path ? fullMetadata?.source_provider : undefined;
   const sourcePath =
     fullMetadata?.path === initialMetadata?.path ? fullMetadata?.source_path : undefined;
 
   const formatSize = (bytes?: number): string => {
-    if (!bytes) return '未知';
+    if (!bytes) return t('common.unknown');
     const mb = bytes / 1024 / 1024;
     return `${mb.toFixed(2)} MB`;
   };
 
   const formatBitrate = (bps?: number): string => {
-    if (!bps) return '未知';
+    if (!bps) return t('common.unknown');
     return `${bps} kbps`;
   };
 
   const formatSampleRate = (hz?: number): string => {
-    if (!hz) return '未知';
+    if (!hz) return t('common.unknown');
     return `${hz} Hz`;
   };
 
   const formatChannels = (channels?: number): string => {
-    if (!channels) return '未知';
-    if (channels === 1) return '1 (单声道)';
-    if (channels === 2) return '2 (立体声)';
-    if (channels === 6) return '5.1 (环绕声)';
-    if (channels === 8) return '7.1 (环绕声)';
-    return `${channels} (多声道)`;
+    if (!channels) return t('common.unknown');
+    if (channels === 1) return `1 (${t('properties.mono')})`;
+    if (channels === 2) return `2 (${t('properties.stereo')})`;
+    if (channels === 6) return `5.1 (${t('properties.surround')})`;
+    if (channels === 8) return `7.1 (${t('properties.surround')})`;
+    return `${channels} (${t('properties.multichannel')})`;
   };
 
   return (
@@ -143,11 +139,11 @@ export default function InfoDialog({
               as="h3"
               className="text-xl font-bold leading-6 text-on-surface whitespace-nowrap"
             >
-              {title}
+              {title ?? t('menu.properties')}
             </DialogTitle>
             <button
               type="button"
-              aria-label="关闭"
+              aria-label={t('common.close')}
               onClick={onClose}
               className="text-on-surface-variant hover:text-on-surface transition-colors p-1 rounded-full hover:bg-on-surface/10"
             >
@@ -173,28 +169,28 @@ export default function InfoDialog({
 
                   <div className="flex-1 grid grid-cols-[auto_1fr] gap-x-3 sm:gap-x-4 gap-y-3 text-[13px] w-full items-center">
                     <div className="text-on-surface-variant text-left sm:text-right font-medium">
-                      标题
+                      {t('properties.title')}
                     </div>
                     <div className="font-semibold text-on-surface select-text break-all text-base">
-                      {displayMeta?.title || '未知'}
+                      {displayMeta?.title || t('common.unknown')}
                     </div>
 
                     <div className="text-on-surface-variant text-left sm:text-right font-medium">
-                      艺人
+                      {t('properties.artist')}
                     </div>
                     <div className="text-on-surface select-text break-all">
-                      {displayMeta?.artist || '未知'}
+                      {displayMeta?.artist || t('common.unknown')}
                     </div>
 
                     <div className="text-on-surface-variant text-left sm:text-right font-medium">
-                      专辑
+                      {t('properties.album')}
                     </div>
                     <div className="text-on-surface select-text break-all">
-                      {displayMeta?.album || '未知'}
+                      {displayMeta?.album || t('common.unknown')}
                     </div>
 
                     <div className="text-on-surface-variant text-left sm:text-right font-medium">
-                      时长
+                      {t('properties.duration')}
                     </div>
                     <div className="text-on-surface font-mono">
                       {formatTime(displayMeta?.duration || 0)}
@@ -208,34 +204,36 @@ export default function InfoDialog({
                   {displayMeta?.online && (
                     <>
                       <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
-                        来源
+                        {t('properties.source')}
                       </div>
                       <div className="text-on-surface select-text">
                         {musicProviders.find((provider) => provider.id === sourceProvider)?.name ??
-                          (metadataError ? '未知' : '正在读取')}
+                          (metadataFailed ? t('common.unknown') : t('common.loading'))}
                       </div>
                       <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
-                        音频格式
+                        {t('properties.audioFormat')}
                       </div>
-                      <div className="text-on-surface select-text">{audioFormat || '正在读取'}</div>
+                      <div className="text-on-surface select-text">
+                        {audioFormat || t('common.loading')}
+                      </div>
                     </>
                   )}
                   <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
-                    文件大小
+                    {t('properties.size')}
                   </div>
                   <div className="text-on-surface font-mono select-text">
                     {formatSize(displayMeta?.size)}
                   </div>
 
                   <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
-                    {displayMeta?.online ? '平均比特率' : '比特率'}
+                    {displayMeta?.online ? t('properties.averageBitRate') : t('properties.bitRate')}
                   </div>
                   <div className="text-on-surface font-mono select-text">
                     {formatBitrate(displayMeta?.bitrate)}
                   </div>
 
                   <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
-                    采样率
+                    {t('properties.sampleRate')}
                   </div>
                   <div className="text-on-surface font-mono select-text">
                     {formatSampleRate(displayMeta?.sample_rate)}
@@ -245,14 +243,16 @@ export default function InfoDialog({
                   {!displayMeta?.online && (
                     <>
                       <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
-                        位深
+                        {t('properties.bitDepth')}
                       </div>
                       <div className="text-on-surface font-mono select-text">
-                        {displayMeta?.bit_depth ? `${displayMeta.bit_depth} bit` : '未知'}
+                        {displayMeta?.bit_depth
+                          ? `${displayMeta.bit_depth} bit`
+                          : t('common.unknown')}
                       </div>
 
                       <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
-                        声道
+                        {t('properties.channels')}
                       </div>
                       <div className="text-on-surface font-mono select-text">
                         {formatChannels(displayMeta?.channels)}
@@ -261,19 +261,19 @@ export default function InfoDialog({
                   )}
 
                   <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
-                    路径
+                    {t('properties.path')}
                   </div>
                   <div className="text-on-surface font-mono select-text break-all">
                     {displayMeta?.online
-                      ? (sourcePath ?? (metadataError ? '未知' : '正在读取'))
-                      : displayMeta?.path || '未知'}
+                      ? (sourcePath ?? (metadataFailed ? t('common.unknown') : t('common.loading')))
+                      : displayMeta?.path || t('common.unknown')}
                   </div>
                 </div>
               </div>
 
-              {metadataError && (
+              {metadataFailed && (
                 <output className="mt-3 block text-xs text-on-surface-variant">
-                  {metadataError}
+                  {t(displayMeta?.online ? 'errors.loadSource' : 'errors.loadFileInfo')}
                 </output>
               )}
             </>

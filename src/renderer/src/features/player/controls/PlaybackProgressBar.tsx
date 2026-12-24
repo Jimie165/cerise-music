@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type React from 'react';
 import clsx from 'clsx';
 import { formatTime } from '@/utils/time';
@@ -32,6 +33,7 @@ export function PlaybackProgressBar({
   handleSeekChange,
   handleSeekEnd,
 }: PlaybackProgressBarProps) {
+  const { t } = useTranslation();
   const pointerDrag = useRangePointerDrag(handleSeekStart, handleSeekEnd);
   const loading = usePlaybackLoadingVisible();
   const springIn = 'duration-240 ease-(--spring-bar-in)';
@@ -105,7 +107,7 @@ export function PlaybackProgressBar({
             value={currentTime}
             {...pointerDrag}
             onChange={handleSeekChange}
-            aria-label="播放进度"
+            aria-label={t('player.progress')}
             className={clsx(
               'absolute inset-y-0 z-20 cursor-pointer touch-none opacity-0 transition-[left,right] disabled:cursor-default',
               isDragging

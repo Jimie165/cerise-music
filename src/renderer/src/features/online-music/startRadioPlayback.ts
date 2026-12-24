@@ -44,7 +44,7 @@ export async function startRadioPlayback(
     true,
   );
   if (!isCurrent()) return;
-  if (!tracks.length) throw new Error('暂无可播放的歌曲');
+  if (!tracks.length) throw new Error('NO_SONGS: 暂无可播放的歌曲');
   const context = {
     type: 'online-music',
     name: station.name,

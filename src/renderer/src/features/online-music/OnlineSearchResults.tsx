@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useMemo, useRef } from 'react';
 import { toast } from 'react-hot-toast';
 import clsx from 'clsx';
@@ -40,7 +41,12 @@ import '@/features/online-music/OnlineDetailPage.css';
 import '@/features/search/SearchResults.css';
 import { errorMessage } from '@/utils/errorMessage';
 
-const names = { all: '全部', top: '最佳结果', artists: '艺人', albums: '专辑', songs: '歌曲' };
+const titles = {
+  top: 'search.topResults',
+  artists: 'common.artists',
+  albums: 'common.albums',
+  songs: 'common.songs',
+} as const;
 
 function CategoryStatus({
   loading,
@@ -53,22 +59,23 @@ function CategoryStatus({
   retry: () => void;
   empty: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <>
       {loading && (
         <p aria-live="polite" className="search-status">
-          <LoadingRing label="正在加载…" />
+          <LoadingRing label={t('online.loading')} />
         </p>
       )}
       {error && (
         <p role="alert" className="search-status">
           {error}
           <button type="button" onClick={retry}>
-            重试
+            {t('common.retry')}
           </button>
         </p>
       )}
-      {!loading && !error && empty && <p className="search-status">没有找到匹配的结果</p>}
+      {!loading && !error && empty && <p className="search-status">{t('search.noMatches')}</p>}
     </>
   );
 }
@@ -84,6 +91,7 @@ export default function OnlineSearchResults({
   section?: OnlineSearchSection;
   active?: boolean;
 }) {
+  const { t } = useTranslation();
   const artists = useOnlineSearchPage(
     provider,
     query,
@@ -133,7 +141,7 @@ export default function OnlineSearchResults({
         console.error('Failed to record search interaction', recordError);
         return null;
       });
-    return { type: 'online-music', name: '在线搜索', id: provider, searchInteractionId };
+    return { type: 'online-music', name: t('search.online'), id: provider, searchInteractionId };
   };
   const play = (index: number) => {
     const song = songs[index];
@@ -175,9 +183,9 @@ export default function OnlineSearchResults({
   const heading = (key: Exclude<OnlineSearchSection, 'all'>, more: boolean) => (
     <h2>
       {more ? (
-        <SectionTitleButton onClick={() => openSection(key)}>{names[key]}</SectionTitleButton>
+        <SectionTitleButton onClick={() => openSection(key)}>{t(titles[key])}</SectionTitleButton>
       ) : (
-        names[key]
+        t(titles[key])
       )}
     </h2>
   );
@@ -246,10 +254,12 @@ export default function OnlineSearchResults({
           </button>
           <p className="search-top-subtitle">
             {result.kind === 'artist'
-              ? '艺人'
+              ? t('properties.artist')
               : result.kind === 'album'
-                ? `专辑 · ${result.item.artists.map((artist) => artist.name).join(' / ')}`
-                : `歌曲 · ${result.item.artist}`}
+                ? t('search.album', {
+                    artist: result.item.artists.map((artist) => artist.name).join(' / '),
+                  })
+                : t('search.song', { artist: result.item.artist })}
           </p>
         </div>
         {result.kind === 'song' ? (
@@ -261,7 +271,7 @@ export default function OnlineSearchResults({
             variant="clean"
             buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
             onPlay={open}
-            tooltipText="更多操作"
+            tooltipText={t('common.more')}
           />
         ) : (
           <MusicContextMenu
@@ -272,7 +282,7 @@ export default function OnlineSearchResults({
             buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
             onShowArtist={result.kind === 'artist' ? open : undefined}
             onShowAlbum={result.kind === 'album' ? open : undefined}
-            tooltipText="更多操作"
+            tooltipText={t('common.more')}
           />
         )}
       </article>
@@ -292,7 +302,7 @@ export default function OnlineSearchResults({
         }
       >
         {section !== 'all' && section !== 'songs' && (
-          <OnlineCollectionHeader name={query} title={names[section]} />
+          <OnlineCollectionHeader name={query} title={t(titles[section])} />
         )}
         {(section === 'all' || section === 'top') && (
           <section>
@@ -302,7 +312,7 @@ export default function OnlineSearchResults({
             </div>
             {!top.length && (artists.loading || albums.loading || tracks.loading) && (
               <p aria-live="polite" className="search-status">
-                正在搜索…
+                {t('search.searching')}
               </p>
             )}
           </section>
@@ -311,7 +321,11 @@ export default function OnlineSearchResults({
           <section>
             {section === 'all' && heading('artists', artists.items.length > 10 || artists.hasMore)}
             {section === 'all' ? (
-              <HorizontalShelf label="艺人" className="search-artist-shelf" alignToCover>
+              <HorizontalShelf
+                label={t('common.artists')}
+                className="search-artist-shelf"
+                alignToCover
+              >
                 {artists.items.slice(0, 25).map(artistCard)}
               </HorizontalShelf>
             ) : (
@@ -324,7 +338,7 @@ export default function OnlineSearchResults({
           <section>
             {section === 'all' && heading('albums', albums.items.length > 10 || albums.hasMore)}
             {section === 'all' ? (
-              <HorizontalShelf label="专辑" className="album-shelf" alignToCover>
+              <HorizontalShelf label={t('common.albums')} className="album-shelf" alignToCover>
                 {albums.items.slice(0, 20).map((album) => (
                   <OnlineAlbumCard
                     key={album.id}
@@ -360,14 +374,14 @@ export default function OnlineSearchResults({
                   songs={songs.slice(0, 24)}
                   onPlay={play}
                   subtitle="artist"
-                  label="歌曲"
+                  label={t('common.songs')}
                 />
                 <CategoryStatus {...tracks} empty={!songs.length} />
               </>
             ) : (
               <OnlineSongCollection
                 name={query}
-                title="歌曲"
+                title={t('common.songs')}
                 songs={songs}
                 context="other"
                 loading={tracks.loading}

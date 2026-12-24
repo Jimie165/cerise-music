@@ -1,3 +1,4 @@
+import i18n from '@/i18n/index';
 import {
   artworkRequest,
   editedArtwork,
@@ -69,15 +70,14 @@ const optionalText = (value: string) => {
 
 const optionalNumber = (
   value: string,
-  field: keyof SongEditFormErrors,
-  label: string,
+  field: Exclude<keyof SongEditFormErrors, 'title'>,
   errors: SongEditFormErrors,
 ) => {
   const trimmed = value.trim();
   if (!trimmed) return null;
   const number = Number(trimmed);
   if (!Number.isInteger(number) || number < 0) {
-    errors[field] = `${label}需要是非负整数`;
+    errors[field] = i18n.t(`edit.invalid.${field}`);
     return null;
   }
   return number;
@@ -92,14 +92,14 @@ export function buildUpdateSongDetailsRequest(
   const title = values.title.trim();
 
   if (!title) {
-    errors.title = '标题不能为空';
+    errors.title = i18n.t('edit.titleRequired');
   }
 
-  const year = optionalNumber(values.year, 'year', '年份', errors);
-  const trackNumber = optionalNumber(values.trackNumber, 'trackNumber', '曲号', errors);
-  const trackTotal = optionalNumber(values.trackTotal, 'trackTotal', '总曲数', errors);
-  const discNumber = optionalNumber(values.discNumber, 'discNumber', '碟号', errors);
-  const discTotal = optionalNumber(values.discTotal, 'discTotal', '总碟数', errors);
+  const year = optionalNumber(values.year, 'year', errors);
+  const trackNumber = optionalNumber(values.trackNumber, 'trackNumber', errors);
+  const trackTotal = optionalNumber(values.trackTotal, 'trackTotal', errors);
+  const discNumber = optionalNumber(values.discNumber, 'discNumber', errors);
+  const discTotal = optionalNumber(values.discTotal, 'discTotal', errors);
 
   if (Object.keys(errors).length > 0 || typeof song.id !== 'number') {
     return { request: null, errors };

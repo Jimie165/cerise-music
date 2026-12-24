@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { DialogBackdrop, DialogPanel } from '@/components/common/DialogSurface';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
@@ -28,10 +29,11 @@ export default function ConfirmDialog({
   description,
   icon,
   fullWidthActions = false,
-  confirmText = '确认',
-  cancelText = '取消',
+  confirmText,
+  cancelText,
   type = 'danger',
 }: ConfirmDialogProps) {
+  const { t } = useTranslation();
   return (
     <Transition show={isOpen} as={Fragment}>
       <Dialog as="div" className="relative z-999" onClose={onClose}>
@@ -82,7 +84,7 @@ export default function ConfirmDialog({
                       }
                     }}
                   >
-                    {cancelText}
+                    {cancelText ?? t('common.cancel')}
                   </button>
                   <button
                     type="button"
@@ -98,7 +100,7 @@ export default function ConfirmDialog({
                       onClose();
                     }}
                   >
-                    {confirmText}
+                    {confirmText ?? t('common.ok')}
                   </button>
                 </div>
               </DialogPanel>

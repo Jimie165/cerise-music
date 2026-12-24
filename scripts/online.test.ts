@@ -42,6 +42,11 @@ registerHooks({
         url: pathToFileURL(resolve('src/main', specifier.slice(6).replace(/\.js$/, '.ts'))).href,
         shortCircuit: true,
       };
+    if (specifier.startsWith('@/'))
+      return {
+        url: pathToFileURL(resolve('src/renderer/src', `${specifier.slice(2)}.ts`)).href,
+        shortCircuit: true,
+      };
     return next(specifier, context);
   },
 });

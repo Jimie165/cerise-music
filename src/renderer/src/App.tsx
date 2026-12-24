@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useHistoryCollection } from '@/hooks/useHistoryCollection';
 import { usePersonalGenreSync } from '@/features/home/personalGenres';
 import {
@@ -120,6 +121,7 @@ function RoutedPage({ children }: { children: ReactNode }) {
 }
 
 function App() {
+  const { t } = useTranslation();
   useOnlineSession();
   useHistoryCollection();
   usePersonalGenreSync();
@@ -411,7 +413,7 @@ function App() {
                   <motion.aside
                     data-glass-tone={pageAppearance}
                     id="content-play-queue"
-                    aria-label="播放队列"
+                    aria-label={t('common.queue')}
                     initial={{ x: CONTENT_QUEUE_WIDTH + 24 }}
                     animate={{ x: 0 }}
                     exit={{ x: CONTENT_QUEUE_WIDTH + 24 }}

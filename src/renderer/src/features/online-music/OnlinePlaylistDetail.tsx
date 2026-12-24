@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { useEffect, useMemo, useState } from 'react';
 import { IoAdd } from 'react-icons/io5';
@@ -69,9 +70,15 @@ export default function OnlinePlaylistDetail({
   active: boolean;
   transitionSource?: CoverTransitionSource;
 }) {
+  const { t } = useTranslation();
   const { provider, tracks: onlineTracks } = target;
   const personal = 'songs' in target ? target.songs : undefined;
-  const recommendation = 'songs' in target ? target.recommendation : undefined;
+  const recommendation: Recommendation | undefined =
+    'songs' in target
+      ? target.recommendation
+      : target.id === 'card-daily'
+        ? { kind: 'dailySongs' }
+        : undefined;
   const snapshot = personal ?? onlineTracks;
   const [playlist, setPlaylist] = useState(target.playlist ?? null);
   const [tracks, setTracks] = useState<OnlineTrack[]>(onlineTracks ?? []);
@@ -92,7 +99,7 @@ export default function OnlinePlaylistDetail({
         ? (await playlistTracks(provider, playlist, onlineTracks).all).map(onlineTrackMetadata)
         : target.songs;
       if (!all.length) {
-        toast.error('歌单中暂无歌曲');
+        toast.error(t('online.noPlaylistSongs'));
         return;
       }
       useAddToPlaylistStore.getState().open(all, { fromPlaylist: true });
@@ -124,7 +131,7 @@ export default function OnlinePlaylistDetail({
         const all = await entry.all;
         if (!disposed) setTracks(all);
       } catch (err) {
-        if (!disposed) setError(errorMessage(err));
+        if (!disposed) setError(errorMessage(err, 'loadPlaylist'));
       } finally {
         if (!disposed) {
           setLoading(false);
@@ -206,7 +213,7 @@ export default function OnlinePlaylistDetail({
       const complete = provider
         ? (await playlistTracks(provider, playlist, onlineTracks).all).map(onlineTrackMetadata)
         : target.songs;
-      if (!complete.length) throw new Error('歌单中暂无歌曲');
+      if (!complete.length) throw new Error('NO_SONGS: 歌单中暂无歌曲');
       await (mode === 'shuffle' ? shufflePlay : playList)({
         songs: complete,
         options: {
@@ -233,7 +240,7 @@ export default function OnlinePlaylistDetail({
             className="mr-2 whitespace-nowrap text-sm tabular-nums text-on-surface-variant"
             aria-live="polite"
           >
-            {songs.length} 首歌曲
+            {t('common.songCount', { count: songs.length })}
           </span>
         )}
         <PlaylistSearchControl
@@ -247,12 +254,12 @@ export default function OnlinePlaylistDetail({
           }}
           suppressTooltip={suppressTooltip}
           setSuppressTooltip={setSuppressTooltip}
-          placeholder="搜索歌单内..."
+          placeholder={t('online.searchIn')}
         />
         {!snapshot && (
           <RefreshButton
             circle
-            label="刷新歌单"
+            label={t('online.refreshPlaylist')}
             refreshing={loading || prefetching}
             onClick={refresh}
           />
@@ -283,13 +290,13 @@ export default function OnlinePlaylistDetail({
             playlist && (
               <span>
                 {snapshot
-                  ? '为你推荐'
+                  ? t('online.forYou')
                   : playlist.owned === undefined
-                    ? '在线歌单'
+                    ? t('online.onlinePlaylist')
                     : playlist.owned
-                      ? '自建歌单'
-                      : '收藏歌单'}
-                {trackCount !== undefined && ` · ${trackCount} 首歌曲`}
+                      ? t('online.myPlaylist')
+                      : t('online.subscribedPlaylist')}
+                {trackCount !== undefined && ` · ${t('common.songCount', { count: trackCount })}`}
               </span>
             )
           }
@@ -298,10 +305,10 @@ export default function OnlinePlaylistDetail({
           onPlay={() => void play('play')}
           onShuffle={() => void play('shuffle')}
           actions={
-            <CustomTooltip text={adding ? '正在读取歌单…' : '添加到播放列表'}>
+            <CustomTooltip text={adding ? t('online.readingPlaylist') : t('playlists.addTo')}>
               <button
                 type="button"
-                aria-label="添加到播放列表"
+                aria-label={t('playlists.addTo')}
                 aria-busy={adding}
                 disabled={!playlist || adding || loading}
                 onClick={() => void addToLocal()}
@@ -324,23 +331,23 @@ export default function OnlinePlaylistDetail({
               onClick={refresh}
               className="shrink-0 font-semibold underline hover:opacity-80"
             >
-              重试
+              {t('common.retry')}
             </button>
           </div>
         )}
         {prefetching && (
           <p aria-live="polite" className="mb-3 text-xs text-on-surface-variant">
-            {playing ? '正在准备完整播放列表…' : `已显示 ${tracks.length} 首，正在预取其余歌曲…`}
+            {playing ? t('online.preparing') : t('online.prefetching', { count: tracks.length })}
           </p>
         )}
         {loading && !error && (
           <p aria-live="polite" className="py-6 text-center text-sm text-on-surface-variant">
-            <LoadingRing label="正在加载…" />
+            <LoadingRing label={t('online.loading')} />
           </p>
         )}
         {!songs.length && !loading && !prefetching && !error && (
           <p className="py-12 text-center text-sm text-on-surface-variant">
-            {query ? '歌单中没有匹配的歌曲' : '歌单中暂无歌曲'}
+            {query ? t('online.noMatchingSongs') : t('online.noPlaylistSongs')}
           </p>
         )}
         {songs.length > 0 && (

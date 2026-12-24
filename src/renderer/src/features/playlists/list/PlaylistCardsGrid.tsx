@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import SharedCover from '@/components/common/SharedCover';
 import PlaylistCard from '@/features/playlists/list/PlaylistCard';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
@@ -54,6 +55,7 @@ export default function PlaylistCardsGrid({
   setFavoritesContextMenu,
   playlistCoverPaths,
 }: PlaylistCardsGridProps) {
+  const { t } = useTranslation();
   const mainContentWidth = useMainContentWidth(
     getSparseGridBreakpoints(filteredPlaylists.length, 'cover'),
   );
@@ -78,7 +80,7 @@ export default function PlaylistCardsGrid({
                 } else {
                   onOpenPlaylist({
                     id: 'favorites',
-                    name: '喜爱歌曲',
+                    name: t('common.favoriteSongs'),
                     transitionSource: getCoverTransitionSource(event.currentTarget),
                   });
                 }
@@ -153,10 +155,10 @@ export default function PlaylistCardsGrid({
                     isSelected ? 'text-primary font-medium' : 'text-on-surface font-normal',
                   )}
                 >
-                  喜爱歌曲
+                  {t('common.favoriteSongs')}
                 </h3>
                 <div className="mt-px flex items-center gap-2 text-[13px] leading-[1.35] text-on-surface-variant">
-                  <span>{favoritesCount} 首歌曲</span>
+                  <span>{t('common.songCount', { count: favoritesCount })}</span>
                 </div>
               </div>
             </div>

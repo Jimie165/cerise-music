@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useMemo } from 'react';
 import clsx from 'clsx';
 import { IoPlay } from 'react-icons/io5';
@@ -51,6 +52,7 @@ export default function ArtistAlbums({
   onShuffleAlbum,
   onOpenAlbum,
 }: ArtistAlbumsProps) {
+  const { t } = useTranslation();
   const { name, songs } = artist;
   const albums = useMemo(
     () => buildAlbums(songs, 'name').sort((a, b) => albumYear(b) - albumYear(a)),
@@ -90,7 +92,7 @@ export default function ArtistAlbums({
       <SmartMusicContextMenu
         variant="clean"
         buttonClassName={clsx(actionButtonClassName, 'text-primary! [&_svg]:size-4')}
-        tooltipText="更多"
+        tooltipText={t('player.more')}
         items={artist}
         context="library"
         onPlay={onPlay}
@@ -123,11 +125,11 @@ export default function ArtistAlbums({
             <div className="mt-5 grid w-full max-w-110 grid-cols-2 gap-4">
               <button type="button" onClick={onPlay} className={wideButtonClassName}>
                 <IoPlay className="text-[18px]" />
-                播放
+                {t('common.play')}
               </button>
               <button type="button" onClick={onShuffle} className={wideButtonClassName}>
                 <ShuffleIcon className="text-[18px]" />
-                随机播放
+                {t('common.shuffle')}
               </button>
             </div>
           </header>
@@ -144,20 +146,20 @@ export default function ArtistAlbums({
           />
           <h2 className="min-w-0">{title}</h2>
           <div className="mt-px flex shrink-0 items-center gap-2">
-            <CustomTooltip text="播放">
+            <CustomTooltip text={t('common.play')}>
               <button
                 type="button"
-                aria-label={`播放 ${name}`}
+                aria-label={t('common.playItem', { name })}
                 onClick={onPlay}
                 className={actionButtonClassName}
               >
                 <IoPlay className="text-[14px]" />
               </button>
             </CustomTooltip>
-            <CustomTooltip text="随机播放">
+            <CustomTooltip text={t('common.shuffle')}>
               <button
                 type="button"
-                aria-label={`随机播放 ${name}`}
+                aria-label={t('common.shuffleItem', { name })}
                 onClick={onShuffle}
                 className={actionButtonClassName}
               >

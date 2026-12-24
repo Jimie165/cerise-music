@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { useState, useEffect, memo, useMemo, useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
@@ -144,6 +145,7 @@ export default function SortableSongList({
   playlistId,
   context = 'playlist', // Default to playlist
 }: SortableSongListProps & { playlistId?: number; context?: MusicMenuContext }) {
+  const { t } = useTranslation();
   const listRef = useRef<HTMLDivElement>(null);
   const listWidth = useMainContentWidth(SONG_LIST_BREAKPOINTS, listRef);
   const scrollParent = useScrollViewport(true, listRef);
@@ -377,9 +379,11 @@ export default function SortableSongList({
         {/* Removed Index Header */}
         <div></div>
         {/* Favorite */}
-        {renderHeaderCell('标题')}
-        {!shouldHideArtist && renderHeaderCell(showSource ? '专辑' : '艺人')}
-        {!shouldHideAlbum && renderHeaderCell(showSource ? '来源' : '专辑')}
+        {renderHeaderCell(t('properties.title'))}
+        {!shouldHideArtist &&
+          renderHeaderCell(showSource ? t('properties.album') : t('properties.artist'))}
+        {!shouldHideAlbum &&
+          renderHeaderCell(showSource ? t('properties.source') : t('properties.album'))}
         {renderHeaderCell(<IoTimeOutline className="text-base inline" />, 'ps-2')}
         <div></div>
       </StickySongListHeader>

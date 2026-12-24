@@ -15,6 +15,6 @@ export async function findOnlineArtist({
   const source = useOnlineMusicSettings.getState().provider;
   const { items } = await onlineMusicService.searchArtists(source, name, 1);
   const match = items.find((item) => item.id && artistNameKey(item.name) === artistNameKey(name));
-  if (!match) throw new Error(`没有找到艺人“${name}”`);
+  if (!match) throw new Error(`ARTIST_NOT_FOUND: 没有找到艺人“${name}”`);
   return { ...match, provider: source };
 }

@@ -144,7 +144,9 @@ export interface RecentItem {
   id: string;
   type: 'file' | 'folder' | 'album' | 'artist' | 'playlist';
   title: string;
+  /** The artist of a song; collections show `songCount` instead. */
   description: string;
+  songCount?: number;
   cover?: string | null;
   cover_path?: string | null;
   path: string;

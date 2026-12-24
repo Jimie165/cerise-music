@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import clsx from 'clsx';
 import { circleButtonClassName } from '@/components/common/circleButton';
@@ -5,7 +6,7 @@ import CustomTooltip from '@/components/common/CustomTooltip';
 import RefreshIcon from '@/components/common/RefreshIcon';
 
 export default function RefreshButton({
-  label = '刷新',
+  label: labelProp,
   refreshing = false,
   circle = false,
   disabled,
@@ -18,6 +19,8 @@ export default function RefreshButton({
   circle?: boolean;
   children?: ReactNode;
 }) {
+  const { t } = useTranslation();
+  const label = labelProp ?? t('common.refresh');
   const button = (
     <button
       {...props}

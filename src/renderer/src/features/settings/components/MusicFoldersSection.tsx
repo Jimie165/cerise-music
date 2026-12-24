@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useLoad } from '@/hooks/useLoad';
 import { useState } from 'react';
 import { toast } from 'react-hot-toast';
@@ -16,6 +17,7 @@ import { errorMessage } from '@/utils/errorMessage';
 const FOLDER_PREVIEW_COUNT = 3;
 
 export default function MusicFoldersSection() {
+  const { t } = useTranslation();
   const libraryVersion = useLibraryStore((s) => s.libraryVersion);
   const triggerLibraryUpdate = useLibraryStore((s) => s.triggerLibraryUpdate);
   const refreshViews = async () => {
@@ -63,11 +65,11 @@ export default function MusicFoldersSection() {
         if (result.excluded_songs.length > 0) {
           setRestorePrompt({ isOpen: true, folderPath, songs: result.excluded_songs });
         } else {
-          toast('该文件夹已添加', { id: 'add-folder' });
+          toast(t('settings.library.folderExists'), { id: 'add-folder' });
         }
       } else {
         await refreshViews();
-        toast.success('已添加文件夹', { id: 'add-folder' });
+        toast.success(t('settings.library.folderAdded'), { id: 'add-folder' });
       }
     } catch (e: unknown) {
       toast.error(errorMessage(e, 'addFolder'), { id: 'add-folder' });
@@ -82,10 +84,10 @@ export default function MusicFoldersSection() {
       await libraryService.removeFolder(folder.path);
       await reloadFolders();
       await refreshViews();
-      toast.success('已移除文件夹', { id: 'remove-folder' });
+      toast.success(t('settings.library.folderRemoved'), { id: 'remove-folder' });
     } catch (e) {
       console.error(e);
-      toast.error('移除失败', { id: 'remove-folder' });
+      toast.error(t('errors.removeFolder'), { id: 'remove-folder' });
     }
   };
 
@@ -93,8 +95,13 @@ export default function MusicFoldersSection() {
     try {
       const result = await libraryService.restoreExcludedSongs(ids);
       await refreshViews();
-      const suffix = result.missing_count > 0 ? `，${result.missing_count} 首文件已不存在` : '';
-      toast.success(`已添加 ${result.restored_count} 首歌曲${suffix}`, { id: 'restore-songs' });
+      const restored = t('settings.library.restored', { count: result.restored_count });
+      toast.success(
+        result.missing_count > 0
+          ? t('settings.library.restoredWithMissing', { restored, count: result.missing_count })
+          : restored,
+        { id: 'restore-songs' },
+      );
     } catch (e) {
       toast.error(errorMessage(e, 'restoreSongs'), { id: 'restore-songs' });
       throw e;
@@ -109,25 +116,29 @@ export default function MusicFoldersSection() {
         onConfirm={() => {
           if (removeDialog.folder) void handleRemoveFolder(removeDialog.folder);
         }}
-        title="移除文件夹"
-        description={`确定要移除“${removeDialog.folder?.path ?? ''}”吗？其中的歌曲将不再显示，重新添加文件夹即可恢复。`}
-        confirmText="移除"
+        title={t('settings.library.removeFolder')}
+        description={t('settings.library.removeFolderInfo', {
+          path: removeDialog.folder?.path ?? '',
+        })}
+        confirmText={t('common.remove')}
       />
-      <SettingsGroup title="音乐文件夹">
+      <SettingsGroup title={t('settings.library.folders')}>
         {musicFolders.length === 0 ? (
-          <div className="px-3.5 py-3 text-sm text-on-surface-variant">尚未添加任何音乐文件夹</div>
+          <div className="px-3.5 py-3 text-sm text-on-surface-variant">
+            {t('settings.library.noFolders')}
+          </div>
         ) : (
           (foldersExpanded ? musicFolders : musicFolders.slice(0, FOLDER_PREVIEW_COUNT)).map(
             (folder) => (
               <div key={folder.id} className="group flex min-h-11 items-center gap-3 px-3.5 py-2">
                 <IoFolder className="shrink-0 text-lg text-primary" />
                 <p className="min-w-0 flex-1 truncate text-sm text-on-surface">{folder.path}</p>
-                <CustomTooltip text="移除此文件夹">
+                <CustomTooltip text={t('settings.library.removeThisFolder')}>
                   <button
                     onClick={() => {
                       setRemoveDialog({ isOpen: true, folder });
                     }}
-                    aria-label="移除此文件夹"
+                    aria-label={t('settings.library.removeThisFolder')}
                     className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-on-surface-variant opacity-60 transition-all hover:bg-error/10 hover:text-error hover:opacity-100 active:scale-95 group-hover:opacity-100"
                   >
                     <IoTrashOutline className="text-base" />
@@ -146,12 +157,14 @@ export default function MusicFoldersSection() {
               {foldersExpanded ? (
                 <>
                   <IoChevronUp className="text-base" />
-                  收起
+                  {t('common.showLess')}
                 </>
               ) : (
                 <>
                   <IoChevronDown className="text-base" />
-                  展开剩余 {musicFolders.length - FOLDER_PREVIEW_COUNT} 项
+                  {t('settings.library.showMoreFolders', {
+                    number: musicFolders.length - FOLDER_PREVIEW_COUNT,
+                  })}
                 </>
               )}
             </button>
@@ -166,7 +179,7 @@ export default function MusicFoldersSection() {
             className="settings-control flex items-center gap-1 rounded-md px-3 py-1 text-[13px] font-medium text-on-surface transition-transform active:scale-[0.97] disabled:cursor-wait disabled:text-on-surface-variant"
           >
             <IoAdd className="text-base" />
-            {isAddingFolder ? '添加中…' : '添加文件夹…'}
+            {isAddingFolder ? t('settings.library.addingFolder') : t('settings.library.addFolder')}
           </button>
         </div>
       </SettingsGroup>

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import {
@@ -36,6 +37,7 @@ export function NowPlayingNarrowBottomControls({
   | 'toggleRepeat'
   | 'repeatMode'
 >) {
+  const { t } = useTranslation();
   const isRadio = useLibraryStore((state) =>
     Boolean(state.queueContext?.radio || state.queueContext?.station),
   );
@@ -63,7 +65,7 @@ export function NowPlayingNarrowBottomControls({
         ) : (
           <button
             onClick={toggleShuffle}
-            aria-label="随机播放"
+            aria-label={t('common.shuffle')}
             className={clsx(
               'relative z-30 size-(--np-play-button-size) shrink-0 flex items-center justify-center rounded-lg text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
             )}
@@ -99,7 +101,7 @@ export function NowPlayingNarrowBottomControls({
         ) : (
           <button
             onClick={toggleRepeat}
-            aria-label="重复播放"
+            aria-label={t('common.repeat')}
             className={clsx(
               'z-30 size-(--np-play-button-size) shrink-0 flex items-center justify-center rounded-lg relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
             )}

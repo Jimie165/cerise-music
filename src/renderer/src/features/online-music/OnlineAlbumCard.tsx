@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useId, useRef, useState } from 'react';
 import '@/components/common/ShelfItems.css';
 import { toast } from 'react-hot-toast';
@@ -30,6 +31,7 @@ export function OnlineAlbumCover({
   compact?: boolean;
   onInteract?: () => void;
 }) {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
 
   const { playList, shufflePlay } = usePlaybackActions();
@@ -46,13 +48,13 @@ export function OnlineAlbumCover({
       const detail = await onlineMusicService.album(provider, album.id);
       if (useNavigationStore.getState().activeOverlay !== origin) return;
       const songs = sortAlbumSongs(detail.tracks.map(onlineTrackMetadata));
-      if (!songs.length) throw new Error('专辑暂无可用曲目');
+      if (!songs.length) throw new Error('NO_SONGS: 专辑暂无可用曲目');
       const context = { type: 'online_album', name: album.name, id: `${provider}/${album.id}` };
       if (action === 'add') {
         useAddToPlaylistStore.getState().open(songs, { fromPlaylist: true });
       } else if (action === 'queue') {
         useLibraryStore.getState().addMultipleToNext(songs, true, context);
-        toast.success('已加入播放队列');
+        toast.success(t('menu.addedToQueue'));
       } else if (action === 'shuffle') {
         await shufflePlay({ songs, context });
       } else {
@@ -79,6 +81,7 @@ export function AlbumCover({
   busy: boolean;
   compact?: boolean;
 }) {
+  const { t } = useTranslation();
   const layoutId = useId();
   const coverButtonRef = useRef<HTMLButtonElement>(null);
   const open = () => openAlbum(coverButtonRef.current ?? undefined);
@@ -97,7 +100,7 @@ export function AlbumCover({
       <button
         ref={coverButtonRef}
         type="button"
-        aria-label={`前往专辑 ${album.name}`}
+        aria-label={t('library.goToAlbum', { name: album.name })}
         className="absolute inset-0 focus-visible:outline-primary focus-visible:outline-offset-[-3px]"
         onClick={open}
       />
@@ -118,7 +121,7 @@ export function AlbumCover({
             <MusicContextMenu
               className="absolute bottom-(--cover-button-inset,0.75rem) right-(--cover-button-inset,0.75rem)"
               variant="cover"
-              tooltipText="更多"
+              tooltipText={t('player.more')}
               type="album"
               hideSelect
               onPlay={() => {

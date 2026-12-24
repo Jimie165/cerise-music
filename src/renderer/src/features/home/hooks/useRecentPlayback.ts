@@ -17,10 +17,10 @@ import {
   openOnlineDetail,
   openOnlinePlaylist,
 } from '@/features/online-music/onlineNavigation';
+import i18n from '@/i18n/index';
 import { resolveSongsFromItems } from '@/utils/musicItemUtils';
-import { getRecentOnlineAlbum } from '@/utils/recentCollections';
+import { getRecentOnlineAlbum, recentItemTitle } from '@/utils/recentCollections';
 import { stationContext } from '@/utils/historyContext';
-import { sourceTitle } from '@/utils/recommendation';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { QueueContext } from '@/utils/historyContext';
@@ -29,7 +29,7 @@ import { errorMessage } from '@/utils/errorMessage';
 
 function openRecentDetail(item: RecentItem, card: HTMLElement): boolean {
   const { id, type, recommendation, cover_path: cover } = item;
-  const title = sourceTitle(recommendation, item.title);
+  const title = recentItemTitle(item);
   if (type === 'file' || type === 'folder' || item.station || !title.trim()) return false;
 
   const source = getCoverTransitionSource(card);
@@ -185,7 +185,7 @@ export function useRecentPlayback() {
         },
         context: {
           type: 'home',
-          name: '主页',
+          name: i18n.t('sidebar.home'),
           id: 'home',
         },
       });
@@ -198,12 +198,12 @@ export function useRecentPlayback() {
     folderPath: string,
     folderName: string,
     items: SongMetadata[],
-    label: string,
   ): RecentItem => ({
     id: folderPath,
     type: 'folder',
     title: folderName,
-    description: `${items.length} ${label}`,
+    description: '',
+    songCount: items.length,
     cover: null,
     cover_path: items[0]?.cover_path || null,
     path: folderPath,
@@ -221,7 +221,7 @@ export function useRecentPlayback() {
       },
       context: {
         type: 'home',
-        name: '主页',
+        name: i18n.t('sidebar.home'),
         id: 'home',
       },
     });
@@ -229,7 +229,7 @@ export function useRecentPlayback() {
 
   const playFolderItems = async (folderPath: string, songs: SongMetadata[], folderName: string) => {
     if (songs.length > 0) {
-      const recentItem = buildFolderRecentItem(folderPath, folderName, songs, '首歌曲');
+      const recentItem = buildFolderRecentItem(folderPath, folderName, songs);
       await playAudioList(songs, recentItem);
     }
   };
@@ -242,11 +242,11 @@ export function useRecentPlayback() {
     const onlineAlbum = getRecentOnlineAlbum(item);
     const playListHelper = async (songs: SongMetadata[]) => {
       if (songs.length === 0) return;
-      let context: QueueContext = { type: 'home', name: '主页', id: 'home' };
+      let context: QueueContext = { type: 'home', name: i18n.t('sidebar.home'), id: 'home' };
       if (item.station) {
         context = stationContext(
           {
-            name: sourceTitle(item.recommendation, item.title),
+            name: recentItemTitle(item),
             recommendation: item.recommendation,
           },
           item.station,
@@ -270,7 +270,7 @@ export function useRecentPlayback() {
         } else {
           context = {
             type: 'playlist_detail',
-            name: item.title,
+            name: recentItemTitle(item),
             id: item.id.replace(/^playlist:/, ''),
           };
         }
@@ -287,9 +287,7 @@ export function useRecentPlayback() {
           recentItem: {
             ...item,
             lastPlayed: Date.now(),
-            ...(item.id.startsWith('online-playlist://')
-              ? { description: `${songs.length} 首歌曲` }
-              : {}),
+            ...(item.id.startsWith('online-playlist://') ? { songCount: songs.length } : {}),
           },
         },
         context,
@@ -326,7 +324,7 @@ export function useRecentPlayback() {
         index: 0,
         playlist: [song],
         options: { restartIfCurrent: true, recentItem: { ...item, lastPlayed: Date.now() } },
-        context: { type: 'home', name: '主页', id: 'home' },
+        context: { type: 'home', name: i18n.t('sidebar.home'), id: 'home' },
       });
     } else {
       void playSingleFile(item.path, item.isLibraryItem, item).catch(console.error);
@@ -356,14 +354,14 @@ export function useRecentPlayback() {
 
       const songs = await fileService.readFolder(folderPath);
       if (songs.length === 0) {
-        toast.error('文件夹中没有可播放的音频', { id: 'open-folder' });
+        toast.error(i18n.t('home.noAudio'), { id: 'open-folder' });
         return;
       }
       const folderName = folderPath.split(/[\\/]/).pop() || 'Unknown Folder';
       await playFolderItems(folderPath, songs, folderName);
     } catch (err) {
       console.error('Failed to open folder:', err);
-      toast.error('打开文件夹失败', { id: 'open-folder' });
+      toast.error(i18n.t('home.openFolderFailed'), { id: 'open-folder' });
     }
   };
 

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
 import { useSongOperations } from '@/hooks/menu/useSongOperations';
 import { getMusicItemId } from '@/utils/musicItemUtils';
@@ -33,11 +34,12 @@ export function FavoritesCardMenu({
   isSelectionMode,
   isSelected,
 }: FavoritesCardMenuProps) {
+  const { t } = useTranslation();
   const favoritesItem: FavoritesPlaylist = {
     id: 'playlist:favorites',
     type: 'playlist',
-    name: '喜爱歌曲',
-    title: '喜爱歌曲',
+    name: t('common.favoriteSongs'),
+    title: t('common.favoriteSongs'),
     description: null,
     cover_path: null,
     created_at: '',
@@ -64,7 +66,7 @@ export function FavoritesCardMenu({
     <MusicContextMenu
       className="absolute bottom-3 right-3"
       variant="cover"
-      tooltipText="更多"
+      tooltipText={t('player.more')}
       groups={menuItems}
       onOpen={() => {
         setFavoritesContextMenu(null);
@@ -97,6 +99,7 @@ export function PlaylistCardMenu({
   isSelectionMode: boolean;
   isSelected: boolean;
 }) {
+  const { t } = useTranslation();
   const selectionId = getMusicItemId(pl);
   const { menuItems } = useSongOperations({
     items: [pl],
@@ -125,7 +128,7 @@ export function PlaylistCardMenu({
     <MusicContextMenu
       className="absolute bottom-3 right-3"
       variant="cover"
-      tooltipText="更多"
+      tooltipText={t('player.more')}
       groups={menuItems}
       onOpen={() => {
         setContextMenu(null);

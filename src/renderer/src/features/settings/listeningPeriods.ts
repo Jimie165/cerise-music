@@ -1,3 +1,4 @@
+import i18n from '@/i18n/index';
 import type { ListeningHours, ListeningRange } from '@/services/historyService';
 
 export type PeriodKind = 'week' | 'month' | 'year';
@@ -37,7 +38,7 @@ export function periodAt(kind: PeriodKind, time: number): Period {
 }
 
 export const formatDate = (time: number, options: Intl.DateTimeFormatOptions) =>
-  new Date(time).toLocaleDateString('zh-CN', { ...options, timeZone: 'UTC' });
+  new Date(time).toLocaleDateString(i18n.language, { ...options, timeZone: 'UTC' });
 
 export function periodLabel({ kind, from, to }: Period, now: number): string {
   if (kind === 'year') return formatDate(from, { year: 'numeric' });

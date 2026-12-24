@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type { MouseEventHandler, ReactNode } from 'react';
 import clsx from 'clsx';
 import SharedCover from '@/components/common/SharedCover';
@@ -25,6 +26,7 @@ export default function PlaylistCard({
   onContextMenu,
   children,
 }: PlaylistCardProps) {
+  const { t } = useTranslation();
   return (
     <div
       data-history-target={historyTarget}
@@ -57,7 +59,7 @@ export default function PlaylistCard({
           {name}
         </h3>
         <div className="mt-px flex items-center gap-2 text-[13px] leading-[1.35] text-on-surface-variant">
-          <span>{count} 首歌曲</span>
+          <span>{t('common.songCount', { count })}</span>
         </div>
       </div>
     </div>

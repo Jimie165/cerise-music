@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { IoChevronForward } from 'react-icons/io5';
@@ -22,6 +23,7 @@ const buttonClass =
   'settings-control rounded-md px-3 py-1 text-[13px] font-medium text-on-surface transition-transform active:scale-[0.97] disabled:cursor-wait disabled:text-on-surface-variant';
 
 function ListeningHistoryGroup() {
+  const { t } = useTranslation();
   const openDeleteConfirm = useDialogStore((s) => s.openDeleteConfirm);
   const enabled = useOnlineMusicSettings((s) => s.listeningHistory);
   const setEnabled = useOnlineMusicSettings((s) => s.setListeningHistory);
@@ -68,23 +70,27 @@ function ListeningHistoryGroup() {
       async () => {
         try {
           await historyService.clear();
-          toast.success('收听历史已清除');
+          toast.success(t('settings.personalization.historyCleared'));
         } catch (error) {
           toast.error(errorMessage(error, 'clearHistory'));
         }
       },
-      '将删除所有播放、播放失败、反馈与搜索记录。收藏、不感兴趣、播放列表和播放队列不受影响。此操作无法撤销。',
-      '清除收听历史',
-      '清除',
+      t('settings.personalization.clearHistoryInfo'),
+      t('settings.personalization.clearHistory'),
+      t('common.clear'),
     );
 
   return (
-    <SettingsGroup title="收听历史与推荐">
+    <SettingsGroup title={t('settings.personalization.history')}>
       <SettingsRow
-        label="使用收听历史"
-        description="在本机记录播放与操作行为，用于收听统计与个性化推荐"
+        label={t('settings.personalization.useHistory')}
+        description={t('settings.personalization.useHistoryInfo')}
       >
-        <SettingsSwitch label="使用收听历史" checked={enabled} onChange={toggle} />
+        <SettingsSwitch
+          label={t('settings.personalization.useHistory')}
+          checked={enabled}
+          onChange={toggle}
+        />
       </SettingsRow>
       <AnimatePresence initial={false}>
         {enabled && (
@@ -96,9 +102,12 @@ function ListeningHistoryGroup() {
             transition={{ duration: 0.22, ease: 'easeInOut' }}
             className="overflow-hidden"
           >
-            <SettingsRow label="个性化推荐" description="使用本机个性化推荐替换在线平台的默认推荐">
+            <SettingsRow
+              label={t('settings.personalization.recommendations')}
+              description={t('settings.personalization.recommendationsInfo')}
+            >
               <SettingsSwitch
-                label="个性化推荐"
+                label={t('settings.personalization.recommendations')}
                 checked={personalized}
                 onChange={setPersonalized}
               />
@@ -111,22 +120,24 @@ function ListeningHistoryGroup() {
         onClick={() => useNavigationStore.getState().push({ type: 'listening_stats' })}
         className="flex min-h-11 w-full items-center justify-between gap-4 px-3.5 py-2.5 text-left text-sm text-on-surface transition-colors hover:bg-on-surface/4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
       >
-        收听统计
+        {t('listeningStats.title')}
         <IoChevronForward aria-hidden="true" className="shrink-0 text-on-surface-variant" />
       </button>
-      <SettingsRow label="导出收听历史">
+      <SettingsRow label={t('settings.personalization.exportHistory')}>
         <button
           type="button"
           onClick={() => void exportHistory()}
           disabled={exporting}
           className={buttonClass}
         >
-          {exporting ? '导出中…' : '导出'}
+          {exporting
+            ? t('settings.personalization.exporting')
+            : t('settings.personalization.export')}
         </button>
       </SettingsRow>
-      <SettingsRow label="清除收听历史">
+      <SettingsRow label={t('settings.personalization.clearHistory')}>
         <button type="button" onClick={clearHistory} className={buttonClass}>
-          清除
+          {t('common.clear')}
         </button>
       </SettingsRow>
     </SettingsGroup>
@@ -134,6 +145,7 @@ function ListeningHistoryGroup() {
 }
 
 function SuggestLessGroup() {
+  const { t } = useTranslation();
   const dislikedPaths = useLibraryStore((s) => s.dislikedPaths);
   const setDisliked = useLibraryStore((s) => s.setDisliked);
   const clearDisliked = useLibraryStore((s) => s.clearDisliked);
@@ -154,28 +166,30 @@ function SuggestLessGroup() {
       async () => {
         try {
           await clearDisliked();
-          toast.success('已全部取消减少推荐');
+          toast.success(t('settings.personalization.suggestLessUndone'));
         } catch (error) {
           toast.error(errorMessage(error, 'undoSuggestLess'));
         }
       },
-      `将取消全部 ${songs?.length ?? 0} 首歌曲的减少推荐标记，它们之后会正常参与推荐。`,
-      '全部取消减少推荐',
-      '全部取消',
+      t('settings.personalization.undoAllSuggestLessInfo', { count: songs?.length ?? 0 }),
+      t('settings.personalization.undoAllSuggestLess'),
+      t('settings.personalization.undoAll'),
     );
 
   if (!songs) return null;
   return (
-    <SettingsGroup title="减少推荐的歌曲">
+    <SettingsGroup title={t('settings.personalization.suggestLess')}>
       {songs.length === 0 ? (
         <p className="px-3.5 py-6 text-center text-[13px] text-on-surface-variant">
-          没有标记为减少推荐的歌曲
+          {t('settings.personalization.noSuggestLess')}
         </p>
       ) : (
         <>
-          <SettingsRow label={`共 ${songs.length} 首`}>
+          <SettingsRow
+            label={t('settings.personalization.suggestLessCount', { count: songs.length })}
+          >
             <button type="button" onClick={restoreAll} className={buttonClass}>
-              全部取消减少推荐
+              {t('settings.personalization.undoAllSuggestLess')}
             </button>
           </SettingsRow>
           {songs.slice(0, visible).map((song) => (
@@ -201,7 +215,7 @@ function SuggestLessGroup() {
                 }}
                 className={buttonClass}
               >
-                取消减少推荐
+                {t('settings.personalization.undoSuggestLess')}
               </button>
             </div>
           ))}
@@ -212,7 +226,7 @@ function SuggestLessGroup() {
                 onClick={() => setVisible((count) => count + PAGE)}
                 className={buttonClass}
               >
-                展开更多（还有 {songs.length - visible} 首）
+                {t('settings.personalization.showMoreSongs', { number: songs.length - visible })}
               </button>
             </div>
           )}

@@ -1,7 +1,9 @@
+import { useTranslation } from 'react-i18next';
 import { useMemo, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { toast } from 'react-hot-toast';
 import { IoChevronForward } from 'react-icons/io5';
+import i18n from '@/i18n/index';
 import CoverImage from '@/components/common/CoverImage';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
@@ -41,20 +43,16 @@ type RankingKind = 'songs' | 'artists' | 'albums';
 
 /** Entries shown at first and added by each "show more". */
 const PAGE = 10;
-const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
-const KIND_TEXT: Record<PeriodKind, { average: string; previous: string; last: string }> = {
-  week: { average: '日均收听', previous: '前一周', last: '上周' },
-  month: { average: '日均收听', previous: '前一个月', last: '上个月' },
-  year: { average: '月均收听', previous: '前一年', last: '去年' },
-};
-const loadFailed = () => toast.error('读取收听统计失败');
+const loadFailed = () => toast.error(i18n.t('errors.loadListeningStats'));
 
 function formatListened(ms: number): string {
   const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return ms > 0 ? '不到 1 分钟' : '0 分钟';
-  if (minutes < 60) return `${minutes} 分钟`;
+  if (minutes < 1 && ms > 0) return i18n.t('listeningStats.lessThanMinute');
+  if (minutes < 60) return i18n.t('listeningStats.minutes', { minutes });
   const hours = Math.floor(minutes / 60);
-  return minutes % 60 ? `${hours} 小时 ${minutes % 60} 分钟` : `${hours} 小时`;
+  return minutes % 60
+    ? i18n.t('listeningStats.hoursMinutes', { hours, minutes: minutes % 60 })
+    : i18n.t('listeningStats.hours', { hours });
 }
 
 const barLabel = (kind: PeriodKind, { from }: ListeningRange): string =>
@@ -62,9 +60,9 @@ const barLabel = (kind: PeriodKind, { from }: ListeningRange): string =>
     ? formatDate(from, { year: 'numeric', month: 'long' })
     : formatDate(from, { month: 'long', day: 'numeric', weekday: 'long' });
 
-function barTick(kind: PeriodKind, index: number): string {
-  if (kind === 'week') return WEEKDAYS[index];
-  if (kind === 'year') return `${index + 1}月`;
+function barTick(kind: PeriodKind, { from }: ListeningRange, index: number): string {
+  if (kind === 'week') return formatDate(from, { weekday: 'narrow' });
+  if (kind === 'year') return formatDate(from, { month: 'short' });
   return index % 7 === 0 ? String(index + 1) : '';
 }
 
@@ -73,6 +71,8 @@ interface Bar {
   label: string;
   /** Shown above the label in the callout. */
   weekday?: string;
+  /** The label and weekday as one text. */
+  name?: string;
   tick: string;
   /** Nothing was played, so there is nothing to call out or select. */
   disabled?: boolean;
@@ -92,6 +92,7 @@ function BarChart({
   selected?: number | null;
   onSelect?: (index: number) => void;
 }) {
+  const { t } = useTranslation();
   const [hovered, setHovered] = useState<number | null>(null);
   const max = scaleMax(bars.map((bar) => bar.value));
   const hoveredBar = hovered === null ? undefined : bars.at(hovered);
@@ -144,7 +145,10 @@ function BarChart({
               />
             );
             const columnClass = 'flex size-full items-end justify-center px-px';
-            const text = `${bar.label}${bar.weekday ?? ''}，${formatListened(bar.value)}`;
+            const text = t('listeningStats.bar', {
+              label: bar.name ?? bar.label,
+              time: formatListened(bar.value),
+            });
             return (
               <div
                 // Bars keep their place between periods, so their heights animate.
@@ -188,7 +192,7 @@ function BarChart({
               className="absolute left-full ml-2 translate-y-1/2 whitespace-nowrap text-[11px] font-medium text-(--chart-accent)"
               style={{ bottom: `clamp(14px, ${(average / max) * 100}%, 100% - 14px)` }}
             >
-              平均
+              {t('listeningStats.average')}
             </span>
           </div>
         ) : null}
@@ -237,8 +241,13 @@ interface RankingEntry {
 }
 
 function RankingRow({ entry, max }: { entry: RankingEntry; max: number }) {
+  const { t } = useTranslation();
   const { title, subtitle, onOpen, onPlay } = entry;
-  const plays = <span className="text-xs text-on-surface-variant">{entry.plays} 次</span>;
+  const plays = (
+    <span className="text-xs text-on-surface-variant">
+      {t('listeningStats.plays', { count: entry.plays })}
+    </span>
+  );
   const content = (
     <>
       <div className="size-11 shrink-0">{entry.cover}</div>
@@ -293,6 +302,7 @@ function RankingRow({ entry, max }: { entry: RankingEntry; max: number }) {
 }
 
 function Ranking({ songs }: { songs: StatsSong[] }) {
+  const { t } = useTranslation();
   const { playSong } = usePlaybackActions();
   const [kind, setKind] = useState<RankingKind>('songs');
   const [visible, setVisible] = useState(PAGE);
@@ -327,7 +337,11 @@ function Ranking({ songs }: { songs: StatsSong[] }) {
           ),
           listened: stats.listened_ms,
           plays: stats.play_count,
-          playsDetail: `共收听 ${stats.listen_count} 次，完整播放 ${stats.completed_count} 次，跳过 ${stats.skip_count} 次`,
+          playsDetail: t('listeningStats.playsDetail', {
+            listens: stats.listen_count,
+            completed: stats.completed_count,
+            skips: stats.skip_count,
+          }),
           onPlay,
           menu: (
             <SmartMusicContextMenu
@@ -336,7 +350,7 @@ function Ranking({ songs }: { songs: StatsSong[] }) {
               hideSelect
               variant="clean"
               onPlay={onPlay}
-              tooltipText="更多操作"
+              tooltipText={t('common.more')}
               buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary!"
             />
           ),
@@ -380,23 +394,23 @@ function Ranking({ songs }: { songs: StatsSong[] }) {
             };
           });
     return list.sort((a, b) => b.listened - a.listened);
-  }, [songs, kind, playSong]);
+  }, [songs, kind, playSong, t]);
 
   return (
-    <SettingsGroup footer="只列出听满 30 秒或半首歌的歌曲，次数也按此计算。">
+    <SettingsGroup footer={t('listeningStats.rankingInfo')}>
       <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-        <h2 className="text-sm font-semibold text-on-surface">最常听</h2>
+        <h2 className="text-sm font-semibold text-on-surface">{t('listeningStats.mostPlayed')}</h2>
         <SettingsSegmented
-          label="排行类型"
+          label={t('listeningStats.ranking')}
           value={kind}
           onChange={(next) => {
             setKind(next);
             setVisible(PAGE);
           }}
           options={[
-            { value: 'songs', label: '歌曲' },
-            { value: 'artists', label: '艺人' },
-            { value: 'albums', label: '专辑' },
+            { value: 'songs', label: t('common.songs') },
+            { value: 'artists', label: t('common.artists') },
+            { value: 'albums', label: t('common.albums') },
           ]}
         />
       </div>
@@ -410,7 +424,7 @@ function Ranking({ songs }: { songs: StatsSong[] }) {
             onClick={() => setVisible((count) => count + PAGE)}
             className="settings-control rounded-md px-3 py-1 text-[13px] font-medium text-on-surface"
           >
-            展开更多
+            {t('common.showMore')}
           </button>
         </div>
       )}
@@ -420,6 +434,7 @@ function Ranking({ songs }: { songs: StatsSong[] }) {
 
 /** Listening history in the manner of Screen Time; selecting a bar narrows the page to it. */
 export default function ListeningStatsPage() {
+  const { t } = useTranslation();
   const [now] = useState(() => wallClock(new Date()));
   const [period, setPeriod] = useState(() => periodAt('week', now));
   // Kept while switching between kinds, so going to the month and back returns to the same week.
@@ -469,17 +484,17 @@ export default function ListeningStatsPage() {
     <div className="relative">
       <DetailScrollHeader className="-mb-8" />
       <div className="pt-6">
-        <PageContainer title="收听统计" className="even-inset">
+        <PageContainer title={t('listeningStats.title')} className="even-inset">
           <div className="mx-auto w-full max-w-170 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <SettingsSegmented
-                label="时间范围"
+                label={t('listeningStats.range')}
                 value={period.kind}
                 onChange={showKind}
                 options={[
-                  { value: 'week', label: '周' },
-                  { value: 'month', label: '月' },
-                  { value: 'year', label: '年' },
+                  { value: 'week', label: t('listeningStats.week') },
+                  { value: 'month', label: t('listeningStats.month') },
+                  { value: 'year', label: t('listeningStats.year') },
                 ]}
               />
               <PeriodNavigator
@@ -523,10 +538,14 @@ function Overview({
   selected: number | null;
   onSelect: (index: number) => void;
 }) {
+  const { t } = useTranslation();
   const { total, average, change } = summarize(period, data, now);
-  const text = KIND_TEXT[period.kind];
   const bar = selected === null ? null : period.bars[selected];
-  const previous = period.to > now ? text.last : text.previous;
+  // Seen from a period still in progress, the previous one is last week, month or year.
+  const previous =
+    period.to > now
+      ? ({ week: 'lastWeek', month: 'lastMonth', year: 'lastYear' } as const)[period.kind]
+      : period.kind;
   const values = period.bars.map((range) => listenedIn(data.hours, range));
   const byHour = listenedByHour(data.hours, bar ?? period);
 
@@ -534,7 +553,7 @@ function Overview({
     return (
       <SettingsGroup>
         <p className="px-3.5 py-16 text-center text-[13px] text-on-surface-variant">
-          这段时间没有收听记录
+          {t('listeningStats.empty')}
         </p>
       </SettingsGroup>
     );
@@ -543,7 +562,13 @@ function Overview({
       <SettingsGroup>
         <div className="px-3.5 pt-3.5 pb-3">
           <p className="text-[13px] text-on-surface-variant">
-            {bar ? barLabel(period.kind, bar) : text.average}
+            {bar
+              ? barLabel(period.kind, bar)
+              : t(
+                  period.kind === 'year'
+                    ? 'listeningStats.monthlyAverage'
+                    : 'listeningStats.dailyAverage',
+                )}
           </p>
           <div className="mb-13 flex flex-wrap items-baseline justify-between gap-x-3">
             <p className="text-[28px] leading-tight font-semibold tracking-[-0.02em] text-on-surface tabular-nums">
@@ -552,8 +577,10 @@ function Overview({
             {!bar && change !== null && (
               <p className="text-[13px] text-on-surface-variant tabular-nums">
                 {change
-                  ? `比${previous}${change > 0 ? '增加' : '减少'} ${Math.abs(change)}%`
-                  : `与${previous}持平`}
+                  ? t(`listeningStats.${change > 0 ? 'more' : 'less'}.${previous}`, {
+                      percent: Math.abs(change),
+                    })
+                  : t(`listeningStats.same.${previous}`)}
               </p>
             )}
           </div>
@@ -570,26 +597,29 @@ function Overview({
                 : {
                     label: formatDate(range.from, { month: 'long', day: 'numeric' }),
                     weekday: formatDate(range.from, { weekday: 'long' }),
+                    name: barLabel(period.kind, range),
                   }),
-              tick: barTick(period.kind, index),
+              tick: barTick(period.kind, range, index),
               disabled: !values[index],
             }))}
           />
         </div>
         <div className="flex items-center justify-between px-3.5 py-3 text-sm text-on-surface">
-          <span>总收听时长</span>
+          <span>{t('listeningStats.total')}</span>
           <span className="text-on-surface-variant tabular-nums">{formatListened(total)}</span>
         </div>
       </SettingsGroup>
       <SettingsGroup>
         <div className="px-3.5 pt-3 pb-3">
-          <h2 className="mb-13 text-sm font-semibold text-on-surface">收听时段</h2>
+          <h2 className="mb-13 text-sm font-semibold text-on-surface">
+            {t('listeningStats.byHour')}
+          </h2>
           <BarChart
             height={80}
             bars={byHour.map((value, hour) => ({
               value,
-              label: `${hour} 时`,
-              tick: hour % 6 === 0 ? `${hour}时` : '',
+              label: t('listeningStats.hour', { hour }),
+              tick: hour % 6 === 0 ? t('listeningStats.hourTick', { hour }) : '',
               disabled: !value,
             }))}
           />

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import {
   useCollectionActions,
   useHighlightMenu,
@@ -64,13 +65,14 @@ function PersonalTallMixCard({
   onOpen: (element: HTMLElement) => void;
   onPlay: (mode: PlayMode) => void;
 }) {
+  const { t } = useTranslation();
   const layoutId = useId();
   return (
     <article data-music-context-target className="personal-tall-card group">
       <SharedCover layoutId={layoutId} data-shelf-cover className="personal-tall-cover">
         <CoverImage src={cover} className="size-full object-cover" />
         <button
-          aria-label={`打开${name}`}
+          aria-label={t('common.openItem', { name })}
           onClick={(event) => onOpen(event.currentTarget)}
           className="absolute inset-0 z-1"
         />
@@ -88,7 +90,7 @@ function PersonalTallMixCard({
           <MusicContextMenu
             className="absolute bottom-14 right-3 z-10"
             variant="cover"
-            tooltipText="更多"
+            tooltipText={t('player.more')}
             type="playlist"
             hideSelect
             onPlay={() => onPlay('play')}
@@ -119,6 +121,7 @@ function Shelf({
   featured?: boolean;
   action?: ReactNode;
 }) {
+  const { t } = useTranslation();
   return (
     <section aria-label={title}>
       <header className="recommendation-heading">
@@ -133,7 +136,7 @@ function Shelf({
               </span>
               <SectionTitleButton
                 className="leading-6"
-                caption="更多相似作品"
+                caption={t('home.moreLikeThis')}
                 onClick={() => openPersonalAlbum(anchor)}
               >
                 {anchor.album}
@@ -146,7 +149,7 @@ function Shelf({
               </span>
               <SectionTitleButton
                 className="leading-6"
-                caption="更多相似艺人"
+                caption={t('home.similarArtists')}
                 onClick={() => openSongArtist(artistAnchor.song)}
               >
                 {artistAnchor.name}
@@ -174,6 +177,7 @@ function Shelf({
 }
 
 export default function PersonalHome({ recent, empty }: { recent: ReactNode; empty: ReactNode }) {
+  const { t } = useTranslation();
   const home = useContext(PersonalHomeContext);
   const action = useCollectionActions();
   const { menu, setHighlightMenu } = useHighlightMenu();
@@ -182,11 +186,17 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
   if (!home) return recent;
   const { feed, loading, refresh, error } = home;
   const picks = feed?.picks;
-  const refreshButton = <RefreshButton label="换一批推荐" refreshing={loading} onClick={refresh} />;
+  const refreshButton = (
+    <RefreshButton
+      label={t('online.refreshRecommendations')}
+      refreshing={loading}
+      onClick={refresh}
+    />
+  );
   const status = error && (
     <output className="recommendation-status">
       {error}
-      <button onClick={refresh}>重试</button>
+      <button onClick={refresh}>{t('common.retry')}</button>
     </output>
   );
   if (!feed || !picks?.personalMix.songs.length)
@@ -194,7 +204,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       <div className="online-recommendations">
         {loading && (
           <div
-            aria-label="正在加载推荐"
+            aria-label={t('online.loadingRecommendations')}
             aria-busy="true"
             className="recommendation-skeleton recommendation-feature-skeleton"
           >
@@ -206,7 +216,8 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
         {status}
         {!loading && !error && (
           <div className="recommendation-status">
-            添加音乐、收藏歌曲或播放几首歌后，主页会为你生成推荐。{refreshButton}
+            {t('home.noRecommendations')}
+            {refreshButton}
           </div>
         )}
         {loading ? recent : empty}
@@ -265,7 +276,11 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       mode,
     );
   }
-  function collection(item: Selection, index = 0, reason = '专属推荐'): Highlight {
+  function collection(
+    item: Selection,
+    index = 0,
+    reason: string = t('online.madeForYou'),
+  ): Highlight {
     const { recommendation, songs } = item;
     const title = recommendationTitle(recommendation);
     const squareCover = item.cover || personalCoverArt(recommendation, 'square', index);
@@ -321,7 +336,9 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       title: recommendationTitle(recommendation),
       reason:
         reason ??
-        (recommendation.kind === 'artistRadio' ? `${recommendation.name}参与的作品` : '专属推荐'),
+        (recommendation.kind === 'artistRadio'
+          ? t('home.featuring', { name: recommendation.name })
+          : t('online.madeForYou')),
       cover: i % 3,
       portraits: item.portraits,
       subtitle: '',
@@ -334,9 +351,9 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
   const releaseCard = ({ album, provider }: Release): Highlight => ({
     key: provider + album.id,
     title: album.name,
-    reason: '最新发行',
+    reason: t('online.newRelease'),
     cover: album.cover,
-    subtitle: album.artists.map((a) => a.name).join('、'),
+    subtitle: album.artists.map((a) => a.name).join(t('common.listSeparator')),
     open: (el) => openOnlineAlbum(provider, album, el),
     play: (mode) => void playAlbum(album.name, '', { provider, id: album.id }, mode),
   });
@@ -350,29 +367,30 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
     return stations.findIndex((s) => recommendationKey(s.recommendation) === key);
   };
   const highlights: Highlight[] = [];
-  if (stations[0]) highlights.push(station(stations[0], 0, true, '专属推荐'));
+  if (stations[0]) highlights.push(station(stations[0], 0, true, t('online.madeForYou')));
   if (similarStations[0])
     highlights.push(station(similarStations[0], stationIndex(similarStations[0]), true));
   if (preview[0]) highlights.push(releaseCard(preview[0]));
-  if (mixOnly[0]) highlights.push(collection(mixOnly[0], 0, '专属推荐'));
-  if (moods[0]) highlights.push(collection(moods[0], 0, '专属心情好歌'));
+  if (mixOnly[0]) highlights.push(collection(mixOnly[0], 0, t('online.madeForYou')));
+  if (moods[0]) highlights.push(collection(moods[0], 0, t('home.moodPick')));
   if (similarStations[1])
     highlights.push(station(similarStations[1], stationIndex(similarStations[1]), true));
-  if (mixOnly[1]) highlights.push(collection(mixOnly[1], 1, '专属推荐'));
-  else if (stations[1]) highlights.push(station(stations[1], 1, true, '探索电台'));
+  if (mixOnly[1]) highlights.push(collection(mixOnly[1], 1, t('online.madeForYou')));
+  else if (stations[1])
+    highlights.push(station(stations[1], 1, true, t('recommendations.discoveryRadio')));
   if (preview[1]) highlights.push(releaseCard(preview[1]));
   if (hasFavorites) {
     highlights.push({
       key: 'playlist:favorites',
-      title: '喜爱歌曲',
-      reason: '由你制作',
+      title: t('common.favoriteSongs'),
+      reason: t('home.madeByYou'),
       cover: favoritesCover,
-      subtitle: '你标记为喜爱的全部歌曲',
+      subtitle: t('home.favoritesInfo'),
       open: (element) => {
         const source = getCoverTransitionSource(element);
         push({
           type: 'playlist_detail',
-          data: { id: 'favorites', name: '喜爱歌曲' },
+          data: { id: 'favorites', name: t('common.favoriteSongs') },
           transitionSource: source?.images?.length ? source : undefined,
         });
       },
@@ -381,7 +399,11 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
           .getFavorites()
           .then((songs) => {
             if (songs.length)
-              action(songs, { type: 'playlist_detail', id: 'favorites', name: '喜爱歌曲' }, mode);
+              action(
+                songs,
+                { type: 'playlist_detail', id: 'favorites', name: t('common.favoriteSongs') },
+                mode,
+              );
           })
           .catch(console.error);
       },
@@ -462,7 +484,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
   }
   return (
     <div className="online-recommendations">
-      <Shelf title="专属精选推荐" featured action={refreshButton}>
+      <Shelf title={t('home.topPicks')} featured action={refreshButton}>
         {highlights.map((item) => (
           <HighlightCard
             key={item.key}
@@ -473,11 +495,11 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       </Shelf>
       {recent}
       {status}
-      {collections('你的热门合辑', dailyMixes, false)}
+      {collections(t('home.topMixes'), dailyMixes, false)}
       {albumRow(recommended)}
       {albumRow(likedAlbums)}
       {artistRow(similarArtistShelves[0])}
-      <Shelf title="专属电台推荐">
+      <Shelf title={t('home.stations')}>
         {stations.map((m, i) => (
           <StationCard
             key={recommendationKey(m.recommendation)}
@@ -488,12 +510,12 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       </Shelf>
       {albumRow(similar[0])}
       {collections(
-        '专属推荐歌单',
+        t('home.playlists'),
         mixes.filter((m) => !moods.includes(m)),
       )}
       {!!releases.length && (
         <Shelf
-          title="最新发行"
+          title={t('online.newReleases')}
           open={
             releases.length > SHELF_LIMIT ? grid({ kind: 'releases', items: releases }) : undefined
           }
@@ -510,7 +532,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       )}
       {artistRow(similarArtistShelves[1])}
       {albumRow(similar[1])}
-      {collections('心情主场', moods, false)}
+      {collections(t('home.moods'), moods, false)}
       {albumRow(decades[0])}
       {albumRow(similar[2])}
       {albumRow(similar[3])}
@@ -521,7 +543,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
           songs: artists,
           artistSources: feed.artistSources,
         })}
-      {collections('音乐回忆：你的热门音乐', memories)}
+      {collections(t('home.memories'), memories)}
       {menu}
     </div>
   );

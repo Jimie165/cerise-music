@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 import clsx from 'clsx';
 import { toast } from 'react-hot-toast';
@@ -15,14 +16,8 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { errorMessage } from '@/utils/errorMessage';
 
-const qualityOptions: { value: OnlineQuality; label: string }[] = [
-  { value: 'hires', label: '高解析度无损' },
-  { value: 'lossless', label: '无损' },
-  { value: 'high', label: '高质量' },
-  { value: 'standard', label: '高效' },
-];
-
 export default function OnlineMusicSection() {
+  const { t } = useTranslation();
   const enabled = useOnlineMusicSettings((state) => state.enabled);
   const autoSwitchSource = useOnlineMusicSettings((state) => state.autoSwitchSource);
   const setAutoSwitchSource = useOnlineMusicSettings((state) => state.setAutoSwitchSource);
@@ -81,12 +76,13 @@ export default function OnlineMusicSection() {
   };
 
   return (
-    <SettingsGroup title="在线音乐">
-      <SettingsRow
-        label="显示在线音乐"
-        description="在音乐库下方显示入口，连接音乐账号、浏览歌单和播放在线歌曲"
-      >
-        <SettingsSwitch checked={enabled} onChange={changeEnabled} label="显示在线音乐" />
+    <SettingsGroup title={t('settings.online.music')}>
+      <SettingsRow label={t('settings.online.show')} description={t('settings.online.showInfo')}>
+        <SettingsSwitch
+          checked={enabled}
+          onChange={changeEnabled}
+          label={t('settings.online.show')}
+        />
       </SettingsRow>
       <div
         inert={!enabled}
@@ -97,36 +93,47 @@ export default function OnlineMusicSection() {
       >
         <div className="settings-row-dividers min-h-0 overflow-hidden *:relative">
           <SettingsRow
-            label="自动切换音源"
-            description="开始播放失败时，尝试其他已登录平台的同版本歌曲"
+            label={t('settings.online.switchSource')}
+            description={t('settings.online.switchSourceInfo')}
           >
             <SettingsSwitch
-              label="自动切换音源"
+              label={t('settings.online.switchSource')}
               checked={autoSwitchSource}
               onChange={setAutoSwitchSource}
             />
           </SettingsRow>
-          <SettingsRow label="默认音质" description="单曲可在歌曲信息中单独设置音质">
+          <SettingsRow
+            label={t('settings.online.quality')}
+            description={t('settings.online.qualityInfo')}
+          >
             <SettingsPopup
-              label="默认音质"
+              label={t('settings.online.quality')}
               value={quality}
               onChange={(value) => void changeQuality(value)}
-              options={qualityOptions}
+              options={[
+                { value: 'hires', label: t('settings.online.hiResLossless') },
+                { value: 'lossless', label: t('settings.online.lossless') },
+                { value: 'high', label: t('settings.online.highQuality') },
+                { value: 'standard', label: t('settings.online.highEfficiency') },
+              ]}
             />
           </SettingsRow>
           <SettingsRow
-            label="杜比全景声"
-            description="以杜比全景声和其他杜比音效格式播放支持的歌曲"
+            label={t('settings.online.dolbyAtmos')}
+            description={t('settings.online.dolbyAtmosInfo')}
           >
             <SettingsSwitch
-              label="杜比全景声"
+              label={t('settings.online.dolbyAtmos')}
               checked={preferDolbyAtmos}
               onChange={(value) => void changeDolbyAtmos(value)}
             />
           </SettingsRow>
-          <SettingsRow label="播放列表显示歌曲来源" description="艺人改为显示在歌曲标题下方">
+          <SettingsRow
+            label={t('settings.online.songSource')}
+            description={t('settings.online.songSourceInfo')}
+          >
             <SettingsSwitch
-              label="播放列表显示歌曲来源"
+              label={t('settings.online.songSource')}
               checked={playlistSourceColumn}
               onChange={setPlaylistSourceColumn}
             />

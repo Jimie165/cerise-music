@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type { ReactNode } from 'react';
 import { IoPlay } from 'react-icons/io5';
 import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
@@ -14,24 +15,25 @@ interface LibraryToolbarProps {
 const buttonClassName = clsx(circleButtonClassName, 'size-7');
 
 export default function LibraryToolbar({ onPlay, sortControl }: LibraryToolbarProps) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center gap-2">
       {onPlay && (
         <>
-          <CustomTooltip text="播放" placement="bottom">
+          <CustomTooltip text={t('common.play')} placement="bottom">
             <button
               type="button"
-              aria-label="播放"
+              aria-label={t('common.play')}
               onClick={() => onPlay(false)}
               className={buttonClassName}
             >
               <IoPlay className="text-[14px]" />
             </button>
           </CustomTooltip>
-          <CustomTooltip text="随机播放" placement="bottom">
+          <CustomTooltip text={t('common.shuffle')} placement="bottom">
             <button
               type="button"
-              aria-label="随机播放"
+              aria-label={t('common.shuffle')}
               onClick={() => onPlay(true)}
               className={buttonClassName}
             >

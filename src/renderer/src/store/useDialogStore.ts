@@ -37,8 +37,8 @@ interface DialogState {
     items: MusicItem[],
     onConfirm: () => void | Promise<void>,
     text: string,
-    title?: string,
-    confirmText?: string,
+    title: string,
+    confirmText: string,
   ) => void;
   closeDeleteConfirm: () => void;
 
@@ -59,9 +59,8 @@ export const useDialogStore = create<DialogState>((set) => ({
     isOpen: false,
     items: [],
     onConfirm: () => {},
-    title: '删除',
+    title: '',
     description: '',
-    confirmText: '删除',
   },
   properties: {
     isOpen: false,
@@ -76,7 +75,7 @@ export const useDialogStore = create<DialogState>((set) => ({
     album: null,
   },
 
-  openDeleteConfirm: (items, onConfirm, description, title = '删除', confirmText = '删除') =>
+  openDeleteConfirm: (items, onConfirm, description, title, confirmText) =>
     set({
       deleteConfirm: {
         isOpen: true,

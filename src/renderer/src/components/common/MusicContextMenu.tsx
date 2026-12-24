@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { AddToQueueIcon, AddToPlaylistIcon } from '@/components/common/PlaylistActionIcons';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -23,6 +24,7 @@ import type { MenuItemData } from '@/hooks/menu/useSongOperations';
 import { useMenuDismiss, useMenuScrollLock } from '@/hooks/menu/useMenuDismiss';
 import CursorContextMenu from '@/components/common/CursorContextMenu';
 import { shelfContextMenus } from '@/hooks/menu/shelfContextMenus';
+import type { TFunction } from 'i18next';
 import '@/components/common/MusicContextMenu.css';
 
 export type MusicMenuType =
@@ -68,7 +70,7 @@ export interface MusicContextMenuProps extends Partial<MusicMenuOptions> {
   children?: React.ReactNode; // Custom trigger content
 }
 
-function getMusicMenuGroups(options: MusicMenuOptions): MenuItemData[][] {
+function getMusicMenuGroups(options: MusicMenuOptions, t: TFunction): MenuItemData[][] {
   const {
     onPlay,
     onShuffle,
@@ -92,27 +94,32 @@ function getMusicMenuGroups(options: MusicMenuOptions): MenuItemData[][] {
   const groups: MenuItemData[][] = [];
 
   const group1: MenuItemData[] = [];
-  if (onPlay) group1.push({ id: 'play', label: '播放', icon: IoPlay, onClick: onPlay });
+  if (onPlay) group1.push({ id: 'play', label: t('common.play'), icon: IoPlay, onClick: onPlay });
   if (onShuffle)
-    group1.push({ id: 'shuffle', label: '随机播放', icon: ShuffleIcon, onClick: onShuffle });
+    group1.push({
+      id: 'shuffle',
+      label: t('common.shuffle'),
+      icon: ShuffleIcon,
+      onClick: onShuffle,
+    });
   if (onAddToQueue)
     group1.push({
       id: 'queue',
-      label: '加入播放队列',
+      label: t('menu.addToQueue'),
       icon: AddToQueueIcon,
       onClick: onAddToQueue,
     });
   if (onAddToPlaylist)
     group1.push({
       id: 'add-to',
-      label: '添加到播放列表...',
+      label: t('menu.addToPlaylist'),
       icon: AddToPlaylistIcon,
       onClick: onAddToPlaylist,
     });
   if (onFavorite) {
     group1.push({
       id: 'favorite',
-      label: isFavorite ? '取消喜爱' : '喜爱',
+      label: isFavorite ? t('common.undoFavorite') : t('common.favorite'),
       icon: isFavorite ? IoStar : IoStarOutline,
       onClick: onFavorite,
     });
@@ -123,22 +130,27 @@ function getMusicMenuGroups(options: MusicMenuOptions): MenuItemData[][] {
   if (onShowProperties)
     group2.push({
       id: 'properties',
-      label: '属性',
+      label: t('menu.properties'),
       icon: IoInformationCircleOutline,
       onClick: onShowProperties,
     });
   if (onShowAlbum)
-    group2.push({ id: 'album', label: '显示专辑', icon: IoDisc, onClick: onShowAlbum });
+    group2.push({ id: 'album', label: t('menu.showAlbum'), icon: IoDisc, onClick: onShowAlbum });
   if (onShowArtist)
-    group2.push({ id: 'artist', label: '显示艺人', icon: IoPerson, onClick: onShowArtist });
-  if (onEdit) group2.push({ id: 'edit', label: '编辑', icon: IoPencil, onClick: onEdit });
+    group2.push({
+      id: 'artist',
+      label: t('menu.showArtist'),
+      icon: IoPerson,
+      onClick: onShowArtist,
+    });
+  if (onEdit) group2.push({ id: 'edit', label: t('common.edit'), icon: IoPencil, onClick: onEdit });
   if (group2.length > 0) groups.push(group2);
 
   if (onDelete) {
     groups.push([
       {
         id: 'delete',
-        label: deleteText || '删除',
+        label: deleteText || t('common.delete'),
         icon: deleteIcon || IoTrashOutline,
         onClick: onDelete,
         variant: deleteVariant || 'danger',
@@ -150,7 +162,7 @@ function getMusicMenuGroups(options: MusicMenuOptions): MenuItemData[][] {
     groups.push([
       {
         id: 'select',
-        label: selectText || '选择',
+        label: selectText || t('common.select'),
         icon: IoEllipseOutline,
         onClick: onSelect,
       },
@@ -295,6 +307,7 @@ function MenuLifecycleEffects({
 }
 
 export default function MusicContextMenu(props: MusicContextMenuProps) {
+  const { t } = useTranslation();
   const {
     groups,
     renderGroups,
@@ -306,7 +319,7 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
     tooltipText,
   } = props;
   const resolvedGroups =
-    groups ?? (props.type ? getMusicMenuGroups(props as MusicMenuOptions) : []);
+    groups ?? (props.type ? getMusicMenuGroups(props as MusicMenuOptions, t) : []);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);

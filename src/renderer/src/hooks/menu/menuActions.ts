@@ -1,3 +1,4 @@
+import i18n from '@/i18n/index';
 import { libraryService } from '@/services/libraryService';
 import { resolveSongsFromItems, getMusicItemId } from '@/utils/musicItemUtils';
 import type { MusicItem } from '@/utils/musicItemUtils';
@@ -15,16 +16,20 @@ export function getLibraryDeleteMessage(items: MusicItem[]): string {
   const hasLocal = songs.some((song) => !song.online);
   const hasOnline = songs.some((song) => song.online);
   const { title, name } = getRecord(items[0]);
-  const target = items.length === 1 ? `“${String(title ?? name)}”` : `选中的 ${items.length} 项`;
+  const count = items.length;
+  const question =
+    count === 1
+      ? i18n.t('dialogs.deleteItem', { name: String(title ?? name) })
+      : i18n.t('dialogs.deleteItems', { count });
   let effect = '';
   if (hasLocal && hasOnline) {
-    effect = '删除后会取消喜爱，部分歌曲还会从播放列表和播放队列中移除。';
+    effect = i18n.t('dialogs.alsoRemovedSome');
   } else if (hasLocal) {
-    effect = '删除后会取消喜爱，并从播放列表和播放队列中移除。';
+    effect = i18n.t('dialogs.alsoRemoved', { count });
   } else if (songs.some((song) => useLibraryStore.getState().isFavorite(song))) {
-    effect = '删除后会取消喜爱。';
+    effect = i18n.t('dialogs.alsoUnfavorited', { count });
   }
-  return `确定要删除${target}吗？${effect}`;
+  return effect ? i18n.t('dialogs.withEffect', { question, effect }) : question;
 }
 
 interface DeleteFromLibraryParams {
@@ -87,8 +92,8 @@ export function handleDeleteFromLibraryAction({
       onDeleted?.();
     },
     getLibraryDeleteMessage(items),
-    '从资料库删除',
-    '删除',
+    i18n.t('menu.deleteFromLibrary'),
+    i18n.t('common.delete'),
   );
 }
 
@@ -153,9 +158,9 @@ export function handleDeleteOrRemoveAction({
         triggerLibraryUpdate();
         triggerPlaylistUpdate();
       },
-      `确定要删除选中的 ${count} 个播放列表吗？`,
-      '删除播放列表',
-      '删除',
+      i18n.t('dialogs.deletePlaylists', { count }),
+      i18n.t('menu.deletePlaylist'),
+      i18n.t('common.delete'),
     );
   } else if (context === 'playlist' && playlistId) {
     openDeleteConfirm(
@@ -189,9 +194,9 @@ export function handleDeleteOrRemoveAction({
           }
         }
       },
-      `确定要从播放列表移除选中的 ${count} 项吗？`,
-      '移除',
-      '移除',
+      i18n.t('dialogs.removeFromPlaylist', { count }),
+      i18n.t('common.remove'),
+      i18n.t('common.remove'),
     );
   } else if (context === 'recent') {
     openDeleteConfirm(
@@ -203,9 +208,9 @@ export function handleDeleteOrRemoveAction({
           if (id) removeFromRecent(id);
         });
       },
-      `确定要删除选中的 ${count} 条播放记录吗？`,
-      '删除记录',
-      '删除',
+      i18n.t('dialogs.deleteRecords', { count }),
+      i18n.t('menu.deleteRecord'),
+      i18n.t('common.delete'),
     );
   } else if (context !== 'queue') {
     handleDeleteFromLibrary();

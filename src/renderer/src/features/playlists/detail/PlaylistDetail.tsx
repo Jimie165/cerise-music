@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import i18n from '@/i18n/index';
 import SharedCover from '@/components/common/SharedCover';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useState, useEffect, useRef, useMemo } from 'react';
@@ -33,6 +35,7 @@ import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import RefreshButton from '@/components/common/RefreshButton';
 import { errorMessage } from '@/utils/errorMessage';
+import { formatTotalDuration } from '@/utils/time';
 
 interface PlaylistDetailProps {
   id: number | 'favorites';
@@ -51,10 +54,12 @@ function formatUpdatedAt(value: string): string | null {
   const updatedDay = new Date(date);
   updatedDay.setHours(0, 0, 0, 0);
   const days = Math.round((today.getTime() - updatedDay.getTime()) / 86_400_000);
-  if (days === 0) return '今日更新';
-  if (days === 1) return '昨天更新';
+  if (days === 0) return i18n.t('playlists.updatedToday');
+  if (days === 1) return i18n.t('playlists.updatedYesterday');
   if (days > 1 && days < 7)
-    return `${'周日 周一 周二 周三 周四 周五 周六'.split(' ')[date.getDay()]}更新`;
+    return i18n.t('playlists.updatedOn', {
+      day: date.toLocaleDateString(i18n.language, { weekday: 'short' }),
+    });
   return null;
 }
 
@@ -69,7 +74,8 @@ function playlistRecentItem(
     id: `playlist:${id}`,
     type: 'playlist',
     title: name,
-    description: `${songs.length} 首歌曲`,
+    description: '',
+    songCount: songs.length,
     cover: null,
     cover_path: coverPath || null,
     path: songs[0]?.path || '',
@@ -93,6 +99,7 @@ export default function PlaylistDetail({
   isVisible,
   entered,
 }: PlaylistDetailProps) {
+  const { t } = useTranslation();
   useEffect(() => {
     window.dispatchEvent(new Event('cerise:history-roots'));
     return () => {
@@ -241,11 +248,11 @@ export default function PlaylistDetail({
     const tracks = incompleteOnlineSongs;
     refreshFailedOnlineCovers();
     if (!tracks.length) {
-      toast.success('歌曲信息已完整');
+      toast.success(t('playlists.infoComplete'));
       return;
     }
     setRefreshing(true);
-    const notification = toast.loading(`正在补全 ${tracks.length} 首歌曲的信息…`);
+    const notification = toast.loading(t('playlists.completingInfo', { count: tracks.length }));
     let completed = 0;
     const failures: string[] = [];
     try {
@@ -267,10 +274,17 @@ export default function PlaylistDetail({
       triggerLibraryUpdate();
       triggerPlaylistUpdate();
       if (failures.length)
-        toast.error(`已刷新 ${completed} 首，${failures.length} 首失败：${failures[0]}`, {
-          id: notification,
-        });
-      else toast.success(`已刷新 ${completed} 首歌曲`, { id: notification });
+        toast.error(
+          t('playlists.infoPartlyUpdated', {
+            completed,
+            count: failures.length,
+            reason: failures[0],
+          }),
+          {
+            id: notification,
+          },
+        );
+      else toast.success(t('playlists.infoUpdated', { count: completed }), { id: notification });
     } finally {
       setRefreshing(false);
     }
@@ -290,7 +304,7 @@ export default function PlaylistDetail({
       } catch (error) {
         setSongs(previousSongs);
         console.error('Failed to reorder playlist songs:', error);
-        toast.error('保存歌曲顺序失败，请重试');
+        toast.error(t('errors.saveOrder'));
       }
     }
   };
@@ -313,12 +327,6 @@ export default function PlaylistDetail({
   };
 
   const totalDuration = songs.reduce((acc, curr) => acc + curr.duration, 0);
-  const formatTotalDuration = (sec: number) => {
-    const h = Math.floor(sec / 3600);
-    const m = Math.floor((sec % 3600) / 60);
-    if (h > 0) return `${h} 小时 ${m} 分钟`;
-    return `${m} 分钟`;
-  };
 
   const isFavorites = id === 'favorites';
 
@@ -353,7 +361,7 @@ export default function PlaylistDetail({
     );
   }, [sortedSongs, searchQuery]);
 
-  const displayName = isFavorites ? '喜爱歌曲' : playlistInfo?.name || initialName;
+  const displayName = isFavorites ? t('common.favoriteSongs') : playlistInfo?.name || initialName;
   const updatedAt = isFavorites ? favoritesUpdatedAt : playlistInfo?.updated_at;
   const updatedLabel = updatedAt ? formatUpdatedAt(updatedAt) : null;
   const displayDesc = isFavorites ? undefined : playlistInfo?.description;
@@ -474,7 +482,7 @@ export default function PlaylistDetail({
         {incompleteOnlineSongs.length > 0 && (
           <RefreshButton
             circle
-            label="补全歌曲信息"
+            label={t('playlists.completeInfo')}
             refreshing={refreshing}
             disabled={loading}
             onClick={() => void handleRefreshOnlineSongs()}
@@ -485,7 +493,7 @@ export default function PlaylistDetail({
             className="mr-2 whitespace-nowrap text-sm tabular-nums text-on-surface-variant"
             aria-live="polite"
           >
-            {filteredSongs.length} 首歌曲
+            {t('common.songCount', { count: filteredSongs.length })}
           </span>
         )}
         <PlaylistSearchControl
@@ -504,11 +512,11 @@ export default function PlaylistDetail({
           onChange={updateSortKey}
           order={{ value: sortOrder, onChange: updateSortOrder }}
           options={[
-            { value: 'manual', label: '播放列表顺序' },
-            { value: 'title', label: '标题' },
-            { value: 'album', label: '专辑' },
-            { value: 'artist', label: '艺人' },
-            { value: 'duration', label: '时长' },
+            { value: 'manual', label: t('playlists.playlistOrder') },
+            { value: 'title', label: t('properties.title') },
+            { value: 'album', label: t('properties.album') },
+            { value: 'artist', label: t('properties.artist') },
+            { value: 'duration', label: t('properties.duration') },
           ]}
         />
       </div>
@@ -537,7 +545,7 @@ export default function PlaylistDetail({
               {/* Edit Button Overlay */}
               {!isFavorites && entered && isActive && (
                 <div className="cover-reveal absolute inset-0 flex items-center justify-center rounded-cover-lg [--cover-reveal-dim:rgb(51_51_51/0.35)] group-hover:reveal-cover-actions">
-                  <CustomTooltip text="编辑信息" placement="top">
+                  <CustomTooltip text={t('menu.editInfo')} placement="top">
                     <button
                       onClick={() => setIsEditOpen(true)}
                       className="cover-card-button size-11! p-0!"
@@ -552,7 +560,7 @@ export default function PlaylistDetail({
           title={displayName}
           metadata={
             updatedAt && updatedLabel ? (
-              <CustomTooltip text={new Date(updatedAt).toLocaleString('zh-CN')}>
+              <CustomTooltip text={new Date(updatedAt).toLocaleString(i18n.language)}>
                 <time dateTime={updatedAt}>{updatedLabel}</time>
               </CustomTooltip>
             ) : null
@@ -591,7 +599,10 @@ export default function PlaylistDetail({
           />
           <footer className="mt-6 pt-2 text-[13px] leading-4.5 text-on-surface-variant">
             <p>
-              {sortedSongs.length} 首歌曲、{formatTotalDuration(totalDuration)}
+              {t('common.songsAndDuration', {
+                count: sortedSongs.length,
+                duration: formatTotalDuration(totalDuration),
+              })}
             </p>
           </footer>
         </div>

@@ -3,6 +3,7 @@ import { listenDesktopEvent } from '@/services/eventService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
+import i18n from '@/i18n/index';
 import toast from 'react-hot-toast';
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -31,7 +32,7 @@ export function useGlobalEvents() {
           ({ payload }) => {
             if (disposed) return;
             if (payload.failed > 0)
-              toast.error(`扫描完成，${payload.failed} 个文件或目录读取失败`, {
+              toast.error(i18n.t('app.scanFailures', { count: payload.failed }), {
                 id: 'library-scan-errors',
               });
             void refreshFavorites().catch(console.error);
