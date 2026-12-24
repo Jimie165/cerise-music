@@ -2050,6 +2050,73 @@ window.runScenario = async () => {
   });
 });
 
+await test('pages end at the same distance from their content in every window size', async (t) => {
+  await runDomScenario(t, {
+    name: 'page-end',
+    source: `import '@/index.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import ScrollArea from '@/components/common/ScrollArea';
+import OnlineDetailPage from '@/features/online-music/OnlineDetailPage';
+import OnlineFollowedArtistsPage from '@/features/online-music/OnlineFollowedArtistsPage';
+import PersonalDetail from '@/features/home/components/PersonalDetail';
+import { onlineMusicService } from '@/features/online-music/onlineMusicService';
+
+window.runScenario = async () => {
+  const settle = (time = 150) => new Promise(resolve => setTimeout(resolve, time));
+  const photo = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="100%" height="100%" fill="red"/></svg>';
+  const artists = [{id: 'a', name: 'A'}];
+  const tracks = Array.from({length: 9}, (_, id) =>
+    ({provider: 'qq', id: 't' + id, media_id: '', album_id: 'b', title: 't' + id, artist: 'A', artists, album: 'B', duration: 60, cover: ''}));
+  const album = id => ({id, name: id, cover: '', artists, release_date: '2024', count: 9});
+  window.cerise = {local: {resourceUrl: async () => null, invoke: async () => []}, online: {catalog: async () => ({items: [], has_more: false})}};
+  onlineMusicService.artist = async (_provider, id) => ({id, name: id, cover: photo, description: 'About',
+    banner: id.startsWith('banner') ? photo : undefined, songs: id === 'banner-short' ? [] : tracks, songs_has_more: false});
+  onlineMusicService.artistAlbums = async () => ({items: ['1', '2', '3'].map(album), has_more: false});
+  onlineMusicService.album = async () => ({tracks, album: album('b')});
+  const page = (kind, id, section) => createElement(OnlineDetailPage,
+    {kind, section, active: true, playVideo: false, target: {provider: 'qq', id, name: id}});
+  const pages = {
+    banner: page('artist', 'banner'),
+    bannerShort: page('artist', 'banner-short'),
+    portrait: page('artist', 'portrait'),
+    albums: page('artist', 'albums', 'albums'),
+    album: page('album', 'b'),
+    followed: createElement(OnlineFollowedArtistsPage, {provider: 'qq',
+      artists: Array.from({length: 40}, (_, id) => ({id: 'f' + id, name: 'f' + id, cover: ''}))}),
+    releases: createElement(PersonalDetail, {grid: {kind: 'releases',
+      items: Array.from({length: 40}, (_, id) => ({album: album('r' + id), provider: 'qq'}))}}),
+  };
+  const root = createRoot(document.getElementById('root'));
+  const seen = [];
+  for (const [name, element] of Object.entries(pages)) {
+    flushSync(() => root.render(createElement('div', {key: name, className: 'main-content-query relative', 'data-main-content-query': ''},
+      createElement(ScrollArea, {className: 'h-full'}, element))));
+    await settle(500);
+    for (const [width, height] of [[1000, 500], [1900, 700], [1900, 1100]]) {
+      Object.assign(document.querySelector('.main-content-query').style, {width: width + 'px', height: height + 'px'});
+      await settle();
+      const view = document.querySelector('[data-scroll-viewport]');
+      view.scrollTop = 1e6;
+      await settle(50);
+      const page = view.firstElementChild;
+      const extra = Math.round(view.scrollHeight - page.offsetHeight);
+      const end = Math.max(...[...page.querySelectorAll('*')]
+        .filter(item => !item.childElementCount && item.textContent.trim() && !item.closest('[aria-hidden="true"]'))
+        .map(item => item.getBoundingClientRect().bottom));
+      const space = Math.round(page.getBoundingClientRect().bottom - end);
+      // Shelves and the band around one keep some room under their cards; a page shorter than the window ends anywhere.
+      if (extra || space < 96 || (view.scrollTop > 0 && space > 124)) seen.push([name, width, height, extra, space].join(' '));
+    }
+  }
+  if (seen.length) throw Error('page, window, space below the page and below its content: ' + seen.join(', '));
+};`,
+    plugin: sourceAliases,
+    styled: true,
+  });
+});
+
 await test('recent covers keep their size while home loads and with few items', async (t) => {
   await runDomScenario(t, {
     name: 'recent-cover-size',

@@ -15,7 +15,7 @@ export default function OnlineFollowedArtistsPage({
   return (
     <div className="online-detail">
       <DetailScrollHeader />
-      <div className="online-detail-content even-inset pb-10">
+      <div className="online-detail-content even-inset">
         <header className="online-collection-heading">
           <h1>{t('online.favoriteArtists')}</h1>
         </header>

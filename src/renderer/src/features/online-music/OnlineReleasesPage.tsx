@@ -144,7 +144,7 @@ export default function OnlineReleasesPage({
   return (
     <div className="online-detail">
       <DetailScrollHeader />
-      <div className="online-detail-content even-inset pb-10">
+      <div className="online-detail-content even-inset">
         <header className="online-collection-heading">
           <h1>{t('online.newReleases')}</h1>
         </header>
