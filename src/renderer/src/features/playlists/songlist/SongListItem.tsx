@@ -1,5 +1,4 @@
 import { useTranslation } from 'react-i18next';
-import i18n from '@/i18n/index';
 import { openSongAlbum, openSongArtist } from '@/features/library/libraryNavigation';
 import { memo } from 'react';
 import { IoStar, IoStarOutline } from 'react-icons/io5';
@@ -13,15 +12,13 @@ import type { MusicMenuContext } from '@/hooks/menu/useSongOperations';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import { canOpenSongAlbum, canOpenSongArtist } from '@/utils/musicItemUtils';
 import { getLoadedCoverPreview } from '@/utils/viewTransition';
+import { songSourceName } from '@/features/playlists/songlist/sortableSongListUtils';
 
 const getSongId = (song: SongMetadata, index: number) => {
   if (song.unique_id !== undefined && song.unique_id !== null) return song.unique_id.toString();
   if (song.id !== undefined && song.id !== null) return `${song.id}-${index}`;
   return song.path ? `${song.path}-${index}` : `temp-${index}`;
 };
-
-const songSource = (song: SongMetadata) =>
-  i18n.t(song.online ? `providers.${song.online.provider}` : 'library.localLibrary');
 
 const SongListItemMenu = memo(
   ({
@@ -217,7 +214,7 @@ export const SongListItem = memo(
           selected ? 'text-on-surface' : 'text-on-surface-variant',
         )}
       >
-        {songSource(song)}
+        {songSourceName(song.online?.provider)}
       </div>
     );
 

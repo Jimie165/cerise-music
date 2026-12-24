@@ -1,12 +1,17 @@
 import type { Modifier } from '@dnd-kit/core';
 import { arrayMove } from '@dnd-kit/sortable';
+import i18n from '@/i18n/index';
 import type { SongMetadata } from '@/types';
+import type { MusicProvider } from '@shared/music-catalog';
 
 export function getSongId(song: SongMetadata, index: number): string {
   if (song.unique_id !== undefined && song.unique_id !== null) return song.unique_id.toString();
   if (song.id !== undefined && song.id !== null) return `${song.id}-${index}`;
   return song.path ? `${song.path}-${index}` : `temp-${index}`;
 }
+
+export const songSourceName = (provider: MusicProvider | undefined): string =>
+  i18n.t(provider ? `providers.${provider}` : 'library.localLibrary');
 
 export function formatDuration(sec: number): string {
   const m = Math.floor(sec / 60);

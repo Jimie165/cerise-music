@@ -44,6 +44,7 @@ import {
   createRestrictToViewportModifier,
   formatDuration,
   getSongId,
+  songSourceName,
 } from '@/features/playlists/songlist/sortableSongListUtils';
 import { useMainContentWidth } from '@/hooks/useMainContentWidth';
 import { useScrollViewport } from '@/hooks/useScrollViewport';
@@ -165,6 +166,12 @@ export default function SortableSongList({
       (song) => !(typeof song.id === 'number' && optimisticallyDeletedSongIds.has(song.id)),
     );
   }, [songs, optimisticallyDeletedSongIds]);
+  const songProviders = useMemo(
+    () => [...new Set(displaySongs.map((song) => song.online?.provider))],
+    [displaySongs],
+  );
+  const sourceLabelsRef = useRef<HTMLDivElement>(null);
+  const sourceWidth = useMainContentWidth(undefined, sourceLabelsRef);
 
   // Use LibraryStore for Favorites
   const toggleFavorite = useLibraryStore((state) => state.toggleFavorite);
@@ -306,7 +313,7 @@ export default function SortableSongList({
     gridTemplateColumns: getSongListGridColumns({
       hideAlbum: shouldHideAlbum,
       hideArtist: shouldHideArtist,
-      showSource,
+      ...(showSource && { sourceWidth }),
     }),
   };
 
@@ -371,6 +378,18 @@ export default function SortableSongList({
 
   return (
     <div ref={listRef} className="-ml-8 w-[calc(100%+40px)] relative select-none">
+      {/* The header and rows are separate grids, so they share the width measured here. */}
+      <div
+        ref={sourceLabelsRef}
+        aria-hidden
+        className="pointer-events-none invisible absolute w-max text-[14px]"
+      >
+        {[t('properties.source'), ...songProviders.map(songSourceName)].map((label) => (
+          <div key={label} className="pe-1">
+            {label}
+          </div>
+        ))}
+      </div>
       <StickySongListHeader
         scrollParent={scrollParent}
         style={gridStyle}

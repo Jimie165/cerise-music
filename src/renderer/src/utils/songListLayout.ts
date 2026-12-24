@@ -9,14 +9,16 @@ const MENU_WIDTH = 40;
 export function getSongListGridColumns({
   hideAlbum,
   hideArtist,
-  showSource = false,
+  sourceWidth,
   showCover = true,
 }: {
   hideAlbum: boolean;
   hideArtist: boolean;
-  showSource?: boolean;
+  /** Shows the source column, as wide as its longest label. */
+  sourceWidth?: number;
   showCover?: boolean;
 }): string {
+  const showSource = sourceWidth !== undefined;
   const controls = `${DURATION_WIDTH}px ${MENU_WIDTH}px`;
 
   if (hideAlbum && !hideArtist && !showSource) {
@@ -32,7 +34,7 @@ export function getSongListGridColumns({
   const titleWeight = showSource ? 3 : 4;
   let columns = `${FAVORITE_WIDTH}px minmax(0,${titleWeight}fr)`;
   if (!hideArtist) columns += ' minmax(0,3fr)';
-  if (!hideAlbum) columns += showSource ? ' 72px' : ' minmax(0,3fr)';
+  if (!hideAlbum) columns += showSource ? ` ${sourceWidth}px` : ' minmax(0,3fr)';
   // Fixed widths keep the independently rendered header and rows aligned.
   return `${columns} ${controls}`;
 }

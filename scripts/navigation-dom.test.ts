@@ -999,6 +999,55 @@ window.runScenario = async () => {
   });
 });
 
+await test('the playlist source column fits its labels in every language', async (t) => {
+  await runDomScenario(t, {
+    name: 'source-column',
+    styled: true,
+    source: `import '@/index.css';
+import 'fixture:bridge';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import SortableSongList from '@/features/playlists/songlist/SortableSongList';
+import { applyLanguage } from '@/i18n/index';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import { useThemeStore } from '@/store/useThemeStore';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const settle = (time = 100) => new Promise(resolve => setTimeout(resolve, time));
+  useOnlineMusicSettings.setState({enabled: true});
+  useThemeStore.setState({playlistSourceColumn: true});
+  const song = (id, provider) => ({id, path: 'p' + id, title: 'T' + id, artist: 'A', album: 'B', duration: 60, ...(provider && {online: {provider, id: 's' + id}})});
+  const root = createRoot(document.getElementById('root'));
+  const render = songs => flushSync(() => root.render(createElement('div', {'data-scroll-viewport': true, style: {width: 1200, height: 500, overflow: 'auto'}},
+    createElement(SortableSongList, {songs, onPlay: () => {}, playlistId: 1, active: true}))));
+  const cells = label => [...document.querySelectorAll('[data-history-target] .truncate')].filter(cell => cell.textContent === label);
+  const column = label => {
+    const [cell] = cells(label);
+    check(cell, label + ' is shown');
+    check(cell.scrollWidth <= cell.clientWidth, label + ' is cut off: ' + cell.scrollWidth + ' > ' + cell.clientWidth);
+    return cell.getBoundingClientRect();
+  };
+  const mixed = [song(1), song(2, 'netease'), song(3, 'qq')];
+  render(mixed);
+  await settle(300);
+  const chinese = ['本地资料库', '网易云音乐', 'QQ 音乐'].map(column)[0];
+  flushSync(() => applyLanguage('en'));
+  await settle();
+  const english = ['Local Library', 'NetEase Cloud Music', 'QQ Music'].map(column);
+  check(english[0].width > chinese.width, 'the column grows with its labels');
+  check(new Set(english.map(cell => cell.left)).size === 1, 'rows stay aligned');
+  const header = [...document.querySelectorAll('.song-list-sticky-header div')].find(cell => cell.textContent === 'Source');
+  check(header.getBoundingClientRect().left === english[0].left, 'the header stays aligned');
+  render([song(1), song(3, 'qq')]);
+  await settle();
+  check(column('Local Library').width < english[0].width, 'only the sources in the playlist take up space');
+};`,
+    plugin: bridgedSources,
+  });
+});
+
 await test('home reloads at once when its recommendations no longer apply', async (t) => {
   await runDomScenario(t, {
     name: 'home-refresh',
