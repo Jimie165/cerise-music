@@ -2117,6 +2117,57 @@ window.runScenario = async () => {
   });
 });
 
+await test('the artist header loads a small portrait, shows the whole name and greys out a missing bio', async (t) => {
+  await runDomScenario(t, {
+    name: 'artist-header',
+    source: `import '@/index.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import OnlineDetailPage from '@/features/online-music/OnlineDetailPage';
+import { onlineMusicService } from '@/features/online-music/onlineMusicService';
+
+window.runScenario = async () => {
+  const requested = [];
+  window.cerise = {local: {resourceUrl: async () => null, invoke: async () => []}, online: {
+    catalog: async () => ({items: [], has_more: false}),
+    cover: async url => (requested.push(new URL(url).search), {error: '', retryable: false})}};
+  onlineMusicService.artist = async (_provider, id) => ({id, name: 'gyjpqQ', cover: 'https://p1.music.126.net/a.jpg',
+    description: id === 'bio' ? 'About' : '', banner: '', songs: [], songs_has_more: false});
+  onlineMusicService.artistAlbums = async () => ({items: [], has_more: false});
+  const root = createRoot(document.getElementById('root'));
+  const show = async id => {
+    flushSync(() => root.render(createElement(OnlineDetailPage,
+      {key: id, kind: 'artist', active: true, playVideo: false, target: {provider: 'netease', id, name: 'gyjpqQ'}})));
+    await new Promise(resolve => setTimeout(resolve, 500));
+  };
+  const info = () => {
+    const button = document.querySelector('.online-artist-info');
+    return button && [button.disabled, getComputedStyle(button).opacity, getComputedStyle(button).pointerEvents].join();
+  };
+  await show('bio');
+  if (info() !== 'false,1,auto') throw Error('with a bio: ' + info());
+  await show('a');
+  if (info() !== 'true,0.4,none') throw Error('without a bio: ' + info());
+  if (!requested.includes('?param=512y512') || requested.some(query => query.includes('thumbnail=')))
+    throw Error('portrait requests: ' + requested.join(', '));
+  const name = document.querySelector('.online-artist-hero h1');
+  const style = getComputedStyle(name);
+  const context = document.createElement('canvas').getContext('2d');
+  context.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+  const text = context.measureText(name.textContent);
+  const range = document.createRange();
+  range.selectNodeContents(name);
+  // The range covers the font's own height, from its ascent to its descent.
+  const baseline = range.getBoundingClientRect().bottom - text.fontBoundingBoxDescent;
+  const cut = baseline + text.actualBoundingBoxDescent - name.getBoundingClientRect().bottom;
+  if (cut > 0) throw Error('the name is cut off by ' + cut + 'px');
+};`,
+    plugin: sourceAliases,
+    styled: true,
+  });
+});
+
 await test('recent covers keep their size while home loads and with few items', async (t) => {
   await runDomScenario(t, {
     name: 'recent-cover-size',

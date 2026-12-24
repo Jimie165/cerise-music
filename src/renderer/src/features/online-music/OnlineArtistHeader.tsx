@@ -59,16 +59,15 @@ export default function OnlineArtistHeader({
     <>
       <h1>{artist.name}</h1>
       <div className="online-artist-actions">
-        {artist.description && (
-          <button
-            type="button"
-            aria-label={t('online.artistInfo')}
-            className={`${circleButtonClassName} online-artist-info size-9`}
-            onClick={onInfo}
-          >
-            <IoInformation aria-hidden="true" className="size-6" />
-          </button>
-        )}
+        <button
+          type="button"
+          aria-label={t('online.artistInfo')}
+          className={`${circleButtonClassName} online-artist-info size-9 disabled:pointer-events-none disabled:text-on-surface/40`}
+          disabled={!artist.description}
+          onClick={onInfo}
+        >
+          <IoInformation aria-hidden="true" className="size-6" />
+        </button>
         <button
           type="button"
           aria-label={t('common.playItem', { name: artist.name })}
@@ -127,7 +126,7 @@ export default function OnlineArtistHeader({
         <BlurredArtwork image={image} width={48} blur={3} className="online-artist-glow-image" />
       </div>
       <div className="online-detail-artwork online-artist-portrait">
-        <CoverImage src={artist.cover} thumbnail={false} fallback="artist" onImageLoad={setImage} />
+        <CoverImage src={artist.cover} thumbnail={512} fallback="artist" onImageLoad={setImage} />
       </div>
       {content}
     </header>

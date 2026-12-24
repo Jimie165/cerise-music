@@ -941,13 +941,9 @@ export async function catalog(
       id: value,
       name: p === 'qq' ? str(f(x, 'basic_info', 'name')) : first(x, 'name', 'author_name'),
       cover,
-      // Kugou only publishes a square avatar.
-      banner:
-        p === 'netease'
-          ? first(x, 'cover')
-          : p === 'qq'
-            ? first(f(x, 'pic'), 'big_black', 'big_white')
-            : '',
+      // Only QQ Music has wide photos. NetEase's `cover` is a nearly square crop, mostly of the
+      // avatar, and Kugou only publishes a square avatar.
+      banner: p === 'qq' ? first(f(x, 'pic'), 'big_black', 'big_white') : '',
       description: p === 'qq' ? str(f(x, 'ex_info', 'desc')) : first(x, 'briefDesc', 'intro'),
       songs: songs.items,
       songs_has_more: songs.has_more,

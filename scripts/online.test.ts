@@ -111,6 +111,32 @@ await test('personal artist cards fetch only the avatar, without artist songs or
   assert.equal(await catalog('personalArtistCover', 'qq', 'missing', 1, c), '');
   assert.equal(requests.mock.callCount(), 3);
 });
+await test('only QQ Music artists have a banner, as NetEase covers are nearly square', async (t) => {
+  const { catalog } = await import('@main/online/catalog.js');
+  const c = { cookie: '', user_id: '', nickname: '', device_id: 'test' };
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+    const endpoint = new URL(input instanceof Request ? input.url : String(input));
+    if (endpoint.pathname.endsWith('/artist/head/info/get'))
+      return reply({ code: 200, data: { artist: { avatar: 'portrait.jpg', cover: 'crop.jpg' } } });
+    if (endpoint.pathname.endsWith('/artist/songs')) return reply({ code: 200, songs: [] });
+    const { req_0: request } = JSON.parse(init?.body as string) as { req_0: { method: string } };
+    return reply({
+      code: 0,
+      req_0: {
+        code: 0,
+        data:
+          request.method === 'GetSingerDetail'
+            ? { singer_list: [{ pic: { big_black: 'wide.jpg' } }] }
+            : { songList: [], totalNum: 0 },
+      },
+    });
+  });
+  const artist = async (provider: 'netease' | 'qq') =>
+    (await catalog('artist', provider, '123', 1, c)) as { cover: string; banner: string };
+  const netease = await artist('netease');
+  assert.deepEqual([netease.cover, netease.banner], ['portrait.jpg', '']);
+  assert.equal((await artist('qq')).banner, 'wide.jpg');
+});
 await test('personal genre queries isolate song styles from album types and mood tags', async (t) => {
   const { catalog } = await import('@main/online/catalog.js');
   const c = { cookie: '', user_id: '', nickname: '', device_id: 'test' };

@@ -131,7 +131,9 @@
   -webkit-line-clamp: 2;
   line-clamp: 2;
   max-width: 100%;
-  margin: 33px 0 12px;
+  margin: 33px 0 8px;
+  /* Letters such as g and y reach below the tight line box, where they would be cut off. */
+  padding-bottom: 4px;
   overflow: hidden;
   overflow-wrap: anywhere;
   font-size: 42px;
