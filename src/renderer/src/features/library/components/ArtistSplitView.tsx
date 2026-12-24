@@ -16,8 +16,7 @@ import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import type { ArtistData } from '@/features/library/utils/grouping';
 import { artistNameKey } from '@/features/library/utils/grouping';
 import { playArtistStation } from '@/features/home/artistStation';
-import { findOnlineArtist } from '@/features/online-music/findOnlineArtist';
-import { openOnlineDetail } from '@/features/online-music/onlineNavigation';
+import { openLovedArtist } from '@/features/library/libraryNavigation';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useMainContentWidth } from '@/hooks/useMainContentWidth';
 import { useViewportOverscan } from '@/hooks/useViewportOverscan';
@@ -44,14 +43,6 @@ const showError = (error: unknown) => {
   console.error(error);
   toast.error(errorMessage(error, 'load'));
 };
-
-/** A loved artist with no songs in the library opens online instead. */
-async function openLovedArtist(artist: FavoriteArtist) {
-  const { activeOverlay } = useNavigationStore.getState();
-  const target = await findOnlineArtist(artist);
-  if (useNavigationStore.getState().activeOverlay === activeOverlay)
-    openOnlineDetail('artist', target);
-}
 
 /**
  * Selected artist and artist-list scroll per navigation scroll key, so returning to the same

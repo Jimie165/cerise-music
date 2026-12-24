@@ -121,6 +121,7 @@ const { recommend } = (await import(
     related?: [string, string][],
     genreHints?: Map<string, string>,
     options?: {
+      lovedArtists?: string[];
       preferredProvider?: string;
       playlistGenres?: Map<string, string>;
       signals?: {
@@ -266,6 +267,39 @@ await test('profile changes the artist ranking, mixes, year-by-year replay and a
   assert.equal(
     recommend({ ...profile, listens: [listen(2, 9)] }, [], [], now, 1).artists[0]?.artist,
     'Second',
+  );
+});
+await test('loved artists lead the catalogue seeds and rank higher, even before being played', () => {
+  const songs = [song(1, 'Heard'), song(2, 'Heard')];
+  const profile = { ...empty, songs, listens: [listen(1, 1), listen(2, 1)] };
+  const extra = ['Loved', 'Other'].flatMap((name, group) =>
+    Array.from({ length: 6 }, (_, i) => ({
+      ...song(10 + group * 10 + i, name),
+      genre: '',
+      path: `online://qq/${name}-${i}`,
+    })),
+  );
+  const pick = (lovedArtists: string[]) =>
+    recommend(profile, extra, [], now, 1, new Set(), [], new Map(), { lovedArtists });
+  const lovedScores = (picks: ReturnType<typeof pick>) =>
+    extra.slice(0, 6).map((s) => picks.personalMix.meta?.[s.path]?.score ?? -Infinity);
+
+  const before = pick([]);
+  assert.deepEqual(before.releaseArtists, ['heard']);
+  assert.ok(!before.artists.some((s) => s.artist === 'Loved'));
+
+  // A blank artist tag can be loved from the library, but names nobody.
+  const after = pick([' ＬOVED ', ' ']);
+  assert.deepEqual(after.releaseArtists, ['loved', 'heard']);
+  assert.equal(after.artists[0]?.artist, 'Loved');
+  assert.ok(!after.artists.some((s) => s.artist === 'Other'));
+  const previous = lovedScores(before);
+  assert.ok(lovedScores(after).every((score, i) => score > previous[i]!));
+  // Without any history, the names alone still tell the platforms whom to look up.
+  assert.deepEqual(
+    recommend(empty, [], [], now, 1, new Set(), [], new Map(), { lovedArtists: ['Loved'] })
+      .releaseArtists,
+    ['loved'],
   );
 });
 await test('release preview prioritizes distinct artists without changing the full list', async () => {

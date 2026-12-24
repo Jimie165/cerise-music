@@ -23,8 +23,11 @@ const UNKNOWN_ARTIST = 'Unknown Artist';
 
 const normalize = (value: string) => value.trim().toLocaleLowerCase();
 
-/** Identifies an artist by name, as loved artists are matched with the library's. */
-export const artistNameKey = normalize;
+/**
+ * Identifies an artist by name, as loved artists are matched with the library's. The native
+ * `artistKey` follows the same rules, so a sigma counts as one letter wherever it stands.
+ */
+export const artistNameKey = (name: string) => normalize(name).replaceAll('ς', 'σ');
 
 /** Prefer a direct artist link over resolving it from the track's album. */
 export function findOnlineArtistTrack(songs: SongMetadata[], artist: string) {

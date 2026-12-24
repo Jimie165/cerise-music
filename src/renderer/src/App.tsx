@@ -150,9 +150,12 @@ function App() {
 
   useEffect(() => {
     void useLibraryStore.getState().refreshFavorites().catch(console.error);
-    void useLibraryStore.getState().refreshFavoriteArtists().catch(console.error);
     void useLibraryStore.getState().refreshDisliked().catch(console.error);
   }, []);
+  // Deleting the last local song of an artist also ends their favorite status.
+  useEffect(() => {
+    void useLibraryStore.getState().refreshFavoriteArtists().catch(console.error);
+  }, [libraryVersion]);
 
   useEffect(() => {
     void useAudioOutputStore.getState().syncToBackend().catch(console.error);

@@ -1,8 +1,9 @@
 import { findOnlineArtistTrack, type ArtistData } from '@/features/library/utils/grouping';
-import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
+import { findOnlineArtist } from '@/features/online-music/findOnlineArtist';
+import { openOnlineDetail, openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
-import type { SongMetadata } from '@/types';
+import type { FavoriteArtist, SongMetadata } from '@/types';
 
 type LibraryArtist = Partial<ArtistData> & Pick<ArtistData, 'name'>;
 
@@ -37,6 +38,32 @@ export function openLibraryArtist(artist: LibraryArtist, onNavigate?: () => void
   useSelectionStore.getState().clearSelection();
   useNavigationStore.getState().push({ type: 'artist_detail', data: artist });
   onNavigate?.();
+}
+
+let lovedArtistRequest = 0;
+
+/**
+ * Opens a loved artist online, looking up one who was loved from the library. Only the last artist
+ * picked opens or fails, and only while the page they were picked on is still showing.
+ */
+export async function openLovedArtist(artist: FavoriteArtist) {
+  const request = ++lovedArtistRequest;
+  const origin = useNavigationStore.getState();
+  const isCurrent = () => {
+    const current = useNavigationStore.getState();
+    return (
+      request === lovedArtistRequest &&
+      current.scrollKey === origin.scrollKey &&
+      current.activeOverlay === origin.activeOverlay
+    );
+  };
+  try {
+    const target = await findOnlineArtist(artist);
+    if (isCurrent()) openOnlineDetail('artist', target);
+  } catch (error) {
+    if (isCurrent()) throw error;
+    console.error(error);
+  }
 }
 
 /** Opens an artist online when one of the songs leads there, otherwise in the library. */

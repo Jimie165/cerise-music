@@ -107,7 +107,10 @@ registerHooks({
 });
 
 await test('loved artists join the library list only when they have no songs there', async () => {
-  const { buildArtists } = (await import(source('features/library/utils/grouping'))) as {
+  const { artistNameKey, buildArtists } = (await import(
+    source('features/library/utils/grouping')
+  )) as {
+    artistNameKey: (name: string) => string;
     buildArtists: (
       songs: Song[],
       favorites?: Favorite[],
@@ -126,6 +129,7 @@ await test('loved artists join the library list only when they have no songs the
     ],
   );
   assert.equal(buildArtists(songs).length, 1);
+  assert.equal(artistNameKey(' Ος'), artistNameKey('Οσ'), 'spellings match as in the native core');
 });
 
 await test('an artist station mixes the artist with similar ones and continues as radio', async (t) => {

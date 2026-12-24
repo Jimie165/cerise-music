@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import CoverImage from '@/components/common/CoverImage';
 import ArtistPortrait from '@/components/common/ArtistPortrait';
@@ -67,18 +68,20 @@ export default function OnlineArtistCard({
   );
 }
 export function ArtistCard({
+  ref,
   artist,
   open,
   framed,
   historyTarget,
 }: {
+  ref?: Ref<HTMLElement>;
   artist: OnlineArtist;
   open: () => void;
   framed?: boolean;
   historyTarget: string;
 }) {
   return (
-    <article data-history-target={historyTarget} className="search-artist">
+    <article ref={ref} data-history-target={historyTarget} className="search-artist">
       <ArtistArtwork artist={artist} onOpen={open} framed={framed} />
       <button type="button" className="search-artist-name" onClick={open}>
         {artist.name}

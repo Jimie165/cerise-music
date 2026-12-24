@@ -1113,6 +1113,112 @@ window.runScenario = async () => {
   });
 });
 
+await test('the home page only shows favorite artists that can be opened', async (t) => {
+  await runDomScenario(t, {
+    name: 'favorite-artist-shelf',
+    source: `import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import PersonalHome from '@/features/home/components/PersonalHome';
+import { PersonalHomeContext } from '@/features/home/usePersonalHome';
+import { openLovedArtist } from '@/features/library/libraryNavigation';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import { useLibraryStore } from '@/store/useLibraryStore';
+import { useNavigationStore } from '@/store/useNavigationStore';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  // Shelves fill in and artists load at their own pace, so each step waits for its result.
+  const until = async (done, message) => {
+    for (const start = performance.now(); !done();) {
+      if (performance.now() - start > 3000) throw Error(message + ': ' + names() + ' ' + searches);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  };
+  const song = (id, artist, online) => ({id, path: (online ? 'online://qq/' : 'p') + id, title: 't' + id, artist,
+    album: 'Album', duration: 1, ...(online && {online: {provider: 'qq', id: 's' + id, title: 't', artist, artists: []}})});
+  let songs = [song(1, 'Local'), song(2, 'Mixed', true)];
+  const searches = [];
+  let loads = 0;
+  window.cerise = {
+    local: {invoke: async method => method === 'library.getLibrarySongs' ? (loads++, songs) : []},
+    online: {catalog: async (kind, provider, value) => { searches.push(kind + ':' + value); return {items: []}; }},
+  };
+  const artist = (name, id = null) => [name.toLowerCase(), {name, provider: id && 'qq', id, cover: id && 'cover'}];
+  useOnlineMusicSettings.setState({enabled: true, listeningHistory: true, personalized: true});
+  useLibraryStore.setState({favoriteArtists: new Map([artist('Online', 'mid'), artist('Mixed'), artist('Local'), artist('Gone')])});
+  const none = {artistStations: [], stations: [], dailyMixes: [], mixes: [], moods: [], shelves: [], similarArtistShelves: [], memories: []};
+  const feed = {picks: {...none, personalMix: {recommendation: {kind: 'personalMix'}, songs: [songs[0]]}}, releases: [], cutoff: 0, seeds: []};
+  // Shelves only fill in near the viewport.
+  const root = createRoot(document.getElementById('root'));
+  const render = (feed, error = '') => root.render(createElement('div',
+    {'data-scroll-viewport': '', style: {height: 2000, overflowY: 'auto', '--shelf-item-width': '40px'}},
+    createElement(PersonalHomeContext.Provider, {value: {feed, loading: false, error, refresh() {}}},
+      createElement(PersonalHome, {recent: null, empty: null}))));
+  render(feed);
+  const shelf = () => document.querySelector('section[aria-label="喜爱的艺人"]');
+  const names = () => [...(shelf()?.querySelectorAll('.search-artist-name') ?? [])].map(button => button.textContent).join();
+  await until(() => names() === 'Online,Mixed,Local,Gone', 'online, every favorite artist shows');
+  await until(() => searches.length, 'an artist without library songs is looked up');
+  check(searches.join() === 'searchArtists:Gone', 'only that artist is looked up: ' + searches);
+  const all = useLibraryStore.getState().favoriteArtists;
+  useLibraryStore.setState({favoriteArtists: new Map([...all].filter(([key]) => key !== 'local'))});
+  await until(() => names() === 'Online,Mixed,Gone', 'an artist no longer loved leaves');
+  useLibraryStore.setState({favoriteArtists: all});
+  await until(() => names() === 'Online,Mixed,Local,Gone', 'and returns once loved again');
+  check(loads === 1, 'loving an artist does not read the library again: ' + loads);
+
+  const toggle = enabled => {
+    useOnlineMusicSettings.setState({enabled});
+    useLibraryStore.getState().triggerLibraryUpdate();
+  };
+  toggle(false);
+  await until(() => names() === 'Local', 'offline, only artists with local songs show');
+  shelf().querySelector('.search-artist-name').click();
+  const view = useNavigationStore.getState().activeOverlay;
+  check(view.type === 'artist_detail' && view.data.name === 'Local', 'a local artist opens in the library');
+  songs = [songs[1]];
+  useLibraryStore.getState().triggerLibraryUpdate();
+  await until(() => !shelf(), 'no empty shelf is left behind');
+  toggle(true);
+  await until(() => names() === 'Online,Mixed,Local,Gone', 'back online, they all return');
+  render(null, 'failed');
+  await until(() => document.querySelector('output') && names() === 'Online,Mixed,Local,Gone', 'they show without recommendations');
+
+  const answers = {};
+  window.cerise.online.catalog = (kind, provider, name) => new Promise((resolve, reject) => {
+    answers[name] = failed => failed ? reject(Error(name)) : resolve({items: [{id: name, name, cover: ''}]});
+  });
+  const pick = async name => {
+    const opening = openLovedArtist({name, provider: null, id: null, cover: null}).then(() => '', error => error.message);
+    await until(() => answers[name], name + ' is looked up');
+    return failed => { answers[name](failed); return opening; };
+  };
+  const opened = async (name, meanwhile) => {
+    useNavigationStore.getState().reset();
+    const answer = await pick(name);
+    meanwhile?.();
+    await answer();
+    return useNavigationStore.getState().activeOverlay?.data.name;
+  };
+  check(await opened('Stay') === 'Stay', 'a looked up artist opens');
+  const left = await opened('Leave', () => useNavigationStore.getState().navigate('settings'));
+  check(!left, 'an artist found after leaving for another page does not open: ' + left);
+
+  const overlay = () => useNavigationStore.getState().activeOverlay?.data.name;
+  const [first, failing, last] = [await pick('First'), await pick('Failing'), await pick('Last')];
+  await first();
+  check(!overlay(), 'an artist picked earlier does not open: ' + overlay());
+  check(!(await failing(true)), 'nor does their failure show');
+  await last();
+  check(overlay() === 'Last', 'the last artist picked opens: ' + overlay());
+  useNavigationStore.getState().reset();
+  const failure = await (await pick('Missing'))(true);
+  check(failure, 'the failure of the last artist picked shows');
+};`,
+    plugin: sourceAliases,
+  });
+});
+
 await test('library albums link to their online album and to the credited online or local artist', async (t) => {
   await runDomScenario(t, {
     name: 'library-album-artists',

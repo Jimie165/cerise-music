@@ -210,6 +210,7 @@ export function usePersonalHome() {
   const library = useLibraryStore((s) => s.libraryVersion);
   const playlists = useLibraryStore((s) => s.playlistVersion);
   const favorites = useLibraryStore((s) => s.favoritesVersion);
+  const favoriteArtists = useLibraryStore((s) => s.favoriteArtists);
   const disliked = useLibraryStore((s) => s.dislikedPaths);
   const [revision, setRevision] = useState(0);
   const identities = accounts
@@ -225,7 +226,13 @@ export function usePersonalHome() {
     accountKey,
     [...disliked].sort(),
   ]);
-  const key = JSON.stringify([scope, library, playlists, favorites]);
+  const key = JSON.stringify([
+    scope,
+    library,
+    playlists,
+    favorites,
+    [...favoriteArtists.keys()].sort(),
+  ]);
   const cache = homeCache();
   const cached = cache.items?.[0];
   const [feed, setFeed] = useState<Feed | undefined>(() =>
@@ -438,7 +445,10 @@ export function usePersonalHome() {
       ]);
       if (!active()) return;
       const weights = loadRankingWeights();
-      const local = await rank({ profile, blocked, cutoff, round, weights });
+      const lovedArtists = [...useLibraryStore.getState().favoriteArtists.values()].map(
+        (artist) => artist.name,
+      );
+      const local = await rank({ profile, blocked, lovedArtists, cutoff, round, weights });
       if (!active()) return;
       stage('本地排序');
       const seeds = local.releaseArtists;
@@ -616,6 +626,7 @@ export function usePersonalHome() {
           return {
             profile,
             blocked,
+            lovedArtists,
             cutoff,
             round,
             ...catalog,
@@ -638,7 +649,6 @@ export function usePersonalHome() {
       if (providers.length > 1) picks = applyPreferredCopies(picks, providers[0], true);
       const artistSources: Record<string, PortraitSource> = {};
       const artistCards = [
-        ...picks.artists,
         ...picks.similarArtistShelves.flatMap((shelf) =>
           shelf.anchor ? [shelf.anchor, ...shelf.songs] : shelf.songs,
         ),

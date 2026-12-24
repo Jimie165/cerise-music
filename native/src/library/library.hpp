@@ -3,7 +3,9 @@
 #include "library/media.hpp"
 #include <atomic>
 #include <memory>
+#include <set>
 #include <sqlite3.h>
+#include <string>
 namespace cerise {
 struct DbCloser {
     void operator()(sqlite3* db) const noexcept { sqlite3_close(db); }
@@ -29,6 +31,7 @@ class Library {
     Json scan(bool refresh, bool restore, const std::atomic_bool& stopping);
     Json upsert(Json item, std::optional<std::int64_t> folder);
     void clearLocalMemberships(Json& item);
+    void forgetArtists(const std::set<std::string>& names);
     void validPlaylist(std::int64_t id);
     bool historyEnabled();
     void feedback(const std::string& mediaPath, std::string_view type,

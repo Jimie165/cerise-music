@@ -102,7 +102,7 @@ interface LibraryState {
 
   toggleFavorite: (song: SongMetadata) => Promise<void>;
 
-  /** Loved artists by `artistNameKey`. */
+  /** Loved artists by `artistNameKey`, the most recently loved first. */
   favoriteArtists: Map<string, FavoriteArtist>;
   refreshFavoriteArtists: () => Promise<void>;
   toggleFavoriteArtist: (artist: FavoriteArtist) => Promise<void>;
@@ -650,9 +650,10 @@ export const useLibraryStore = create<LibraryState>()(
         try {
           await libraryService.setArtistFavorite(stored ?? artist, !stored);
           set((state) => {
+            if (!stored)
+              return { favoriteArtists: new Map([[key, artist], ...state.favoriteArtists]) };
             const next = new Map(state.favoriteArtists);
-            if (stored) next.delete(key);
-            else next.set(key, artist);
+            next.delete(key);
             return { favoriteArtists: next };
           });
         } catch (error) {

@@ -993,20 +993,106 @@ await test('favorite artists persist by name and can be removed', async () => {
   await core.close();
   core = new LocalCore(executable, data, () => undefined, true);
   try {
-    const saved = await invoke<{ name: string }[]>('library.getFavoriteArtists');
-    assert.equal(saved.length, 2);
-    assert.deepEqual(
-      saved.find((artist) => artist.name === online.name),
-      online,
-    );
-    assert.deepEqual(
-      saved.find((artist) => artist.name === local.name),
-      local,
-    );
+    // The most recently loved artist comes first.
+    assert.deepEqual(await invoke('library.getFavoriteArtists'), [online, local]);
     await invoke('library.setArtistFavorite', { ...online, isFavorite: false });
     assert.deepEqual(await invoke('library.getFavoriteArtists'), [local]);
   } finally {
     await core.close();
+  }
+});
+await test('only removing their last local song in the app forgets an artist loved from the library', async () => {
+  const folder = join(root, '艺人歌曲');
+  const other = join(root, '其他艺人歌曲');
+  mkdirSync(folder);
+  mkdirSync(other);
+  const make = (directory: string, name: string, artist: string) => {
+    const file = join(directory, `${name}.flac`);
+    const tone = ['-f', 'lavfi', '-i', 'sine=duration=0.1'];
+    ffmpeg([...tone, '-metadata', `artist=${artist}`, '-metadata', `title=${name}`, file]);
+    return file;
+  };
+  make(folder, 'a1', 'Alpha');
+  const last = make(folder, 'a2', 'Alpha');
+  make(folder, 'b1', 'Online Loved');
+  make(folder, 'c1', 'Mixed');
+  make(other, 'd1', '文件夹艺人');
+  // The library lists these spellings separately, but each pair shares one favorite status.
+  const spellings = [
+    ['BJÖRK', 'Björk'],
+    ['ΟΔΟΣ', 'Οδος'],
+    ['Кино\u3000', 'КИНО'],
+  ] as const;
+  for (const [i, pair] of spellings.entries())
+    for (const [j, artist] of pair.entries()) make(folder, `spelling-${i}-${j}`, artist);
+  make(folder, 'sigma-0', 'Ος');
+  make(folder, 'sigma-1', 'Οσ');
+  const previous = core;
+  core = new LocalCore(executable, join(root, '艺人喜爱状态'), () => undefined, true);
+  try {
+    await invoke('library.addFolder', { folder });
+    await invoke('library.addFolder', { folder: other });
+    const online = await invoke<Song>('library.registerOnline', {
+      song: {
+        title: 'c2',
+        artist: 'Mixed',
+        album: '',
+        duration: 1,
+        path: 'online://qq/mixed',
+        online: { provider: 'qq', id: 'mixed', title: 'c2', artist: 'Mixed', duration: 1 },
+      },
+    });
+    await invoke('library.addOnlineSongs', { ids: [online.id] });
+    const loved = { provider: null, id: null, cover: null, isFavorite: true };
+    // Earlier versions could love both spellings, and both go together.
+    const sigmas = ['Ος', 'Οσ'];
+    for (const name of sigmas) await invoke('library.setArtistFavorite', { ...loved, name });
+    await invoke('library.batchDeleteSongs', {
+      ids: (await songs()).filter((song) => sigmas.includes(song.artist)).map(({ id }) => id),
+    });
+    assert.deepEqual(await invoke('library.getFavoriteArtists'), []);
+    for (const name of ['Alpha', 'Mixed', '文件夹艺人'])
+      await invoke('library.setArtistFavorite', { ...loved, name });
+    for (const [name] of spellings) await invoke('library.setArtistFavorite', { ...loved, name });
+    await invoke('library.setArtistFavorite', {
+      ...loved,
+      name: 'Online Loved',
+      provider: 'qq',
+      id: 'mid',
+    });
+    const names = async () =>
+      (await invoke<{ name: string }[]>('library.getFavoriteArtists')).map(({ name }) => name);
+    const remove = async (title: string) => {
+      const song = (await songs()).find((each) => each.title === title)!;
+      await invoke('library.deleteSong', { id: song.id });
+    };
+    const lovedSpellings = spellings.map(([name]) => name).reverse();
+    for (const i of spellings.keys()) await remove(`spelling-${i}-0`);
+    assert.deepEqual((await names()).slice(1, 4), lovedSpellings);
+    for (const i of spellings.keys()) await remove(`spelling-${i}-1`);
+    // Files a scan misses may come back, so the artist stays even once their other songs go.
+    renameSync(last, `${last}.away`);
+    await invoke('library.scanLibrary');
+    await remove('a1');
+    assert.ok(!(await songs()).some((song) => song.artist === 'Alpha'));
+    assert.deepEqual(await names(), ['Online Loved', '文件夹艺人', 'Mixed', 'Alpha']);
+    await invoke('library.removeFolder', { folder: other });
+    assert.deepEqual(await names(), ['Online Loved', 'Mixed', 'Alpha']);
+    renameSync(`${last}.away`, last);
+    await invoke('library.scanLibrary');
+    const found = (await songs()).find(({ title }) => title === 'a2')!;
+    // Confirming that a missing song is gone removes it for good.
+    renameSync(last, `${last}.away`);
+    await invoke('library.deleteMissingSong', { id: found.id, path: found.path });
+    assert.deepEqual(await names(), ['Online Loved', 'Mixed']);
+    // Neither an artist loved online nor the removal of online songs is affected.
+    for (const title of ['b1', 'c1', 'c2']) await remove(title);
+    assert.deepEqual(await songs(), []);
+    await invoke('library.removeFolder', { folder });
+    assert.deepEqual(await names(), ['Online Loved', 'Mixed']);
+  } finally {
+    await core.close();
+    core = previous;
   }
 });
 await test('online favorites and playlist membership survive scans and registration is idempotent', async (t) => {

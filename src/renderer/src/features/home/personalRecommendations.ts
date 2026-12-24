@@ -118,6 +118,8 @@ export const MOOD_SPECS = [
 ];
 
 export interface RecommendOptions {
+  /** Names of the artists the user has marked as favorites. */
+  lovedArtists?: readonly string[];
   preferredProvider?: MusicProvider;
   playlistGenres?: ReadonlyMap<string, string>;
   signals?: RetrievalHit[];
@@ -197,6 +199,9 @@ export function discoveryKeys(song: SongMetadata) {
   if (artist && song.title) keys.push('track:' + artist + '\n' + normalize(song.title));
   return keys;
 }
+
+/** Marking an artist counts as much as liking two of their songs, the bar for a core artist. */
+const LOVED_ARTIST_AFFINITY = 8;
 
 function group<T, K>(items: T[], key: (item: T) => K) {
   const groups = new Map<K, T[]>();
@@ -403,8 +408,13 @@ export function recommend(
     };
   });
   type Track = (typeof tracks)[number];
-  const strengths = (key: (t: Track) => string | number[], valueOf: (t: Track) => number) => {
-    const scores = new Map<string | number, number>();
+  const lovedArtists = new Set(options.lovedArtists?.map(normalize).filter(Boolean));
+  const strengths = (
+    key: (t: Track) => string | number[],
+    valueOf: (t: Track) => number,
+    initial?: Iterable<[string, number]>,
+  ) => {
+    const scores = new Map<string | number, number>(initial);
     for (const t of tracks) {
       const value = key(t);
       const w = valueOf(t);
@@ -416,6 +426,7 @@ export function recommend(
   const artist = strengths(
       (t) => t.artist,
       (t) => t.affinity,
+      Array.from(lovedArtists, (name) => [name, LOVED_ARTIST_AFFINITY]),
     ),
     artistShort = strengths(
       (t) => t.artist,
@@ -441,7 +452,9 @@ export function recommend(
       localPlaylistSize.set(pid, (localPlaylistSize.get(pid) ?? 0) + 1);
   }
   const graphEdges: GraphEdgeInput[] = [];
-  const graphSeeds = new Map<string, number>();
+  const graphSeeds = new Map<string, number>(
+    Array.from(lovedArtists, (name) => [`a:${name}`, LOVED_ARTIST_AFFINITY * 0.8]),
+  );
   for (const [src, dst] of relatedArtists) {
     if (src && dst && src !== dst)
       graphEdges.push({ from: `a:${src}`, to: `a:${dst}`, weight: 1.8 });
@@ -527,14 +540,18 @@ export function recommend(
     .sort((a, b) => b.affinity - a.affinity);
   const artists = [
     ...group(
-      seeds.filter((t) => t.artist),
+      // A loved artist may only have songs the user has not played yet.
+      [
+        ...seeds,
+        ...playableRanked.filter((t) => t.affinity <= 0 && lovedArtists.has(t.artist)),
+      ].filter((t) => t.artist),
       (t) => t.artist,
     ).values(),
   ]
     .sort((a, b) => artist(b[0].artist) - artist(a[0].artist))
     .slice(0, 50)
     .map((g) => g[0]);
-  const releaseArtists = new Set<string>();
+  const releaseArtists = new Set(lovedArtists);
   const playlistArtists = new Set<string>();
   const heardArtists = new Set<string>();
   const artistEngagement = new Map<

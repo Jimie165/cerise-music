@@ -16,15 +16,28 @@ import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import { AlbumCover } from '@/features/online-music/OnlineAlbumCard';
 import { ArtistCard } from '@/features/online-music/OnlineArtistCard';
 import { ReleaseGroups } from '@/features/online-music/OnlineReleasesPage';
-import { openSongArtist } from '@/features/library/libraryNavigation';
+import {
+  openLibraryArtist,
+  openLovedArtist,
+  openSongArtist,
+} from '@/features/library/libraryNavigation';
+import { useArtistPhoto } from '@/features/library/useArtistPortraits';
+import { toast } from 'react-hot-toast';
+import {
+  useOpenableFavoriteArtists,
+  type OpenableFavoriteArtist,
+} from '@/features/home/hooks/useOpenableFavoriteArtists';
+import { errorMessage } from '@/utils/errorMessage';
 
 import type { SongMetadata } from '@/types';
 import type { Release } from '@/features/home/personalCatalog';
+import type { MusicProvider } from '@shared/music-catalog';
 import type { Selection } from '@/features/home/personalRecommendations';
 import { recommendationTitle } from '@/utils/recommendation';
 
 export type PersonalGrid =
   | { kind: 'releases'; items: Release[] }
+  | { kind: 'favoriteArtists' }
   | ({ kind: 'albums' | 'artists'; artistSources?: Record<string, PortraitSource> } & Selection);
 
 function PersonalAlbum({ song }: { song: SongMetadata }) {
@@ -58,17 +71,25 @@ function PersonalAlbum({ song }: { song: SongMetadata }) {
   );
 }
 
-function PersonalArtist({ song, source }: { song: SongMetadata; source?: PortraitSource }) {
-  const link = song.online?.artists?.[0];
-  const name = link?.name || song.artist;
+/** An artist whose photo is looked up when it is not known yet. */
+function PortraitCard({
+  name,
+  id,
+  source,
+  open,
+}: {
+  name: string;
+  id?: string | null;
+  source: { provider?: MusicProvider | null; cover?: string | null };
+  open: () => void;
+}) {
   const preferred = useOnlineMusicSettings((s) => s.provider);
   const enabled = useOnlineMusicSettings((s) => s.enabled && isPersonalizedActive(s));
-  const provider = source?.provider ?? song.online?.provider ?? preferred;
-  const id = source?.id || link?.id;
+  const provider = source.provider ?? preferred;
   const key = 'personal/portrait/' + provider + '/' + (id || 'name/' + normalize(name));
   const [portrait, setPortrait] = useState<{ key: string; cover: string }>();
   useEffect(() => {
-    if (!enabled || source?.cover || (!id && !name)) return;
+    if (!enabled || source.cover || (!id && !name)) return;
     let active = true;
     let timer: number | undefined;
     const allowed = () => {
@@ -106,22 +127,77 @@ function PersonalArtist({ song, source }: { song: SongMetadata; source?: Portrai
       active = false;
       window.clearTimeout(timer);
     };
-  }, [enabled, id, key, name, provider, source?.cover]);
+  }, [enabled, id, key, name, provider, source.cover]);
   const cover =
-    source?.cover ||
+    source.cover ||
     (portrait?.key === key ? portrait.cover : recommendationEntry<string>(key).items?.[0]) ||
     '';
   return (
     <ArtistCard
-      artist={{ name, cover, id: link?.id ?? name }}
+      artist={{ name, cover, id: id ?? name }}
       framed
-      open={() => openSongArtist(song)}
+      open={open}
       historyTarget={'artist:' + name}
     />
   );
 }
 
-export function GridCards({ grid }: { grid: Extract<PersonalGrid, { songs: SongMetadata[] }> }) {
+function PersonalArtist({ song, source }: { song: SongMetadata; source?: PortraitSource }) {
+  const link = song.online?.artists?.[0];
+  return (
+    <PortraitCard
+      name={link?.name || song.artist}
+      id={source?.id || link?.id}
+      source={{ provider: source?.provider ?? song.online?.provider, cover: source?.cover }}
+      open={() => openSongArtist(song)}
+    />
+  );
+}
+
+/** Shows an artist as the library does: their photo if known online, otherwise a song cover. */
+function LibraryArtistCard({ name, songs }: { name: string; songs: SongMetadata[] }) {
+  const { ref, photo } = useArtistPhoto<HTMLElement>(name, songs);
+  const cover = photo || songs.find((song) => song.cover_path)?.cover_path || '';
+  // The library keeps other spellings of the name apart, so the loved one comes first.
+  const match = songs.find((song) => song.artist === name) ?? songs[0];
+  return (
+    <ArtistCard
+      ref={ref}
+      artist={{ name, cover, id: name }}
+      framed
+      open={() => openLibraryArtist({ name: match?.artist ?? name })}
+      historyTarget={'artist:' + name}
+    />
+  );
+}
+
+export function FavoriteArtistCards({ artists }: { artists: OpenableFavoriteArtist[] }) {
+  return artists.map(({ artist, songs }) =>
+    songs ? (
+      <LibraryArtistCard key={artist.name} name={artist.name} songs={songs} />
+    ) : (
+      <PortraitCard
+        key={artist.name}
+        name={artist.name}
+        id={artist.id}
+        source={artist}
+        open={() =>
+          void openLovedArtist(artist).catch((error: unknown) => {
+            console.error(error);
+            toast.error(errorMessage(error, 'load'));
+          })
+        }
+      />
+    ),
+  );
+}
+
+function AllFavoriteArtists() {
+  return <FavoriteArtistCards artists={useOpenableFavoriteArtists()} />;
+}
+
+export type SongGrid = Extract<PersonalGrid, { songs: SongMetadata[] }>;
+export function GridCards({ grid }: { grid: SongGrid }) {
   return grid.songs.map((song) =>
     grid.kind === 'albums' ? (
       <PersonalAlbum key={song.path} song={song} />
@@ -141,7 +217,7 @@ export default function PersonalDetail({ grid }: { grid: PersonalGrid }) {
           <h1>
             {grid.kind === 'releases'
               ? t('online.newReleases')
-              : recommendationTitle(grid.recommendation)}
+              : recommendationTitle(grid.kind === 'favoriteArtists' ? grid : grid.recommendation)}
           </h1>
         </header>
         {grid.kind === 'releases' ? (
@@ -149,7 +225,7 @@ export default function PersonalDetail({ grid }: { grid: PersonalGrid }) {
         ) : (
           <div className="content-grid-large-host">
             <div className="grid content-grid-large">
-              <GridCards grid={grid} />
+              {grid.kind === 'favoriteArtists' ? <AllFavoriteArtists /> : <GridCards grid={grid} />}
             </div>
           </div>
         )}

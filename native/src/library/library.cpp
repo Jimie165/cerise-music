@@ -8,6 +8,7 @@
 #include <print>
 #include <ranges>
 #include <set>
+#include <windows.h>
 
 namespace cerise {
 namespace {
@@ -79,6 +80,26 @@ std::string normal(const fs::path& value) {
     std::ranges::transform(result, result.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return result;
+}
+// Tells artists apart as the interface does (artistNameKey): SQLite only folds ASCII letters.
+std::wstring artistKey(const std::string& name) {
+    const auto size = static_cast<int>(name.size());
+    std::wstring key(MultiByteToWideChar(CP_UTF8, 0, name.data(), size, nullptr, 0), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, name.data(), size, key.data(), static_cast<int>(key.size()));
+    // The whitespace that JavaScript trims.
+    constexpr std::wstring_view blank = L"\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004"
+                                        L"\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029"
+                                        L"\u202f\u205f\u3000\ufeff";
+    key.erase(key.find_last_not_of(blank) + 1);
+    key.erase(0, key.find_first_not_of(blank));
+    if (key.empty())
+        return key;
+    std::wstring lower(key.size(), L'\0');
+    LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, key.data(), static_cast<int>(key.size()),
+                  lower.data(), static_cast<int>(lower.size()), nullptr, nullptr, 0);
+    // Lowercasing a capital sigma gives either form of the letter, so both count as one.
+    std::ranges::replace(lower, L'\u03c2', L'\u03c3');
+    return lower;
 }
 // A local file's loudness is valid only for the content it was measured from.
 // An online loudness key ends with its encoded resource version after the last '@'; the part
@@ -509,6 +530,27 @@ void Library::clearLocalMemberships(Json& item) {
           {now(), id});
     query("DELETE FROM playlist_items WHERE song_id=?", {id});
     query("DELETE FROM queue WHERE song_id=?", {id});
+}
+// An artist loved from the library goes once the user removes their last song there. A song that a
+// scan misses may come back to its folder, so it still counts. One loved online stays.
+void Library::forgetArtists(const std::set<std::string>& names) {
+    std::set<std::wstring> removed;
+    for (const auto& name : names)
+        removed.insert(artistKey(name));
+    std::multimap<std::wstring, Json> lost;
+    if (!removed.empty())
+        for (const auto& row : query("SELECT name FROM favorite_artists WHERE artist_id IS NULL"))
+            if (auto key = artistKey(row.at("name").get<std::string>()); removed.contains(key))
+                lost.emplace(std::move(key), row.at("name"));
+    if (lost.empty())
+        return;
+    for (const auto& row :
+         query("SELECT DISTINCT coalesce(json_extract(data,'$.artist'),'') AS name FROM songs "
+               "WHERE id IN (SELECT id FROM library_songs) OR (status='missing' AND id IN (SELECT "
+               "song_id FROM song_folders))"))
+        lost.erase(artistKey(row.at("name").get<std::string>()));
+    for (const auto& [key, name] : lost)
+        query("DELETE FROM favorite_artists WHERE name=?", {name});
 }
 void Library::validPlaylist(std::int64_t id) {
     if (query("SELECT id FROM playlists WHERE id=?", {id}).empty())
@@ -1201,9 +1243,16 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
     if (method == "library.removeFolder")
         return transaction([&] {
             const auto target = normal(path(a.at("folder")));
+            std::set<std::string> artists;
             for (const auto& folder : query("SELECT id,path FROM folders")) {
                 if (normal(path(folder.at("path"))) != target)
                     continue;
+                for (const auto& row :
+                     query("SELECT DISTINCT coalesce(json_extract(s.data,'$.artist'),'') AS name "
+                           "FROM songs s JOIN song_folders f ON s.id=f.song_id WHERE f.folder_id=? "
+                           "AND s.status<>'excluded'",
+                           {folder.at("id")}))
+                    artists.insert(row.at("name").get<std::string>());
                 query("DELETE FROM folders WHERE id=?", {folder.at("id")});
                 // An excluded file may never have been scanned by a later overlapping root.
                 const auto remaining = query("SELECT path FROM folders");
@@ -1223,6 +1272,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
             query("UPDATE songs SET status='missing' WHERE status<>'excluded' AND path NOT LIKE "
                   "'online://%' AND NOT "
                   "EXISTS(SELECT 1 FROM song_folders f WHERE f.song_id=songs.id)");
+            forgetArtists(artists);
             return dispatch("library.getFolders", {}, stopping);
         });
     if (method == "library.scanLibrary" || method == "library.refreshLibrary")
@@ -1275,12 +1325,16 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         return transaction([&] {
             clearLocalMemberships(item);
             query("UPDATE songs SET status='missing' WHERE id=?", {id()});
+            // Unlike a song that a scan misses, this one is not expected back.
+            query("DELETE FROM song_folders WHERE song_id=?", {id()});
+            forgetArtists({item.value("artist", "")});
             return Json(true);
         });
     }
     if (method == "library.deleteSong" || method == "library.batchDeleteSongs")
         return transaction([&] {
             const auto ids = method == "library.deleteSong" ? Json::array({id()}) : a.at("ids");
+            std::set<std::string> artists;
             for (const auto& songId : ids) {
                 auto item = song(songId);
                 if (item.at("path").get_ref<const std::string&>().starts_with("online://")) {
@@ -1296,8 +1350,10 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
                 } else {
                     clearLocalMemberships(item);
                     query("UPDATE songs SET status='excluded' WHERE id=?", {songId});
+                    artists.insert(item.value("artist", ""));
                 }
             }
+            forgetArtists(artists);
             return Json{};
         });
     if (method == "library.restoreSong" || method == "library.restoreExcludedSongs")
@@ -1355,7 +1411,8 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         return list;
     }
     if (method == "library.getFavoriteArtists")
-        return query("SELECT name,provider,artist_id AS id,cover FROM favorite_artists");
+        return query("SELECT name,provider,artist_id AS id,cover FROM favorite_artists "
+                     "ORDER BY rowid DESC");
     if (method == "library.setArtistFavorite") {
         if (a.at("isFavorite").get<bool>())
             query("INSERT OR REPLACE INTO favorite_artists VALUES(?,?,?,?)",

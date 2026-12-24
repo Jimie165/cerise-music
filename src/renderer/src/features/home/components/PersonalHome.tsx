@@ -41,7 +41,13 @@ import {
 import { personalCoverArt } from '@/features/home/personalCoverArt';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
-import { GridCards, type PersonalGrid } from '@/features/home/components/PersonalDetail';
+import {
+  FavoriteArtistCards,
+  GridCards,
+  type PersonalGrid,
+  type SongGrid,
+} from '@/features/home/components/PersonalDetail';
+import { useOpenableFavoriteArtists } from '@/features/home/hooks/useOpenableFavoriteArtists';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { PersonalPlaylistTarget } from '@/features/online-music/OnlinePlaylistDetail';
 import { releasePreview } from '@/features/home/personalRecommendations';
@@ -176,6 +182,25 @@ function Shelf({
   );
 }
 
+function FavoriteArtistShelf() {
+  const artists = useOpenableFavoriteArtists();
+  const openAll = () =>
+    useNavigationStore.getState().push({
+      type: 'personal_grid',
+      data: { kind: 'favoriteArtists' } satisfies PersonalGrid,
+    });
+  return (
+    !!artists.length && (
+      <Shelf
+        title={recommendationTitle({ kind: 'favoriteArtists' })}
+        open={artists.length > SHELF_LIMIT ? openAll : undefined}
+      >
+        <FavoriteArtistCards artists={artists.slice(0, SHELF_LIMIT)} />
+      </Shelf>
+    )
+  );
+}
+
 export default function PersonalHome({ recent, empty }: { recent: ReactNode; empty: ReactNode }) {
   const { t } = useTranslation();
   const home = useContext(PersonalHomeContext);
@@ -220,7 +245,14 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
             {refreshButton}
           </div>
         )}
-        {loading ? recent : empty}
+        {loading ? (
+          recent
+        ) : (
+          <>
+            <FavoriteArtistShelf />
+            {empty}
+          </>
+        )}
       </div>
     );
   const {
@@ -231,7 +263,6 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
     moods,
     shelves,
     similarArtistShelves,
-    artists,
     memories,
   } = picks;
   const { releases, cutoff, seeds } = feed;
@@ -434,7 +465,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
   };
   const grid = (data: PersonalGrid) => () => push({ type: 'personal_grid', data });
   function row(
-    data: Exclude<PersonalGrid, { kind: 'releases' }>,
+    data: SongGrid,
     anchor?: SongMetadata,
     artistAnchor?: { song: SongMetadata; name: string; cover?: string },
   ) {
@@ -536,13 +567,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       {albumRow(decades[0])}
       {albumRow(similar[2])}
       {albumRow(similar[3])}
-      {!!artists.length &&
-        row({
-          kind: 'artists',
-          recommendation: { kind: 'favoriteArtists' },
-          songs: artists,
-          artistSources: feed.artistSources,
-        })}
+      <FavoriteArtistShelf />
       {collections(t('home.memories'), memories)}
       {menu}
     </div>

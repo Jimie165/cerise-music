@@ -10,6 +10,7 @@ import type { SongMetadata } from '@/types';
 interface Snapshot {
   profile: Profile;
   blocked: SongMetadata[];
+  lovedArtists: string[];
   cutoff: number;
   round: number;
   weights?: RankingWeights;
@@ -33,7 +34,7 @@ export type RankingRequest =
 let snapshot: Snapshot;
 self.onmessage = ({ data }: MessageEvent<RankingRequest>) => {
   if ('profile' in data) snapshot = data;
-  const { profile, blocked, cutoff, round } = snapshot;
+  const { profile, blocked, lovedArtists, cutoff, round } = snapshot;
   const catalog = 'extra' in data ? data : undefined;
   self.postMessage(
     recommend(
@@ -46,6 +47,7 @@ self.onmessage = ({ data }: MessageEvent<RankingRequest>) => {
       catalog?.related,
       catalog?.genreHints,
       {
+        lovedArtists,
         preferredProvider: catalog?.preferredProvider,
         playlistGenres: catalog?.playlistGenres,
         signals: catalog?.signals,
