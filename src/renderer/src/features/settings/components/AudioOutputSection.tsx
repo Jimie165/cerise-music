@@ -47,7 +47,7 @@ export default function AudioOutputSection() {
       await setPreferredDevice(value === '' ? null : value);
       await reloadAudioOutputs();
     } catch (e: unknown) {
-      toast.error(errorMessage(e, '切换音频输出失败'));
+      toast.error(errorMessage(e, 'switchAudioOutput'));
     }
   };
 

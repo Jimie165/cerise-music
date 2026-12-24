@@ -255,7 +255,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
       onClose();
     } catch (error) {
       console.error('Failed to update song details', error);
-      setMessage(errorMessage(error, '保存失败'));
+      setMessage(errorMessage(error, 'save'));
     } finally {
       setSaving(false);
     }

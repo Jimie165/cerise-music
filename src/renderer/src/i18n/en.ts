@@ -1,0 +1,41 @@
+export default {
+  settings: {
+    language: 'Language',
+    systemLanguage: 'System Default',
+  },
+  playback: {
+    retryAfterError: '{{reason}} Press Play to try again.',
+  },
+  errors: {
+    request: 'Something went wrong. Try again.',
+    load: 'Couldn’t load this. Try again.',
+    loadAlbum: 'Couldn’t load the album.',
+    loadPlaylist: 'Couldn’t load the playlist.',
+    loadSongs: 'Couldn’t load the songs.',
+    loadSong: 'Couldn’t load the song.',
+    openDetail: 'Couldn’t open this page.',
+    search: 'Couldn’t complete the search. Try again.',
+    save: 'Couldn’t save your changes.',
+    addFolder: 'Couldn’t add the folder.',
+    restoreSongs: 'Couldn’t add the songs.',
+    exportHistory: 'Couldn’t export your listening history.',
+    clearHistory: 'Couldn’t clear your listening history.',
+    undoSuggestLess: 'Couldn’t undo Suggest Less.',
+    switchAudioOutput: 'Couldn’t switch the output device.',
+    refreshLibrary: 'Couldn’t refresh your library.',
+    loadHistorySettings: 'Couldn’t load your listening history settings.',
+    saveSettings: 'Couldn’t save your settings.',
+    loadDislikedSongs: 'Couldn’t load your Suggest Less songs.',
+  },
+  errorCodes: {
+    SESSION_EXPIRED: 'Your session has expired. Sign in again.',
+    NOT_CONNECTED: 'Sign in to your account to continue.',
+    RATE_LIMITED: 'Too many requests. Try again later.',
+    AUDIO_RESTRICTED:
+      'The full song isn’t available. You may need to sign in, subscribe, or buy it.',
+    LOGIN_FAILED: 'Couldn’t sign in. Try again.',
+    CANCELLED: 'Canceled.',
+    SOURCE_SWITCH_FAILED: 'Couldn’t play this song from any available source.',
+    AUDIO_UNAVAILABLE: 'This song isn’t currently available.',
+  },
+};

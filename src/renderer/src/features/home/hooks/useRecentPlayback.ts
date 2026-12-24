@@ -317,7 +317,7 @@ export function useRecentPlayback() {
         await playListHelper(await resolveSongsFromItems([item]));
       } catch (err) {
         console.error('Failed to play recent collection', err);
-        toast.error(errorMessage(err, '歌曲列表读取失败'));
+        toast.error(errorMessage(err, 'loadSongs'));
       }
     } else if (item.online) {
       const song = onlineTrackMetadata(item.online);

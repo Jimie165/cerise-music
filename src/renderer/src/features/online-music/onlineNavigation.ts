@@ -177,6 +177,6 @@ export async function openOnlineTrackDetail(
     }
     onNavigate?.();
   } catch (error) {
-    toast.error(errorMessage(error, '详情暂时无法打开'));
+    toast.error(errorMessage(error, 'openDetail'));
   }
 }

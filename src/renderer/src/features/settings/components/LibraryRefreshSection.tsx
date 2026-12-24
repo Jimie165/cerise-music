@@ -22,7 +22,7 @@ export default function LibraryRefreshSection() {
       toast.success('资料库已刷新', { id: 'refresh-music-library' });
     } catch (error) {
       console.error('Failed to refresh music library', error);
-      toast.error(errorMessage(error, '刷新资料库失败'), { id: 'refresh-music-library' });
+      toast.error(errorMessage(error, 'refreshLibrary'), { id: 'refresh-music-library' });
     } finally {
       setTimeout(() => setIsRefreshingMusic(false), 800);
     }

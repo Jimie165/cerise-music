@@ -61,7 +61,7 @@ export function useAlbumActions() {
         mode,
       );
     } catch (error) {
-      toast.error(errorMessage(error, '加载专辑失败'));
+      toast.error(errorMessage(error, 'loadAlbum'));
     } finally {
       setBusy(false);
     }

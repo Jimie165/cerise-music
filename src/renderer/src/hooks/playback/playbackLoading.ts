@@ -7,6 +7,8 @@ import type { SongMetadata } from '@/types';
 import toast from 'react-hot-toast';
 import { handleMissingSong } from '@/hooks/playback/handleMissingSong';
 import { historyContext } from '@/utils/historyContext';
+import i18n from '@/i18n/index';
+import { errorMessage } from '@/utils/errorMessage';
 import { parseError } from '@shared/errors';
 import type { PlaybackHistoryInfo, PlaybackTrigger } from '@shared/local-api';
 
@@ -82,17 +84,23 @@ function reportPlaybackFailure(error: unknown, song: SongMetadata) {
   if (usePlayerStore.getState().metadata?.path !== song.path) return;
   usePlayerStore.setState({ isPlaying: false, isAudioLoaded: false, audioBuffering: false });
   if (handleMissingSong(error, song)) return;
-  const { codes, text } = parseError(error);
+  const { codes } = parseError(error);
   if (codes.includes('SESSION_EXPIRED')) {
     const provider = song.online?.provider;
-    toast.error(text, {
+    toast.error(errorMessage(error), {
       id: `session-expired-${provider}`,
       duration: 6000,
     });
     return;
   }
-  const reason = (song.online && text) || '歌曲加载失败';
-  toast.error(`${reason}，请点击播放重试`, { id: 'audio-playback-failure' });
+  const reason = song.online ? errorMessage(error, 'loadSong') : i18n.t('errors.loadSong');
+  // Playing again right away does not help with these.
+  const retryable = !['NOT_CONNECTED', 'RATE_LIMITED', 'AUDIO_RESTRICTED'].some((code) =>
+    codes.includes(code),
+  );
+  toast.error(retryable ? i18n.t('playback.retryAfterError', { reason }) : reason, {
+    id: 'audio-playback-failure',
+  });
 }
 
 export async function loadAudio(

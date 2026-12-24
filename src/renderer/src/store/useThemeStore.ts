@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import { applyLanguage } from '@/i18n/index';
+import type { LanguageSetting } from '@/i18n/index';
 import { generateThemeVariables, PRESET_COLORS } from '@/utils/themeColors';
 
 type ThemeMode = 'light' | 'dark' | 'system';
@@ -9,6 +11,7 @@ export type LyricFloatMode = 'character' | 'word';
 export type LyricFloatAmplitude = 'low' | 'medium' | 'high';
 
 interface ThemeState {
+  language: LanguageSetting;
   themeMode: ThemeMode;
   sourceColor: string;
   isCustomColor: boolean;
@@ -39,6 +42,7 @@ interface ThemeState {
   /** Playlist rows show the song source in place of the artist column (artist under the title). */
   playlistSourceColumn: boolean;
 
+  setLanguage: (language: LanguageSetting) => void;
   setThemeMode: (mode: ThemeMode) => void;
   setPlayerEffectMode: (mode: PlayerEffectMode) => void;
   setLyricFloatMode: (mode: LyricFloatMode) => void;
@@ -67,6 +71,7 @@ interface ThemeState {
 export const useThemeStore = create<ThemeState>()(
   persist(
     (set, get) => ({
+      language: 'system',
       themeMode: 'system',
       sourceColor: PRESET_COLORS[0].value,
       isCustomColor: false,
@@ -92,6 +97,10 @@ export const useThemeStore = create<ThemeState>()(
       keepScrollPosition: true,
       playlistSourceColumn: false,
 
+      setLanguage: (language) => {
+        set({ language });
+        applyLanguage(language);
+      },
       setThemeMode: (mode) => {
         set({ themeMode: mode });
         get().applyTheme();
@@ -178,6 +187,7 @@ export const useThemeStore = create<ThemeState>()(
     {
       name: 'cerise-theme-storage',
       partialize: (state) => ({
+        language: state.language,
         themeMode: state.themeMode,
         sourceColor: state.sourceColor,
         isCustomColor: state.isCustomColor,

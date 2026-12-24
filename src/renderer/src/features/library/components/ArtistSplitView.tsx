@@ -41,7 +41,7 @@ interface ArtistSplitViewProps {
 
 const showError = (error: unknown) => {
   console.error(error);
-  toast.error(errorMessage(error, '加载失败，请重试'));
+  toast.error(errorMessage(error, 'load'));
 };
 
 /** A loved artist with no songs in the library opens online instead. */

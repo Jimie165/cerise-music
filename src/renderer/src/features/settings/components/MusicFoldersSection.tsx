@@ -70,7 +70,7 @@ export default function MusicFoldersSection() {
         toast.success('已添加文件夹', { id: 'add-folder' });
       }
     } catch (e: unknown) {
-      toast.error(errorMessage(e, '添加失败'), { id: 'add-folder' });
+      toast.error(errorMessage(e, 'addFolder'), { id: 'add-folder' });
     } finally {
       setIsAddingFolder(false);
     }
@@ -96,7 +96,7 @@ export default function MusicFoldersSection() {
       const suffix = result.missing_count > 0 ? `，${result.missing_count} 首文件已不存在` : '';
       toast.success(`已添加 ${result.restored_count} 首歌曲${suffix}`, { id: 'restore-songs' });
     } catch (e) {
-      toast.error(errorMessage(e, '添加失败'), { id: 'restore-songs' });
+      toast.error(errorMessage(e, 'restoreSongs'), { id: 'restore-songs' });
       throw e;
     }
   };

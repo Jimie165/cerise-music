@@ -34,14 +34,14 @@ function ListeningHistoryGroup() {
       .then((settings) => {
         setEnabled(settings.enabled);
       })
-      .catch((error: unknown) => toast.error(errorMessage(error, '读取收听历史设置失败')));
+      .catch((error: unknown) => toast.error(errorMessage(error, 'loadHistorySettings')));
   }, [setEnabled]);
 
   const toggle = (next: boolean) => {
     setEnabled(next);
     historyService.setEnabled(next).catch((error: unknown) => {
       setEnabled(!next);
-      toast.error(errorMessage(error, '保存设置失败'));
+      toast.error(errorMessage(error, 'saveSettings'));
     });
   };
   const exportHistory = async () => {
@@ -57,7 +57,7 @@ function ListeningHistoryGroup() {
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
-      toast.error(errorMessage(error, '导出失败'));
+      toast.error(errorMessage(error, 'exportHistory'));
     } finally {
       setExporting(false);
     }
@@ -70,7 +70,7 @@ function ListeningHistoryGroup() {
           await historyService.clear();
           toast.success('收听历史已清除');
         } catch (error) {
-          toast.error(errorMessage(error, '清除失败'));
+          toast.error(errorMessage(error, 'clearHistory'));
         }
       },
       '将删除所有播放、播放失败、反馈与搜索记录。收藏、不感兴趣、播放列表和播放队列不受影响。此操作无法撤销。',
@@ -145,7 +145,7 @@ function SuggestLessGroup() {
     historyService
       .dislikedSongs()
       .then(setSongs)
-      .catch((error: unknown) => toast.error(errorMessage(error, '读取减少推荐的歌曲失败')));
+      .catch((error: unknown) => toast.error(errorMessage(error, 'loadDislikedSongs')));
   }, [dislikedPaths]);
 
   const restoreAll = () =>
@@ -156,7 +156,7 @@ function SuggestLessGroup() {
           await clearDisliked();
           toast.success('已全部取消减少推荐');
         } catch (error) {
-          toast.error(errorMessage(error, '操作失败'));
+          toast.error(errorMessage(error, 'undoSuggestLess'));
         }
       },
       `将取消全部 ${songs?.length ?? 0} 首歌曲的减少推荐标记，它们之后会正常参与推荐。`,
@@ -196,7 +196,7 @@ function SuggestLessGroup() {
                 type="button"
                 onClick={() => {
                   setDisliked([song], false).catch((error: unknown) =>
-                    toast.error(errorMessage(error, '操作失败')),
+                    toast.error(errorMessage(error, 'undoSuggestLess')),
                   );
                 }}
                 className={buttonClass}

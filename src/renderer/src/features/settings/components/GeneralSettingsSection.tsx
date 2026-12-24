@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from 'framer-motion';
+import { useTranslation } from 'react-i18next';
 import {
   SettingsGroup,
+  SettingsPopup,
   SettingsRow,
   SettingsSlider,
   SettingsSegmented,
@@ -10,6 +12,9 @@ import { useThemeStore } from '@/store/useThemeStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 
 export default function GeneralSettingsSection() {
+  const { t } = useTranslation();
+  const language = useThemeStore((s) => s.language);
+  const setLanguage = useThemeStore((s) => s.setLanguage);
   const volumeBalanceEnabled = usePlayerStore((s) => s.volumeBalanceEnabled);
   const setVolumeBalanceEnabled = usePlayerStore((s) => s.setVolumeBalanceEnabled);
   const autoMixMode = usePlayerStore((s) => s.autoMixMode);
@@ -27,6 +32,20 @@ export default function GeneralSettingsSection() {
 
   return (
     <>
+      <SettingsGroup>
+        <SettingsRow label={t('settings.language')}>
+          <SettingsPopup
+            label={t('settings.language')}
+            value={language}
+            onChange={setLanguage}
+            options={[
+              { value: 'system', label: t('settings.systemLanguage') },
+              { value: 'zh-CN', label: '简体中文' },
+              { value: 'en', label: 'English' },
+            ]}
+          />
+        </SettingsRow>
+      </SettingsGroup>
       <SettingsGroup title="播放">
         <SettingsRow label="智能混音">
           <SettingsSwitch label="智能混音" checked={autoMixEnabled} onChange={setAutoMixEnabled} />

@@ -239,7 +239,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
         });
       else toast.error('没有可添加的歌曲');
     } catch (error) {
-      toast.error(errorMessage(error, '歌单读取失败'));
+      toast.error(errorMessage(error, 'loadPlaylist'));
     } finally {
       toast.dismiss(loading);
     }

@@ -25,6 +25,6 @@ export async function playRecentOnlineArtist(item: RecentItem, shuffle = false) 
     });
   } catch (error) {
     console.error('Failed to play recent online artist', error);
-    toast.error(errorMessage(error, '歌曲列表读取失败'));
+    toast.error(errorMessage(error, 'loadSongs'));
   }
 }

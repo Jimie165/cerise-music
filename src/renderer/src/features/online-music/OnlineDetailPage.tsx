@@ -49,7 +49,7 @@ import OnlineSongCollection, {
 import { errorMessage } from '@/utils/errorMessage';
 
 const actionClass = 'online-detail-play';
-const message = (error: unknown) => errorMessage(error, '加载失败，请重试');
+const message = (error: unknown) => errorMessage(error, 'load');
 function onlineReleaseDate(value: string) {
   if (!/^\d{11,}$/.test(value)) return value;
   const date = new Date(Number(value));

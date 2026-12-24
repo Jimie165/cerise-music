@@ -172,7 +172,7 @@ export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDia
       onClose();
     } catch (error) {
       console.error('Failed to update album details', error);
-      setMessage(errorMessage(error, '保存失败'));
+      setMessage(errorMessage(error, 'save'));
     } finally {
       setSaving(false);
     }

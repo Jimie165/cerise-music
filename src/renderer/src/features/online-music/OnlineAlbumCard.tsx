@@ -59,7 +59,7 @@ export function OnlineAlbumCover({
         await playList({ songs, context });
       }
     } catch (error) {
-      toast.error(errorMessage(error, '加载失败，请重试'));
+      toast.error(errorMessage(error, 'load'));
     } finally {
       setBusy(false);
     }

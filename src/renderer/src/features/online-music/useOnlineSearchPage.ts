@@ -70,7 +70,7 @@ export default function useOnlineSearchPage<T extends { id: string }>(
           setResult((previous) => ({
             ...previous,
             loading: false,
-            error: errorMessage(error, '搜索失败，请重试'),
+            error: errorMessage(error, 'search'),
           }));
       } finally {
         if (generation.current === id) pending.current = false;

@@ -135,11 +135,8 @@
   overflow: hidden;
   overflow-wrap: anywhere;
   font-size: 42px;
-  font-weight: 700;
-  line-height: 1.19;
-}
-.online-artist-hero h1:lang(zh) {
   font-weight: 600;
+  line-height: 1.19;
 }
 .online-detail-content:has(> .online-artist-banner) {
   padding-top: 0;
