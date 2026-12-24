@@ -60,8 +60,9 @@ function AutoAddSettings() {
   );
 }
 
-const WIDE_TABS_WIDTH = 560;
-const TAB_BREAKPOINTS = [WIDE_TABS_WIDTH];
+/** Room every tab needs beside its icon; the English titles are longer. */
+const WIDE_TABS_WIDTH = { zh: 560, en: 680 };
+const TAB_BREAKPOINTS = Object.values(WIDE_TABS_WIDTH);
 
 const TABS = [
   { id: 'general', title: 'settings.general.title', icon: IoOptionsOutline },
@@ -73,14 +74,16 @@ const TABS = [
 ] as const;
 
 export default function Settings() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const currentTab = useNavigationStore((state) =>
     state.currentPage === 'settings' ? state.currentTab : state.lastSettingsTab,
   );
   const setActiveTab = useNavigationStore((state) => state.setTab);
   const activeTab = TABS.find((tab) => tab.id === currentTab)?.id ?? 'general';
   const tabsContainer = useRef<HTMLDivElement>(null);
-  const showTabLabels = useMainContentWidth(TAB_BREAKPOINTS, tabsContainer) >= WIDE_TABS_WIDTH;
+  const showTabLabels =
+    useMainContentWidth(TAB_BREAKPOINTS, tabsContainer) >=
+    WIDE_TABS_WIDTH[i18n.language === 'en' ? 'en' : 'zh'];
 
   return (
     <PageContainer title={t('settings.title')} className="even-inset">

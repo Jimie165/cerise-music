@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import { knownMediaPath, resolveMediaPath } from '@/utils/mediaPath';
 import type { SongMetadata } from '@/types';
 import { useLibraryStore } from '@/store/useLibraryStore';
+import i18n from '@/i18n/index';
 
 interface PlaylistCoverCollageProps {
   songs: SongMetadata[];
@@ -90,7 +91,7 @@ export default function PlaylistCoverCollage({
       <img
         src={coverUrls[0]}
         className={clsx('w-full h-full object-cover', className)}
-        alt="Playlist Cover"
+        alt={i18n.t('artwork.title')}
       />
     );
   }

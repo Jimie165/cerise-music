@@ -8,6 +8,7 @@ import {
   readVideoCoverCrop,
   type VideoCoverCrop,
 } from '@/features/player/now-playing/layouts/videoCoverCrop';
+import i18n from '@/i18n/index';
 
 const COVER_SPRING = { type: 'spring', stiffness: 200, damping: 24, mass: 1 } as const;
 // 播放放大带约 11% 过冲，暂停缩小为临界阻尼无回弹。
@@ -191,7 +192,7 @@ export function NowPlayingCover({
                 key={src}
                 src={src}
                 className="absolute inset-0 w-full h-full object-cover"
-                alt={previous ? '' : metadata?.title || 'Cover'}
+                alt={previous ? '' : metadata?.title || i18n.t('artwork.title')}
                 aria-hidden={previous || undefined}
                 initial={fading ? { opacity: 0 } : false}
                 animate={{ opacity: 1 }}

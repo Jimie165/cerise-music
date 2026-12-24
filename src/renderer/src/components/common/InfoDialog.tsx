@@ -11,7 +11,7 @@ import CoverImage from '@/components/common/CoverImage';
 import { audioQualityLabel, dolbyName } from '@/features/online-music/audioQuality';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
-import { musicProviders, type MusicProvider } from '@/features/online-music/types';
+import type { MusicProvider } from '@/features/online-music/types';
 
 interface InfoDialogProps {
   isOpen: boolean;
@@ -207,8 +207,9 @@ export default function InfoDialog({ isOpen, onClose, song, title, description }
                         {t('properties.source')}
                       </div>
                       <div className="text-on-surface select-text">
-                        {musicProviders.find((provider) => provider.id === sourceProvider)?.name ??
-                          (metadataFailed ? t('common.unknown') : t('common.loading'))}
+                        {sourceProvider
+                          ? t(`providers.${sourceProvider}`)
+                          : t(metadataFailed ? 'common.unknown' : 'common.loading')}
                       </div>
                       <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
                         {t('properties.audioFormat')}

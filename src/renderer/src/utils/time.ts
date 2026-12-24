@@ -12,6 +12,13 @@ export const formatTime = (seconds: number): string => {
   return `${m}:${s.toString().padStart(2, '0')}`;
 };
 
+/** The local time of a release date given as a timestamp or as `2024-01-02`, optionally with a time. */
+export const releaseTime = (value: string): number => {
+  if (/^\d{11,}$/.test(value)) return Number(value);
+  // A bare date would be read as UTC, which is the day before west of Greenwich.
+  return Date.parse(value.length === 10 ? `${value}T00:00` : value.replace(' ', 'T'));
+};
+
 /** The length of a whole album or playlist, in hours and minutes. */
 export const formatTotalDuration = (seconds: number): string => {
   const hours = Math.floor(seconds / 3600);

@@ -10,7 +10,6 @@ import type { SongMetadata } from '@/types';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import type { MusicMenuContext } from '@/hooks/menu/useSongOperations';
-import { musicProviders } from '@/features/online-music/types';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
 import { canOpenSongAlbum, canOpenSongArtist } from '@/utils/musicItemUtils';
 import { getLoadedCoverPreview } from '@/utils/viewTransition';
@@ -22,9 +21,7 @@ const getSongId = (song: SongMetadata, index: number) => {
 };
 
 const songSource = (song: SongMetadata) =>
-  song.online
-    ? (musicProviders.find((provider) => provider.id === song.online?.provider)?.name ?? '')
-    : i18n.t('library.localLibrary');
+  i18n.t(song.online ? `providers.${song.online.provider}` : 'library.localLibrary');
 
 const SongListItemMenu = memo(
   ({

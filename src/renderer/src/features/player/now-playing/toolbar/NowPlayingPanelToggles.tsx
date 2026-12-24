@@ -389,7 +389,7 @@ export default function NowPlayingPanelToggles({
               modal={false}
               transition
               className={clsx(
-                'menu-dropdown will-change-transform absolute! inset-x-0 bottom-full w-auto! origin-[calc(var(--np-toggle)*0.5)_calc(100%+var(--np-toggle)*0.63)] whitespace-nowrap mb-[calc(var(--np-toggle)*0.13)] py-[calc(var(--np-toggle)*0.155)]! text-[calc(var(--np-toggle)*0.35)]! [&_button]:h-[calc(var(--np-toggle)*0.82)] [&_button]:py-0!',
+                'menu-dropdown will-change-transform absolute! right-0 bottom-full w-max min-w-full origin-[calc(100%-var(--np-toggle)*2.602)_calc(100%+var(--np-toggle)*0.63)] whitespace-nowrap mb-[calc(var(--np-toggle)*0.13)] py-[calc(var(--np-toggle)*0.155)]! text-[calc(var(--np-toggle)*0.35)]! [&_button]:h-[calc(var(--np-toggle)*0.82)] [&_button]:py-0!',
                 languageMenuOpen ? 'px-1!' : 'px-[calc(var(--np-toggle)*0.155)]!',
               )}
             >

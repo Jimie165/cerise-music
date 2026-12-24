@@ -368,7 +368,9 @@ export function useRecentPlayback() {
   const handleOpenFile = async () => {
     const selected = await openFileDialog({
       multiple: false,
-      filters: [{ name: 'Audio', extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a'] }],
+      filters: [
+        { name: i18n.t('dialogs.audioFiles'), extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a'] },
+      ],
     });
     const filePath = getSelectedPath(selected);
     if (filePath) void playSingleFile(filePath).catch(console.error);

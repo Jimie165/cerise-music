@@ -107,11 +107,7 @@ export interface OnlineLogin {
   web: boolean;
 }
 
-export const musicProviders: { id: MusicProvider; name: string }[] = [
-  { id: 'netease', name: '网易云音乐' },
-  { id: 'qq', name: 'QQ 音乐' },
-  { id: 'kugou', name: '酷狗音乐' },
-];
+export const musicProviders: MusicProvider[] = ['netease', 'qq', 'kugou'];
 export interface CatalogResults {
   personalSongGenres: string[];
   personalArtistCover: string;

@@ -15,13 +15,9 @@ import { useMainContentWidth } from '@/hooks/useMainContentWidth';
 import { getSparseGridBreakpoints, getSparseGridStyle } from '@/utils/gridLayout';
 import '@/features/online-music/OnlineDetailPage.css';
 import { errorMessage } from '@/utils/errorMessage';
+import { releaseTime } from '@/utils/time';
 
 const DAY_MS = 86_400_000;
-
-function parseReleaseTime(value: string): number {
-  if (/^\d{11,}$/.test(value)) return Number(value);
-  return Date.parse(value.replace(' ', 'T'));
-}
 
 function getMondayStart(timestamp: number): number {
   const date = new Date(timestamp);
@@ -43,7 +39,7 @@ function groupReleasesByTime(albums: SourcedAlbum[], t: TFunction): ReleaseGroup
   const groups = new Map<string, ReleaseGroup>();
 
   for (const album of albums) {
-    const time = parseReleaseTime(album.release_date);
+    const time = releaseTime(album.release_date);
     let key = 'unknown';
     let label: string = t('online.earlier');
     if (!Number.isNaN(time) && time > 0) {

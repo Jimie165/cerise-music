@@ -18,9 +18,8 @@ export const useOnlineLyricsSettingsStore = create<OnlineLyricsSettings>()(
       setAutoFetchEnabled: (autoFetchEnabled) => set({ autoFetchEnabled }),
       searchOnOpenEnabled: false,
       setSearchOnOpenEnabled: (searchOnOpenEnabled) => set({ searchOnOpenEnabled }),
-      providerOrder: orderedLyricsProviders([]).map(([id]) => id),
-      setProviderOrder: (order) =>
-        set({ providerOrder: orderedLyricsProviders(order).map(([id]) => id) }),
+      providerOrder: orderedLyricsProviders([]),
+      setProviderOrder: (order) => set({ providerOrder: orderedLyricsProviders(order) }),
     }),
     {
       name: 'online-lyrics-settings',

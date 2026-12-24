@@ -10,11 +10,13 @@ export function useOnlineSession(): void {
     let active = true;
     const notify = (provider: MusicProvider) => {
       if (!active) return;
-      const names = { qq: 'QQ 音乐', netease: '网易云音乐', kugou: '酷狗音乐' };
-      toast.error(i18n.t('online.sessionExpiredInfo', { provider: names[provider] }), {
-        id: `session-expired-${provider}`,
-        duration: 6000,
-      });
+      toast.error(
+        i18n.t('online.sessionExpiredInfo', { provider: i18n.t(`providers.${provider}`) }),
+        {
+          id: `session-expired-${provider}`,
+          duration: 6000,
+        },
+      );
     };
     const check = () => {
       void onlineMusicService.accounts().catch(console.error);

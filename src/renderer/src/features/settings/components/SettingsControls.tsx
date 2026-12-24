@@ -35,7 +35,7 @@ export function SettingsGroup({
   );
 }
 
-/** 左侧标签、右侧控件的标准设置行。 */
+/** 左侧标签、右侧控件的标准设置行；标签放不下时控件换到下一行。 */
 export function SettingsRow({
   label,
   description,
@@ -49,9 +49,12 @@ export function SettingsRow({
 }) {
   return (
     <div
-      className={clsx('flex min-h-11 items-center justify-between gap-4 px-3.5 py-2.5', className)}
+      className={clsx(
+        'flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3.5 py-2.5',
+        className,
+      )}
     >
-      <div className="min-w-0 flex-1">
+      <div className="min-w-30 flex-1">
         <div className="text-sm text-on-surface">{label}</div>
         {description && (
           <div className="mt-0.5 text-xs leading-snug text-on-surface-variant">{description}</div>

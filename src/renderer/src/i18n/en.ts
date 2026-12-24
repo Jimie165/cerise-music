@@ -123,6 +123,9 @@ export default {
     localMusic: 'Local Music',
   },
   dialogs: {
+    openFile: 'Open File',
+    chooseFolder: 'Choose Folder',
+    audioFiles: 'Audio Files',
     deleteItem: 'Are you sure you want to delete “{{name}}” from your library?',
     deleteItems_one: 'Are you sure you want to delete {{count}} item from your library?',
     deleteItems_other: 'Are you sure you want to delete {{count}} items from your library?',
@@ -235,7 +238,7 @@ export default {
     finding: 'Searching for lyrics…',
     none: 'No Lyrics Available',
     noneInfo: 'There aren’t any lyrics available for this song.',
-    chooseFile: 'Choose File…',
+    chooseFile: 'Choose File',
     searchOnline: 'Search Online',
     noOffset: 'Offset: 0 sec',
     later: '{{seconds}} sec later',
@@ -335,7 +338,7 @@ export default {
     found_other: '{{count}} results',
     loading: 'Loading lyrics…',
     unknownDuration: 'Unknown duration',
-    preview: 'Lyrics Preview',
+    preview: 'Preview',
     use: 'Use These Lyrics',
   },
   songQuality: {
@@ -516,6 +519,13 @@ export default {
     },
     newRelease: 'New Release',
   },
+  providers: {
+    netease: 'NetEase Cloud Music',
+    qq: 'QQ Music',
+    kugou: 'Kugou Music',
+    amll: 'AMLL DB',
+    lrclib: 'LRCLIB',
+  },
   recommendations: {
     dailySongs: 'Daily Recommendations',
     guessYouLike: 'You Might Also Like',
@@ -554,8 +564,8 @@ export default {
       'Open music files on this computer or explore online music. Songs, albums, and playlists you’ve recently played will appear here.',
     open: 'Open',
     chooseOpen: 'Choose what to open',
-    openFile: 'Open Music File',
-    openFolder: 'Open Music Folder',
+    openFile: 'Open File',
+    openFolder: 'Open Folder',
     exploreOnline: 'Explore Online Music',
     noAudio: 'There is no audio to play in this folder.',
     openFolderFailed: 'Unable to open the folder.',
@@ -585,7 +595,7 @@ export default {
     general: {
       title: 'General',
       language: 'Language',
-      systemLanguage: 'System Default',
+      systemLanguage: 'System',
       playback: 'Playback',
       autoMix: 'AutoMix',
       autoMixStyle: 'AutoMix Style',
@@ -631,8 +641,8 @@ export default {
       backgroundUpdatesInfo:
         'Keeps lyrics and progress up to date in the background. This uses more system resources.',
       effects: 'Now Playing Effects',
-      effectsPerformance: 'Performance',
-      effectsAnimation: 'Animation',
+      effectsPerformance: 'Favor Performance',
+      effectsAnimation: 'Favor Animation',
       reactiveBackground: 'Animate Background to Music',
       reactiveBackgroundInfo: 'The background moves slightly with the bass and drums.',
       gpuLyrics: 'Optimize Lyrics Rendering',
@@ -660,7 +670,7 @@ export default {
       autoAddFavorites: 'Add Favorite Songs',
       autoAddPlaylists: 'Add Playlist Songs',
       folders: 'Music Folders',
-      noFolders: 'You haven’t added any music folders yet.',
+      noFolders: 'You haven’t added any folders yet.',
       addFolder: 'Add Folder…',
       addingFolder: 'Adding…',
       showMoreFolders: 'Show {{number}} More',
@@ -754,8 +764,6 @@ export default {
     about: {
       title: 'About',
       version: 'Version {{version}}',
-      description:
-        'A desktop music player with a focus on the listening experience, design, and performance.',
     },
   },
   listeningStats: {

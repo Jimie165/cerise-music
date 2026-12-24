@@ -47,10 +47,10 @@ export function periodLabel({ kind, from, to }: Period, now: number): string {
   const sameYear = new Date(last).getUTCFullYear() === new Date(now).getUTCFullYear();
   const start = formatDate(from, {
     ...(sameYear ? {} : { year: 'numeric' }),
-    month: 'long',
+    month: 'short',
     day: 'numeric',
   });
-  return `${start} – ${formatDate(last, { month: 'long', day: 'numeric' })}`;
+  return `${start} – ${formatDate(last, { month: 'short', day: 'numeric' })}`;
 }
 
 /** The time to stay at when another kind of period is opened from this one. */

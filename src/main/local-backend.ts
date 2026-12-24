@@ -878,7 +878,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     const window = sender(event);
     if (typeof options !== 'object' || options === null) throw new Error('Invalid dialog options');
     const result = await dialog.showOpenDialog(window, {
-      title: options.title ?? (options.directory ? '选择音乐文件夹' : '打开文件'),
+      ...(options.title ? { title: options.title } : {}),
       properties: [
         options.directory ? 'openDirectory' : 'openFile',
         ...(options.multiple ? ['multiSelections' as const] : []),

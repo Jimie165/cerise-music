@@ -11,7 +11,6 @@ export default function AboutSection() {
       <p className="mt-1 text-[13px] text-on-surface-variant">
         {t('settings.about.version', { version: APP_VERSION })}
       </p>
-      <p className="mt-2 text-[13px] text-on-surface-variant">{t('settings.about.description')}</p>
     </div>
   );
 }

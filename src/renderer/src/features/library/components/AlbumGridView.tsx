@@ -270,7 +270,7 @@ export default function AlbumGridView({
                   )}
                   {!hideYear && (
                     <span className="mt-0.5 truncate text-[11px] font-medium text-on-surface-variant/75">
-                      {album.songs[0]?.year || 'Unknown Year'}
+                      {album.songs[0]?.year || t('common.unknown')}
                     </span>
                   )}
                 </div>

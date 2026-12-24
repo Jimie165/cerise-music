@@ -8,6 +8,7 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { ArtworkColorCacheContext } from '@/hooks/artworkThemeContexts';
 import useOnlineCoverRetry from '@/hooks/useOnlineCoverRetry';
+import i18n from '@/i18n/index';
 // Actually MusicGrid logic is not exported or complex. We can just check extension.
 const VIDEO_EXTENSIONS = [
   'mp4',
@@ -114,7 +115,7 @@ export default function CoverImage({
         }
         src={imageSrc}
         className={clsx('w-full h-full object-cover', className)}
-        alt={song?.title || 'Cover'}
+        alt={song?.title || i18n.t('artwork.title')}
         loading="lazy"
         decoding="async"
         data-cover-image

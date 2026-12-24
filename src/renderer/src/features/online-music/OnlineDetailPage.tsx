@@ -49,12 +49,14 @@ import OnlineSongCollection, {
   OnlineCollectionHeader,
 } from '@/features/online-music/OnlineSongCollection';
 import { errorMessage } from '@/utils/errorMessage';
+import { releaseTime } from '@/utils/time';
 
 const actionClass = 'online-detail-play';
 const message = (error: unknown) => errorMessage(error, 'load');
 function onlineReleaseDate(value: string) {
-  if (!/^\d{11,}$/.test(value)) return value;
-  const date = new Date(Number(value));
+  // Some albums only have a year or month, which is shown as it is.
+  if (!/^(\d{11,}|\d{4}-\d\d-\d\d.*)$/.test(value)) return value;
+  const date = new Date(releaseTime(value));
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(i18n.language);
 }
 

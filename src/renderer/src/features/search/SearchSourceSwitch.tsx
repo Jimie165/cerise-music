@@ -39,21 +39,21 @@ export function PlatformMenu({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const items = providers
-    ? musicProviders.filter((item) => providers.includes(item.id))
+    ? musicProviders.filter((item) => providers.includes(item))
     : musicProviders;
-  const current = musicProviders.find((item) => item.id === provider);
+  const name = t(`providers.${provider}`);
 
   return (
     <Menu as="div" className="relative">
       {({ open, close }) => (
         <>
           <MenuDismiss open={open} menuRef={menuRef} triggerRef={triggerRef} onClose={close} />
-          <CustomTooltip text={current?.name ?? ''} disabled={open || !current} placement="bottom">
+          <CustomTooltip text={name} disabled={open} placement="bottom">
             <MenuButton
               ref={triggerRef}
               aria-label={t('search.currentService', {
                 label: label ?? t('search.service'),
-                service: current?.name ?? '',
+                service: name,
               })}
               className={clsx(
                 'grid size-8 place-items-center rounded-full text-primary transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary',
@@ -68,22 +68,22 @@ export function PlatformMenu({
             modal={false}
             transition
             anchor="bottom end"
-            className={clsx('w-52', dropdownPanelClassName)}
+            className={clsx('w-max min-w-52', dropdownPanelClassName)}
           >
             <MenuGlass />
             {items.map((item) => (
-              <MenuItem key={item.id}>
+              <MenuItem key={item}>
                 <button
                   type="button"
-                  aria-pressed={provider === item.id}
-                  onClick={() => setProvider(item.id)}
+                  aria-pressed={provider === item}
+                  onClick={() => setProvider(item)}
                   className={dropdownItemClassName}
                 >
                   <span className="flex items-center gap-2.5">
-                    <MusicPlatformIcon provider={item.id} className="size-5 text-primary" />
-                    {item.name}
+                    <MusicPlatformIcon provider={item} className="size-5 text-primary" />
+                    {t(`providers.${item}`)}
                   </span>
-                  {provider === item.id && <IoCheckmark className="text-sm shrink-0" />}
+                  {provider === item && <IoCheckmark className="text-sm shrink-0" />}
                 </button>
               </MenuItem>
             ))}

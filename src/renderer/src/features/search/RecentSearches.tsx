@@ -21,7 +21,6 @@ import { libraryService } from '@/services/libraryService';
 import ArtistPortrait from '@/features/library/components/ArtistPortrait';
 import { openGroupedArtist } from '@/features/library/libraryNavigation';
 import { buildAlbums, songMatchesAlbum } from '@/features/library/utils/grouping';
-import { musicProviders } from '@shared/music-catalog';
 import {
   onlineMusicService,
   onlineTrackMetadata,
@@ -285,9 +284,7 @@ export default function RecentSearches() {
                 </button>
                 <span className="search-top-subtitle block">{subtitle}</span>
                 <span className="recent-search-origin">
-                  {source === 'local'
-                    ? t('search.fromLibrary')
-                    : musicProviders.find((provider) => provider.id === source)?.name}
+                  {source === 'local' ? t('search.fromLibrary') : t(`providers.${source}`)}
                 </span>
               </span>
               {song ? (

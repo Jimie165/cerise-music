@@ -87,7 +87,7 @@ function PlatformPanel({
 
   const { playList, shufflePlay } = usePlaybackActions();
 
-  const providerName = musicProviders.find((item) => item.id === provider)!.name;
+  const providerName = t(`providers.${provider}`);
   const connected = Boolean(account?.connected);
 
   const load = useCallback(
@@ -334,30 +334,26 @@ function PlatformPanel({
               <div className="my-2 space-y-1">
                 {musicProviders.map((item) => (
                   <button
-                    key={item.id}
+                    key={item}
                     type="button"
-                    aria-pressed={provider === item.id}
+                    aria-pressed={provider === item}
                     onClick={() => {
-                      if (provider !== item.id) onProviderChange(item.id);
+                      if (provider !== item) onProviderChange(item);
                       close();
                     }}
                     className={clsx(dropdownItemClassName, 'text-left')}
                   >
-                    <MusicPlatformIcon
-                      provider={item.id}
-                      className="size-8 shrink-0 text-primary"
-                    />
+                    <MusicPlatformIcon provider={item} className="size-8 shrink-0 text-primary" />
                     <span className="flex-1">
-                      {item.name}
+                      {t(`providers.${item}`)}
                       <span className="mt-0.5 block text-[11px] text-on-surface-variant">
-                        {accounts.find((acc) => acc.provider === item.id && acc.connected)
-                          ?.nickname ||
-                          (accounts.some((acc) => acc.provider === item.id && acc.connected)
+                        {accounts.find((acc) => acc.provider === item && acc.connected)?.nickname ||
+                          (accounts.some((acc) => acc.provider === item && acc.connected)
                             ? t('online.connected')
                             : t('online.notSignedIn'))}
                       </span>
                     </span>
-                    {provider === item.id && <IoCheckmark aria-hidden="true" className="text-lg" />}
+                    {provider === item && <IoCheckmark aria-hidden="true" className="text-lg" />}
                   </button>
                 ))}
               </div>

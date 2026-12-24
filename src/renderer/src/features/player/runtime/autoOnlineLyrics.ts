@@ -25,7 +25,7 @@ export async function fetchAutomaticLyrics(
     durationMs: song.duration * 1000,
   };
   // Prefetch concurrently, but consume in preference order, not completion order.
-  const searches = orderedLyricsProviders(order).map(async ([source]) => {
+  const searches = orderedLyricsProviders(order).map(async (source) => {
     try {
       const query = source === 'amll' ? [song.title, song.artist].join(' ') : keyword;
       const result = await onlineLyricsService.search(query, source);

@@ -4,7 +4,11 @@ import { IoDocumentOutline, IoFolderOpenOutline, IoChevronDown } from 'react-ico
 import clsx from 'clsx';
 import { useRef } from 'react';
 import MenuDismiss from '@/components/common/MenuDismiss';
-import { MenuGlass } from '@/components/common/MenuSurface';
+import {
+  dropdownItemClassName,
+  dropdownPanelClassName,
+  MenuGlass,
+} from '@/components/common/MenuSurface';
 import { useSelectionStore } from '@/store/useSelectionStore';
 
 interface OpenFileMenuProps {
@@ -66,18 +70,18 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
             ref={menuRef}
             modal={false}
             transition
-            anchor={{ to: 'bottom end', gap: 6 }}
-            className="glass-panel isolate z-9999 w-44 origin-top-right rounded-[10px] p-1 text-on-surface focus:outline-none"
+            anchor="bottom end"
+            className={clsx('w-max', dropdownPanelClassName)}
           >
-            <MenuGlass radius={10} />
+            <MenuGlass />
             <MenuItem>
               <button
                 type="button"
                 onClick={onOpenFile}
-                className="group flex w-full items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-menu-hover data-focus:bg-menu-hover"
+                className={clsx(dropdownItemClassName, 'justify-start! gap-2.5!')}
               >
                 <IoDocumentOutline className="text-[16px] text-primary" aria-hidden="true" />
-                <span className="font-medium">{t('home.openFile')}</span>
+                {t('home.openFile')}
               </button>
             </MenuItem>
 
@@ -85,10 +89,10 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
               <button
                 type="button"
                 onClick={onOpenFolder}
-                className="group flex w-full items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-menu-hover data-focus:bg-menu-hover"
+                className={clsx(dropdownItemClassName, 'justify-start! gap-2.5!')}
               >
                 <IoFolderOpenOutline className="text-[16px] text-primary" aria-hidden="true" />
-                <span className="font-medium">{t('home.openFolder')}</span>
+                {t('home.openFolder')}
               </button>
             </MenuItem>
           </MenuItems>

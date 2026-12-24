@@ -98,6 +98,7 @@ export default function CursorContextMenu({
       <MenuSurface
         ref={ref}
         variant={variant}
+        className="w-max min-w-48 max-w-80"
         data-menu-portal="true"
         data-menu-closing={closing || undefined}
         style={{

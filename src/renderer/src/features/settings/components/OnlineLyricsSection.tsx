@@ -69,8 +69,7 @@ export default function OnlineLyricsSection() {
   );
   const order = useOnlineLyricsSettingsStore((state) => state.providerOrder);
   const setOrder = useOnlineLyricsSettingsStore((state) => state.setProviderOrder);
-  const sources = orderedLyricsProviders(order);
-  const ids = sources.map(([id]) => id);
+  const ids = orderedLyricsProviders(order);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -117,8 +116,8 @@ export default function OnlineLyricsSection() {
         >
           <div className="settings-row-dividers">
             <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-              {sources.map(([id, label], index) => (
-                <SourceRow key={id} id={id} label={label} index={index} />
+              {ids.map((id, index) => (
+                <SourceRow key={id} id={id} label={t(`providers.${id}`)} index={index} />
               ))}
             </SortableContext>
           </div>

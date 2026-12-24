@@ -2,12 +2,9 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { IoArrowBack, IoChevronForward, IoClose, IoSearch } from 'react-icons/io5';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import {
-  lyricsProviders,
-  onlineLyricsService,
-  orderedLyricsProviders,
-} from '@/services/onlineLyricsService';
+import { onlineLyricsService, orderedLyricsProviders } from '@/services/onlineLyricsService';
 import type { OnlineLyricsCandidate } from '@/services/onlineLyricsService';
+import type { LyricsProvider } from '@shared/online-api';
 import {
   lyricsCandidateKey,
   useOnlineLyricsDetails,
@@ -70,9 +67,14 @@ export default function OnlineLyricsSearch({
     revision.current++;
   }, []);
   const providerOrder = useOnlineLyricsSettingsStore((state) => state.providerOrder);
+  const sourceName = (candidate: OnlineLyricsCandidate) =>
+    t(`providers.${candidate.provider as LyricsProvider}`);
   const sourceOptions = [
     { value: 'all', label: t('lyricsSearch.allSources') },
-    ...orderedLyricsProviders(providerOrder).map(([value, label]) => ({ value, label })),
+    ...orderedLyricsProviders(providerOrder).map((value) => ({
+      value,
+      label: t(`providers.${value}`),
+    })),
   ];
   const visibleResults = useMemo(
     () =>
@@ -113,19 +115,22 @@ export default function OnlineLyricsSearch({
       setResults([]);
       setSearchQuery(keyword);
       const sources = orderedLyricsProviders(providerOrder).filter(
-        ([key]) => source === 'all' || source === key,
+        (key) => source === 'all' || source === key,
       );
       const found = new Map<string, OnlineLyricsCandidate[]>();
       const statuses = new Map<string, string>(
-        sources.map(([key]) => [key, t('lyricsSearch.searching')]),
+        sources.map((key) => [key, t('lyricsSearch.searching')]),
       );
       const publish = () => {
         if (searchRevision.current !== id) return;
         setResults([...found.values()].flat());
         setSearchMessage(
           sources
-            .map(([key, label]) =>
-              t('lyricsSearch.sourceStatus', { source: label, status: statuses.get(key) ?? '' }),
+            .map((key) =>
+              t('lyricsSearch.sourceStatus', {
+                source: t(`providers.${key}`),
+                status: statuses.get(key) ?? '',
+              }),
             )
             .join(' · '),
         );
@@ -133,7 +138,7 @@ export default function OnlineLyricsSearch({
       publish();
       // Request sources independently so a slow API never delays usable results.
       await Promise.all(
-        sources.map(async ([key]) => {
+        sources.map(async (key) => {
           try {
             const automatic = keyword === originalQuery;
             // AMLL's index matches title/artist, not album; avoid a guaranteed empty first query.
@@ -330,7 +335,7 @@ export default function OnlineLyricsSearch({
                       <span className="block truncate text-xs text-neutral-500">{item.artist}</span>
                       <span className="block truncate text-xs text-neutral-500">{item.album}</span>
                       <span className="mt-1 block truncate text-xs text-primary">
-                        {lyricsProviders.find(([id]) => id === item.provider)?.[1]} ·{' '}
+                        {sourceName(item)} ·{' '}
                         {item.duration_ms
                           ? `${Math.floor(item.duration_ms / 60000)}:${Math.floor(
                               (item.duration_ms / 1000) % 60,
@@ -358,8 +363,7 @@ export default function OnlineLyricsSearch({
                 <div className="text-sm text-neutral-500">{selected.artist}</div>
                 <div className="text-xs text-neutral-500">{selected.album}</div>
                 <div className="mt-2 text-xs text-primary">
-                  {lyricsProviders.find(([id]) => id === selected.provider)?.[1]} · ID:{' '}
-                  {selected.id}
+                  {sourceName(selected)} · ID: {selected.id}
                 </div>
               </div>
               <div className="mb-3 flex flex-wrap items-center gap-2 text-sm font-semibold">

@@ -62,7 +62,7 @@ export const MenuSurface = forwardRef<
     <div
       {...props}
       ref={ref}
-      className={`glass-panel menu-surface fixed isolate z-9999 w-48 rounded-xl p-1 text-sm focus:outline-none pointer-events-auto ${
+      className={`glass-panel menu-surface fixed isolate z-9999 rounded-xl p-1 text-sm focus:outline-none pointer-events-auto ${
         apple ? 'text-white' : 'text-on-surface'
       } ${className}`}
     >

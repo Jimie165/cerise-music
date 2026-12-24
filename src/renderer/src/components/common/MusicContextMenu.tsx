@@ -260,7 +260,7 @@ function MenuContent({
           inert={!open}
           ref={attachMenu}
           data-menu-portal="true"
-          className="menu-dropdown"
+          className="menu-dropdown w-max min-w-48 max-w-80"
           style={positionedStyle}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}

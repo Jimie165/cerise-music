@@ -207,6 +207,7 @@ window.runScenario = async () => {
         if (id.endsWith('react-hot-toast')) return 'export const toast = {};';
         if (id.endsWith('-css')) return '';
         if (name === 'errorMessage') return 'export const errorMessage = (error) => error.message;';
+        if (name === 'time') return 'export const releaseTime = () => NaN;';
         if (name === 'onlineAlbumSizes') return 'export const refreshOnlineAlbumSize = () => {};';
         if (name === 'usePlaybackActions') return 'export const usePlaybackActions = () => ({});';
         if (name === 'useContentArtworkTheme')
@@ -426,6 +427,7 @@ window.runScenario = async () => {
         const name = id.slice(id.lastIndexOf('/') + 1);
         if (name === 'artworkThemeContexts')
           return `import {createContext} from 'react'; export const ArtworkColorCacheContext = createContext(null);`;
+        if (id.endsWith('i18n/index')) return 'export default {t: (key) => key};';
         if (name === 'onlineMusicService')
           return 'export const onlineMusicService = {tracks: () => Promise.resolve({items: []})};';
         return `export const ${name} = (selector) => selector({libraryVersion: 0, artworkBackgroundEnabled: false});`;
