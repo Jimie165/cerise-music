@@ -361,7 +361,7 @@ export default {
     infoPartlyUpdated_other: '已刷新 {{completed}} 首，{{count}} 首失败：{{reason}}',
     addTo: '添加到播放列表',
     order: '加入顺序',
-    originalOrder: '原顺序',
+    originalOrder: '正序',
     reversedOrder: '倒序',
     loadFailed: '无法加载播放列表',
     addedPartly_other: '已添加 {{added}} 首，跳过 {{count}} 首不可用的歌曲',
