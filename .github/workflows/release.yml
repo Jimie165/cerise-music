@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      SKIP_INSTALL_SIMPLE_GIT_HOOKS: 1
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the version is new
+        run: |
+          $tag = "v$((Get-Content package.json -Raw | ConvertFrom-Json).version)"
+          $tags = gh release list --limit 1000 --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($tags -contains $tag) { throw "$tag already has a release. Run pnpm bump, or delete its draft." }
+          "TAG=$tag" >> $env:GITHUB_ENV
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v10
+        with:
+          version: '0.12.4'
+      # The native build runs clang-tidy.
+      - name: Install clang-tidy with uv
+        run: |
+          uv tool install --managed-python --python 3.14 clang-tidy==22.1.8
+          uv tool dir --bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm package:win
+        env:
+          CLANG_TIDY: clang-tidy
+      - name: Create the draft release
+        run: |
+          $files = (Get-ChildItem dist/*.exe, dist/*.exe.blockmap, dist/latest.yml).FullName
+          gh release create $env:TAG $files --draft --generate-notes --title $env:TAG --target $env:GITHUB_SHA
+          exit $LASTEXITCODE

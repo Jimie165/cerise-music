@@ -62,3 +62,13 @@ pnpm build        # 构建 Electron 主进程、preload 与前端产物
 pnpm native:build # 构建 Debug 原生模块
 pnpm native:asan  # 构建启用了 AddressSanitizer 的版本进行内存安全自测
 ```
+
+## 6. 发布新版本
+
+应用从 GitHub Release 检查和下载更新。
+
+1. 运行 `pnpm bump patch`（或 `minor`、`major`、具体版本号）更新版本号，提交并推送。
+2. 在 GitHub 的 Actions 页面运行 Release 工作流，它会打包 Windows 安装包并创建草稿 Release。
+3. 检查草稿并编辑更新说明，然后公开。公开后应用才能检查到新版本。
+
+草稿中的安装包、`.exe.blockmap` 和 `latest.yml` 都用于应用内更新，不要改名或删除；旧 Release 中的 `.blockmap` 也要保留，差量下载需要用它与新版本比对。

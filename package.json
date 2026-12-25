@@ -22,6 +22,7 @@
     "native:asan": "node scripts/native.ts build asan",
     "native:format": "node scripts/native.ts format",
     "native:format:check": "node scripts/native.ts format-check",
+    "bump": "pnpm version --no-git-tag-version --no-git-checks",
     "package:dir": "pnpm native:build release && pnpm build && electron-builder --dir --publish never",
     "package:win": "pnpm native:build release && pnpm build && electron-builder --win --publish never",
     "postinstall": "install-electron",
