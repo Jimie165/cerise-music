@@ -428,15 +428,14 @@ export class StreamServer {
     this.port = port;
   }
   static async start(): Promise<StreamServer> {
-    let instance: StreamServer | null = null;
     const server = createServer((request, response) => {
-      instance!.handle(request, response).catch(() => response.destroy());
+      instance.handle(request, response).catch(() => response.destroy());
     });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('无法启动在线音频服务');
-    instance = new StreamServer(server, address.port);
+    const instance = new StreamServer(server, address.port);
     return instance;
   }
   register(stream: AudioStream): string {

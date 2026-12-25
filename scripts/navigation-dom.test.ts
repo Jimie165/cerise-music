@@ -525,7 +525,8 @@ window.runScenario = async () => {
   for (let start = performance.now(); performance.now() - start < 1500 && !(seen.at(-1) >= 1); await frame())
     seen.push(Number(getComputedStyle(layer).opacity));
   check(seen.at(-1) === 1, 'the page finishes entering: ' + seen.at(-1));
-  check(seen[0] === 0, 'nothing is skipped while the content mounts: ' + seen[0]);
+  // Motion renders a mounting opacity of 0 as 0.001.
+  check(seen[0] <= 0.001, 'nothing is skipped while the content mounts: ' + seen[0]);
   check(seen.some(value => value > 0 && value < 0.25), 'the start of the animation is shown: ' + seen.slice(0, 8));
 };`,
     plugin: sourceAliases,

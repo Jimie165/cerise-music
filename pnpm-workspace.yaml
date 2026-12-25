@@ -6,4 +6,5 @@ allowBuilds:
   simple-git-hooks: true
   electron-winstaller: false
 minimumReleaseAgeExclude:
-  - '@vitejs/plugin-react@6.2.1'
+  - i18next@27.2.17
+  - react-i18next@18.0.5
