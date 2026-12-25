@@ -44,3 +44,9 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
+  # GitHub renames uploads with spaces, and latest.yml has to match.
+  artifactName: Cerise-Music-Setup-${version}.${ext}
+publish:
+  provider: github
+  owner: Jimie165
+  repo: cerise-music

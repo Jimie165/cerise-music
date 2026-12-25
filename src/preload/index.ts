@@ -55,6 +55,19 @@ const api = {
       };
     },
   },
+  update: {
+    check: () => ipcRenderer.invoke('update:check'),
+    download: () => ipcRenderer.invoke('update:download'),
+    install: () => ipcRenderer.invoke('update:install'),
+    onProgress: (callback: (percent: number) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, percent: number): void =>
+        callback(percent);
+      ipcRenderer.on('update:progress', listener);
+      return () => {
+        ipcRenderer.removeListener('update:progress', listener);
+      };
+    },
+  },
   sampleLuminance: (rects: Rectangle[]) => ipcRenderer.invoke('window:sample-luminance', rects),
   versions: {
     electron: process.versions.electron,

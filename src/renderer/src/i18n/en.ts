@@ -765,6 +765,18 @@ export default {
     about: {
       title: 'About',
       version: 'Version {{version}}',
+      autoCheck: 'Automatically Check for Updates',
+      softwareUpdate: 'Software Update',
+      check: 'Check for Update',
+      checking: 'Checking for update…',
+      upToDate: 'Cerise Music is up to date.',
+      checkFailed: 'Unable to check for updates. Try again later.',
+      download: 'Download',
+      downloading: 'Downloading, {{percent}}%',
+      downloadFailed: 'Unable to download the update. Try again later.',
+      downloaded: 'Version {{version}} is ready to install',
+      install: 'Restart and Install',
+      repository: 'GitHub Repository',
     },
   },
   listeningStats: {

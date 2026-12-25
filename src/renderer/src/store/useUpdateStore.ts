@@ -1,17 +1,25 @@
+import type { UpdateCheckResult } from '@shared/desktop-api';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-import { checkForAppUpdate } from '@/services/updateService';
-import type { AppRelease, UpdateCheckResult } from '@/services/updateService';
-
-export type UpdateStatus = 'idle' | 'checking' | 'up-to-date' | 'available' | 'error';
+export type UpdateStatus =
+  | 'idle'
+  | 'checking'
+  | 'check-failed'
+  | 'up-to-date'
+  | 'available'
+  | 'downloading'
+  | 'download-failed'
+  | 'downloaded';
 
 interface UpdateState {
   autoCheckEnabled: boolean;
   status: UpdateStatus;
-  latestRelease: AppRelease | null;
+  latestVersion: string;
+  downloadPercent: number;
   setAutoCheckEnabled: (enabled: boolean) => void;
   checkForUpdates: () => Promise<UpdateCheckResult>;
+  downloadUpdate: () => Promise<void>;
 }
 
 export const useUpdateStore = create<UpdateState>()(
@@ -19,20 +27,36 @@ export const useUpdateStore = create<UpdateState>()(
     (set) => ({
       autoCheckEnabled: true,
       status: 'idle',
-      latestRelease: null,
+      latestVersion: '',
+      downloadPercent: 0,
       setAutoCheckEnabled: (enabled) => set({ autoCheckEnabled: enabled }),
       checkForUpdates: async () => {
         set({ status: 'checking' });
         try {
-          const result = await checkForAppUpdate();
+          const result = await window.cerise.update.check();
           set({
             status: result.updateAvailable ? 'available' : 'up-to-date',
-            latestRelease: result.latestRelease,
+            latestVersion: result.latestVersion,
           });
           return result;
         } catch (error) {
-          set({ status: 'error' });
+          set({ status: 'check-failed' });
           throw error;
+        }
+      },
+      downloadUpdate: async () => {
+        set({ status: 'downloading', downloadPercent: 0 });
+        const stopProgress = window.cerise.update.onProgress((percent) =>
+          set({ downloadPercent: percent }),
+        );
+        try {
+          await window.cerise.update.download();
+          set({ status: 'downloaded' });
+        } catch (error) {
+          set({ status: 'download-failed' });
+          throw error;
+        } finally {
+          stopProgress();
         }
       },
     }),

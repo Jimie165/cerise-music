@@ -713,6 +713,18 @@ export default {
     about: {
       title: '关于',
       version: '版本 {{version}}',
+      autoCheck: '自动检查更新',
+      softwareUpdate: '软件更新',
+      check: '检查更新',
+      checking: '正在检查更新…',
+      upToDate: 'Cerise Music 已是最新版本',
+      checkFailed: '无法检查更新，请稍后重试',
+      download: '下载',
+      downloading: '正在下载，{{percent}}%',
+      downloadFailed: '无法下载更新，请稍后重试',
+      downloaded: '新版本 v{{version}} 已可安装',
+      install: '重启并安装',
+      repository: 'GitHub 仓库',
     },
   },
   listeningStats: {

@@ -1,8 +1,12 @@
 import { defineConfig } from 'electron-vite';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+const { version } = JSON.parse(
+  readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
+) as { version: string };
 const sharedAlias = { '@shared': fileURLToPath(new URL('./src/shared', import.meta.url)) };
 
 export default defineConfig({
@@ -29,6 +33,7 @@ export default defineConfig({
     },
   },
   renderer: {
+    define: { 'import.meta.env.APP_VERSION': JSON.stringify(version) },
     resolve: {
       alias: {
         ...sharedAlias,

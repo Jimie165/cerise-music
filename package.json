@@ -36,6 +36,7 @@
     "i18n:test": "node --test scripts/i18n.test.ts"
   },
   "dependencies": {
+    "electron-updater": "6.8.11",
     "qrcode": "1.5.4"
   },
   "devDependencies": {

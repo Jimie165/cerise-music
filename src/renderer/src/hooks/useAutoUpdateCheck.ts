@@ -12,11 +12,13 @@ export function useAutoUpdateCheck() {
   useEffect(() => {
     if (!autoCheckEnabled || hasChecked.current) return;
     hasChecked.current = true;
+    // Turned on after a manual check, whose result (or download) stays.
+    if (useUpdateStore.getState().status !== 'idle') return;
 
     void checkForUpdates()
       .then((result) => {
         if (result.updateAvailable) {
-          toast(i18n.t('app.updateAvailable', { version: result.latestRelease.version }), {
+          toast(i18n.t('app.updateAvailable', { version: result.latestVersion }), {
             id: 'auto-update-check',
           });
         }

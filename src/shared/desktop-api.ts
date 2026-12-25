@@ -2,11 +2,18 @@ import type { FileDialogOptions, LocalEvent, LocalMethod } from '@shared/local-a
 import type { OnlineApi } from '@shared/online-api.js';
 import type { CoverThumbnailSize } from '@shared/online-artwork.js';
 
+export const REPOSITORY_URL = 'https://github.com/Jimie165/cerise-music';
+
 export interface Rectangle {
   x: number;
   y: number;
   width: number;
   height: number;
+}
+
+export interface UpdateCheckResult {
+  latestVersion: string;
+  updateAvailable: boolean;
 }
 
 export interface DesktopApi {
@@ -25,6 +32,13 @@ export interface DesktopApi {
     close: () => Promise<void>;
     isMaximized: () => Promise<boolean>;
     onMaximizedChange: (callback: (maximized: boolean) => void) => () => void;
+  };
+  readonly update: {
+    check: () => Promise<UpdateCheckResult>;
+    download: () => Promise<void>;
+    /** Quits, installs the downloaded update and starts it. */
+    install: () => Promise<void>;
+    onProgress: (callback: (percent: number) => void) => () => void;
   };
   /** Average luminance (0–1) of window regions in CSS pixels; null when nothing was captured. */
   sampleLuminance: (rects: Rectangle[]) => Promise<number | null>;

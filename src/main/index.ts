@@ -2,10 +2,12 @@ import { setupLocalBackend } from '@main/local-backend.js';
 import { setupOnlineBackend } from '@main/online-backend.js';
 import type { OnlineAccounts } from '@main/online/accounts.js';
 import type { LocalBackend } from '@main/local-backend.js';
-import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme } from 'electron';
+import { checkForUpdate, downloadUpdate, installUpdate } from '@main/updater.js';
+import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme, shell } from 'electron';
 import type { IpcMainInvokeEvent, Rectangle } from 'electron';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { REPOSITORY_URL } from '@shared/desktop-api.js';
 import lightIconPath from '@resources/icon.png?asset';
 import darkIconPath from '@resources/icon-dark.png?asset';
 
@@ -66,7 +68,10 @@ async function createWindow(): Promise<void> {
   window.on('unmaximize', notifyMaximized);
 
   window.once('ready-to-show', () => window.show());
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (url === REPOSITORY_URL) shell.openExternal(url).catch(console.error);
+    return { action: 'deny' };
+  });
   window.webContents.on('will-navigate', (event) => event.preventDefault());
 
   if (!app.isPackaged) {
@@ -107,6 +112,18 @@ app
     });
     ipcMain.handle('window:close', (event) => senderWindow(event).close());
     ipcMain.handle('window:is-maximized', (event) => senderWindow(event).isMaximized());
+    ipcMain.handle('update:check', (event) => {
+      senderWindow(event);
+      return checkForUpdate();
+    });
+    ipcMain.handle('update:download', (event) => {
+      senderWindow(event);
+      return downloadUpdate();
+    });
+    ipcMain.handle('update:install', (event) => {
+      senderWindow(event);
+      installUpdate();
+    });
     ipcMain.handle('window:sample-luminance', async (event, rects: Rectangle[]) => {
       // Average relative luminance of small window regions, for adaptive glass surfaces.
       const { webContents } = senderWindow(event);
