@@ -4,7 +4,7 @@ import { toast } from 'react-hot-toast';
 import { SettingsGroup, SettingsRow } from '@/features/settings/components/SettingsControls';
 import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
-import RefreshButton from '@/components/common/RefreshButton';
+import RefreshIcon from '@/components/common/RefreshIcon';
 import { errorMessage } from '@/utils/errorMessage';
 
 export default function LibraryRefreshSection() {
@@ -36,18 +36,20 @@ export default function LibraryRefreshSection() {
         label={t('settings.library.refresh')}
         description={t('settings.library.refreshInfo')}
       >
-        <RefreshButton
-          label={t('settings.library.refresh')}
-          refreshing={isRefreshingMusic}
+        <button
+          type="button"
+          aria-label={t('settings.library.refresh')}
+          disabled={isRefreshingMusic}
           onClick={() => {
             void handleRefreshMusicLibrary().catch(console.error);
           }}
-          className="settings-control rounded-md font-medium"
+          className="settings-control flex items-center gap-1 rounded-md px-3 py-1 text-[13px] font-medium text-on-surface transition-transform active:scale-[0.97] disabled:cursor-wait disabled:text-on-surface-variant"
         >
+          <RefreshIcon spinning={isRefreshingMusic} className="text-base" />
           {isRefreshingMusic
             ? t('settings.library.refreshing')
             : t('settings.library.refreshAction')}
-        </RefreshButton>
+        </button>
       </SettingsRow>
     </SettingsGroup>
   );
