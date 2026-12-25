@@ -1,6 +1,7 @@
 #include "audio/audio_decoder.hpp"
 #include "core/common.hpp"
 #include "core/ffmpeg.hpp"
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <limits>
@@ -72,8 +73,8 @@ struct AudioDecoder::State {
         const int capacity = swr_get_out_samples(converter.get(), samples);
         checked(capacity);
         pcm.resize(static_cast<std::size_t>(capacity) * channels);
-        auto* output = static_cast<uint8_t*>(static_cast<void*>(pcm.data()));
-        const int count = swr_convert(converter.get(), &output, capacity,
+        const std::array output{static_cast<uint8_t*>(static_cast<void*>(pcm.data()))};
+        const int count = swr_convert(converter.get(), output.data(), capacity,
                                       drain ? nullptr : frame->extended_data, samples);
         checked(count);
         const auto first = std::min(skip, count);

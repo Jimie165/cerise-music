@@ -1300,7 +1300,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
     if (method == "library.search") {
         // SQLite's ASCII lower() cannot case-fold all Unicode scripts. LIKE still handles CJK
         // substrings.
-        auto term = a.at("query").get<std::string>();
+        const auto term = a.at("query").get<std::string>();
         std::string pattern = "%";
         for (const char c : term) {
             if (c == '%' || c == '_' || c == '\\')

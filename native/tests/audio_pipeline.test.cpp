@@ -424,7 +424,7 @@ void decoderTest(const std::string& input) {
     check(frames == 192000, "preparation retained PCM from the old rate");
 }
 } // namespace
-int main(int argc, char** argv) {
+int main(int argc, char* const* argv) {
     try {
         for (int i = 1; i < argc; ++i)
             decoderTest(argv[i]);

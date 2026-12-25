@@ -743,7 +743,7 @@ void Player::startDecoder(double position, bool allowSpatial) {
             createDevice();
         }
     }
-    auto prepared = position == 0 ? prepared_.take(inputPath_) : nullptr;
+    const auto prepared = position == 0 ? prepared_.take(inputPath_) : nullptr;
     current_->preparedPcm_.clear();
     if (prepared) {
         current_->decoder_ = std::move(prepared->decoder);
@@ -908,7 +908,7 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
                                 meter->push(samples);
                                 return;
                             }
-                            if (auto result = meter->finish()) {
+                            if (const auto result = meter->finish()) {
                                 const std::lock_guard lock(deck.progressMutex_);
                                 deck.measured = result;
                                 deck.measuredReady.store(true);
@@ -1790,7 +1790,7 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         // The outgoing effects are idle until the new plan is published and starts.
         current_->echoOut.reset();
         current_->reverbOut.reset();
-        auto* incoming = b.get();
+        const auto* incoming = b.get();
         next_->clocks.push_back(std::move(b));
         next_->clock.store(incoming);
         next_->preparedPcm_.clear();
@@ -1894,7 +1894,7 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             return false;
         const bool overlap = autoMix_ || crossfadeSeconds_ > 0;
         const auto allowSpatial = overlap && !nullOutput_ && context_.backend == ma_backend_wasapi;
-        auto ready = prepared_.take(input, allowSpatial);
+        const auto ready = prepared_.take(input, allowSpatial);
         if (!ready)
             return false;
         const bool joc = ready->decoder->isDolbyJoc();

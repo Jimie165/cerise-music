@@ -190,7 +190,7 @@ Json events(const std::vector<float>& logits, double start) {
         if (group.empty())
             return;
         double center = 0;
-        for (auto i : group)
+        for (const auto i : group)
             center += static_cast<double>(i);
         const auto index = group[group.size() / 2];
         result.push_back({{"time", start + center / static_cast<double>(group.size()) / 50},
@@ -334,13 +334,13 @@ Json analyze(const std::string& file, Models& models, double start, double secon
         power = std::isfinite(power) ? std::sqrt(power * 16 / (5.0 * 3 * fftSize * fftSize)) : 0;
     for (auto& row : chroma) {
         double norm = 0;
-        for (auto value : row)
+        for (const auto value : row)
             norm += value * value;
         norm = std::sqrt(norm);
         for (auto& value : row)
             value = norm > 0 && std::isfinite(norm) ? value / norm : 0;
     }
-    auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+    const auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
     std::array<std::vector<float>, 2> logits{std::vector<float>(frames),
                                              std::vector<float>(frames)};
     {
@@ -449,14 +449,14 @@ Json analyze(const std::string& file, Models& models, double start, double secon
         }
         anchors.push_back({{"time", t}, {"novelty", novelty / 128}});
     }
-    auto stereo = samples(file, 44100, start, duration);
+    const auto stereo = samples(file, 44100, start, duration);
     const auto count = stereo.size() / 2 / 1024 + 1;
     std::vector<double> vocals(count), mixture(count);
     {
         Spectrum vocalFft(7680);
         std::vector<float> block(4 * 3072 * 256);
         float peak = 1e-9F;
-        for (auto value : stereo)
+        for (const auto value : stereo)
             peak = std::max(peak, std::abs(value));
         const auto scale = std::min(1.0F, 0.9F / peak);
         const std::array<int64_t, 4> shape{1, 4, 3072, 256};
