@@ -377,7 +377,8 @@ function App() {
   );
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-on-surface font-sans">
+    // Positioned so it clips the closed player below the window; otherwise a drag can scroll to it.
+    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-background text-on-surface font-sans">
       <PlaybackRuntime />
 
       <div
