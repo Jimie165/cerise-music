@@ -26,7 +26,7 @@ const music = join(root, '音乐目录');
 const nested = join(music, '重叠子目录');
 mkdirSync(nested, { recursive: true });
 const tools = resolve(
-  process.env['CERISE_MEDIA_TEST_DIR'] ?? 'build/deps/ffmpeg-9.0.1-full_build-shared/bin',
+  process.env['CERISE_MEDIA_TEST_DIR'] ?? 'build/deps/ffmpeg-9.1-full_build-shared/bin',
 );
 const executable = resolve(
   process.env['CERISE_NATIVE_TEST_EXE'] ?? 'build/native/release/cerise-core.exe',

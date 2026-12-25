@@ -12,7 +12,7 @@ const { LocalCore } = (await import(pathToFileURL(resolve('src/main/local-core.t
 const executable = resolve(
   process.env['CERISE_NATIVE_TEST_EXE'] ?? 'build/native/release/cerise-core.exe',
 );
-const ffmpeg = resolve('build/deps/ffmpeg-9.0.1-full_build-shared/bin/ffmpeg.exe');
+const ffmpeg = resolve('build/deps/ffmpeg-9.1-full_build-shared/bin/ffmpeg.exe');
 function tone(file: string, frequency: number, duration: number) {
   execFileSync(
     ffmpeg,

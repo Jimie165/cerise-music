@@ -13,24 +13,24 @@ const files = [
     'aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63',
   ],
   [
-    'https://raw.githubusercontent.com/mackron/miniaudio/0.11.23/miniaudio.h',
+    'https://raw.githubusercontent.com/mackron/miniaudio/0.11.26/miniaudio.h',
     'miniaudio.h',
-    '7e4f3f13c8fe66df2080ac3dd12a89193e3c2463cb7f067c798abd7331cd8ee6',
+    '6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e',
   ],
   [
-    'https://github.com/GyanD/codexffmpeg/releases/download/9.0.1/ffmpeg-9.0.1-full_build-shared.7z',
+    'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-full_build-shared.7z',
     'ffmpeg-shared.7z',
-    'cb4d5e8db6a3353bffdb2100d3eb4b76733457fa443215e236f57c99f9ffdca4',
+    '6bc6f09cd4379ed914489728044c1e0115861a9d47f7a1c07d71b8bec02708d7',
   ],
   [
-    'https://sqlite.org/2025/sqlite-amalgamation-3500400.zip',
+    'https://sqlite.org/2026/sqlite-amalgamation-3550000.zip',
     'sqlite.zip',
-    '1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032',
+    'c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782',
   ],
   [
-    'https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.1/microsoft.ml.onnxruntime.directml.1.24.1.nupkg',
+    'https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg',
     'onnxruntime-directml.nupkg',
-    'd5521507b32c638f1f29de42cb18f21182d40a7541398786d44e38f4a1d869f1',
+    '57e9f11b73437bef7a309496135d4c1f96b1a8e9ddba60013fa27bfc1d788681',
   ],
   [
     'https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg',
@@ -68,10 +68,11 @@ for (const [url, name, hash] of files) {
 for (const [archive, directory, marker] of [
   [
     'onnxruntime-directml.nupkg',
-    'onnxruntime-directml-1.24.1',
+    'onnxruntime-directml-1.24.4',
     'build/native/include/dml_provider_factory.h',
   ],
   ['directml.nupkg', 'directml-1.15.4', 'bin/x64-win/DirectML.dll'],
+  ['sqlite.zip', 'sqlite', 'sqlite-amalgamation-3550000/sqlite3.c'],
 ] as const) {
   if (existsSync(join(deps, directory, marker))) continue;
   mkdirSync(join(deps, directory), { recursive: true });
@@ -103,23 +104,8 @@ for (const [name, hash] of [
   );
   if (sha256(destination) !== hash) throw new Error(`Converted model hash mismatch: ${name}`);
 }
-if (!existsSync(join(deps, 'ffmpeg-9.0.1-full_build-shared/lib/avformat.lib')))
+if (!existsSync(join(deps, 'ffmpeg-9.1-full_build-shared/lib/avformat.lib')))
   execFileSync('tar', ['-xf', join(deps, 'ffmpeg-shared.7z'), '-C', deps]);
-if (!existsSync(join(deps, 'sqlite/sqlite-amalgamation-3500400/sqlite3.c'))) {
-  if (process.platform !== 'win32')
-    throw new Error('Local native backend currently targets Windows x64');
-  const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
-  execFileSync(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      `Expand-Archive -LiteralPath ${quote(join(deps, 'sqlite.zip'))} -DestinationPath ${quote(join(deps, 'sqlite'))} -Force`,
-    ],
-    { windowsHide: true, stdio: 'inherit' },
-  );
-}
 writeFileSync(
   join(deps, 'miniaudio.c'),
   '#define MA_NO_DECODING\n#define MA_NO_ENCODING\n#define MA_NO_ENGINE\n#define MA_NO_RESOURCE_MANAGER\n#define MINIAUDIO_IMPLEMENTATION\n#include <miniaudio.h>\n',
