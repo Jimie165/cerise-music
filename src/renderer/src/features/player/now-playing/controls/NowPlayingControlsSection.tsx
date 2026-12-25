@@ -165,7 +165,7 @@ export default function NowPlayingControlsSection({
             onClick={toggleShuffle}
             aria-label={t('common.shuffle')}
             className={clsx(
-              'absolute top-1/2 left-[3.7%] ml-[calc(-0.07*var(--np-control-base))] mt-[calc(-0.07*var(--np-control-base))] size-[calc(var(--np-control-base)*0.14)] flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+              'absolute top-1/2 left-[3.7%] ml-[calc(-0.03475*var(--np-control-base))] mt-[calc(-0.03475*var(--np-control-base))] size-[calc(var(--np-control-base)*0.0695)] flex items-center justify-center rounded-full transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
             )}
           >
             <NowPlayingToggleIcon selected={isShuffling} icon="shuffle" />
@@ -175,8 +175,7 @@ export default function NowPlayingControlsSection({
         <NowPlayingSkipButton
           direction="previous"
           onClick={playPrev}
-          className="absolute top-1/2 left-[29.4%] ml-[calc(-0.0575*var(--np-control-base))] mt-[calc(-0.0575*var(--np-control-base))] size-[calc(var(--np-control-base)*0.115)]"
-          iconClassName="w-[75%] h-[75%]"
+          className="absolute top-1/2 left-[29.4%] ml-[calc(var(--np-play-button-size)*-0.4254)] mt-[calc(var(--np-play-button-size)*-0.45)]"
         />
 
         <NowPlayingPlayPauseButton
@@ -190,8 +189,7 @@ export default function NowPlayingControlsSection({
         <NowPlayingSkipButton
           direction="next"
           onClick={playNext}
-          className="absolute top-1/2 left-[70.6%] ml-[calc(-0.0575*var(--np-control-base))] mt-[calc(-0.0575*var(--np-control-base))] size-[calc(var(--np-control-base)*0.115)]"
-          iconClassName="w-[75%] h-[75%]"
+          className="absolute top-1/2 left-[70.6%] ml-[calc(var(--np-play-button-size)*-0.4746)] mt-[calc(var(--np-play-button-size)*-0.45)]"
         />
 
         {!isRadio && (
@@ -199,7 +197,7 @@ export default function NowPlayingControlsSection({
             onClick={toggleRepeat}
             aria-label={t('common.repeat')}
             className={clsx(
-              'absolute top-1/2 left-[96.3%] ml-[calc(-0.07*var(--np-control-base))] mt-[calc(-0.07*var(--np-control-base))] size-[calc(var(--np-control-base)*0.14)] flex items-center justify-center rounded-lg transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+              'absolute top-1/2 left-[96.3%] ml-[calc(-0.03475*var(--np-control-base))] mt-[calc(-0.03475*var(--np-control-base))] size-[calc(var(--np-control-base)*0.0695)] flex items-center justify-center rounded-full transition-opacity text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
             )}
           >
             <NowPlayingToggleIcon

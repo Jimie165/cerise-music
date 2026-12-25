@@ -67,7 +67,7 @@ export function NowPlayingNarrowBottomControls({
             onClick={toggleShuffle}
             aria-label={t('common.shuffle')}
             className={clsx(
-              'relative z-30 size-(--np-play-button-size) shrink-0 flex items-center justify-center rounded-lg text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+              'relative z-30 size-[calc(var(--np-play-button-size)*0.496)] m-[calc(var(--np-play-button-size)*0.252)] shrink-0 flex items-center justify-center rounded-full text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
             )}
           >
             <NowPlayingToggleIcon selected={isShuffling} icon="shuffle" />
@@ -77,8 +77,7 @@ export function NowPlayingNarrowBottomControls({
         <NowPlayingSkipButton
           direction="previous"
           onClick={playPrev}
-          className="relative z-30 size-[calc(var(--np-play-button-size)*0.115/0.14)] shrink-0"
-          iconClassName="w-[75%] h-[75%]"
+          className="relative z-30 shrink-0 ml-[calc(var(--np-play-button-size)*-0.0147)] mr-[calc(var(--np-play-button-size)*-0.0639)]"
         />
 
         <NowPlayingPlayPauseButton
@@ -92,8 +91,7 @@ export function NowPlayingNarrowBottomControls({
         <NowPlayingSkipButton
           direction="next"
           onClick={playNext}
-          className="relative z-30 size-[calc(var(--np-play-button-size)*0.115/0.14)] shrink-0"
-          iconClassName="w-[75%] h-[75%]"
+          className="relative z-30 shrink-0 ml-[calc(var(--np-play-button-size)*-0.0639)] mr-[calc(var(--np-play-button-size)*-0.0147)]"
         />
 
         {isRadio ? (
@@ -103,7 +101,7 @@ export function NowPlayingNarrowBottomControls({
             onClick={toggleRepeat}
             aria-label={t('common.repeat')}
             className={clsx(
-              'z-30 size-(--np-play-button-size) shrink-0 flex items-center justify-center rounded-lg relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
+              'z-30 size-[calc(var(--np-play-button-size)*0.496)] m-[calc(var(--np-play-button-size)*0.252)] shrink-0 flex items-center justify-center rounded-full relative text-white mix-blend-plus-lighter group/toggle [&:hover>svg[data-selected=false]]:opacity-60',
             )}
           >
             <NowPlayingToggleIcon

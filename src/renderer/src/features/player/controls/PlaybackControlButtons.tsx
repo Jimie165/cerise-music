@@ -19,12 +19,13 @@ interface PlaybackControlButtonsProps {
   handleBtnRepeat: () => void;
 }
 
+// The square icon must not widen the round button's clickable area.
 const buttonClass =
-  'grid shrink-0 place-items-center rounded-full transition-[color,scale] active:scale-90 focus-visible:outline-2 focus-visible:outline-primary';
+  '[&>svg]:pointer-events-none grid shrink-0 place-items-center rounded-full transition-[color,scale] active:scale-90 focus-visible:outline-2 focus-visible:outline-primary';
 const toggleClass = (active: boolean, disabled = false) =>
   clsx(
     buttonClass,
-    'size-7 text-[22px]',
+    'm-0.75 size-5.5 text-[22px]',
     disabled
       ? 'text-on-surface/25 active:scale-100'
       : active
@@ -34,7 +35,7 @@ const toggleClass = (active: boolean, disabled = false) =>
 const skipClass = (large: boolean) =>
   clsx(
     buttonClass,
-    large ? 'size-8 text-[26px]' : 'size-7 text-[21px]',
+    large ? 'size-8 text-[26px]' : 'm-0.75 size-5.5 text-[21px]',
     'text-on-surface/88 hover:text-on-surface',
   );
 

@@ -23,15 +23,12 @@ const SKIP_STEP = 40;
 
 const svgViewBoxCenterOrigin = { transformBox: 'view-box', transformOrigin: 'center' } as const;
 
-/** 播控按钮悬停/按压圆形高亮；className 用于按图标视觉重心微调圆心。 */
-function PressHighlight({ className }: { className?: string }) {
+/** 播控按钮悬停/按压圆形高亮。 */
+function PressHighlight() {
   return (
     <span
       aria-hidden="true"
-      className={clsx(
-        'pointer-events-none absolute left-1/2 top-1/2 size-[calc(var(--np-play-button-size)*0.9)] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/15 opacity-0 transition-opacity delay-60 duration-330 ease-out group-hover/transport:opacity-100 group-hover/transport:delay-0 group-hover/transport:duration-150 group-active/transport:opacity-100 group-active/transport:delay-0 group-active/transport:duration-0',
-        className,
-      )}
+      className="pointer-events-none absolute left-1/2 top-1/2 size-[calc(var(--np-play-button-size)*0.9)] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/15 opacity-0 transition-opacity delay-60 duration-330 ease-out group-hover/transport:opacity-100 group-hover/transport:delay-0 group-hover/transport:duration-150 group-active/transport:opacity-100 group-active/transport:delay-0 group-active/transport:duration-0"
     />
   );
 }
@@ -112,12 +109,10 @@ export function NowPlayingSkipButton({
   direction,
   onClick,
   className,
-  iconClassName,
 }: {
   direction: 'previous' | 'next';
   onClick: () => void;
   className: string;
-  iconClassName: string;
 }) {
   const reduceMotion = useReducedMotion();
   const iconRef = useRef<HTMLSpanElement>(null);
@@ -214,11 +209,22 @@ export function NowPlayingSkipButton({
         onClick();
       }}
       aria-label={direction === 'next' ? t('common.next') : t('common.previous')}
-      className={clsx(transportButtonClass, className)}
+      className={clsx(
+        transportButtonClass,
+        'size-[calc(var(--np-play-button-size)*0.9)] rounded-full',
+        className,
+      )}
     >
-      {/* 双三角形视觉重心偏向底边一侧，高亮圆心朝后方微调 3%。 */}
-      <PressHighlight className={direction === 'next' ? 'ml-[-3%]' : 'ml-[3%]'} />
-      <span ref={iconRef} aria-hidden="true" className={clsx('relative', iconClassName)}>
+      <PressHighlight />
+      {/* 按钮与高亮圆重合。双三角形视觉重心偏向底边一侧，圆心相对图标朝后方偏移，由调用方的外边距抵消。 */}
+      <span
+        ref={iconRef}
+        aria-hidden="true"
+        className={clsx(
+          'pointer-events-none relative size-[68.45%]',
+          direction === 'next' ? 'left-[2.74%]' : 'left-[-2.74%]',
+        )}
+      >
         {/* 整组前移一格；新三角形放在后方三角形再往后一格处，随整组移入。 */}
         <span ref={trackRef} className="absolute inset-0">
           {layer(incomingRef, back, { translate: `${-stepPercent}% 0`, scale: '0', opacity: 0 })}

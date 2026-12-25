@@ -257,7 +257,7 @@ export default function NowPlayingToggleIcon({
     <svg
       data-selected={selected}
       viewBox={artwork.viewBox}
-      className={`block shrink-0 overflow-visible opacity-45 transition-opacity ${icon === 'shuffle' || icon === 'repeat' ? 'w-[49.6375%] h-[49.6375%]' : 'w-4/5 h-4/5'}`}
+      className="pointer-events-none block size-full shrink-0 overflow-visible opacity-45 transition-opacity"
       aria-hidden="true"
     >
       {!selected && (
