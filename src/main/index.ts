@@ -11,6 +11,8 @@ import { REPOSITORY_URL } from '@shared/desktop-api.js';
 import lightIconPath from '@resources/icon.png?asset';
 import darkIconPath from '@resources/icon-dark.png?asset';
 
+if (!app.requestSingleInstanceLock()) app.exit(0);
+
 const directory = fileURLToPath(new URL('.', import.meta.url));
 
 function senderWindow(event: IpcMainInvokeEvent): BrowserWindow {
@@ -67,7 +69,16 @@ async function createWindow(): Promise<void> {
   window.on('maximize', notifyMaximized);
   window.on('unmaximize', notifyMaximized);
 
-  window.once('ready-to-show', () => window.show());
+  const focusWindow = (): void => {
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  };
+  window.once('ready-to-show', () => {
+    window.show();
+    app.on('second-instance', focusWindow);
+  });
+  window.once('closed', () => app.off('second-instance', focusWindow));
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url === REPOSITORY_URL) shell.openExternal(url).catch(console.error);
     return { action: 'deny' };
