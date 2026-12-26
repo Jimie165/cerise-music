@@ -283,7 +283,12 @@ void refineBeatOnsets(const std::vector<float>& mono, double start, double durat
     for (auto& beat : beats)
         beat["time"] = std::clamp(beat.at("time").get<double>() + shift, start, start + duration);
 }
-Json analyze(const std::string& file, Models& models, double start, double seconds) {
+struct Range {
+    double start, seconds;
+};
+// Vocal separation takes most of the time, so it covers only `voiceRange`, within `range`.
+Json analyze(const std::string& file, Models& models, Range range, Range voiceRange) {
+    const auto [start, seconds] = range;
     auto mono = samples(file, 22050, start, seconds);
     for (std::size_t i = 0; i < mono.size() / 2; ++i)
         mono[i] = (mono[i * 2] + mono[i * 2 + 1]) * 0.70710678F;
@@ -295,25 +300,14 @@ Json analyze(const std::string& file, Models& models, double start, double secon
     constexpr int fftSize = 1024, rate = 22050;
     constexpr std::size_t lowFirst = (30 * fftSize + rate - 1) / rate,
                           lowLast = 180 * fftSize / rate;
-    constexpr std::size_t chromaFirst = (100 * fftSize + rate - 1) / rate,
-                          chromaLast = 5000 * fftSize / rate;
-    std::array<std::size_t, chromaLast - chromaFirst + 1> pitchClass{};
-    for (std::size_t bin = chromaFirst; bin <= chromaLast; ++bin) {
-        const auto hz = static_cast<double>(bin) * rate / fftSize;
-        const auto note = std::lround(12 * std::log2(hz / 440) + 69);
-        pitchClass[bin - chromaFirst] = static_cast<std::size_t>((note % 12 + 12) % 12);
-    }
-    std::vector<std::array<double, 12>> chroma(static_cast<std::size_t>(duration));
     std::vector<double> lowRms(mono.size() / 2205);
     Spectrum fft(fftSize);
     for (std::size_t i = 0; i < frames; ++i) {
         const auto spectrum = fft.run(mono, static_cast<int>(i), 441, 0, 1);
-        auto* pitch = i / 50 < chroma.size() ? &chroma[i / 50] : nullptr;
         double lowPower = 0;
         for (std::size_t bin = 0; bin < spectrum.size(); ++bin) {
             const bool low = bin >= lowFirst && bin <= lowLast;
-            const bool pitched = pitch && bin >= chromaFirst && bin <= chromaLast;
-            if (melWeights[bin].empty() && !low && !pitched)
+            if (melWeights[bin].empty() && !low)
                 continue;
             const auto magnitude = std::hypot(spectrum[bin].re, spectrum[bin].im);
             const auto value = magnitude / 32;
@@ -321,8 +315,6 @@ Json analyze(const std::string& file, Models& models, double start, double secon
                 mel[i * 128 + band] += value * weight;
             if (low)
                 lowPower += static_cast<double>(magnitude) * magnitude;
-            if (pitched)
-                (*pitch)[pitchClass[bin - chromaFirst]] += magnitude;
         }
         if (i / 5 < lowRms.size())
             lowRms[i / 5] += lowPower;
@@ -332,6 +324,28 @@ Json analyze(const std::string& file, Models& models, double start, double secon
     // Parseval for the one-sided spectrum and periodic Hann window (mean square 3/8).
     for (auto& power : lowRms)
         power = std::isfinite(power) ? std::sqrt(power * 16 / (5.0 * 3 * fftSize * fftSize)) : 0;
+    // Low notes a semitone apart need a longer window than the beats. Counting only spectral
+    // peaks keeps wide low bins from favoring the same few notes in every song.
+    constexpr int pitchSize = 4096, pitchHop = rate / 5;
+    constexpr std::size_t pitchFirst = (100 * pitchSize + rate - 1) / rate,
+                          pitchLast = 2000 * pitchSize / rate;
+    std::array<std::size_t, pitchLast + 1> pitchClass{};
+    for (std::size_t bin = pitchFirst; bin <= pitchLast; ++bin) {
+        const auto hz = static_cast<double>(bin) * rate / pitchSize;
+        const auto note = std::lround(12 * std::log2(hz / 440) + 69);
+        pitchClass[bin] = static_cast<std::size_t>(note % 12);
+    }
+    std::vector<std::array<double, 12>> chroma(static_cast<std::size_t>(duration));
+    Spectrum pitchFft(pitchSize);
+    for (std::size_t i = 0; i < chroma.size() * 5; ++i) {
+        const auto spectrum = pitchFft.run(mono, static_cast<int>(i), pitchHop, 0, 1);
+        const auto level = [&](std::size_t bin) {
+            return std::hypot(spectrum[bin].re, spectrum[bin].im);
+        };
+        for (std::size_t bin = pitchFirst; bin <= pitchLast; ++bin)
+            if (const auto peak = level(bin); peak > level(bin - 1) && peak >= level(bin + 1))
+                chroma[i / 5][pitchClass[bin]] += peak;
+    }
     for (auto& row : chroma) {
         double norm = 0;
         for (const auto value : row)
@@ -449,7 +463,7 @@ Json analyze(const std::string& file, Models& models, double start, double secon
         }
         anchors.push_back({{"time", t}, {"novelty", novelty / 128}});
     }
-    const auto stereo = samples(file, 44100, start, duration);
+    const auto stereo = samples(file, 44100, voiceRange.start, voiceRange.seconds);
     const auto count = stereo.size() / 2 / 1024 + 1;
     std::vector<double> vocals(count), mixture(count);
     {
@@ -510,15 +524,21 @@ Json analyze(const std::string& file, Models& models, double start, double secon
         ratios[i] = smoothedM[i] > std::max(maxPower * 0.01, 1e-9)
                         ? std::clamp(smoothedV[i] / smoothedM[i], 0.0, 1.0)
                         : 0;
+    const double voiceEnd = voiceRange.start + static_cast<double>(stereo.size()) / (2.0 * 44100);
     Json voice = Json::array();
     for (std::size_t i = 0; i < rms.size(); ++i) {
+        const double time = start + static_cast<double>(i) / 10;
+        if (time < voiceRange.start || time >= voiceEnd) {
+            voice.push_back(0);
+            continue;
+        }
         const auto at =
-            std::min(static_cast<double>(count - 1), static_cast<double>(i) * 4410 / 1024);
+            std::min(static_cast<double>(count - 1), (time - voiceRange.start) * 44100 / 1024);
         const auto first = static_cast<std::size_t>(at), last = std::min(count - 1, first + 1);
         voice.push_back(ratios[first] +
                         (ratios[last] - ratios[first]) * (at - static_cast<double>(first)));
     }
-    return {{"version", 3},
+    return {{"version", 5},
             {"start", start},
             {"end", start + duration},
             {"valid_start", start + 2},
@@ -530,7 +550,9 @@ Json analyze(const std::string& file, Models& models, double start, double secon
             {"low_rms", std::move(lowRms)},
             {"chroma", std::move(chroma)},
             {"pulse", pulse},
-            {"vocal_ratio", voice}};
+            {"vocal_ratio", voice},
+            {"voice_start", voiceRange.start},
+            {"voice_end", std::min(voiceEnd, start + duration)}};
 }
 } // namespace
 } // namespace cerise
@@ -548,19 +570,24 @@ auto wmain(int argc, wchar_t* argv[]) -> int try {
         std::println(stderr, "Cannot lower analysis GPU scheduling priority: {:#x}",
                      static_cast<unsigned long>(status));
     cerise::Models models{cerise::fs::path(argv[1])};
-    // One request per stdin line, {"file", "start", "seconds"}; one reply per stdout line,
-    // {"result"} or {"error"}. The host closes stdin to end the process.
+    // One request per stdin line, {"file", "start", "seconds", "voice_start", "voice_seconds"};
+    // one reply per stdout line, {"result"} or {"error"}. The host closes stdin to end the process.
     for (std::string line; std::getline(std::cin, line);) {
         cerise::Json reply;
         try {
             const auto request = cerise::Json::parse(line);
             const auto file = request.at("file").get<std::string>();
             cerise::localFile(cerise::path(file));
-            const double start = request.at("start"), seconds = request.at("seconds");
-            if (!std::isfinite(start) || !std::isfinite(seconds) || start < 0 || seconds < 8 ||
-                seconds > 60)
+            const cerise::Range range{request.at("start"), request.at("seconds")};
+            const cerise::Range voice{request.at("voice_start"), request.at("voice_seconds")};
+            const auto valid = [](const cerise::Range& value) {
+                return std::isfinite(value.start) && std::isfinite(value.seconds) &&
+                       value.start >= 0 && value.seconds >= 8 && value.seconds <= 120;
+            };
+            if (!valid(range) || !valid(voice) || voice.start < range.start ||
+                voice.start + voice.seconds > range.start + range.seconds + 1e-6)
                 throw std::runtime_error("Invalid analysis range");
-            reply = {{"result", cerise::analyze(file, models, start, seconds)}};
+            reply = {{"result", cerise::analyze(file, models, range, voice)}};
         } catch (const Ort::Exception&) {
             // A runtime failure may leave the DirectML device or session unusable. Exiting lets
             // the host start with fresh sessions, including the CPU fallback if no GPU is usable.

@@ -16,7 +16,11 @@ async function hash(file: string, signal: AbortSignal): Promise<string> {
   for await (const bytes of createReadStream(file, { signal })) digest.update(bytes as Buffer);
   return digest.digest('hex');
 }
-const ANALYSIS_VERSION = 3;
+const ANALYSIS_VERSION = 5;
+/** Enough bars to count phrases. The beat model reads 29.76 s at a time; the head fits in three. */
+const WINDOW_SECONDS = { head: 88, tail: 100 };
+/** Vocals cost far more to analyze, so they cover only the edge where tracks are mixed. */
+const VOICE_SECONDS = 40;
 function validate(value: unknown): TrackAnalysis {
   const a = value as TrackAnalysis;
   if (
@@ -49,6 +53,7 @@ function validate(value: unknown): TrackAnalysis {
         row.some((value) => !Number.isFinite(value) || value < 0 || value > 1.001),
     ) ||
     a.vocal_ratio.some((value) => !Number.isFinite(value) || value < 0 || value > 1) ||
+    !(a.voice_start >= a.start && a.voice_end > a.voice_start && a.voice_end <= a.end) ||
     a.pulse.some((value) => !Number.isFinite(value) || value < 0 || value > 1) ||
     [...a.beats, ...a.downbeats].some(
       (beat) =>
@@ -94,7 +99,13 @@ export class MixAnalyzer {
     this.directory = directory;
   }
   /** One request at a time, through `jobs`; the worker keeps its model sessions between them. */
-  private request(file: string, start: number, length: number, signal: AbortSignal) {
+  private request(
+    file: string,
+    start: number,
+    length: number,
+    role: 'head' | 'tail',
+    signal: AbortSignal,
+  ) {
     const worker = (this.worker ??= this.spawn());
     clearTimeout(worker.idle);
     return new Promise<TrackAnalysis>((resolve, reject) => {
@@ -141,7 +152,15 @@ export class MixAnalyzer {
         settle();
         reject(error);
       };
-      worker.child.stdin.write(`${JSON.stringify({ file, start, seconds: length })}\n`);
+      const voice = Math.min(VOICE_SECONDS, length);
+      const request = {
+        file,
+        start,
+        seconds: length,
+        voice_start: role === 'head' ? start : start + length - voice,
+        voice_seconds: voice,
+      };
+      worker.child.stdin.write(`${JSON.stringify(request)}\n`);
     });
   }
   private spawn(): Worker {
@@ -193,10 +212,10 @@ export class MixAnalyzer {
       if (!Number.isFinite(duration) || duration < 12) throw new Error('缺少有效歌曲时长');
       const before = await stat(file);
       const fingerprint = await hash(file, signal);
-      const length = Math.min(50, duration),
+      const length = Math.min(WINDOW_SECONDS[role], duration),
         start = role === 'head' ? 0 : Math.max(0, duration - length);
       const key = createHash('sha256')
-        .update(JSON.stringify([ANALYSIS_VERSION, MODEL_HASHES, fingerprint, start, length]))
+        .update(JSON.stringify([ANALYSIS_VERSION, MODEL_HASHES, fingerprint, role, start, length]))
         .digest('hex');
       await mkdir(this.directory, { recursive: true });
       const cache = join(this.directory, `${key}.json`);
@@ -225,7 +244,7 @@ export class MixAnalyzer {
       ).then(() => {});
       await this.validatedModels;
       signal.throwIfAborted();
-      const analysis = await this.request(file, start, length, signal);
+      const analysis = await this.request(file, start, length, role, signal);
       signal.throwIfAborted();
       const after = await stat(file);
       if (after.size !== before.size || after.mtimeMs !== before.mtimeMs)

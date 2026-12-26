@@ -1,4 +1,5 @@
 import type { AutoMixMode } from '@shared/automix.js';
+import { phraseGrid, type Bar, type PhraseGrid } from '@main/automix/phrases.js';
 import {
   bandGains,
   buildExchange,
@@ -37,7 +38,10 @@ export interface TrackAnalysis {
   low_rms: number[];
   chroma: number[][];
   pulse: number[];
+  /** Zero outside `voice_start` to `voice_end`, where vocals were not separated. */
   vocal_ratio: number[];
+  voice_start: number;
+  voice_end: number;
 }
 
 export interface MixPlan {
@@ -72,10 +76,24 @@ const MIN_LINE = 0.3;
 const MAX_LEAD_ERROR_MS = 15;
 const MIN_EXCHANGE_PULSE = 0.38;
 const MAX_TAIL = 3.5;
+/** Singing an eight-bar sweep may leave out of either song, as Apple's own mixes do. */
+const MAX_SWEEP_SKIP = 6;
+/** The next track takes over within this share of its analysed opening. */
+const MAX_LANDING = 0.6;
+const PHRASE_LENGTHS = [8, 4, 16];
+/** The long filter hands over here in its phrase. The rest eases the next track back to speed. */
+const LONG_FILTER_LANDING = 0.75;
+/** A section change this clear is a cue even off the phrase count. */
+const CLEAR_SECTION = 0.5;
+/** Leaving this much music unplayed costs a cue about two thirds of its score. */
+const KEEP_SECONDS = 30;
+/** Upper bound of styleScore, for skipping pairs that cannot win. */
+const MAX_STYLE_SCORE = 18;
 
 const POLICIES = {
   conservative: {
     skippedVoice: 0,
+    skippedLead: 0,
     maskedVoice: 0.5,
     overlapVoice: 0,
     stretch: 0.1,
@@ -87,6 +105,7 @@ const POLICIES = {
   },
   standard: {
     skippedVoice: 0.5,
+    skippedLead: 2,
     maskedVoice: 2,
     overlapVoice: 1,
     stretch: 0.18,
@@ -98,6 +117,7 @@ const POLICIES = {
   },
   aggressive: {
     skippedVoice: Infinity,
+    skippedLead: Infinity,
     maskedVoice: Infinity,
     overlapVoice: Infinity,
     stretch: 0.22,
@@ -199,27 +219,6 @@ function lastVocalEnd(track: TrackAnalysis, sung: readonly boolean[]): number | 
   return null;
 }
 
-function cleanDownbeats(track: TrackAnalysis): Beat[] {
-  const raw = track.downbeats.filter((b) => b.probability >= 0.5);
-  if (raw.length < 2) return raw;
-  const gaps = raw
-    .slice(1)
-    .map((b, i) => b.time - raw[i]!.time)
-    .filter((g) => g >= 0.8 && g <= 4.8)
-    .sort((x, y) => x - y);
-  const medianBar = gaps[gaps.length >> 1] ?? 2.0;
-  const result: Beat[] = [];
-  for (const beat of raw) {
-    const prev = result.at(-1);
-    if (prev && beat.time - prev.time < 0.65 * medianBar) {
-      if (beat.probability > prev.probability) result[result.length - 1] = beat;
-    } else {
-      result.push(beat);
-    }
-  }
-  return result;
-}
-
 function regress(points: { n: number; time: number }[]) {
   const meanN = points.reduce((sum, p) => sum + p.n, 0) / points.length;
   const meanT = points.reduce((sum, p) => sum + p.time, 0) / points.length;
@@ -270,6 +269,17 @@ function fit(track: TrackAnalysis, start: number, end: number) {
   };
 }
 
+// The detector can drop to half tempo for a phrase. Express its period in the counted beats,
+// so both decks compare the same unit.
+function fitCounted(track: TrackAnalysis, start: number, end: number, beats: number) {
+  const grid = fit(track, start, end);
+  if (!grid) return null;
+  const measured = (end - grid.origin) / grid.period;
+  const scale = 2 ** Math.round(Math.log2(measured / beats));
+  if (Math.abs(measured / scale - beats) > 0.35) return null;
+  return { ...grid, period: grid.period * scale };
+}
+
 /** Map output to source seconds, or source to output when locating a beat. */
 function linearSlopeDbPerSec(values: readonly number[], floor: number): number {
   const n = values.length;
@@ -294,7 +304,6 @@ interface EndingProfile {
   loud: number;
   loudLow: number;
   audibleEnd: number;
-  isNaturalFade: boolean;
   fadeStart: number;
 }
 
@@ -312,24 +321,7 @@ function endingProfile(a: TrackAnalysis): EndingProfile | null {
   while (fadeIdx > 0 && a.rms[fadeIdx]! < loud * 10 ** (-6 / 20)) fadeIdx--;
   const fadeStart = a.start + fadeIdx / 10;
 
-  // Detect true natural fade-out over last 6..10s before audibleEnd.
-  const tailBins = Math.min(lastIdx + 1, 80);
-  const tailSlice = a.rms.slice(lastIdx + 1 - tailBins, lastIdx + 1);
-  const slope = linearSlopeDbPerSec(tailSlice, silence);
-  const endMean =
-    tailSlice.slice(-Math.min(20, tailSlice.length)).reduce((s, v) => s + v, 0) /
-    Math.min(20, tailSlice.length);
-  const bodySlice = a.rms.slice(Math.max(0, lastIdx + 1 - 140), Math.max(0, lastIdx + 1 - 60));
-  const bodyMean = bodySlice.length
-    ? bodySlice.reduce((s, v) => s + v, 0) / bodySlice.length
-    : loud;
-  const isNaturalFade =
-    audibleEnd - fadeStart >= 4.0 &&
-    tailBins >= 40 &&
-    slope <= -1.0 &&
-    endMean <= bodyMean * 10 ** (-6 / 20);
-
-  return { loud, loudLow, audibleEnd, isNaturalFade, fadeStart };
+  return { loud, loudLow, audibleEnd, fadeStart };
 }
 
 interface OpeningProfile {
@@ -342,7 +334,7 @@ interface OpeningProfile {
 
 function openingProfile(
   b: TrackAnalysis,
-  barsB: readonly Beat[],
+  barsB: readonly Bar[],
   sungB: readonly boolean[],
 ): OpeningProfile | null {
   const loud = percentile(b.rms, 0.9);
@@ -371,40 +363,6 @@ function openingProfile(
     audibleStart,
     grooveStart,
     firstVocal: firstSustainedVocal(b, sungB, 0.4),
-  };
-}
-
-interface OutgoingCandidate {
-  reverbOnly: boolean;
-  start: number;
-  crossEnd: number;
-  tailEnd: number;
-  bars: number;
-  isPostVocal: boolean;
-  anchorNovelty: number;
-}
-
-// Downbeat detections can disappear or double in the outro. Count measured beat
-// intervals back from the exit, including gaps, and let fit() verify the result.
-function phraseStarts(track: TrackAnalysis, downbeats: readonly Beat[]) {
-  const beats = track.beats.filter((beat) => beat.probability >= 0.5);
-  const period = beatPeriod(track, track.start, track.end);
-  const bar = percentile(
-    downbeats.slice(1).map((b, i) => b.time - downbeats[i]!.time),
-    0.5,
-  );
-  const meter = period && bar ? Math.round(bar / period) : 4;
-  return (end: number, bars: number): number | null => {
-    if (!period || meter < 2) return null;
-    let i = beats.findLastIndex((beat) => beat.time <= end + 0.04);
-    if (i < 0 || Math.abs(beats[i]!.time - end) > 0.04) return null;
-    let remaining = bars * meter;
-    while (remaining > 0 && i > 0) {
-      const gap = beats[i]!.time - beats[i - 1]!.time;
-      remaining -= Math.round(gap / period);
-      i--;
-    }
-    return remaining === 0 ? beats[i]!.time : null;
   };
 }
 
@@ -460,7 +418,7 @@ function passesOutgoingLoudnessGate(
 function effectiveSectionEnd(
   a: TrackAnalysis,
   ending: EndingProfile,
-  barsA: readonly Beat[],
+  barsA: readonly Bar[],
 ): number | null {
   let loudIdx = a.rms.length - 1;
   while (
@@ -474,7 +432,8 @@ function effectiveSectionEnd(
   const hitBeat = a.beats.findLast(
     (b) => b.probability >= 0.5 && b.time <= loudTime + 0.15 && b.time >= loudTime - 0.8,
   );
-  if (!hitBeat || hitBeat.time > a.valid_end) return null;
+  // A beat the backing never reached is not its closing hit.
+  if (!hitBeat || hitBeat.time > loudTime - 0.01 || hitBeat.time > a.valid_end) return null;
   if (barsA.some((db) => Math.abs(db.time - hitBeat.time) <= 0.15)) return null;
   const hitIdx = clamp(Math.floor((hitBeat.time - a.start) * 10), 0, a.rms.length - 1);
   const postLow = a.low_rms.slice(
@@ -487,114 +446,77 @@ function effectiveSectionEnd(
   return hitBeat.time;
 }
 
+interface OutgoingCandidate {
+  start: number;
+  crossEnd: number;
+  tailEnd: number;
+  bars: number;
+  isPostVocal: boolean;
+}
+
+// Counts beats back from the exit or landing. A bar of another length in between would leave
+// the two decks on different counts, unless the exit is off the bar line to begin with.
+function phraseStart(grid: PhraseGrid, endBeat: number, beats: number): number | null {
+  const start = endBeat - beats;
+  const onBar = (beat: number) => grid.bars.some((bar) => bar.beat === beat);
+  if (start < 0 || (onBar(endBeat) && !onBar(start))) return null;
+  return grid.beats[start]!;
+}
+
 function outgoingCandidates(
   a: TrackAnalysis,
   ending: EndingProfile,
-  barsA: readonly Beat[],
+  grid: PhraseGrid,
   sungA: readonly boolean[],
   position: number,
   shortIntro: boolean,
 ): OutgoingCandidate[] {
   const out: OutgoingCandidate[] = [];
-  const phraseStart = phraseStarts(a, barsA);
-  const minStart = Math.max(a.start, position + 4);
+  const { bars } = grid;
+  const minStart = Math.max(a.start, a.voice_start, position + 4);
   const lastVoice = lastVocalEnd(a, sungA);
-  const maxNovelty = a.anchors.reduce((m, x) => Math.max(m, x.novelty), 0);
+  const maxEnd = ending.audibleEnd + 0.2;
+  const isPostVocal = (time: number) =>
+    lastVoice !== null && time >= lastVoice - 0.15 && time <= lastVoice + 2.5;
+  const add = (end: Pick<Bar, 'time' | 'beat'>, length: number, tailEnd: number) => {
+    const start = phraseStart(grid, end.beat, length * grid.meter);
+    if (start === null || start < minStart) return;
+    if (!passesOutgoingLoudnessGate(a, start, end.time, ending)) return;
+    out.push({
+      start,
+      crossEnd: end.time,
+      tailEnd,
+      bars: length,
+      isPostVocal: isPostVocal(end.time),
+    });
+  };
 
-  // Anchor 4-bar phrase phase on strongest structural anchor in last 35s, or last downbeat.
-  const recentAnchors = a.anchors.filter(
-    (anc) =>
-      anc.time >= Math.max(a.start + 4, ending.audibleEnd - 35) && anc.time <= ending.audibleEnd,
-  );
-  const phaseTime = recentAnchors.length
-    ? recentAnchors.reduce((best, x) => (x.novelty > best.novelty ? x : best)).time
-    : (barsA.findLast((db) => db.time <= ending.audibleEnd + 0.1)?.time ?? ending.audibleEnd);
-  let phaseIdx = 0;
-  let bestDist = Infinity;
-  for (let i = 0; i < barsA.length; i++) {
-    const d = Math.abs(barsA[i]!.time - phaseTime);
-    if (d < bestDist) {
-      bestDist = d;
-      phaseIdx = i;
-    }
-  }
-  const phraseMod = ((phaseIdx % 4) + 4) % 4;
-
-  const anchorAt = (t: number) =>
-    a.anchors.reduce(
-      (best, anc) => (Math.abs(anc.time - t) <= 0.35 ? Math.max(best, anc.novelty) : best),
-      0,
-    );
-
-  const minCandTime = Math.max(a.start + 4, ending.audibleEnd - 40);
-  const maxCandTime = ending.audibleEnd + 0.2;
-
-  const reverbEnds = new Set<number>();
-  for (let endIdx = 0; endIdx < barsA.length; endIdx++) {
-    const endTime = barsA[endIdx]!.time;
-    if (endTime < minCandTime || endTime > maxCandTime) continue;
-    const nov = anchorAt(endTime);
-    const onPhrase = endIdx % 4 === phraseMod;
-    const strongAnchor = maxNovelty > 0 && nov >= 0.45 * maxNovelty;
-    const postVocal =
-      lastVoice !== null && endTime >= lastVoice - 0.15 && endTime <= lastVoice + 2.5;
-    const regular = onPhrase || strongAnchor || postVocal;
-    // A reverb send can carry the last two bars past the phrase boundary.
-    // Re-evaluate the whole window here, including its actual exit and loudness.
-    if (regular && barsA[endIdx + 2]) {
-      const later = barsA[endIdx + 2]!.time;
-      if (phraseStart(later, 2) === endTime) reverbEnds.add(later);
-    }
-    const lengths = regular ? [8, 4, 16] : reverbEnds.has(endTime) ? [4] : [];
-    if (shortIntro && ending.audibleEnd - endTime <= MAX_TAIL) lengths.push(2);
-
+  // The last bar still at level ends the track's final phrase, whatever its count.
+  const final = bars.findLast((bar) => bar.time <= ending.fadeStart + 0.3);
+  const decaying = final && ending.audibleEnd - final.time <= MAX_TAIL ? final.time : maxEnd;
+  for (const bar of bars) {
+    const { time } = bar;
+    if (time > decaying) continue;
+    const regular =
+      bar.phrase || bar.section >= CLEAR_SECTION || isPostVocal(time) || bar === final;
+    const remaining = ending.audibleEnd - time;
     const keepLine =
-      lastVoice !== null &&
-      lastVoice > endTime &&
-      ending.audibleEnd > endTime &&
-      ending.audibleEnd - endTime <= MAX_TAIL;
-    for (const bars of lengths) {
-      const startTime = phraseStart(endTime, bars);
-      if (startTime === null || startTime < minStart) continue;
-      if (!passesOutgoingLoudnessGate(a, startTime, endTime, ending)) continue;
-      out.push({
-        reverbOnly: !regular && bars === 4,
-        start: startTime,
-        crossEnd: endTime,
-        tailEnd: keepLine
-          ? ending.audibleEnd
-          : bars === 8
-            ? phraseTailEnd(a, endTime, ending)
-            : endTime,
-        bars,
-        isPostVocal: Boolean(postVocal),
-        anchorNovelty: nov,
-      });
-    }
+      lastVoice !== null && lastVoice > time && remaining > 0 && remaining <= MAX_TAIL;
+    const tailEnd = (length: number) => {
+      if (keepLine) return ending.audibleEnd;
+      return length === 8 ? phraseTailEnd(a, time, ending) : time;
+    };
+    if (regular) for (const length of PHRASE_LENGTHS) add(bar, length, tailEnd(length));
+    if (shortIntro && remaining <= MAX_TAIL) add(bar, 2, tailEnd(2));
   }
 
-  const sectionEnd = effectiveSectionEnd(a, ending, barsA);
-  if (sectionEnd !== null && sectionEnd >= minCandTime && sectionEnd <= maxCandTime) {
-    const postVocal =
-      lastVoice !== null && sectionEnd >= lastVoice - 0.15 && sectionEnd <= lastVoice + 2.5;
-    const nov = anchorAt(sectionEnd);
+  const sectionEnd = effectiveSectionEnd(a, ending, bars);
+  if (sectionEnd !== null && sectionEnd <= maxEnd) {
+    const end = { time: sectionEnd, beat: grid.beats.indexOf(sectionEnd) };
     const tailEnd = phraseTailEnd(a, sectionEnd, ending);
-    for (const bars of shortIntro ? [8, 4, 2] : [8, 4]) {
-      const startTime = phraseStart(sectionEnd, bars);
-      if (startTime === null || startTime < minStart) continue;
-      if (!passesOutgoingLoudnessGate(a, startTime, sectionEnd, ending)) continue;
-      out.push({
-        reverbOnly: false,
-        start: startTime,
-        crossEnd: sectionEnd,
-        tailEnd: bars === 8 ? tailEnd : sectionEnd,
-        bars,
-        isPostVocal: Boolean(postVocal),
-        anchorNovelty: nov,
-      });
-    }
+    for (const length of shortIntro ? [8, 4, 2] : [8, 4])
+      add(end, length, length === 8 ? tailEnd : sectionEnd);
   }
-
   return out;
 }
 
@@ -604,178 +526,123 @@ interface IncomingCandidate {
   end: number;
   bars: number;
   multiple: number;
-  hitsFirstVocal: boolean;
-  isDrop: boolean;
-  anchorNovelty: number;
+  /** How good a moment this is for the next track to take over, from 0 to 1. */
+  landing: number;
 }
 
 function incomingCandidates(
   b: TrackAnalysis,
   opening: OpeningProfile,
-  barsB: readonly Beat[],
+  grid: PhraseGrid,
   multiples: readonly number[],
+  leadMeter: number,
 ): IncomingCandidate[] {
-  if (barsB.length < 3) return [];
-  const barGaps = barsB
-    .slice(1)
-    .map((db, i) => db.time - barsB[i]!.time)
-    .filter((g) => g >= 0.8 && g <= 4.8)
-    .sort((x, y) => x - y);
-  const medianBar = barGaps[barGaps.length >> 1] ?? 2.0;
-  const grooveIdx = Math.max(
-    0,
-    barsB.findIndex((db) => db.time >= opening.grooveStart - 0.05),
+  const { bars, meter } = grid;
+  // A half-tempo reading has two beats to the bar and still shares the downbeats of four.
+  const shared = Math.max(meter, leadMeter) % Math.min(meter, leadMeter) === 0;
+  if (bars.length < 3 || !shared) return [];
+  const medianBar = percentile(
+    bars.slice(1).map((bar, i) => bar.time - bars[i]!.time),
+    0.5,
   );
   const minEnd = opening.grooveStart + 2 * medianBar - 0.1;
-  const maxEnd = Math.min(b.end - 4, 42);
+  const maxEnd = Math.min(b.voice_end - 4, b.end * MAX_LANDING);
 
-  const selectedEndIdx = new Set<number>();
-  const vocalEndIdx = new Set<number>();
-  const dropEndIdx = new Set<number>();
-
-  // 1. Downbeat nearest firstVocal
+  // The downbeat of the first line is the best landing, then a bass drop, then a new section.
+  let firstLine: Bar | undefined;
   if (opening.firstVocal !== null) {
-    let bestIdx = -1;
-    let bestDiff = Infinity;
-    for (let i = 0; i < barsB.length; i++) {
-      const diff = barsB[i]!.time - opening.firstVocal;
-      if (diff >= -0.5 && diff <= 0.3 && Math.abs(diff) < bestDiff && barsB[i]!.time <= maxEnd) {
-        bestDiff = Math.abs(diff);
-        bestIdx = i;
-      }
-    }
-    if (bestIdx >= 0 && barsB[bestIdx]!.time >= minEnd) {
-      selectedEndIdx.add(bestIdx);
-      vocalEndIdx.add(bestIdx);
+    const distance = (bar: Bar) => Math.abs(bar.time - opening.firstVocal!);
+    for (const bar of bars) {
+      const late = bar.time - opening.firstVocal;
+      if (late >= -0.5 && late <= 0.3 && (!firstLine || distance(bar) < distance(firstLine)))
+        firstLine = bar;
     }
   }
-
-  // 2. Low-end step-up drops
-  for (let i = 1; i < barsB.length; i++) {
-    const t = barsB[i]!.time;
-    if (t < minEnd || t > maxEnd) continue;
-    const before = medianLevel(b, t - medianBar, t, 'low_rms');
-    const after = medianLevel(b, t, t + medianBar, 'low_rms');
-    if (after >= 0.5 * opening.loudLow && after / Math.max(before, 1e-4) >= 1.8) {
-      selectedEndIdx.add(i);
-      dropEndIdx.add(i);
-    }
-  }
-
-  // 3. Top 4 structural anchors
-  const rankedAnchors = b.anchors
-    .filter((anc) => anc.time >= minEnd && anc.time <= maxEnd)
-    .toSorted((x, y) => y.novelty - x.novelty)
-    .slice(0, 4);
-  for (const anc of rankedAnchors) {
-    let bestIdx = -1;
-    let bestDiff = Infinity;
-    for (let i = 0; i < barsB.length; i++) {
-      const d = Math.abs(barsB[i]!.time - anc.time);
-      if (d < 0.35 && d < bestDiff) {
-        bestDiff = d;
-        bestIdx = i;
-      }
-    }
-    if (bestIdx >= 0) selectedEndIdx.add(bestIdx);
-  }
-
-  // 4. Steady phrase downbeats at grooveStart + 4, 8, 12, 16 bars
-  for (const offset of [4, 8, 12, 16]) {
-    const idx = grooveIdx + offset;
-    if (idx < barsB.length && barsB[idx]!.time >= minEnd && barsB[idx]!.time <= maxEnd) {
-      selectedEndIdx.add(idx);
-    }
-  }
-
-  const anchorAt = (t: number) =>
-    b.anchors.reduce(
-      (best, anc) => (Math.abs(anc.time - t) <= 0.35 ? Math.max(best, anc.novelty) : best),
-      0,
-    );
+  const landingAt = (bar: Bar): number | null => {
+    if (bar.time < minEnd || bar.time > maxEnd) return null;
+    if (bar === firstLine) return 1;
+    const before = medianLevel(b, bar.time - medianBar, bar.time, 'low_rms');
+    const after = medianLevel(b, bar.time, bar.time + medianBar, 'low_rms');
+    if (after >= 0.5 * opening.loudLow && after / Math.max(before, 1e-4) >= 1.8) return 0.85;
+    if (bar.phrase || bar.section >= CLEAR_SECTION) return 0.65 + 0.15 * bar.section;
+    return null;
+  };
 
   const out: IncomingCandidate[] = [];
-  const phraseStart = phraseStarts(b, barsB);
-  const ends = new Map([...selectedEndIdx].map((idx) => [idx, [8, 4, 16]]));
-  // Delay can leave one more bar of space before the first repeat.
-  for (const idx of selectedEndIdx) {
-    const next = barsB[idx + 1];
-    if (
-      next &&
-      next.time <= maxEnd &&
-      !ends.has(idx + 1) &&
-      phraseStart(next.time, 1) === barsB[idx]!.time
-    )
-      ends.set(idx + 1, [4]);
+  const add = (bar: Bar, length: number, landing: number, delayOnly = false) => {
+    for (const multiple of length === 2 ? [1] : multiples) {
+      const beats = length * leadMeter * multiple;
+      const endBeat = bar.beat + (length === 16 ? beats * (1 - LONG_FILTER_LANDING) : 0);
+      const start = phraseStart(grid, endBeat, beats);
+      const end = grid.beats[endBeat];
+      if (start === null || end === undefined || start < opening.audibleStart - 0.25) continue;
+      out.push({ delayOnly, start, end, bars: length, multiple, landing });
+    }
+  };
+  const landings = bars.map(landingAt);
+  for (const [i, bar] of bars.entries()) {
+    const landing = landings[i] ?? null;
+    if (landing !== null) {
+      for (const length of PHRASE_LENGTHS) add(bar, length, landing);
+      continue;
+    }
+    // Delay can leave one more bar of space before the first repeat.
+    const previous = landings[i - 1];
+    if (typeof previous === 'number' && bar.time <= maxEnd) add(bar, 4, previous, true);
   }
   // Leave one instrumental bar for the filter to open. An immediate vocal
   // is better served by a native-speed ring-out or a short blend.
-  const first = barsB.findIndex((db) => db.time >= opening.audibleStart - 0.15);
-  const shortEnd = first + 2;
-  const landing = barsB[shortEnd]?.time;
+  const first = bars.findIndex((bar) => bar.time >= opening.audibleStart - 0.15);
+  const short = first < 0 ? undefined : bars[first + 2];
   if (
-    first >= 0 &&
-    landing !== undefined &&
-    landing <= maxEnd &&
+    short &&
+    short.time <= maxEnd &&
     opening.firstVocal !== null &&
-    Math.abs(opening.firstVocal - landing) <= medianBar
-  ) {
-    ends.set(shortEnd, [...(ends.get(shortEnd) ?? []), 2]);
-  }
-  for (const [endIdx, lengths] of ends) {
-    const endTime = barsB[endIdx]!.time;
-    for (const bars of lengths) {
-      for (const multiple of multiples) {
-        if (bars === 2 && multiple !== 1) continue;
-        const startTime = phraseStart(endTime, bars * multiple);
-        if (startTime === null || startTime < opening.audibleStart - 0.25) continue;
-        if (bars === 2 && startTime !== barsB[first]!.time) continue;
-        out.push({
-          delayOnly: bars === 4 && !selectedEndIdx.has(endIdx),
-          start: startTime,
-          end: endTime,
-          bars,
-          multiple,
-          hitsFirstVocal: vocalEndIdx.has(endIdx),
-          isDrop: dropEndIdx.has(endIdx),
-          anchorNovelty: anchorAt(endTime),
-        });
-      }
-    }
-  }
+    Math.abs(opening.firstVocal - short.time) <= medianBar
+  )
+    add(short, 2, landingAt(short) ?? 0.65);
   return out;
 }
 
-function harmonicCompatibility(
-  a: TrackAnalysis,
-  aFrom: number,
-  aTo: number,
-  b: TrackAnalysis,
-  bFrom: number,
-  bTo: number,
-): number {
-  const meanChroma = (t: TrackAnalysis, from: number, to: number) => {
-    const vec = new Array<number>(12).fill(0);
-    if (!t.chroma.length) return vec;
-    // Native analysis emits one chroma row per second relative to the window start.
-    const lo = clamp(Math.floor(from - t.start), 0, t.chroma.length - 1);
-    const hi = clamp(Math.ceil(to - t.start), lo + 1, t.chroma.length);
-    for (let i = lo; i < hi; i++) {
-      const row = t.chroma[i]!;
-      for (let c = 0; c < 12; c++) vec[c]! += row[c]!;
-    }
-    const norm = Math.hypot(...vec);
-    return norm > 1e-9 ? vec.map((v) => v / norm) : vec;
+// Temperley's weights of the twelve notes in a key, from the tonic up.
+const KEY_PROFILES = [
+  [5, 2, 3.5, 2, 4.5, 4, 2, 4.5, 2, 3.5, 1.5, 4],
+  [5, 2, 3.5, 4.5, 2, 4, 2, 4.5, 3.5, 2, 1.5, 4],
+];
+
+/** The best fitting key, with `fifths` counted on the circle of fifths from its relative major. */
+function keyOf(track: TrackAnalysis): { minor: boolean; fifths: number } | null {
+  const notes = Array.from({ length: 12 }, (_, c) =>
+    track.chroma.reduce((sum, row) => sum + row[c]!, 0),
+  );
+  const centered = (values: readonly number[]) => {
+    const mean = values.reduce((sum, value) => sum + value, 0) / 12;
+    const norm = Math.hypot(...values.map((value) => value - mean));
+    return norm > 1e-9 ? values.map((value) => (value - mean) / norm) : null;
   };
-  const ca = meanChroma(a, aFrom, aTo);
-  const cb = meanChroma(b, bFrom, bTo);
-  let dot = 0;
-  let clash = 0;
-  for (let c = 0; c < 12; c++) {
-    dot += ca[c]! * cb[c]!;
-    clash += ca[c]! * (cb[(c + 1) % 12]! + cb[(c + 11) % 12]!);
+  const heard = centered(notes);
+  if (!heard) return null;
+  let best = -Infinity;
+  let key = { minor: false, fifths: 0 };
+  for (const [mode, profile] of KEY_PROFILES.entries()) {
+    const weights = centered(profile)!;
+    for (let tonic = 0; tonic < 12; tonic++) {
+      const fit = heard.reduce((sum, value, c) => sum + value * weights[(c - tonic + 12) % 12]!, 0);
+      if (fit <= best) continue;
+      best = fit;
+      key = { minor: mode === 1, fifths: ((tonic + 3 * mode) * 7) % 12 };
+    }
   }
-  return clamp(dot - 0.35 * clash, 0, 1);
+  return key;
+}
+
+/** The same key, its relative major or minor, or a neighbor on the circle of fifths. */
+function relatedKeys(a: TrackAnalysis, b: TrackAnalysis): boolean {
+  const x = keyOf(a);
+  const y = keyOf(b);
+  if (!x || !y) return false;
+  const distance = (x.fifths - y.fifths + 12) % 12;
+  return distance === 0 || (x.minor === y.minor && (distance === 1 || distance === 11));
 }
 
 // Chroma rows are L2-normalized seconds. A moving pitch profile or a sung
@@ -831,9 +698,6 @@ function tempoGlide(style: BeatStyle, cross: number, period: number, stretchDiff
   if (style === 'exchange') {
     start = Math.max(0, cross - minimum);
     lead = start > 0 ? 0.3 : 0;
-  } else if (style === 'long_filter' || style === 'filter_expansion') {
-    start = cross * 0.25;
-    end = cross * 0.75;
   } else if (style === 'pop_delay' || style === 'pop_reverb') {
     end = Math.max(minimum, cross * (style === 'pop_delay' ? 0.65 : 0.72));
     start = end - minimum;
@@ -915,19 +779,17 @@ function dryExit(plan: MixPlan): number {
   return plan.echo_out?.cut ?? plan.reverb_out?.dry_cut ?? plan.duration;
 }
 
-// Count the backing music lost after the dry cut, not the duration of the effect.
-// Allow one beat for a closing accent. Sustained bass or pulse makes a lost beat
-// worth roughly the same as the planner's four-bar alignment bonus.
-function tailPenalty(a: TrackAnalysis, ending: EndingProfile, plan: MixPlan, beat: number) {
-  const cut = sourceAt(plan.clock_a, dryExit(plan));
-  let lost = 0;
-  for (let t = cut; t < ending.audibleEnd; t += 0.1) {
-    const level = clamp(envelope(a, 'rms', t) / ending.loud, 0, 1);
-    const bass = clamp(envelope(a, 'low_rms', t) / ending.loudLow, 0, 1);
-    const backing = Math.max(bass, clamp(envelope(a, 'pulse', t), 0, 1));
-    lost += Math.min(0.1, ending.audibleEnd - t) * level ** 2 * (0.5 + 0.5 * backing);
+// Backing music and sung lines left after each moment, in full-level seconds. A line counts
+// twice, so an exit after it wins over one that cuts it off.
+function musicLeft(a: TrackAnalysis, ending: EndingProfile, sungA: readonly boolean[]) {
+  const last = Math.round((ending.audibleEnd - a.start) * 10);
+  const left = Array<number>(last + 1).fill(0);
+  for (let i = last - 1; i >= 0; i--) {
+    const level = Math.min(1, a.rms[i]! / ending.loud);
+    const backing = Math.max(Math.min(1, a.low_rms[i]! / ending.loudLow), a.pulse[i]!);
+    left[i] = left[i + 1]! + 0.1 * level ** 2 * (0.5 + 0.5 * backing) * (sungA[i] ? 2 : 1);
   }
-  return 10 * Math.max(0, lost / beat - 1);
+  return (time: number) => left[clamp(Math.round((time - a.start) * 10), 0, last)]!;
 }
 
 function allows(
@@ -940,6 +802,7 @@ function allows(
   loudA = percentile(a.rms, 0.9),
   loudB = percentile(b.rms, 0.9),
   exit = plan.duration,
+  phraseFilter = false,
 ): { ok: boolean; reason?: string } {
   const limits = POLICIES[mode];
   if (loudA <= 0 || loudB <= 0) return { ok: false, reason: 'silent' };
@@ -954,9 +817,18 @@ function allows(
 
   const dry = dryExit(plan);
   const planEndA = sourceAt(plan.clock_a, dry);
-  const skipped =
-    sungSeconds(a, sungA, planEndA, endA) + sungSeconds(b, sungB, startB, plan.b_entry);
-  if (skipped > limits.skippedVoice) return { ok: false, reason: 'skipped_voice' };
+  // Lines already receding in a fade-out are not missed.
+  const present = loudA * 10 ** (-12 / 20);
+  // The filters mute A before the plan ends, so later lines are lost rather than dulled.
+  const mute = plan.style === 'long_filter' ? plan.handover : phraseFilter ? exit : dry;
+  const lastHeard = sourceAt(plan.clock_a, mute);
+  const heardA = sungA.map((sung, i) => sung && (mode === 'conservative' || a.rms[i]! >= present));
+  const skippedA = sungSeconds(a, heardA, lastHeard, endA);
+  const skippedB = sungSeconds(b, sungB, startB, plan.b_entry);
+  const skips = skippedA > limits.skippedLead || skippedB > limits.skippedVoice;
+  const sweep = mode === 'standard' && phraseFilter && plan.style === 'filter_sweep';
+  if (skips && !(sweep && Math.max(skippedA, skippedB) <= MAX_SWEEP_SKIP))
+    return { ok: false, reason: 'skipped_voice' };
   if (endA - planEndA > limits.cut + 1e-6 || plan.b_entry - startB > limits.cut + 1e-6)
     return { ok: false, reason: 'cut_limit' };
   if (plan.grid_error_ms > limits.gridError + 1e-6) return { ok: false, reason: 'grid_error' };
@@ -1001,19 +873,8 @@ function allows(
   }
   if (masked > limits.maskedVoice + 1e-6) return { ok: false, reason: 'masked_voice' };
   if (overlap > limits.overlapVoice + 1e-6) return { ok: false, reason: 'overlap_voice' };
+  if (skips) return { ok: false, reason: 'skipped_line' };
   return { ok: true };
-}
-
-function beatPeriod(track: TrackAnalysis, from: number, to: number): number | null {
-  const beats = track.beats.filter(
-    ({ time, probability }) => probability >= 0.5 && time >= from && time <= to,
-  );
-  const gaps = beats
-    .slice(1)
-    .map((beat, i) => beat.time - beats[i]!.time)
-    .filter((gap) => gap >= 0.25 && gap <= 1.2)
-    .sort((x, y) => x - y);
-  return gaps.length >= 8 ? gaps[gaps.length >> 1]! : null;
 }
 
 interface LevelOverlapResult {
@@ -1251,7 +1112,7 @@ export function quietBlend(a: TrackAnalysis, b: TrackAnalysis, position: number)
   if (duration < 0.25) {
     const ending = endingProfile(a);
     const sungB = vocalLines(b);
-    const opening = openingProfile(b, cleanDownbeats(b), sungB);
+    const opening = openingProfile(b, phraseGrid(b)?.bars ?? [], sungB);
     const overlap = ending && opening ? levelOverlap(a, b, ending, opening, 6) : null;
     if (overlap && overlap.duration > duration && overlap.bEntry + overlap.duration <= b.end) {
       const overlapEnd = overlap.aStart + overlap.duration;
@@ -1440,8 +1301,8 @@ function planBeatMatched(
   b: TrackAnalysis,
   ending: EndingProfile,
   opening: OpeningProfile,
-  barsA: readonly Beat[],
-  barsB: readonly Beat[],
+  barsA: PhraseGrid,
+  barsB: PhraseGrid,
   sungA: readonly boolean[],
   sungB: readonly boolean[],
   position: number,
@@ -1453,19 +1314,26 @@ function planBeatMatched(
     rejections[reason] = (rejections[reason] ?? 0) + 1;
   };
 
-  const inCands = incomingCandidates(b, opening, barsB, limits.tempoMultiples).map((ic) => ({
-    ...ic,
-    grid: fit(b, ic.start, ic.end),
-  }));
-  const shortIntro = inCands.some((ic) => ic.bars === 2 && ic.grid);
-  const outCands = outgoingCandidates(a, ending, barsA, sungA, position, shortIntro);
-  const natural = quietBlend(a, b, position);
+  const inCands = incomingCandidates(b, opening, barsB, limits.tempoMultiples, barsA.meter).flatMap(
+    (ic) => {
+      const grid = fitCounted(b, ic.start, ic.end, ic.bars * barsA.meter * ic.multiple);
+      return grid ? [{ ...ic, grid }] : [];
+    },
+  );
+  const shortIntro = inCands.some((ic) => ic.bars === 2);
+  // Likely winners first, so the bound below can skip most of the rest.
+  const outCands = outgoingCandidates(a, ending, barsA, sungA, position, shortIntro).sort(
+    (x, y) => y.crossEnd - x.crossEnd,
+  );
+  inCands.sort((x, y) => y.landing - x.landing);
+  const leftAfter = musicLeft(a, ending, sungA);
   let candidateCount = 0;
   let bestScore = -Infinity;
   let bestPlan: MixPlan | null = null;
+  const harmonic = Number(relatedKeys(a, b));
 
   for (const oc of outCands) {
-    const gridA = fit(a, oc.start, oc.crossEnd);
+    const gridA = fitCounted(a, oc.start, oc.crossEnd, oc.bars * barsA.meter);
     if (!gridA) continue;
     // A sustained last line over a full backing track needs room to recede.
     // A brief vocal pickup or an exposed, ringing vocal should not trigger it.
@@ -1477,10 +1345,8 @@ function planBeatMatched(
       medianLevel(a, oc.crossEnd - 8, oc.crossEnd, 'low_rms') >= ending.loudLow * 0.25;
     for (const ic of inCands) {
       if (ic.bars !== oc.bars) continue;
-      if (oc.reverbOnly && ic.delayOnly) continue;
-      if (oc.tailEnd > oc.crossEnd && (ic.bars === 16 || oc.reverbOnly || ic.delayOnly)) continue;
+      if (oc.tailEnd > oc.crossEnd && (ic.bars === 16 || ic.delayOnly)) continue;
       const gridB = ic.grid;
-      if (!gridB) continue;
       candidateCount++;
 
       const stretch = (gridB.period * ic.multiple) / gridA.period;
@@ -1498,12 +1364,6 @@ function planBeatMatched(
 
       const startA = gridA.origin;
       const startB = Math.max(0, gridB.origin);
-      const outBeats = (oc.crossEnd - startA) / gridA.period;
-      const inBeats = (ic.end - startB) / (gridB.period * ic.multiple);
-      if (Math.abs(outBeats - inBeats) > 0.35) {
-        reject('beat_count_mismatch');
-        continue;
-      }
       const cross = oc.crossEnd - startA;
       // The search downbeat can differ slightly from the fitted grid. Score the
       // exact span played by buildBeatClocks, reserving the tail separately.
@@ -1514,6 +1374,20 @@ function planBeatMatched(
         reject('b_too_short');
         continue;
       }
+      const leadingVocal = sungSeconds(b, sungB, b.start, startB - 4 * gridB.period) >= MIN_LINE;
+      // Factors from 0 to 1. The style adds its fit afterwards.
+      const shortVocalIntro =
+        opening.firstVocal !== null && opening.firstVocal - opening.audibleStart <= 10;
+      const length = ic.bars === 8 || (ic.bars === 4 && shortVocalIntro) ? 1 : 0.95;
+      const cue =
+        ic.landing *
+        (leadingVocal ? 0.75 : 1) *
+        (1 - 0.1 * clamp((startB - opening.audibleStart) / 20, 0, 1)) *
+        (1 - 0.5 * stretchDiff) *
+        length *
+        Math.exp(-Math.max(0, leftAfter(oc.tailEnd) - gridA.period) / KEEP_SECONDS);
+      if (100 * cue + MAX_STYLE_SCORE <= bestScore) continue;
+
       if (
         medianLevel(a, startA, oc.crossEnd, 'pulse') < 0.2 &&
         medianLevel(b, startB, crossEndB, 'pulse') < 0.2
@@ -1525,11 +1399,12 @@ function planBeatMatched(
       const gridErrorMs = Math.max(gridA.error, gridB.error) * 1000;
       const leadBeat = gridErrorMs <= MAX_LEAD_ERROR_MS;
       const leadBody = leadBeat && sungSeconds(b, sungB, startB, crossEndB) < 0.2;
-      const harmonic = harmonicCompatibility(a, startA, oc.crossEnd, b, startB, crossEndB);
       const incGain = computeIncomingGain(a, startA, oc.crossEnd, b, startB, crossEndB);
-      const leadingVocal = sungSeconds(b, sungB, b.start, startB - 4 * gridB.period) >= MIN_LINE;
       const entryVoice = sungSeconds(b, sungB, startB, startB + 4 * gridB.period);
 
+      // Expansion trades the bass at 75% of its phrase, so one that lands on the first line
+      // starts two bars later and lets the last hit ring under it.
+      const late = ic.bars === 8 && ic.landing === 1 ? cross / 4 : 0;
       const stylesToTry: BeatStyle[] = [];
       if (
         sungOutro &&
@@ -1541,7 +1416,7 @@ function planBeatMatched(
       }
       if (
         leadBeat &&
-        ic.bars >= 4 &&
+        (ic.bars === 4 || ic.bars === 8) &&
         (hasTail || ic.bars === 8 || oc.isPostVocal) &&
         medianLevel(b, startB, crossEndB, 'pulse') >= MIN_EXCHANGE_PULSE
       ) {
@@ -1552,13 +1427,23 @@ function planBeatMatched(
       } else if (ic.bars === 16) {
         stylesToTry.push('long_filter');
       } else if (ic.bars === 8) {
-        if (harmonic >= 0.65) stylesToTry.push('filter_expansion');
+        // Expansion leaves both songs clear for half the phrase, so their voices must not meet.
+        const sungTogether = Array.from({ length: ic.bars }, (_, bar) => {
+          const from = late + (cross * bar) / ic.bars;
+          const to = late + (cross * (bar + 1)) / ic.bars;
+          return (
+            sungSeconds(a, sungA, startA + from, startA + to) > 0 &&
+            sungSeconds(b, sungB, startB + stretch * from, startB + stretch * to) > 0
+          );
+        }).includes(true);
+        const fits = oc.crossEnd + late <= a.end && crossEndB + stretch * late <= b.end;
+        if (harmonic && !sungTogether && fits && (late || !stylesToTry.includes('exchange')))
+          stylesToTry.unshift('filter_expansion');
         stylesToTry.push('filter_sweep');
       } else {
         if (!ic.delayOnly) stylesToTry.push('pop_reverb');
-        if (!oc.reverbOnly) stylesToTry.push('pop_delay');
+        stylesToTry.push('pop_delay');
         if (
-          !oc.reverbOnly &&
           !ic.delayOnly &&
           (ic.bars === 2 || sungSeconds(a, sungA, startA + cross * 0.5, oc.crossEnd) < 0.3)
         ) {
@@ -1585,10 +1470,14 @@ function planBeatMatched(
         }
         return cost * 0.1 * Math.abs(stretch - 1);
       };
+      let expanded = false;
       for (const style of stylesToTry) {
+        if (style === 'exchange' && expanded) continue;
+        const shift = style === 'filter_expansion' ? late : 0;
         const { start, end, lead, minimum } = tempoGlide(style, cross, gridA.period, stretchDiff);
         let glide = ramp(start, end, lead);
-        let cost = vocalCost(glide);
+        // The first line starts as the tempo settles, so it does not move the glide.
+        let cost = shift ? 0 : vocalCost(glide);
         if (cost > 0) {
           // If the gap is too short, center a minimum-length glide on it.
           // Compare against the original curve in case the lines interleave.
@@ -1612,10 +1501,10 @@ function planBeatMatched(
           }
         }
         const { clockA, clockB, crossOutTime, duration } = buildBeatClocks(
-          startA,
-          oc.crossEnd,
-          oc.tailEnd,
-          startB,
+          startA + shift,
+          oc.crossEnd + shift,
+          shift ? oc.crossEnd + shift : oc.tailEnd,
+          startB + stretch * shift,
           stretch,
           glide,
           sharedBars,
@@ -1649,11 +1538,13 @@ function planBeatMatched(
                 : buildFilterSweep(duration, hasTail ? { tailStart: crossOutTime } : undefined);
             break;
           case 'long_filter':
-            handover = duration * 0.75;
-            styled = buildFilterSweep(duration, { activeStart: 0.25, activeEnd: 0.75 });
+            handover = phraseTime(clockB, duration, LONG_FILTER_LANDING);
+            styled = buildFilterSweep(duration, {
+              activeStart: phraseTime(clockB, duration, 1 - LONG_FILTER_LANDING) / duration,
+              activeEnd: handover / duration,
+            });
             break;
           case 'filter_expansion':
-            if (sungSeconds(a, sungA, startA + cross * 0.5, oc.crossEnd) >= 0.3) continue;
             handover = phraseTime(clockB, crossOutTime, 0.75);
             styled = buildEightBarFilter(style, duration, crossOutTime, clockA, clockB);
             break;
@@ -1669,8 +1560,8 @@ function planBeatMatched(
         const announce = Math.max(0.1, Math.min(handover - 0.05, handover - 2 * gridB.period));
         const candidatePlan: MixPlan = {
           style: styled.style,
-          a_start: startA,
-          b_entry: startB,
+          a_start: startA + shift,
+          b_entry: startB + stretch * shift,
           duration,
           handover,
           announce,
@@ -1686,6 +1577,9 @@ function planBeatMatched(
           ...(styled.reverb_out ? { reverb_out: styled.reverb_out } : {}),
         };
 
+        const phraseFilter =
+          ic.bars >= 8 &&
+          (style === 'filter_sweep' || style === 'long_filter' || style === 'filter_expansion');
         const check = allows(
           a,
           b,
@@ -1696,58 +1590,48 @@ function planBeatMatched(
           ending.loud,
           opening.loud,
           crossOutTime,
+          phraseFilter,
         );
-        if (!check.ok) {
+        // A filter over a whole phrase may dull, double or skip some lines, but a cleaner mix wins.
+        const crowded =
+          phraseFilter &&
+          mode === 'standard' &&
+          (check.reason === 'masked_voice' ||
+            check.reason === 'overlap_voice' ||
+            check.reason === 'skipped_line');
+        if (!check.ok && !crowded) {
           reject(check.reason ?? 'disallowed');
           continue;
         }
 
-        let score = 0;
-        if (ic.hitsFirstVocal) score += 35;
-        if (ic.isDrop) score += 22;
-        if (oc.isPostVocal) score += 15;
-        if (ic.bars === 8) score += 14;
-        else if (ic.bars === 4) {
-          const shortVocalIntro =
-            opening.firstVocal !== null && opening.firstVocal - opening.audibleStart <= 10;
-          score += shortVocalIntro ? 14 : 10;
-        } else if (ic.bars === 16) score += 10;
-        score -= 35 * stretchDiff;
-        score -= 10 * cost;
-        score += 12 * harmonic;
+        // Mid-song the effect is the exit. At the end it would chop off the closing bars.
+        const dry = sourceAt(clockA, dryExit(candidatePlan));
+        if (
+          leftAfter(oc.crossEnd) < gridA.period &&
+          leftAfter(dry) - leftAfter(oc.crossEnd) >= 2.5 * gridA.period
+        ) {
+          reject('tail_loss');
+          continue;
+        }
+
+        let score = 100 * cue * (crowded ? 0.75 : 1) * (1 - Math.min(0.5, cost / 8));
         score += styleScore(candidatePlan, a, b, sungB, harmonic, crossOutTime);
-        if (leadingVocal) score -= 4;
         if (style === 'filter_sweep' || style === 'long_filter' || style === 'filter_expansion') {
           score -= (4 * entryVoice) / (4 * gridB.period);
         }
         if (style === 'filter_expansion') {
           // Compare the two parts at matching beat phases until the bass swap ends.
           let overlap = 0;
-          const beats = Math.round(outBeats * 0.75);
+          const beats = Math.round(oc.bars * barsA.meter * 0.75);
           for (let k = 0; k < beats; k++) {
-            const t = (cross * 0.75 * (k + 0.5)) / beats;
+            const t = shift + (cross * 0.75 * (k + 0.5)) / beats;
             overlap += Math.min(
               melodicActivity(a, sungA, startA + t, ending.loud),
               melodicActivity(b, sungB, startB + t * stretch, opening.loud),
             );
           }
           score -= (8 * overlap) / beats;
-        }
-        score += 12 * (oc.crossEnd / Math.max(1, a.end));
-        score -= 8 * Math.min(1, Math.max(0, startB - opening.audibleStart) / 20);
-        score += Math.min(10, (oc.anchorNovelty + ic.anchorNovelty) * 3);
-
-        if (natural) {
-          const penalty = tailPenalty(a, ending, candidatePlan, gridA.period);
-          score -= penalty;
-          const earlyDryCut = dryExit(candidatePlan) < duration - 1e-6;
-          // Preserving a sustained ending is worth the same as a post-vocal cue;
-          // never let an early 40ms dry cut chop off >= 2.5 beats of full-energy backing.
-          if ((earlyDryCut && penalty >= 15) || (penalty > 0 && score <= 15)) {
-            reject('tail_loss');
-            bestPlan ??= natural;
-            continue;
-          }
+          expanded = late > 0;
         }
         if (score > bestScore) {
           bestScore = score;
@@ -1769,29 +1653,15 @@ function transition(
   const sungA = vocalLines(a);
   const sungB = vocalLines(b);
   const ending = endingProfile(a);
-  const opening = openingProfile(b, cleanDownbeats(b), sungB);
+  const barsA = phraseGrid(a);
+  const barsB = phraseGrid(b);
+  const opening = openingProfile(b, barsB?.bars ?? [], sungB);
   if (!ending || !opening) return { plan: null, candidateCount: 0, rejections: { silent: 1 } };
 
-  const barsA = cleanDownbeats(a);
-  const barsB = cleanDownbeats(b);
-
-  if (ending.isNaturalFade) {
-    const ring = smartRingOut(a, b, ending, opening, position, sungA, sungB, mode);
-    if (ring) return { plan: ring, candidateCount: 1, rejections: {} };
-  }
-
-  const matched = planBeatMatched(
-    a,
-    b,
-    ending,
-    opening,
-    barsA,
-    barsB,
-    sungA,
-    sungB,
-    position,
-    mode,
-  );
+  const matched =
+    barsA && barsB
+      ? planBeatMatched(a, b, ending, opening, barsA, barsB, sungA, sungB, position, mode)
+      : { plan: null, candidateCount: 0, rejections: {} };
   if (matched.plan) return matched;
 
   const plan = smartRingOut(a, b, ending, opening, position, sungA, sungB, mode);
@@ -1805,9 +1675,13 @@ export function planMixWithDiagnostics(
   mode: AutoMixMode = 'standard',
 ): PlanDiagnostics {
   if (mode === 'aggressive') {
+    const beatMatched = ({ plan }: PlanDiagnostics) => plan && plan.style !== 'smart_ring_out';
     const std = transition(a, b, position, 'standard');
-    if (std.plan) return std;
+    if (beatMatched(std)) return std;
+    // Giving up more of the vocals to stay on the beat comes before a ring-out.
     const agg = transition(a, b, position, 'aggressive');
+    if (beatMatched(agg)) return agg;
+    if (std.plan) return std;
     if (agg.plan) return agg;
     return {
       plan: quietBlend(a, b, position) ?? fallbackBlend(a, b, position),

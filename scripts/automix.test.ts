@@ -18,6 +18,7 @@ registerHooks({
 });
 const { planMix, planMixWithDiagnostics, planSpatialMix, quietBlend } =
   await import('@main/automix/planner.js');
+const { phraseGrid } = await import('@main/automix/phrases.js');
 const { MixAnalyzer } = await import('@main/automix/analyzer.js');
 const { MixCoordinator } = await import('@main/automix/coordinator.js');
 const {
@@ -38,7 +39,7 @@ function analysis(period = 0.5, chromaIndex = 0): TrackAnalysis {
   const bar = 4 * period;
   const chord = Array.from({ length: 12 }, (_, i) => (i === chromaIndex ? 1 : 0));
   return {
-    version: 3,
+    version: 5,
     start: 0,
     end: 60,
     valid_start: 2,
@@ -60,6 +61,37 @@ function analysis(period = 0.5, chromaIndex = 0): TrackAnalysis {
     chroma: Array.from({ length: 60 }, () => [...chord]),
     pulse: Array<number>(600).fill(0.8),
     vocal_ratio: Array<number>(600).fill(0),
+    voice_start: 0,
+    voice_end: 60,
+  };
+}
+
+/** A beat too soft for a bass exchange, which leaves an eight-bar cue to the filters. */
+function softBeat(track: TrackAnalysis): TrackAnalysis {
+  track.pulse.fill(0.3);
+  return track;
+}
+
+/** A steady 100 s window, by default the end of a 240 s track. */
+function longTail(start = 140): TrackAnalysis {
+  const at = (step: number) =>
+    Array.from({ length: 100 / step }, (_, i) => ({ time: start + i * step, probability: 0.99 }));
+  return {
+    ...analysis(),
+    start,
+    end: start + 100,
+    valid_start: start + 2,
+    valid_end: start + 98,
+    beats: at(0.5),
+    downbeats: at(2),
+    anchors: [],
+    rms: Array<number>(1000).fill(0.1),
+    low_rms: Array<number>(1000).fill(0.06),
+    chroma: Array.from({ length: 100 }, () => [...analysis().chroma[0]!]),
+    pulse: Array<number>(1000).fill(0.8),
+    vocal_ratio: Array<number>(1000).fill(0),
+    voice_start: start,
+    voice_end: start + 100,
   };
 }
 
@@ -170,27 +202,59 @@ await test('eight-bar filters follow both source clocks and finish before the ta
 
 await test('harmonic match enables filter_expansion while semitone clash selects filter_sweep', () => {
   const aMatch = analysis(0.5, 0);
-  const bMatch = analysis(0.5, 0);
+  const bMatch = softBeat(analysis(0.5, 0));
   const exp = planMix(aMatch, bMatch, 0);
   assert.ok(exp && exp.style === 'filter_expansion');
   assertCurveKnots(exp);
 
   const aClash = analysis(0.5, 0);
-  const bClash = analysis(0.5, 1);
+  const bClash = softBeat(analysis(0.5, 1));
   const swp = planMix(aClash, bClash, 0);
   assert.ok(swp && swp.style === 'filter_sweep');
   assertCurveKnots(swp);
+
+  // A beat strong enough to trade the bass takes priority over a matching key.
+  assert.equal(planMix(aMatch, analysis(0.5, 0), 0)?.style, 'exchange');
+});
+
+await test('expansion follows the circle of fifths rather than the exact notes', () => {
+  // The notes of a major scale, weighted towards its triad.
+  const scale = (tonic: number) => {
+    const track = analysis();
+    const weights = [2, 0, 1, 0, 1.5, 0.5, 0, 1.8, 0, 1, 0, 0.5];
+    const norm = Math.hypot(...weights);
+    track.chroma = track.chroma.map(() =>
+      weights.map((_, i) => weights[(i - tonic + 12) % 12]! / norm),
+    );
+    return track;
+  };
+  for (const [tonic, style] of [
+    [7, 'filter_expansion'],
+    [5, 'filter_expansion'],
+    [2, 'filter_sweep'],
+    [6, 'filter_sweep'],
+  ] as const)
+    assert.equal(planMix(scale(0), softBeat(scale(tonic)), 0)?.style, style);
+});
+
+await test('phrase filters may cover voices in standard, but never expand over a shared bar', () => {
+  const a = analysis();
+  const b = analysis();
+  a.vocal_ratio.fill(1);
+  b.vocal_ratio.fill(1);
+  assert.equal(planMix(a, b, 0, 'conservative'), null);
+  assert.equal(planMix(a, b, 0, 'standard')?.style, 'filter_sweep');
 });
 
 await test('simultaneous pitch changes penalize expansion even with matching mean chroma', () => {
   const a = analysis();
-  const b = analysis();
+  const b = softBeat(analysis());
   const other = analysis(0.5, 3).chroma[0]!;
   for (const track of [a, b]) {
     track.chroma = track.chroma.map((row, i) => (i % 2 ? other : row));
   }
   const busy = planMix(a, b, 0);
-  assert.equal(busy?.style, 'exchange');
+  assert.ok(busy && busy.style !== 'filter_expansion');
   // Keep the same average pitch profile, without the moving second part.
   b.chroma = b.chroma.map(() => a.chroma[0]!.map((v, i) => (v + other[i]!) / Math.SQRT2));
   assert.equal(planMix(a, b, 0)?.style, 'filter_expansion');
@@ -198,6 +262,9 @@ await test('simultaneous pitch changes penalize expansion even with matching mea
 
 await test('a short sung pickup before the entry bar favors an earlier cue', () => {
   const b = analysis();
+  // The bass drop at 20 s is the better landing, eight bars after the pickup.
+  b.low_rms.fill(0.01, 0, 200);
+  b.anchors = [16, 32, 48].map((time) => ({ time, novelty: 1 }));
   assert.equal(planMix(analysis(), b, 0)?.b_entry, 4);
   b.vocal_ratio.fill(0.8, 0, 4);
   assert.equal(planMix(analysis(), b, 0)?.b_entry, 0);
@@ -206,7 +273,7 @@ await test('a short sung pickup before the entry bar favors an earlier cue', () 
 await test('the last second of chroma does not replace the entire outgoing phrase', () => {
   const a = analysis();
   a.chroma[59] = analysis(0.5, 1).chroma[0]!;
-  assert.equal(planMix(a, analysis(), 0)?.style, 'filter_expansion');
+  assert.equal(planMix(a, softBeat(analysis()), 0)?.style, 'filter_expansion');
 });
 
 await test('a strong shared pulse favors delay over reverb at the same four-bar cue', () => {
@@ -221,26 +288,28 @@ await test('a strong shared pulse favors delay over reverb at the same four-bar 
   assert.equal(delay?.b_entry, reverb?.b_entry);
 });
 
-await test('natural handoff preserves a sustained instrumental ending before trailing silence', () => {
+await test('a sustained ending is mixed whole, or handed over naturally when too late to mix', () => {
   const a = analysis();
   const b = analysis();
   a.rms.fill(0, 560);
   a.low_rms.fill(0, 560);
   const { plan, rejections } = planMixWithDiagnostics(a, b, 39);
-  assert.ok(plan && plan.style === 'quiet_blend');
-  assert.equal(plan.a_start, 56);
+  assert.ok(plan && plan.style === 'filter_sweep');
+  assert.equal(plan.clock_a.at(-1)![1], 56);
   assert.ok(rejections.tail_loss! > 0);
+  const late = planMix(a, b, 46);
+  assert.ok(late && late.style === 'quiet_blend');
+  assert.equal(late.a_start, 56);
 });
 
 await test('vocals after the dry cut are skipped even if the effect lasts through the line', () => {
   const a = analysis();
-  const b = analysis();
-  a.vocal_ratio.fill(0.9, 535, 548);
-  const { plan, rejections } = planMixWithDiagnostics(a, b, 39);
+  a.vocal_ratio.fill(0.9, 525, 560);
+  const { plan, rejections } = planMixWithDiagnostics(a, analysis(), 39);
   assert.ok(rejections.skipped_voice! > 0);
   assert.ok(plan);
   const dry = plan.echo_out?.cut ?? plan.reverb_out?.dry_cut ?? plan.duration;
-  assert.ok(sourceAt(plan.clock_a, dry) >= 54.8 - 0.5);
+  assert.ok(sourceAt(plan.clock_a, dry) >= 56 - 2);
 });
 
 await test('delay moves the incoming window one bar to align the repeat with the pulse', () => {
@@ -256,17 +325,6 @@ await test('delay moves the incoming window one bar to align the repeat with the
 
   b.vocal_ratio.fill(0.6, 0, 15);
   assert.notEqual(planMix(a, b, 39)?.b_entry, 2);
-});
-
-await test('reverb can exit two bars later when the original cue is already too close', () => {
-  const a = analysis();
-  const b = analysis();
-  const plan = planMix(a, b, 43);
-  assert.equal(plan?.style, 'pop_reverb');
-  assert.equal(plan?.a_start, 48);
-  assert.equal(plan?.clock_a.at(-1)![1], 56);
-  a.rms.fill(0.001, 540, 560);
-  assert.equal(planMix(a, b, 43), null);
 });
 
 await test('a short instrumental pickup allows a two-bar transition before the first line', () => {
@@ -382,7 +440,7 @@ await test('missing downbeats and a missed beat preserve eight bars and the last
   assert.equal(bandGains(plan.band_knots, 17)[1], 1);
 });
 
-await test('natural fade-out selects smart_ring_out instead of chopping into beat-match', () => {
+await test('a fade-out is mixed from its last full phrase, or rings out when too late to mix', () => {
   const a = analysis(0.5, 1);
   for (let i = 510; i < 570; i++) {
     const f = (i - 510) / 60;
@@ -393,8 +451,64 @@ await test('natural fade-out selects smart_ring_out instead of chopping into bea
   a.low_rms.fill(0.0005, 570);
   const b = analysis(0.5, 0);
   const plan = planMix(a, b, 0);
-  assert.ok(plan && plan.style === 'smart_ring_out');
-  assert.ok(plan.duration >= 2 && plan.duration <= 5);
+  assert.ok(plan && plan.lead_beat);
+  assert.equal(plan.clock_a.at(-1)![1], 52);
+  const ring = planMix(a, b, 46);
+  assert.ok(ring && ring.style === 'smart_ring_out');
+  assert.ok(ring.duration >= 2 && ring.duration <= 5);
+});
+
+await test('phrases are counted on every section change, not the loudest one', () => {
+  const a = longTail();
+  // Three changes agree on the count. The stop at the end is far stronger and off it.
+  a.anchors = [
+    { time: 156, novelty: 1 },
+    { time: 188, novelty: 1 },
+    { time: 212, novelty: 1 },
+    { time: 234, novelty: 9 },
+  ];
+  // Lost and doubled downbeats must not shift the count either.
+  a.downbeats = a.downbeats.filter(({ time }) => time !== 170 && time !== 196);
+  a.downbeats.push({ time: 201, probability: 0.6 });
+  a.downbeats.sort((x, y) => x.time - y.time);
+  const phrases = phraseGrid(a)!.bars.filter((bar) => bar.phrase);
+  assert.ok(phrases.length >= 11);
+  assert.ok(phrases.every(({ time }) => (time - 140) % 8 === 0));
+});
+
+await test('a two-beat bar restarts the bar count', () => {
+  const a = longTail();
+  a.downbeats = a.downbeats.map((beat) =>
+    beat.time > 180 ? { ...beat, time: beat.time + 1 } : beat,
+  );
+  const { bars } = phraseGrid(a)!;
+  assert.ok(bars.some(({ time }) => time === 178) && bars.some(({ time }) => time === 183));
+  assert.ok(!bars.some(({ time }) => time === 184));
+});
+
+await test('the lead leaves after its last line, even when a much earlier section is clearer', () => {
+  const a = longTail();
+  a.anchors = [{ time: 204, novelty: 1 }];
+  a.vocal_ratio.fill(0.6, 600, 860);
+  const plan = planMix(a, analysis(), 150);
+  assert.ok(plan);
+  assert.ok(plan.clock_a.at(-1)![1] >= 224);
+  // The first line is the landing even 48 s into the next track.
+  const b = longTail(0);
+  b.vocal_ratio.fill(0.6, 480);
+  const late = planMix(longTail(), b, 150);
+  assert.ok(late && Math.abs(late.clock_b.at(-1)![1] - 48) < 0.1);
+});
+
+await test('a phrase read at half tempo still mixes at the counted tempo', () => {
+  const a = longTail();
+  // From 200 s on, only every other beat is detected.
+  a.beats = a.beats.filter(({ time }) => time < 200 || time % 1 === 0);
+  const plan = planMix(a, analysis(), 150);
+  assert.ok(plan && plan.lead_beat);
+  const spanA = plan.clock_a.at(-1)![1] - plan.a_start;
+  const spanB = plan.clock_b.at(-1)![1] - plan.b_entry;
+  assert.ok(Math.abs(spanA - spanB) < 0.01);
 });
 
 await test('half- and double-tempo grids cover the same musical span on both decks', () => {
@@ -402,7 +516,7 @@ await test('half- and double-tempo grids cover the same musical span on both dec
     [0.6, 0.3],
     [0.3, 0.6],
   ] as const) {
-    const plan = planMix(analysis(outgoing), analysis(incoming), 0);
+    const plan = planMix(analysis(outgoing), softBeat(analysis(incoming)), 0);
     assert.ok(plan && plan.style === 'filter_expansion');
     const spanA = plan.clock_a.at(-1)![1] - plan.a_start;
     const spanB = plan.clock_b.at(-1)![1] - plan.b_entry;
@@ -416,9 +530,12 @@ await test('a 16-bar instrumental bass build can win at equal tempo', () => {
   b.low_rms = b.low_rms.map((level, i) => level * Math.min(1, i / 290));
   b.vocal_ratio.fill(0.6, 320);
   const plan = planMix(analysis(), b, 0);
-  assert.equal(plan?.style, 'long_filter');
-  assert.equal(plan?.b_entry, 0);
-  assert.equal(plan?.clock_b.at(-1)![1], 32);
+  assert.ok(plan && plan.style === 'long_filter');
+  // The filter closes on A as the first line lands, with four bars still to go.
+  assert.equal(plan.b_entry, 8);
+  assert.equal(plan.clock_b.at(-1)![1], 40);
+  assert.equal(sourceAt(plan.clock_b, plan.handover), 32);
+  assert.equal(bandGains(plan.band_knots, plan.handover)[0], 0);
 });
 
 await test('wide tempo difference selects 16-bar long_filter in standard and rejects in conservative', () => {
@@ -428,6 +545,11 @@ await test('wide tempo difference selects 16-bar long_filter in standard and rej
   const plan = planMix(a, b, 0, 'standard');
   assert.ok(plan && plan.style === 'long_filter');
   assert.ok(plan.duration > 20);
+  // The glide spans the whole phrase, so the outgoing deck passes halfway at the middle tempo.
+  const middle = plan.clock_a.find(([t]) => t >= plan.duration / 2)![0];
+  assert.ok(Math.abs(clockRate(plan.clock_a, middle) - 1.12) < 0.01);
+  const landing = sourceAt(plan.clock_b, plan.handover) - plan.b_entry;
+  assert.ok(Math.abs(landing - (48 * 60) / 124) < 1e-6);
 });
 
 await test('aggressive relaxes vocal limits while standard enforces them and falls back to quiet_blend', () => {
@@ -435,6 +557,9 @@ await test('aggressive relaxes vocal limits while standard enforces them and fal
   const b = analysis();
   a.vocal_ratio.fill(1);
   b.vocal_ratio.fill(1);
+  // Eight seconds of singing before the first beat would be lost.
+  b.beats = b.beats.slice(16);
+  b.downbeats = b.downbeats.slice(4);
   assert.equal(planMix(a, b, 0, 'conservative'), null);
   assert.equal(planMix(a, b, 0, 'standard'), null);
   const agg = planMix(a, b, 0, 'aggressive');
@@ -449,6 +574,58 @@ await test('aggressive relaxes vocal limits while standard enforces them and fal
   const quiet = quietBlend(fadingA, qB, 0);
   assert.ok(quiet && quiet.style === 'quiet_blend');
   assert.ok(Math.abs(quiet.b_entry - 1.4) < 0.05);
+});
+
+await test('expansion brings in the first line on its bass swap, over the last hit', () => {
+  // The outgoing track stops on a hit at 52 s and rings out.
+  const a = analysis();
+  for (let i = 520; i < 600; i++) {
+    a.rms[i] = 0.02 * 10 ** (-(i - 520) / 40);
+    a.low_rms[i] = 0;
+  }
+  const b = analysis();
+  b.vocal_ratio.fill(1, 240);
+  const plan = planMix(a, b, 0);
+  assert.equal(plan?.style, 'filter_expansion');
+  assert.ok(Math.abs(sourceAt(plan.clock_a, plan.handover) - 52) < 1e-6);
+  assert.ok(Math.abs(sourceAt(plan.clock_b, plan.handover) - 24) < 1e-6);
+  assert.ok(Math.abs(plan.clock_a.at(-1)![1] - 56) < 1e-6);
+
+  // Without two bars left to ring, the exchange still ends on the first line.
+  a.end = 55;
+  const short = planMix(a, b, 0);
+  assert.equal(short?.style, 'exchange');
+});
+
+await test('only an eight-bar sweep in standard may skip a few lines', () => {
+  // The next track sings from the start but its beat begins `skipped` seconds in.
+  const skipping = (skipped: number) => {
+    const b = analysis();
+    b.vocal_ratio.fill(1, 0, 100);
+    b.beats = b.beats.filter(({ time }) => time >= skipped);
+    b.downbeats = b.downbeats.filter(({ time }) => time >= skipped);
+    return b;
+  };
+  const plan = planMix(analysis(), skipping(4), 0);
+  assert.equal(plan?.style, 'filter_sweep');
+  assert.equal(plan.b_entry, 4);
+  assert.equal(planMix(analysis(), skipping(4), 0, 'conservative'), null);
+  assert.equal(planMix(analysis(), skipping(8), 0), null);
+});
+
+await test('aggressive skips singing to stay on the beat where standard rings out', () => {
+  const a = analysis();
+  for (let i = 540; i < 580; i++) a.rms[i] = 0.1 * 10 ** ((-24 * (i - 540)) / 40 / 20);
+  a.rms.fill(0, 580);
+  // Eight seconds of singing come before the first beat.
+  const b = analysis();
+  b.vocal_ratio.fill(1, 20, 100);
+  b.beats = b.beats.slice(20);
+  b.downbeats = b.downbeats.slice(5);
+  assert.equal(planMix(a, b, 0)?.style, 'smart_ring_out');
+  const plan = planMix(a, b, 0, 'aggressive');
+  assert.ok(plan && plan.style !== 'smart_ring_out');
+  assert.ok(plan.b_entry >= 10);
 });
 
 await test('incoming_gain matches RMS ratio with -6 dB floor and no boost', () => {
@@ -468,7 +645,7 @@ await test('diagnostics report candidate count and rejection reasons', () => {
   const b = analysis();
   a.vocal_ratio.fill(1);
   b.vocal_ratio.fill(1);
-  const diag = planMixWithDiagnostics(a, b, 0, 'standard');
+  const diag = planMixWithDiagnostics(a, b, 0, 'conservative');
   assert.equal(diag.plan, null);
   assert.ok(diag.candidateCount > 0);
   assert.ok((diag.rejections['skipped_voice'] ?? 0) + (diag.rejections['masked_voice'] ?? 0) > 0);
@@ -566,7 +743,7 @@ await test('a sung outro can push the glide past the exit without losing beat ph
 });
 
 await test('filter expansion restores incoming speed before an early vocal', () => {
-  const b = analysis(0.55);
+  const b = softBeat(analysis(0.55));
   b.vocal_ratio.fill(0.6, 140);
   const p = planMix(analysis(), b, 0);
   assert.ok(p && p.style === 'filter_expansion');
@@ -1038,13 +1215,19 @@ input.on('line', (line) => {
   t.after(() => rm(directory, { recursive: true, force: true }));
   const analyzer = new MixAnalyzer(process.execPath, script, directory);
   const signal = AbortSignal.timeout(5000);
-  await assert.rejects(analyzer['request']('bad', 0, 12, signal), /无法读取自动混音进程回包/);
-  await assert.rejects(analyzer['request']('oversized', 0, 12, signal), /自动混音进程回包过长/);
   await assert.rejects(
-    analyzer['request']('device-lost', 0, 12, signal),
+    analyzer['request']('bad', 0, 12, 'head', signal),
+    /无法读取自动混音进程回包/,
+  );
+  await assert.rejects(
+    analyzer['request']('oversized', 0, 12, 'head', signal),
+    /自动混音进程回包过长/,
+  );
+  await assert.rejects(
+    analyzer['request']('device-lost', 0, 12, 'head', signal),
     /DirectML device removed/,
   );
-  assert.deepEqual(await analyzer['request']('good', 0, 12, signal), result);
+  assert.deepEqual(await analyzer['request']('good', 0, 12, 'head', signal), result);
 });
 
 await test('inference waits into a long track unless cached, restored late, advanced late or sought', async () => {
@@ -1172,6 +1355,8 @@ await test('changing preset cancels stale planning and reuses the pair analysis'
         await gate;
         const track = analysis();
         track.vocal_ratio.fill(1);
+        track.beats = track.beats.slice(16);
+        track.downbeats = track.downbeats.slice(4);
         return track;
       },
     },
