@@ -3,8 +3,9 @@ import { setupOnlineBackend } from '@main/online-backend.js';
 import type { OnlineAccounts } from '@main/online/accounts.js';
 import type { LocalBackend } from '@main/local-backend.js';
 import { checkForUpdate, downloadUpdate, installUpdate } from '@main/updater.js';
-import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme, screen, shell } from 'electron';
 import type { IpcMainInvokeEvent, Rectangle } from 'electron';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPOSITORY_URL } from '@shared/desktop-api.js';
@@ -39,12 +40,51 @@ const darkIcon = nativeImage.createFromPath(darkIconPath);
 const systemIcon = (): Electron.NativeImage =>
   nativeTheme.shouldUseDarkColors ? darkIcon : lightIcon;
 
+const windowStatePath = join(app.getPath('userData'), 'window-state.json');
+const minWindowSize = 480;
+
+function readWindowState() {
+  const defaults = { width: 1200, height: 800, maximized: false };
+  try {
+    const { x, y, width, height, maximized } = JSON.parse(
+      readFileSync(windowStatePath, 'utf8'),
+    ) as Rectangle & { maximized: boolean };
+    if (
+      Number.isInteger(width) &&
+      Number.isInteger(height) &&
+      width >= minWindowSize &&
+      height >= minWindowSize
+    ) {
+      const bounds =
+        Number.isInteger(x) && Number.isInteger(y) ? { x, y, width, height } : undefined;
+      return { width, height, maximized: maximized === true, bounds };
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      console.warn('Unable to read window state:', error);
+    }
+  }
+  return { ...defaults, bounds: undefined };
+}
+
 async function createWindow(): Promise<void> {
+  const state = readWindowState();
+  const { workArea } = state.bounds
+    ? screen.getDisplayMatching(state.bounds)
+    : screen.getPrimaryDisplay();
+  let width = Math.min(state.width, workArea.width);
+  let height = Math.min(state.height, workArea.height);
+  let maximized = state.maximized;
+  const position = state.bounds && {
+    x: Math.max(workArea.x, Math.min(state.bounds.x, workArea.x + workArea.width - width)),
+    y: Math.max(workArea.y, Math.min(state.bounds.y, workArea.y + workArea.height - height)),
+  };
   const window = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    minWidth: 480,
-    minHeight: 480,
+    ...position,
+    width,
+    height,
+    minWidth: minWindowSize,
+    minHeight: minWindowSize,
     title: 'Cerise Music',
     icon: systemIcon(),
     frame: false,
@@ -59,15 +99,29 @@ async function createWindow(): Promise<void> {
   });
 
   window.setMenu(null);
+  // Fractional display scaling can round the outer bounds up on every launch.
+  window.setContentSize(width, height);
+  window.on('resize', () => {
+    if (window.isNormal()) [width, height] = window.getContentSize() as [number, number];
+  });
+  window.on('close', () => {
+    const { x, y } = window.getNormalBounds();
+    try {
+      writeFileSync(windowStatePath, JSON.stringify({ x, y, width, height, maximized }));
+    } catch (error) {
+      console.warn('Unable to save window state:', error);
+    }
+  });
   // The window and taskbar icon follows the system's light/dark appearance.
   const updateIcon = (): void => window.setIcon(systemIcon());
   nativeTheme.on('updated', updateIcon);
   window.once('closed', () => nativeTheme.off('updated', updateIcon));
-  const notifyMaximized = (): void => {
-    window.webContents.send('window:maximized-changed', window.isMaximized());
+  const notifyMaximized = (value: boolean): void => {
+    maximized = value;
+    window.webContents.send('window:maximized-changed', maximized);
   };
-  window.on('maximize', notifyMaximized);
-  window.on('unmaximize', notifyMaximized);
+  window.on('maximize', () => notifyMaximized(true));
+  window.on('unmaximize', () => notifyMaximized(false));
 
   const focusWindow = (): void => {
     if (window.isMinimized()) window.restore();
@@ -75,6 +129,7 @@ async function createWindow(): Promise<void> {
     window.focus();
   };
   window.once('ready-to-show', () => {
+    if (state.maximized) window.maximize();
     window.show();
     app.on('second-instance', focusWindow);
   });
