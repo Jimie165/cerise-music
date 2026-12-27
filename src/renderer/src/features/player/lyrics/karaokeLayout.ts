@@ -1,3 +1,4 @@
+import type { LyricsWord } from '@/types';
 import type { FlatCharItem } from '@/features/player/lyrics/lyricCharSplitting';
 
 export type IndexedCharItem = {
@@ -76,4 +77,20 @@ export function groupKaraokeWordLayout(
     previousLayoutIndex = layoutIndices.get(group[group.length - 1].flatIndex);
   });
   return groups;
+}
+
+/**
+ * The text of each layout group when a resting line can be one natively kerned run per group, or
+ * null for text with script-specific shaping, special whitespace, or aligned word pronunciation.
+ */
+export function getNativeTextRuns(
+  words: LyricsWord[],
+  groups: IndexedCharItem[][][],
+  hasWordRomanization: boolean,
+): string[] | null {
+  if (hasWordRomanization || words.some(({ text }) => /[^\x20-\x7E‘’“”‐‑–—…]/u.test(text)))
+    return null;
+  return groups.map((group) =>
+    group.map((word) => word.map(({ item }) => item.char).join('')).join(''),
+  );
 }

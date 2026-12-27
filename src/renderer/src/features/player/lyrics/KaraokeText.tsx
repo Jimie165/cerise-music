@@ -1,9 +1,9 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import type { RefObject } from 'react';
 import type { LyricsWord } from '@/types';
 import { useThemeStore } from '@/store/useThemeStore';
 import type { IndexedCharItem } from '@/features/player/lyrics/karaokeLayout';
-import { cjkLayoutCharPattern } from '@/features/player/lyrics/karaokeLayout';
+import { cjkLayoutCharPattern, getNativeTextRuns } from '@/features/player/lyrics/karaokeLayout';
 import { lyricFloatLifts } from '@/features/player/lyrics/karaokeMotion';
 import { useKaraokeAnimation } from '@/features/player/lyrics/useKaraokeAnimation';
 import KaraokeWordRomanization from '@/features/player/lyrics/KaraokeWordRomanization';
@@ -81,6 +81,11 @@ function KaraokeTextBase({
     kerningEnabled,
     showWordRomanization,
   });
+
+  const textRuns = useMemo(
+    () => getNativeTextRuns(words, wordLayoutGroups, hasWordRomanization),
+    [hasWordRomanization, wordLayoutGroups, words],
+  );
 
   const renderGroup = (group: IndexedCharItem[], dim: boolean) => {
     if (!group || group.length === 0) return null;
@@ -174,13 +179,15 @@ function KaraokeTextBase({
               '--kw-rest': singleLayer ? restingAlpha / brightAlpha : undefined,
               '--karaoke-focus': singleLayer ? Number(visualFocused) : undefined,
               '--kf': lyricLineBlendEnabled ? -100 : undefined,
+              '--lyrics-run-kerning': kerningEnabled ? 'normal' : 'none',
             } as React.CSSProperties
           }
         >
-          {wordLayoutGroups.map((groups) => (
+          {wordLayoutGroups.map((groups, index) => (
             <span
               key={groups[0][0].flatIndex}
               data-lyrics-word-group={hasWordRomanization ? '' : undefined}
+              data-lyrics-run={textRuns?.[index]}
               style={{
                 display: 'inline-block',
                 whiteSpace: 'nowrap',

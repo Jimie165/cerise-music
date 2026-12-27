@@ -19,7 +19,7 @@ import { splitCjkWordsByChar } from '@/features/player/lyrics/lyricCharSplitting
 import { useThemeStore } from '@/store/useThemeStore';
 import { lineTranslation } from '@/utils/lyrics/lineTranslation';
 
-const performanceLyricsFadeDurationMs = 450;
+const lyricsFadeDurationMs = 450;
 
 interface LyricsLineItemProps {
   line: LyricsLine;
@@ -102,14 +102,14 @@ function LyricsLineItem({
   const interactionRef = useRef<HTMLDivElement | null>(null);
   const pressAnimationRef = useRef<Animation | null>(null);
   const [retainKaraoke, setRetainKaraoke] = useState(isKaraokeActive);
-  if (!animatedMotion && isKaraokeActive && line.words.length > 0 && !retainKaraoke) {
+  if (isKaraokeActive && line.words.length > 0 && !retainKaraoke) {
     setRetainKaraoke(true);
   }
   useEffect(() => {
-    if (animatedMotion || isKaraokeActive || !retainKaraoke) return;
-    const timer = window.setTimeout(() => setRetainKaraoke(false), performanceLyricsFadeDurationMs);
+    if (isKaraokeActive || !retainKaraoke) return;
+    const timer = window.setTimeout(() => setRetainKaraoke(false), lyricsFadeDurationMs);
     return () => window.clearTimeout(timer);
-  }, [animatedMotion, isKaraokeActive, retainKaraoke]);
+  }, [isKaraokeActive, retainKaraoke]);
   useEffect(() => () => pressAnimationRef.current?.cancel(), []);
   const currentMs = currentTime * 1000;
   const restingTextAlpha = lyricLineBlendEnabled ? 0.3 : 0.4;
@@ -133,8 +133,10 @@ function LyricsLineItem({
   const showWordRomanization = romanizationVisible && hasWordRomanization;
   const shouldRenderKaraoke =
     karaokeWords.length > 0 && (animatedMotion || isKaraokeActive || retainKaraoke);
-  // Neighbours keep KaraokeText so the next line can fade in and the previous one fade out.
-  const staticKaraoke = staticInactiveKaraoke && !isActive && !isKaraokeActive && !isSeekExiting;
+  // Neighbours keep KaraokeText so the next line can fade in. A released row keeps it until its
+  // fade-out ends: after overlapping lines, focus can jump past the neighbours in one step.
+  const staticKaraoke =
+    staticInactiveKaraoke && !isActive && !isKaraokeActive && !isSeekExiting && !retainKaraoke;
   // 背景和声只在主句激活时显示，未激活完全不可见。
   // 内容常驻、未激活时由 visualShifts 上移后续行；active 延迟 60ms 进入（650ms 0.89→1），inactive 立即在 300ms 内缩小淡出。
   const bgTextActive =
@@ -237,7 +239,7 @@ function LyricsLineItem({
               transformOrigin: rowTransformOrigin,
               // 保留退出中的逐字树，行透明度过渡结束后再切换为普通文本。
               transition:
-                `opacity ${performanceLyricsFadeDurationMs}ms, ` +
+                `opacity ${lyricsFadeDurationMs}ms, ` +
                 'transform ' +
                 interludeShiftDurationMs +
                 'ms cubic-bezier(0.25, 1, 0.5, 1)',
@@ -292,9 +294,7 @@ function LyricsLineItem({
                   : `rgba(255,255,255,${restingTextAlpha})`,
                 opacity: isKaraokeActive ? 0 : 1,
                 // 激活时立即交给逐字层，避免白色底文盖住尚未唱到的字符。
-                transition: isKaraokeActive
-                  ? 'none'
-                  : `opacity ${performanceLyricsFadeDurationMs}ms`,
+                transition: isKaraokeActive ? 'none' : `opacity ${lyricsFadeDurationMs}ms`,
               }}
             >
               <StaticKaraokeText
@@ -310,9 +310,7 @@ function LyricsLineItem({
                   position: 'absolute',
                   inset: 0,
                   opacity: isKaraokeActive ? 1 : 0,
-                  transition: isKaraokeActive
-                    ? 'none'
-                    : `opacity ${performanceLyricsFadeDurationMs}ms`,
+                  transition: isKaraokeActive ? 'none' : `opacity ${lyricsFadeDurationMs}ms`,
                 }}
               >
                 <KaraokeText

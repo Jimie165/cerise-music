@@ -5,6 +5,7 @@ import { parseLyricsWordsToChars } from '@/features/player/lyrics/lyricCharSplit
 import KaraokeWordRomanization from '@/features/player/lyrics/KaraokeWordRomanization';
 import {
   cjkLayoutCharPattern,
+  getNativeTextRuns,
   groupKaraokeLayout,
   groupKaraokeWords,
   groupKaraokeWordLayout,
@@ -26,15 +27,7 @@ function StaticKaraokeText({
   const { groups, textRuns } = useMemo(() => {
     const chars = parseLyricsWordsToChars(words, null, { enabled: false });
     const groups = groupKaraokeWordLayout(groupKaraokeWords(chars), groupKaraokeLayout(chars));
-    // Plain Latin text can use native kerning. Keep the split layout for text with
-    // script-specific shaping, special whitespace, or aligned word pronunciation.
-    const textRuns =
-      !hasWordRomanization && words.every(({ text }) => !/[^\x20-\x7E‘’“”‐‑–—…]/u.test(text))
-        ? groups.map((group) =>
-            group.map((word) => word.map(({ item }) => item.char).join('')).join(''),
-          )
-        : null;
-    return { groups, textRuns };
+    return { groups, textRuns: getNativeTextRuns(words, groups, hasWordRomanization) };
   }, [hasWordRomanization, words]);
   const rootRef = useRef<HTMLSpanElement>(null);
 

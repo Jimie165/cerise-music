@@ -1266,6 +1266,26 @@ body:has(> [data-cursor-menu-backdrop]) {
   padding-inline-end: 0.35em;
 }
 
+/* StaticKaraokeText lays these groups out as one native run, which differs from the per-character
+   boxes by a fraction of a pixel, enough to wrap a full line elsewhere. The hidden run sets the
+   group's width here too; the characters give up some of theirs so that they never decide it. */
+[data-lyrics-run] {
+  text-align: start;
+}
+
+[data-lyrics-run]::after {
+  content: attr(data-lyrics-run);
+  display: block;
+  height: 0;
+  visibility: hidden;
+  white-space: pre;
+  font-kerning: var(--lyrics-run-kerning);
+}
+
+.karaoke-text-word-float [data-lyrics-run] > .karaoke-word-motion:last-child {
+  margin-inline-end: -0.75em;
+}
+
 /* The word mask already controls the fill and the dim tail. */
 .karaoke-bright-layer .karaoke-word-romanization {
   color: rgb(255 255 255 / calc(var(--kb) + (1 - var(--kb)) * var(--kfa)));

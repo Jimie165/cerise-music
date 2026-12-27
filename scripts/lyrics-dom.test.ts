@@ -123,6 +123,9 @@ window.runScenario = async () => {
   check(charLift.length > 0 && charLift.every(char => char.style.transform.startsWith('translateY(calc(-')), 'character mode floats each glyph');
   check(document.querySelector('.karaoke-bright-layer .karaoke-word-motion').style.transform === 'translateY(0em)', 'character mode leaves the word container at rest');
   render(false, 2);
+  await frame();
+  check(document.querySelector('.karaoke-bright-layer'), 'a released row keeps its karaoke text while it fades out');
+  await waitFor(() => !document.querySelector('.karaoke-bright-layer'), 'a released row becomes static after its fade-out');
   check(pronunciation().map(node => node.textContent).join('/') === 'gyang/é', 'inactive rows keep aligned annotations');
   const staticPronunciation = pronunciation()[0];
   const lastStaticWord = pronunciation().at(-1).closest('[data-lyrics-word-group]');
@@ -244,6 +247,22 @@ window.runScenario = async () => {
     check(row.offsetHeight < wrappedHeights[index], 'kerning unwraps row ' + index);
     check(Math.abs(observedHeights.get(row) - row.getBoundingClientRect().height) < 1, 'row ' + index + ' height observers see the unwrapped height in the same frame');
   });
+
+  // Swapping a released row to static text must not move a word to another line, so both renderers
+  // give every word exactly the same width.
+  const phrase = ["You're ", 'walking ', 'through ', 'Tokyo, ', 'where ', 'To', 'day ', 'well-known ', 'shadows ', 'fall ', 'away'];
+  const phraseLine = { ...wrapLine, text: phrase.join(''), words: phrase.map((text, index) => ({ text, start_time_ms: 1000 + index * 90, end_time_ms: 1090 + index * 90 })) };
+  for (const kerning of [false, true]) {
+    setKerning(kerning);
+    flushSync(() => root.render(<div key={'phrase-' + kerning} style={{ '--np-lyric-font-size': '43.7px' }}>
+      <LyricsLineItem {...props} line={phraseLine} isActive animatedMotion playbackSyncKey={4} />
+      <LyricsLineItem {...props} line={phraseLine} isActive={false} animatedMotion staticInactiveKaraoke />
+    </div>));
+    await frame();
+    const [animatedWidths, staticWidths] = Array.from(document.querySelectorAll('.lyrics-motion-row'))
+      .map(row => Array.from(row.querySelector('span[style*="font-kerning"]').children, word => getComputedStyle(word).width).join(' '));
+    check(animatedWidths === staticWidths, 'static words keep the karaoke width, kerning ' + kerning + ': ' + animatedWidths + ' vs ' + staticWidths);
+  }
 
   // Uncached pairs of every row and font size in a batch share one probe, so one layout.
   let probes = 0;
