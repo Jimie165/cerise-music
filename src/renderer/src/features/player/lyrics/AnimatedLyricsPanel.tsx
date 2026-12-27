@@ -28,6 +28,7 @@ import {
   interludeFocusOffsetRatio,
   interludeGapOpenDurationMs,
   interludeNextLineFocusLeadMs,
+  lineFadeOutMs,
   lineSeekSyncToleranceMs,
 } from '@/features/player/lyrics/constants';
 import {
@@ -279,7 +280,7 @@ function AnimatedLyricsPanel({
       Math.abs(renderCurrentMs - seekExit.targetMs) > lineSeekSyncToleranceMs
     )
       return;
-    const remainingMs = Math.max(0, 450 - (performance.now() - seekExit.startedAt));
+    const remainingMs = Math.max(0, lineFadeOutMs - (performance.now() - seekExit.startedAt));
     const timer = window.setTimeout(() => {
       setSeekExit((current) => (current === seekExit ? null : current));
     }, remainingMs);
@@ -705,11 +706,6 @@ function AnimatedLyricsPanel({
                             seekExit?.items === displayItems &&
                             seekExit.indices.includes(displayIndex)
                           }
-                          isUserScrolling={isUserScrolling}
-                          pausedScroll={pausedScroll}
-                          distanceFromActive={
-                            activeDisplayIndex >= 0 ? Math.abs(activeDisplayIndex - parentIndex) : 0
-                          }
                           interludeShift={interludeShift}
                           interludeShiftDurationMs={interludeGapOpenDurationMs}
                           lineEndMs={getLineKaraokeEndMs(
@@ -730,7 +726,6 @@ function AnimatedLyricsPanel({
                           playbackSyncKey={syncRevision}
                           onSeek={handleLineSeek}
                           animatedMotion
-                          motionDelay={getMotionDelay(displayIndex)}
                           variant={variant}
                           isBackground={item.line.role === 'background'}
                           hasDuetLine={hasDuetLine}

@@ -2,6 +2,7 @@ import { memo, useMemo } from 'react';
 import type { RefObject } from 'react';
 import type { LyricsWord } from '@/types';
 import { useThemeStore } from '@/store/useThemeStore';
+import { lyricAlphas } from '@/features/player/lyrics/constants';
 import type { IndexedCharItem } from '@/features/player/lyrics/karaokeLayout';
 import { cjkLayoutCharPattern, getNativeTextRuns } from '@/features/player/lyrics/karaokeLayout';
 import { lyricFloatLifts } from '@/features/player/lyrics/karaokeMotion';
@@ -24,7 +25,8 @@ interface KaraokeTextProps {
   isPlaying?: boolean;
   playbackSyncKey?: number;
   glowDisabled?: boolean;
-  fillAlpha?: number;
+  /** Compress the tail to performance mode's line change timing. */
+  isPerformance?: boolean;
 }
 
 function KaraokeTextBase({
@@ -41,7 +43,7 @@ function KaraokeTextBase({
   isPlaying,
   playbackSyncKey,
   glowDisabled = false,
-  fillAlpha = 1,
+  isPerformance = false,
 }: KaraokeTextProps) {
   const lyricFloatMode = useThemeStore((state) => state.lyricFloatMode);
   const lift = useThemeStore((state) => lyricFloatLifts[state.lyricFloatAmplitude]);
@@ -49,11 +51,8 @@ function KaraokeTextBase({
   const kerningEnabled = useThemeStore((state) => state.lyricKerningEnabled);
   const visualFocused = isFocused && !isSeekExiting;
   const singleLayer = lyricFloatMode === 'character' && !hasWordRomanization;
-  const restingAlpha = lyricLineBlendEnabled ? (glowDisabled ? 0.08 : 0.2) : 0.3;
-  const baseAlpha = lyricLineBlendEnabled ? 0 : glowDisabled ? 0.3 : 0.4;
-  const fillLayerAlpha = lyricLineBlendEnabled && !glowDisabled ? 0.85 : fillAlpha;
-  const dimMaskAlpha = lyricLineBlendEnabled ? (glowDisabled ? 0.16 : 0.3) / fillLayerAlpha : 0;
-  const brightAlpha = baseAlpha + (1 - baseAlpha) * fillLayerAlpha;
+  const alpha = lyricAlphas[lyricLineBlendEnabled ? 'blended' : 'plain'];
+  const sungAlpha = glowDisabled ? alpha.backgroundSung : alpha.sung;
   const {
     contentRef,
     wordRefs,
@@ -75,6 +74,7 @@ function KaraokeTextBase({
     isPlaying,
     playbackSyncKey,
     glowDisabled,
+    isPerformance,
     charLift: lyricFloatMode === 'character',
     singleLayer,
     lift,
@@ -155,7 +155,6 @@ function KaraokeTextBase({
         lyricFloatMode === 'character' ? 'karaoke-text-character-float' : '',
         singleLayer ? 'karaoke-text-single-layer' : '',
         visualFocused ? 'karaoke-text-focused' : '',
-        lyricLineBlendEnabled ? 'karaoke-text-background-blend' : '',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -172,13 +171,9 @@ function KaraokeTextBase({
               fontKerning: 'none',
               fontVariantLigatures: 'none',
               opacity: singleLayer ? undefined : Number(dim !== visualFocused),
-              '--kb': dim ? restingAlpha : baseAlpha,
-              '--kfa': fillLayerAlpha,
-              '--kw-tail':
-                (baseAlpha + (1 - baseAlpha) * fillLayerAlpha * dimMaskAlpha) / brightAlpha,
-              '--kw-rest': singleLayer ? restingAlpha / brightAlpha : undefined,
+              '--kb': dim ? alpha.resting : sungAlpha,
+              '--kw-tail': alpha.resting / sungAlpha,
               '--karaoke-focus': singleLayer ? Number(visualFocused) : undefined,
-              '--kf': lyricLineBlendEnabled ? -100 : undefined,
               '--lyrics-run-kerning': kerningEnabled ? 'normal' : 'none',
             } as React.CSSProperties
           }
@@ -218,7 +213,7 @@ const KaraokeText = memo(KaraokeTextBase, (prev, next) => {
     prev.isPlaying === next.isPlaying &&
     prev.playbackSyncKey === next.playbackSyncKey &&
     prev.glowDisabled === next.glowDisabled &&
-    prev.fillAlpha === next.fillAlpha
+    prev.isPerformance === next.isPerformance
   );
 });
 

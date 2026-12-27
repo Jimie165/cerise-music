@@ -1,3 +1,4 @@
+import { lineLiftReleaseMs } from '@/features/player/lyrics/constants';
 import { getAnimatedLyricsRowVisualStyle } from '@/features/player/lyrics/animatedLyricsMotion';
 import type { LyricsFrameScheduler } from '@/features/player/lyrics/lyricsFrameScheduler';
 import type { MountedLyricsRow } from '@/features/player/lyrics/useAnimatedLyricsAnimator';
@@ -14,9 +15,8 @@ import type { MountedLyricsRow } from '@/features/player/lyrics/useAnimatedLyric
  */
 
 const ROW_ATTRIBUTE = 'data-lyrics-gpu';
-// Longest DOM transition a released row can still be running: karaoke brightness (450 ms),
-// background vocals (60 ms delay + 650 ms) and plain-text lines (500 ms after their stagger).
-const LIVE_HOLD_MS = 900;
+// Longest DOM transition a released row can still be running: its lifted words sinking back.
+const LIVE_HOLD_MS = lineLiftReleaseMs;
 // A mutated or resized row is rasterized only once its own transitions have settled.
 const SETTLE_MS = 600;
 // Room around the row box for the widest blur (3σ of 5.4px) and glyph overflow, in CSS px.
@@ -248,9 +248,11 @@ function paintRowText(
 ) {
   const range = document.createRange();
   const opacities = new Map<Element, number>();
-  // Opacity below the scale element; the row opacity on it is applied when drawing.
+  // The row opacity on the scale element is applied when drawing; the layer around it hides
+  // background vocals.
   const opacityOf = (element: Element): number => {
-    if (element === scaleElement) return 1;
+    if (element === scaleElement)
+      return Number(getComputedStyle(scaleElement.parentElement!).opacity);
     const cached = opacities.get(element);
     if (cached !== undefined) return cached;
     const own = Number(getComputedStyle(element).opacity);

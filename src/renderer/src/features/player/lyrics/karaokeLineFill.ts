@@ -16,6 +16,7 @@ type WordFillPlan = {
 
 // Padding of `.karaoke-text-word-float .karaoke-word-motion`, the word-group mask box.
 const wordMaskPaddingEm = 0.5;
+const fillFeatherEm = 0.9;
 
 type FillTimelineSegment = {
   startMs: number;
@@ -32,8 +33,8 @@ export function createLineFill(
   solidWordElements?: Array<HTMLSpanElement | null>,
 ) {
   let lineWidth = 0;
-  // Word-group masks share one line-wide gradient; keep in sync with the
-  // 0.5em gradient width in `.karaoke-text-word-float .karaoke-word-motion`.
+  // Word-group masks share one line-wide gradient; keep `fillFeatherEm` in
+  // sync with the gradient width in `.karaoke-text-word-float .karaoke-word-motion`.
   let wordFeatherPx = 0;
   // Each glyph's left edge on the line and its advance to the next glyph, kerning included.
   const charLeftPx: number[] = [];
@@ -44,7 +45,7 @@ export function createLineFill(
     if (!firstElement) return null;
     const fontSize = parseFloat(getComputedStyle(firstElement).fontSize);
     if (!Number.isFinite(fontSize) || fontSize <= 0) return null;
-    if (wordFeatherPx === 0) wordFeatherPx = fontSize * 0.5;
+    if (wordFeatherPx === 0) wordFeatherPx = fontSize * fillFeatherEm;
     let width = 0;
     group.forEach(({ flatIndex }) => {
       const element = charElements[flatIndex];
@@ -101,7 +102,10 @@ export function createLineFill(
       chainIndex: -1,
       collapsedStartPx: 0,
       fontSizePx: fontSize,
-      solidFeatherPercent: contentWidth > 0 ? (75 * fontSize) / contentWidth : Infinity,
+      solidFeatherPercent:
+        contentWidth > 0
+          ? (100 * (wordMaskPaddingEm + fillFeatherEm / 2) * fontSize) / contentWidth
+          : Infinity,
     };
   });
   // Back-to-back words share one head travelling in coordinates without

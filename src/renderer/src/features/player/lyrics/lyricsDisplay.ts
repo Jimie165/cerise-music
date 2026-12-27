@@ -189,6 +189,7 @@ export function getTtmlLineWindows(
   const leadMs = timingStrategy?.nextLineFocusLeadMs ?? nonInterludeNextLineFocusLeadMs;
   const handoffLeadMs = timingStrategy?.nextLineHandoffLeadMs ?? leadMs;
   const compressTail = timingStrategy?.compressTightHandoffTail ?? false;
+  const getHandoffLeadMs = timingStrategy?.getHandoffLeadMs;
   const backgroundEndByParentId = new Map<string, number>();
   for (const line of lines) {
     if (line.role !== 'background' || line.parent_id === null || line.parent_id === undefined)
@@ -262,6 +263,7 @@ export function getTtmlLineWindows(
               getMainLyricEndMs(mains[i].line),
               handoffStartMs,
               true,
+              getHandoffLeadMs,
             );
             windowEnd = Math.max(ownVisualEndMs ?? end, windowEndMs[i + 1]);
           } else {
@@ -274,10 +276,10 @@ export function getTtmlLineWindows(
     } else {
       // 不重叠：LRC 切换点（词尾加速复用）
       const visualEndMs = compressTail
-        ? getTightHandoffVisualEndMs(mains[i].line.words, end, next.start, true)
+        ? getTightHandoffVisualEndMs(mains[i].line.words, end, next.start, true, getHandoffLeadMs)
         : null;
       if (visualEndMs !== null && visualEndMs < end) {
-        windowEnd = visualEndMs;
+        windowEnd = Math.max(mains[i].start, visualEndMs);
       } else {
         const gapMs = Math.max(0, next.start - end);
         windowEnd =
@@ -684,6 +686,7 @@ export function buildDisplayItems(
             effectiveLineEndMs,
             nextLineStartMs,
             enableTightHandoffTailCompression,
+            timingStrategy?.getHandoffLeadMs,
           )
         : null,
     };

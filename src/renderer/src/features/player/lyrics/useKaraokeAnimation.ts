@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import type { LyricsWord } from '@/types';
 import { parseLyricsWordsToChars } from '@/features/player/lyrics/lyricCharSplitting';
 import type { FlatCharItem } from '@/features/player/lyrics/lyricCharSplitting';
+import { getLineLeadMs } from '@/features/player/lyrics/performanceLyricsScroll';
 import { useLyricsFrameTaskRegistry } from '@/features/player/lyrics/lyricsFrameScheduler';
 import { getLyricsDebugSink } from '@/features/player/lyrics/lyricsDebug';
 import { createLineFill } from '@/features/player/lyrics/karaokeLineFill';
@@ -44,6 +45,7 @@ interface KaraokeAnimationOptions {
   isPlaying?: boolean;
   playbackSyncKey?: number;
   glowDisabled: boolean;
+  isPerformance: boolean;
   /** Every glyph floats on its own instead of with its word. */
   charLift: boolean;
   singleLayer: boolean;
@@ -106,6 +108,7 @@ export function useKaraokeAnimation({
   isPlaying,
   playbackSyncKey,
   glowDisabled,
+  isPerformance,
   charLift,
   singleLayer,
   lift,
@@ -159,8 +162,9 @@ export function useKaraokeAnimation({
       parseLyricsWordsToChars(words, lineEndMs, {
         enabled: enableTightHandoffTailCompression,
         nextLineStartMs,
+        getLeadMs: isPerformance ? getLineLeadMs : undefined,
       }),
-    [enableTightHandoffTailCompression, words, lineEndMs, nextLineStartMs],
+    [enableTightHandoffTailCompression, isPerformance, words, lineEndMs, nextLineStartMs],
   );
 
   const charRefCallbacks = useMemo(
@@ -489,6 +493,8 @@ export function useKaraokeAnimation({
         const hasTimelineJump =
           hasPreviousTime &&
           (audioMs < runtimeState.lastTimeMs || audioMs - runtimeState.lastTimeMs > 200);
+        // A released line fades out as it was left; the new position is not its own.
+        if (hasTimelineJump && !isActiveRef.current) return;
         const visualSync = runtimeState.needsVisualSync;
         updateWordStyles(
           audioMs,

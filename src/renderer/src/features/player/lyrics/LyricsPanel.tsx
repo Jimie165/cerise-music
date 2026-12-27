@@ -7,10 +7,9 @@ import { useThemeStore } from '@/store/useThemeStore';
 import { selectPlaybackAdvancing } from '@/features/player/runtime/selectPlaybackAdvancing';
 import {
   interludeFocusOffsetRatio,
-  interludeGapEase,
-  interludeGapOpenDurationMs,
   interludeNextLineFocusLeadMs,
   manualResumeFollowDelayMs,
+  maxLineSlideMs,
   sideLyricsFocusAlpha,
   topInsetPx,
 } from '@/features/player/lyrics/constants';
@@ -24,12 +23,19 @@ import LyricsLineItem from '@/features/player/lyrics/LyricsLineItem';
 import {
   buildDisplayItems,
   getLineKaraokeEndMs,
+  getLineCompressionHandoffStartMs,
   getLineEndMsByIndex,
 } from '@/features/player/lyrics/lyricsDisplay';
 import { createAnimatedLyricsTimeline } from '@/features/player/lyrics/animatedLyricsTimeline';
 import { useAnimatedLyricsInterlude } from '@/features/player/lyrics/useAnimatedLyricsInterlude';
 import { performanceLyricsTimingStrategy } from '@/features/player/lyrics/timingStrategy';
-import { PerformanceLyricsScroll } from '@/features/player/lyrics/performanceLyricsScroll';
+import {
+  getLineSlideDelayMs,
+  getLineSlideMs,
+  getRowOpacity,
+  lineChangeEasing,
+  PerformanceLyricsScroll,
+} from '@/features/player/lyrics/performanceLyricsScroll';
 import type { LyricsPanelProps } from '@/features/player/lyrics/types';
 import {
   narrowControlsClipPath,
@@ -84,6 +90,18 @@ export default function LyricsPanel({
       syncRevision,
       revealRevision,
     });
+  // 换行和间奏开合时，行的滑动与间距变化共用同一时长，叠加后仍是一段连续运动。
+  const [lineSlide, setLineSlide] = useState({ index: -1, ms: maxLineSlideMs });
+  if (lineSlide.index !== activeDisplayIndex) {
+    const item = displayItems[activeDisplayIndex];
+    setLineSlide({
+      index: activeDisplayIndex,
+      ms:
+        item?.type === 'line'
+          ? getLineSlideMs((item.line.start_time_ms ?? 0) - renderCurrentMs)
+          : maxLineSlideMs,
+    });
+  }
   const pendingLineSeekRef = useRef<{
     targetMs: number;
     revision: number;
@@ -182,13 +200,8 @@ export default function LyricsPanel({
     }, manualResumeFollowDelayMs);
   };
 
-  useEffect(() => {
-    if (!isPlaying || !isOpen) {
-      autoScroll.cancel();
-      lastAutoScrollIndexRef.current = null;
-    }
-    return () => autoScroll.cancel();
-  }, [autoScroll, isPlaying, isOpen, lines]);
+  // 播放状态变化不停止滚动：跳转后的短暂缓冲会让长距离滚动停在半路。
+  useEffect(() => () => autoScroll.cancel(), [autoScroll, isOpen, lines]);
 
   useEffect(() => {
     return () => {
@@ -245,30 +258,9 @@ export default function LyricsPanel({
 
   const hasLyrics = status === 'ready' && lines.length > 0;
 
-  const enableTightHandoffTailCompression = timingStrategy.compressTightHandoffTail;
-  const focusNextLineByVisualEnd = timingStrategy.focusNextLineByVisualEnd;
   if ((activeDisplayIndex < 0 || isUserScrolling) && displayedRevealRevision !== revealRevision) {
     setDisplayedRevealRevision(revealRevision);
   }
-
-  const parentDisplayIndexMap = useMemo(() => {
-    const map = new Map<number, number>();
-    const lineIdToDisplayIndex = new Map<string, number>();
-    displayItems.forEach((item, index) => {
-      if (item.type === 'line' && item.line.id) {
-        lineIdToDisplayIndex.set(item.line.id, index);
-      }
-    });
-    displayItems.forEach((item, index) => {
-      if (item.type === 'line' && item.line.role === 'background' && item.line.parent_id) {
-        const parentIdx = lineIdToDisplayIndex.get(item.line.parent_id);
-        if (parentIdx !== undefined) {
-          map.set(index, parentIdx);
-        }
-      }
-    });
-    return map;
-  }, [displayItems]);
 
   const backgroundHeightsCacheRef = useRef<{
     items: typeof displayItems;
@@ -403,12 +395,12 @@ export default function LyricsPanel({
 
       // 展开和收起会同时改变多行高度，在绘制前补偿焦点行中心的位移。
       const center = () => row.offsetTop + row.offsetHeight / 2;
-      const anchor = center() - scroller.scrollTop;
+      const anchor = center() - scroller.scrollTop + autoScroll.getOffset(row);
       observer?.disconnect();
       window.clearTimeout(timeout);
       observer = new ResizeObserver(() => {
         if (userScrollingRef.current || !row.isConnected) return;
-        autoScroll.move(scroller, activeDisplayIndex, center() - anchor, false, false);
+        autoScroll.move(scroller, activeDisplayIndex, center() - anchor, false, 0);
       });
       observer.observe(row.parentElement);
       observer.observe(row);
@@ -452,11 +444,6 @@ export default function LyricsPanel({
     }
     if (isUserScrolling) return;
     const snapOnReveal = pendingRevealRevision !== null;
-    // 进入或离开间奏：滚动与间奏开合位移同时发生，需同曲线。
-    const interludeHandoff =
-      lastAutoScrollIndexRef.current === activeDisplayIndex - 1 &&
-      (displayItems[activeDisplayIndex]?.type === 'interlude' ||
-        displayItems[activeDisplayIndex - 1]?.type === 'interlude');
     // 强制退场时先保留间奏位置，等三点收起再滚向歌词的最终焦点。
     if (!snapOnReveal && exitingInterludeIndex === activeDisplayIndex - 1) return;
     const offset = getAutoScrollOffset(activeDisplayIndex);
@@ -498,7 +485,7 @@ export default function LyricsPanel({
             activeDisplayIndex,
             (itemTop + itemBottom - (viewportBottom - viewportTop)) / 2 + offset,
             !snapOnReveal && (firstScrollDoneRef.current || preferSmoothAutoScrollRef.current),
-            interludeHandoff,
+            lineSlide.ms,
           );
           firstScrollDoneRef.current = true;
           lastAutoScrollIndexRef.current = activeDisplayIndex;
@@ -529,6 +516,7 @@ export default function LyricsPanel({
     isPlaying,
     isRevealPending,
     layoutVersion,
+    lineSlide.ms,
     recenterVersion,
     pendingRevealRevision,
   ]);
@@ -585,27 +573,19 @@ export default function LyricsPanel({
             data={displayItems}
             components={{ Header, Footer }}
             defaultItemHeight={90}
+            skipAnimationFrameInResizeObserver
             increaseViewportBy={{ top: 520, bottom: 520 }}
             itemContent={(displayIndex, item) => {
               const interludeShift = getVisualInterludeShift(displayIndex);
+              const interludeShiftDelayMs = getLineSlideDelayMs(displayIndex, activeDisplayIndex);
               const isActive = activeIndices.has(displayIndex);
-              const isKaraokeActive =
-                item.type === 'line' && item.line.words?.length
-                  ? isActive ||
-                    (focusNextLineByVisualEnd &&
-                      typeof item.line.visual_end_ms === 'number' &&
-                      typeof item.line.end_time_ms === 'number' &&
-                      item.line.visual_end_ms < item.line.end_time_ms &&
-                      renderCurrentMs >= item.line.visual_end_ms &&
-                      renderCurrentMs < item.line.end_time_ms)
-                  : isActive;
 
               if (item.type === 'interlude') {
                 return (
                   <div
                     style={{
                       transform: `translateY(${interludeShift}px)`,
-                      transition: `transform ${interludeGapOpenDurationMs}ms cubic-bezier(${interludeGapEase.join(', ')})`,
+                      transition: `transform ${lineSlide.ms}ms ${lineChangeEasing} ${interludeShiftDelayMs}ms`,
                       willChange: 'transform',
                     }}
                   >
@@ -629,28 +609,23 @@ export default function LyricsPanel({
                 <LyricsLineItem
                   line={item.line}
                   isActive={isActive}
-                  isPast={displayIndex < activeDisplayIndex}
-                  isKaraokeActive={isKaraokeActive}
-                  isUserScrolling={isUserScrolling}
-                  pausedScroll={pausedScrollRef.current}
-                  distanceFromActive={
-                    activeDisplayIndex >= 0
-                      ? Math.abs(
-                          activeDisplayIndex -
-                            (parentDisplayIndexMap.get(displayIndex) ?? displayIndex),
-                        )
-                      : 0
+                  rowOpacity={
+                    isActive || isUserScrolling || pausedScrollRef.current
+                      ? 1
+                      : getRowOpacity(displayIndex, activeDisplayIndex)
                   }
                   interludeShift={interludeShift}
-                  interludeShiftDurationMs={interludeGapOpenDurationMs}
+                  interludeShiftDurationMs={lineSlide.ms}
+                  interludeShiftDelayMs={interludeShiftDelayMs}
                   lineEndMs={getLineKaraokeEndMs(
                     item.line,
                     getLineEndMsByIndex(lines, item.lineIndex),
                   )}
                   nextLineStartMs={
-                    item.line.words?.length ? getLineEndMsByIndex(lines, item.lineIndex) : null
+                    item.line.words?.length
+                      ? getLineCompressionHandoffStartMs(lines, item.lineIndex)
+                      : null
                   }
-                  enableTightHandoffTailCompression={enableTightHandoffTailCompression}
                   currentTime={renderCurrentMs / 1000}
                   preciseMsRef={preciseMsRef}
                   isPlaying={isPlaying}

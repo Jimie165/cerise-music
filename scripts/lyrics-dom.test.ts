@@ -22,8 +22,14 @@ await test('Word pronunciation follows timed lyrics and the pronunciation toggle
     `import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { parseLyrics } from '@/utils/lyrics/parseLyrics';
+import { buildDisplayItems } from '@/features/player/lyrics/lyricsDisplay';
+import { createAnimatedLyricsTimeline } from '@/features/player/lyrics/animatedLyricsTimeline';
+import { parseLyricsWordsToChars } from '@/features/player/lyrics/lyricCharSplitting';
+import { getLineLeadMs, PerformanceLyricsScroll } from '@/features/player/lyrics/performanceLyricsScroll';
+import { performanceLyricsTimingStrategy } from '@/features/player/lyrics/timingStrategy';
 import LyricsLineItem from '@/features/player/lyrics/LyricsLineItem';
 import LyricsPanel from '@/features/player/lyrics/LyricsPanel';
+import { usePlayerStore } from '@/store/usePlayerStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { applyLanguage } from '@/i18n/index';
 import '@/index.css';
@@ -50,7 +56,7 @@ window.runScenario = async () => {
   const root = createRoot(document.getElementById('root'));
   const clock = { current: 1300 };
   const props = {
-    isUserScrolling: false, pausedScroll: false, distanceFromActive: 0, interludeShift: 0,
+    interludeShift: 0,
     interludeShiftDurationMs: 0, lineEndMs: 2100, currentTime: 1.3, preciseMsRef: clock,
     isPlaying: false, onSeek: () => {},
   };
@@ -106,6 +112,7 @@ window.runScenario = async () => {
   check(wordFill > 0 && wordFill < 100 && getComputedStyle(word).maskImage !== 'none', 'pronunciation shares the in-progress word mask');
   check(getComputedStyle(bright().closest('.karaoke-brightness-layer')).mixBlendMode === 'plus-lighter', 'pronunciation is in the additive layer');
   check(getComputedStyle(bright()).color === 'rgba(255, 255, 255, 0.85)', 'pronunciation uses the bright fill color');
+  check(getComputedStyle(document.querySelector('.karaoke-dim-layer .karaoke-word-romanization')).color === 'rgba(255, 255, 255, 0.18)', 'unsung pronunciation is as bright as the lyrics');
   check(document.querySelector('[data-lyrics-annotation="translation"]').textContent === 'Voice and picture', 'translation remains visible');
   check(document.querySelector('[data-lyrics-annotation="romanization"]').textContent === 'tsuki', 'line-level pronunciation still renders');
 
@@ -329,7 +336,7 @@ window.runScenario = async () => {
   await frame();
   check(sungWord.dataset.karaokeFill === 'dim' && nextWord.dataset.karaokeFill === 'dim', 'a paused rewind returns both words to dim fill');
   renderPause(false, 11);
-  await waitFor(() => Math.abs(opacity(nextWord) - 0.2 / 0.85) < 0.001, 'the shared layer fades to the resting brightness');
+  await waitFor(() => Math.abs(opacity(nextWord) - 0.18 / 0.85) < 0.001, 'the shared layer fades to the resting brightness');
   check(getComputedStyle(nextGlyph).willChange === 'auto', 'resting rows release the compositor hint');
 
   // The automatic translation follows the interface language; a chosen language stays.
@@ -369,6 +376,69 @@ window.runScenario = async () => {
   check(wordNodes.length === fastWords.length, 'the character renderer keeps one copy of each timed word, found ' + wordNodes.length);
   check(maskedWords.length > 0 && maskedWords.length <= 3, 'only words near the fill head are masked, found ' + maskedWords.length);
   check(getComputedStyle(maskedWords[0].querySelector('[data-c]'), '::before').content === 'none', 'each letter is painted once');
+  // Performance mode shares the renderer; a released line keeps the look it had until its fade-out ends.
+  const renderPerformance = (active, isPlaying, playbackSyncKey) => flushSync(() => root.render(<LyricsLineItem {...props} line={fastLine} lineEndMs={5800} isActive={active} isPlaying={isPlaying} playbackSyncKey={playbackSyncKey} />));
+  const performanceWords = () => Array.from(document.querySelectorAll('.performance-lyrics-sung .karaoke-word-motion'));
+  const fills = () => performanceWords().map(word => word.dataset.karaokeFill ?? word.style.getPropertyValue('--kf')).join();
+  clock.current = 3300;
+  renderPerformance(true, false, 13);
+  await frame();
+  check(performanceWords().length === fastWords.length, 'performance mode renders each timed word once');
+  check(performanceWords().slice(0, 10).every(word => word.dataset.karaokeFill === 'full') && performanceWords().slice(14).every(word => word.dataset.karaokeFill === 'dim'), 'words are solid on both sides of the fill head, found ' + fills());
+  const wordAlpha = word => Number(getComputedStyle(word).opacity) * Number(getComputedStyle(word.querySelector('[data-c]')).color.match(/[\\d.]+/g)[3]);
+  const restingAlpha = Number(getComputedStyle(document.querySelector('.performance-lyrics-rest')).getPropertyValue('--rest-alpha'));
+  check(Math.abs(wordAlpha(performanceWords().at(-1)) - restingAlpha) < 0.01, 'unsung words match a resting line, found ' + wordAlpha(performanceWords().at(-1)));
+  const releasedFills = fills();
+  clock.current = 1300;
+  renderPerformance(false, true, 14);
+  await frame();
+  check(fills() === releasedFills, 'a line released by a seek keeps its fill while it fades out');
+  await waitFor(() => performanceWords().length === 0, 'a released performance row becomes static');
+  renderPerformance(true, false, 15);
+  await frame();
+  check(performanceWords().slice(6).every(word => word.dataset.karaokeFill === 'dim'), 'an earlier position leaves later words unsung, found ' + fills());
+  // Both modes dim a released line on the same curve.
+  for (const animatedMotion of [false, true]) {
+    for (const isActive of [true, false]) {
+      flushSync(() => root.render(<LyricsLineItem key={String(animatedMotion)} {...props} line={fastLine} lineEndMs={5800} isActive={isActive} animatedMotion={animatedMotion} rowOpacity={isActive ? 1 : 0.7} playbackSyncKey={16} />));
+      await frame();
+    }
+    const layer = getComputedStyle(document.querySelector('.karaoke-brightness-layer'));
+    const row = getComputedStyle(document.querySelector('.lyrics-line-scale-layer'));
+    const timing = style => { const index = style.transitionProperty.split(', ').indexOf('opacity'); return [style.transitionDuration.split(', ')[index], style.transitionDelay.split(', ')[index]].join(); };
+    check(timing(layer) === '0.35s,0s' && timing(row) === timing(layer), 'a released line dims with its row, found ' + timing(layer) + ' and ' + timing(row));
+  }
+  // Both modes swell the same long tones.
+  const longTones = { ...pauseLine, text: 'forever 声everything', words: [
+    { text: 'forever ', start_time_ms: 1000, end_time_ms: 3000 }, { text: '声', start_time_ms: 3000, end_time_ms: 5000 },
+    { text: 'everything', start_time_ms: 5000, end_time_ms: 7000 },
+  ], start_time_ms: 1000, end_time_ms: 7000 };
+  clock.current = 500;
+  const swelling = [];
+  for (const animatedMotion of [false, true]) {
+    flushSync(() => root.render(<LyricsLineItem key={String(animatedMotion)} {...props} line={longTones} lineEndMs={7000} isActive animatedMotion={animatedMotion} playbackSyncKey={17} />));
+    await frame();
+    swelling.push(Array.from(document.querySelectorAll('.karaoke-bright-layer .karaoke-char-long-tone'), node => node.textContent).join(''));
+  }
+  check(swelling[0] === 'forever 声everything' && swelling[1] === swelling[0], 'both modes swell the same long tones, found ' + swelling);
+  // Performance mode leaves a line as early as its slide needs and sings the tail faster to be done by then.
+  for (const [gap, lead, length = 1000, timedWords = true] of [
+    [0, 480], [100, 480], [600, 676], [700, 700], [1000, 750], [3000, 750], [0, 200, 400], [0, 480, 1000, false],
+  ]) {
+    const nextMs = 1000 + length + gap;
+    const timed = [[1000, 1000 + length], [nextMs, nextMs + 3000]].map(([start, end], index) => ({
+      ...pauseLine, id: 'G' + index, words: timedWords ? [{ text: 'word', start_time_ms: start, end_time_ms: end }] : [],
+      start_time_ms: start, end_time_ms: end,
+    }));
+    const items = buildDisplayItems(timed, true, performanceLyricsTimingStrategy);
+    const changeMs = nextMs - lead;
+    for (const isTtml of [true, false]) {
+      const { getSnapshot } = createAnimatedLyricsTimeline(items, timed, performanceLyricsTimingStrategy, isTtml);
+      check(getSnapshot(changeMs - 2).focusIndex === 0 && getSnapshot(changeMs + 2).focusIndex === 1, 'a ' + length + 'ms line and a ' + gap + 'ms gap change line ' + lead + 'ms early');
+    }
+    const sungMs = parseLyricsWordsToChars(timed[0].words, 1000 + length, { nextLineStartMs: nextMs, getLeadMs: getLineLeadMs }).at(-1)?.nextStart;
+    check(!timedWords || Math.abs(sungMs - Math.min(1000 + length, changeMs)) < 2, 'the line is sung when it changes, found ' + sungMs);
+  }
   const song = { timing_mode: 'line', lines: Array.from({ length: 60 }, (_, i) => ({
     text: 'Line ' + i, translation: 'Translation', romanization: 'Reading', words: [],
     role: 'main', start_time_ms: i * 2000, end_time_ms: (i + 1) * 2000,
@@ -396,7 +466,49 @@ window.runScenario = async () => {
       check(Math.abs(focusY() - initialY) < 3, 'annotation shifted focus from ' + initialY + ' to ' + focusY());
     } while (performance.now() < until);
   }
+  // Rows above the view are first measured on a jump back; the correction must not reach the screen.
+  const uneven = { ...song, lines: song.lines.map((line, i) => ({ ...line, text: line.text.repeat(1 + (i % 4) * 12) })) };
+  flushSync(() => root.render(<div key="uneven" style={{ height: 480 }}>
+    <LyricsPanel isOpen syncOnReveal={false} lyricsDocument={uneven} status="ready"
+      currentTime={61} onSeek={() => {}} variant="side" />
+  </div>));
+  await new Promise(resolve => setTimeout(resolve, 800));
+  for (const seconds of [59, 57, 55]) {
+    const row = document.querySelector('[data-item-index="' + (seconds - 1) / 2 + '"]');
+    let top = row.getBoundingClientRect().top;
+    usePlayerStore.setState({ currentTime: seconds });
+    const until = performance.now() + 700;
+    do {
+      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      const next = row.getBoundingClientRect().top;
+      check(next > top - 2, 'the list jumped back by ' + (top - next) + 'px while moving down');
+      top = next;
+    } while (performance.now() < until);
+  }
+  // Playback resumes from buffering shortly after a seek, while a long scroll is still running.
+  usePlayerStore.setState({ currentTime: 80.1 });
+  await new Promise(resolve => setTimeout(resolve, 150));
+  usePlayerStore.setState({ isPlaying: true, isAudioLoaded: true });
+  await new Promise(resolve => setTimeout(resolve, 600));
+  usePlayerStore.setState({ isPlaying: false });
+  const box = document.querySelector('[data-item-index="40"]').getBoundingClientRect();
+  const listBox = document.querySelector('[data-virtuoso-scroller]').getBoundingClientRect();
+  const offCenter = box.top + box.height / 2 - listBox.top - listBox.height * 0.4;
+  check(Math.abs(offCenter) < 20, 'a long scroll finishes when playback resumes, stopped ' + offCenter + 'px away');
   root.unmount();
+  // Rows follow each other upwards, but move down together: a row that left first would run into the next.
+  const list = document.body.appendChild(document.createElement('div'));
+  list.style.cssText = 'height:300px;overflow:auto';
+  list.innerHTML = Array.from({ length: 20 }, (_, i) => '<div data-item-index="' + i + '" style="height:100px"></div>').join('');
+  const scroll = new PerformanceLyricsScroll();
+  const slideDelays = () => Array.from(list.children).slice(8, 11).map(row => row.getAnimations()[0].effect.getTiming().delay).join();
+  scroll.move(list, 8, 800, false, 0);
+  scroll.move(list, 9, 900, true, 480);
+  check(slideDelays() === '0,0,25', 'later rows follow a line change, found ' + slideDelays());
+  list.getAnimations({ subtree: true }).forEach(slide => slide.finish());
+  scroll.move(list, 7, 700, true, 480);
+  check(slideDelays() === '0,0,0', 'rows move down together on a jump back, found ' + slideDelays());
+  list.remove();
   return 'lyrics-dom-ok';
 };`,
   );

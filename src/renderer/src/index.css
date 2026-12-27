@@ -974,7 +974,7 @@ body {
   }
 }
 
-/* ── Karaoke dual-layer character ── */
+/* ── Karaoke character; --kb is its layer's brightness ── */
 .karaoke-char {
   position: relative;
   display: inline-block;
@@ -983,8 +983,7 @@ body {
   transform: translateY(0em);
   transition: none;
   overflow: visible;
-  color: rgba(255, 255, 255, var(--kb, 0.3));
-  text-shadow: 0 0 var(--kgb, 5px) rgba(255, 255, 255, var(--kg, 0));
+  color: rgb(255 255 255 / var(--kb));
   padding: 0.1em;
   margin: -0.1em;
   /* --kk: pair kerning lost to the per-character split, see lyricKerning.ts. */
@@ -1001,47 +1000,8 @@ body {
   backface-visibility: hidden;
 }
 
-.karaoke-text-exiting .karaoke-char {
-  transition:
-    transform 250ms ease-in-out,
-    --kg 250ms ease-in-out;
-}
-
-.karaoke-char::before {
-  content: attr(data-c);
-  position: absolute;
-  inset: 0;
-  padding: inherit;
-  pointer-events: none;
-  color: rgba(255, 255, 255, var(--kfa, 1));
-}
-
-.karaoke-text-background-blend .karaoke-char {
-  text-shadow: none;
-}
-
-.karaoke-text-background-blend .karaoke-char::before {
-  mix-blend-mode: plus-lighter;
+.karaoke-char-long-tone {
   text-shadow: 0 0 var(--kgb, 5px) rgba(255, 255, 255, var(--kg, 0));
-}
-
-.karaoke-text-single-layer .karaoke-char {
-  color: rgb(255 255 255 / calc(var(--kb) + (1 - var(--kb)) * var(--kfa)));
-  text-shadow: none;
-}
-
-.karaoke-text-single-layer .karaoke-char-long-tone {
-  text-shadow: 0 0 var(--kgb, 5px) rgba(255, 255, 255, var(--kg, 0));
-}
-
-.karaoke-text-single-layer .karaoke-char::before {
-  content: none;
-}
-
-.karaoke-text-background-blend.karaoke-text-exiting .karaoke-char {
-  transition:
-    transform 250ms ease-in-out,
-    --kg 250ms ease-in-out;
 }
 
 .animated-lyrics-row-shell {
@@ -1067,6 +1027,14 @@ body {
 
 [data-animated-lyrics-scale] {
   transition: opacity 350ms ease-out;
+}
+
+[data-animated-lyrics-scale='active'] {
+  transition: opacity var(--lyric-fade-in);
+}
+
+[data-animated-lyrics-scale='released'] {
+  transition: opacity var(--lyric-fade-out);
 }
 
 /* 行带 paint containment，悬停框纵向只能铺满行内边距，超出会被裁切。 */
@@ -1253,7 +1221,6 @@ body:has(> [data-cursor-menu-backdrop]) {
   font-size: 0.44em;
   font-weight: 500;
   line-height: 1.25;
-  color: rgb(255 255 255 / 0.35);
 }
 
 .karaoke-word-romanization-text {
@@ -1287,18 +1254,58 @@ body:has(> [data-cursor-menu-backdrop]) {
 }
 
 /* The word mask already controls the fill and the dim tail. */
-.karaoke-bright-layer .karaoke-word-romanization {
-  color: rgb(255 255 255 / calc(var(--kb) + (1 - var(--kb)) * var(--kfa)));
+.karaoke-brightness-layer .karaoke-word-romanization {
+  color: rgb(255 255 255 / var(--kb));
 }
 
 .karaoke-text-word-float .karaoke-char:not(.karaoke-char-long-tone):not(.karaoke-char-word-lift) {
   transform: none;
 }
 
+/* A line brightens quickly when it is sung, then dims while its lifted words sink back.
+   The last two durations are mirrored in constants.ts. */
+:root {
+  --lyric-fade-in: 250ms cubic-bezier(0.39, 0.575, 0.565, 1);
+  --lyric-fade-out: 350ms cubic-bezier(0.39, 0.575, 0.565, 1);
+  /* A spring of stiffness 25 and damping ratio 0.93 released from rest. */
+  --lyric-lift-release: 1200ms
+    linear(
+      0,
+      0.0177,
+      0.0626,
+      0.1247,
+      0.1967,
+      0.2731,
+      0.3499,
+      0.4245,
+      0.4951,
+      0.5606,
+      0.6204,
+      0.6742,
+      0.7222,
+      0.7645,
+      0.8015,
+      0.8336,
+      0.8613,
+      0.885,
+      0.9051,
+      0.9222,
+      0.9366,
+      0.9486,
+      0.9586,
+      0.9668,
+      0.9736,
+      0.9792,
+      0.9837,
+      0.9874,
+      0.9903,
+      0.9927,
+      1
+    );
+}
+
 .karaoke-text-exiting .karaoke-word-motion {
-  transition:
-    transform 250ms ease-in-out,
-    --kg 250ms ease-in-out;
+  transition: transform var(--lyric-lift-release);
 }
 
 .karaoke-text-word-float .karaoke-word-motion {
@@ -1306,38 +1313,32 @@ body:has(> [data-cursor-menu-backdrop]) {
      mirrored in karaokeLineFill.ts. */
   padding: 0.5em;
   margin: -0.5em;
-  /* 0.5em wide smoothstep (S-curve) centred on the fill head, sampled at
-     sixths, so both ends round off without a visible vertical edge. */
+  /* A 0.9em wide linear gradient centred on the fill head; `fillFeatherEm` mirrors the width. */
   --kw-head: calc(0.5em + (100% - 1em) * var(--kf, -100) / 100);
-  --kw-min: var(--kw-mask-tail, var(--kw-tail, 1));
   --kw-max: var(--kw-mask-head, 1);
-  --kw-range: calc(var(--kw-max) - var(--kw-min));
   mask-image: linear-gradient(
     to right,
-    rgba(0, 0, 0, var(--kw-max)) calc(var(--kw-head) - 0.25em),
-    rgba(0, 0, 0, calc(var(--kw-min) + var(--kw-range) * 0.926)) calc(var(--kw-head) - 0.1667em),
-    rgba(0, 0, 0, calc(var(--kw-min) + var(--kw-range) * 0.741)) calc(var(--kw-head) - 0.0833em),
-    rgba(0, 0, 0, calc(var(--kw-min) + var(--kw-range) * 0.5)) var(--kw-head),
-    rgba(0, 0, 0, calc(var(--kw-min) + var(--kw-range) * 0.259)) calc(var(--kw-head) + 0.0833em),
-    rgba(0, 0, 0, calc(var(--kw-min) + var(--kw-range) * 0.074)) calc(var(--kw-head) + 0.1667em),
-    rgba(0, 0, 0, var(--kw-min)) calc(var(--kw-head) + 0.25em)
+    rgb(0 0 0 / var(--kw-max)) calc(var(--kw-head) - 0.45em),
+    rgb(0 0 0 / var(--kw-tail)) calc(var(--kw-head) + 0.45em)
   );
 }
 
 .karaoke-brightness-layer {
   mix-blend-mode: plus-lighter;
-  transition: opacity 450ms ease-out;
-}
-
-.karaoke-text-background-blend .karaoke-brightness-layer {
-  transition-duration: 300ms;
+  transition:
+    opacity var(--lyric-fade-in),
+    --karaoke-focus var(--lyric-fade-in);
 }
 
 .karaoke-text-single-layer .karaoke-brightness-layer {
   /* Interpolate the mask strength so the shared glyph can fade to its resting brightness. */
-  transition-property: --karaoke-focus;
-  --kw-mask-head: calc(var(--kw-rest) + var(--karaoke-focus) * (1 - var(--kw-rest)));
-  --kw-mask-tail: calc(var(--kw-rest) + var(--karaoke-focus) * (var(--kw-tail) - var(--kw-rest)));
+  --kw-mask-head: calc(var(--kw-tail) + var(--karaoke-focus) * (1 - var(--kw-tail)));
+}
+
+.karaoke-text-exiting .karaoke-brightness-layer {
+  transition:
+    opacity var(--lyric-fade-out),
+    --karaoke-focus var(--lyric-fade-out);
 }
 
 .karaoke-text-single-layer .karaoke-word-motion[data-karaoke-fill='full'] {
@@ -1347,7 +1348,7 @@ body:has(> [data-cursor-menu-backdrop]) {
 
 .karaoke-text-single-layer .karaoke-word-motion[data-karaoke-fill='dim'] {
   mask-image: none;
-  opacity: var(--kw-min);
+  opacity: var(--kw-tail);
 }
 
 .karaoke-dim-layer {
@@ -1361,23 +1362,41 @@ body:has(> [data-cursor-menu-backdrop]) {
   text-shadow: none;
 }
 
-.karaoke-dim-layer .karaoke-char::before {
-  content: none;
-}
-
 .karaoke-text-word-float .karaoke-dim-layer .karaoke-word-motion {
   mask-image: none;
 }
 
-.karaoke-text-word-float .karaoke-char,
-.karaoke-text-word-float .karaoke-char::before {
-  transition: none;
-}
-
 .karaoke-text-word-float.karaoke-text-exiting .karaoke-char {
   transition:
-    transform 250ms ease-in-out,
+    transform var(--lyric-lift-release),
     --kg 250ms ease-in-out;
+}
+
+/* Performance mode's resting text hides while its word layer is sung. */
+@property --rest-shown {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
+.performance-lyrics-rest {
+  display: block;
+  color: rgb(255 255 255 / calc(var(--rest-alpha) * var(--rest-shown)));
+}
+
+.performance-lyrics-rest[data-hidden] {
+  --rest-shown: 0;
+}
+
+/* A line whose timed layer mounts already active fades over from its resting text. */
+@starting-style {
+  .performance-lyrics-rest[data-hidden] {
+    --rest-shown: 1;
+  }
+
+  .performance-lyrics-sung {
+    opacity: 0;
+  }
 }
 
 /*

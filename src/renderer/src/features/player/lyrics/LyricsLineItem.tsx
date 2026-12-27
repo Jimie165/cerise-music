@@ -14,24 +14,29 @@ import KaraokeText from '@/features/player/lyrics/KaraokeText';
 import StaticKaraokeText from '@/features/player/lyrics/StaticKaraokeText';
 import LyricsAnnotation from '@/features/player/lyrics/LyricsAnnotation';
 import KaraokeWordReflow from '@/features/player/lyrics/KaraokeWordReflow';
-import { interludeGapEase } from '@/features/player/lyrics/constants';
+import { lineLiftReleaseMs, lyricAlphas } from '@/features/player/lyrics/constants';
+import { lineChangeEasing } from '@/features/player/lyrics/performanceLyricsScroll';
 import { splitCjkWordsByChar } from '@/features/player/lyrics/lyricCharSplitting';
 import { useThemeStore } from '@/store/useThemeStore';
 import { lineTranslation } from '@/utils/lyrics/lineTranslation';
 
-const lyricsFadeDurationMs = 450;
+// 行激活时很快变亮，唱完后慢慢变暗。
+const lineFadeIn = 'opacity var(--lyric-fade-in)';
+const lineFadeOut = 'opacity var(--lyric-fade-out)';
+// 动画中的字停在小数像素上，静态文字对齐整像素；趁字将要落稳时交叉淡化，避免替换时跳动。
+// 静态文字只过渡颜色：过渡 opacity 会让它成为独立图层，结束时又跳一次。
+const restReturn = `350ms linear ${lineLiftReleaseMs - 350}ms`;
 
 interface LyricsLineItemProps {
   line: LyricsLine;
   isActive: boolean;
-  isPast?: boolean;
   isKaraokeActive?: boolean;
   isSeekExiting?: boolean;
-  isUserScrolling: boolean;
-  pausedScroll: boolean;
-  distanceFromActive: number;
   interludeShift: number;
   interludeShiftDurationMs: number;
+  interludeShiftDelayMs?: number;
+  /** 性能模式按距离减淡未激活行；动画模式由动画器直接写入。 */
+  rowOpacity?: number;
   lineEndMs: number | null;
   nextLineStartMs?: number | null;
   enableTightHandoffTailCompression?: boolean;
@@ -41,7 +46,6 @@ interface LyricsLineItemProps {
   playbackSyncKey?: number;
   onSeek: (time: number) => void;
   animatedMotion?: boolean;
-  motionDelay?: number;
   variant?: 'side' | 'narrow';
   isBackground?: boolean;
   hasDuetLine?: boolean;
@@ -67,14 +71,12 @@ const getLyricsViewportObserver = () => {
 function LyricsLineItem({
   line,
   isActive,
-  isPast = false,
   isKaraokeActive = isActive,
   isSeekExiting = false,
-  isUserScrolling,
-  pausedScroll,
-  distanceFromActive,
   interludeShift,
   interludeShiftDurationMs,
+  interludeShiftDelayMs = 0,
+  rowOpacity = 1,
   lineEndMs,
   nextLineStartMs = null,
   enableTightHandoffTailCompression = false,
@@ -84,7 +86,6 @@ function LyricsLineItem({
   playbackSyncKey,
   onSeek,
   animatedMotion = false,
-  motionDelay = 0,
   isBackground = false,
   hasDuetLine = false,
   staticInactiveKaraoke = false,
@@ -92,6 +93,7 @@ function LyricsLineItem({
 }: LyricsLineItemProps) {
   const { i18n } = useTranslation();
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
+  const lyricAlpha = lyricAlphas[lyricLineBlendEnabled ? 'blended' : 'plain'];
   const translationVisible = useThemeStore((state) => state.lyricsTranslationVisible);
   const translationLanguage = useThemeStore((state) => state.lyricsTranslationLanguage);
   const romanizationVisible = useThemeStore((state) => state.lyricsRomanizationVisible);
@@ -101,29 +103,18 @@ function LyricsLineItem({
   const rowRef = useRef<HTMLButtonElement | null>(null);
   const interactionRef = useRef<HTMLDivElement | null>(null);
   const pressAnimationRef = useRef<Animation | null>(null);
+  // 失活后的变暗和落回结束前仍为 true。
   const [retainKaraoke, setRetainKaraoke] = useState(isKaraokeActive);
-  if (isKaraokeActive && line.words.length > 0 && !retainKaraoke) {
+  if (isKaraokeActive && !retainKaraoke) {
     setRetainKaraoke(true);
   }
   useEffect(() => {
     if (isKaraokeActive || !retainKaraoke) return;
-    const timer = window.setTimeout(() => setRetainKaraoke(false), lyricsFadeDurationMs);
+    const timer = window.setTimeout(() => setRetainKaraoke(false), lineLiftReleaseMs);
     return () => window.clearTimeout(timer);
   }, [isKaraokeActive, retainKaraoke]);
   useEffect(() => () => pressAnimationRef.current?.cancel(), []);
   const currentMs = currentTime * 1000;
-  const restingTextAlpha = lyricLineBlendEnabled ? 0.3 : 0.4;
-  const inactiveOpacity =
-    isUserScrolling || pausedScroll
-      ? lyricLineBlendEnabled
-        ? 0.28
-        : 0.35
-      : Math.max(0.05, 0.17 * 0.77 ** (Math.max(0, distanceFromActive - 1) + (isPast ? 1 : 0)));
-  // 抵消静态文字的基础透明度，避免未激活行重复减淡。
-  const rowOpacity = isActive
-    ? 1
-    : inactiveOpacity /
-      (!animatedMotion && !isBackground && line.words.length > 0 ? restingTextAlpha : 1);
   const canSeek = line.start_time_ms !== null;
   const karaokeWords = useMemo(
     () => (cjkCharSplit ? splitCjkWordsByChar(line.words ?? [], lineEndMs) : (line.words ?? [])),
@@ -137,15 +128,11 @@ function LyricsLineItem({
   // fade-out ends: after overlapping lines, focus can jump past the neighbours in one step.
   const staticKaraoke =
     staticInactiveKaraoke && !isActive && !isKaraokeActive && !isSeekExiting && !retainKaraoke;
-  // 背景和声只在主句激活时显示，未激活完全不可见。
-  // 内容常驻、未激活时由 visualShifts 上移后续行；active 延迟 60ms 进入（650ms 0.89→1），inactive 立即在 300ms 内缩小淡出。
-  const bgTextActive =
-    'transition-opacity duration-[650ms] ease-[cubic-bezier(0.61,1,0.88,1)] delay-[60ms] opacity-100';
-  const bgTextInactive = 'transition-opacity duration-[300ms] ease-out opacity-0';
-  // 独立 scale 层，避免与 animator 的 data-animated-lyrics-scale 冲突。
-  const bgScaleActive =
-    'transition-transform duration-[650ms] ease-[cubic-bezier(0.61,1,0.88,1)] delay-[60ms] scale-100';
-  const bgScaleInactive = 'transition-transform duration-[300ms] ease-out scale-89';
+  // 背景和声的出现：性能模式等下方各行大致让开；动画模式的各行由弹簧推开，几乎同时开始。
+  const backgroundEnter = animatedMotion
+    ? '650ms cubic-bezier(0.61, 1, 0.88, 1) 60ms'
+    : `500ms ${lineChangeEasing} ${interludeShiftDurationMs * 0.3}ms`;
+  const backgroundHiddenScale = animatedMotion ? 0.89 : 0.9;
   const handleClick = () => {
     if (line.start_time_ms === null) return;
     // 点击反馈独占内层 transform，不覆盖滚动或激活缩放；快速连点重播而不叠加。
@@ -161,10 +148,9 @@ function LyricsLineItem({
       ) ?? null;
     onSeek(line.start_time_ms / 1000);
   };
-  // 背景和声：主行 70% 字号；暗层按 40% 控制，刷白只略微提亮。
-  // 此处 text-white/30 仅作继承兜底（无词时被 inline color 覆盖）
+  // 背景和声：主行 70% 字号。
   const mainTextClass = isBackground
-    ? 'text-[length:var(--np-background-lyric-font-size,clamp(1.24rem,3.32vmin,2.3rem))] text-white/30'
+    ? 'text-[length:var(--np-background-lyric-font-size,clamp(1.24rem,3.32vmin,2.3rem))]'
     : 'text-[length:var(--np-lyric-font-size,clamp(1.76rem,4.73vmin,3.26rem))]';
   const translationTextClass = isBackground
     ? 'text-[length:var(--np-background-translation-font-size,clamp(0.9rem,2.4vmin,1.62rem))]'
@@ -221,12 +207,15 @@ function LyricsLineItem({
         containIntrinsicSize: 'auto 90px',
         backfaceVisibility: 'hidden',
       };
-  const targetScale = isActive ? 1 : 0.98;
+  // 和声只由外层放大，不再叠加这一层。
+  const targetScale = isActive || isBackground ? 1 : 0.98;
   const rowTransformOrigin = isDuetRow ? 'right center' : 'left center';
   const MainLyricsText = hasWordRomanization ? KaraokeWordReflow : 'span';
   const content = (
     <div
-      data-animated-lyrics-scale={animatedMotion ? '' : undefined}
+      data-animated-lyrics-scale={
+        animatedMotion ? (isActive ? 'active' : retainKaraoke ? 'released' : '') : undefined
+      }
       className="lyrics-line-scale-layer"
       style={
         animatedMotion
@@ -234,68 +223,55 @@ function LyricsLineItem({
               transformOrigin: rowTransformOrigin,
             }
           : {
-              opacity: rowOpacity,
+              // 背景人声退出时由外层整体淡出。
+              opacity: isBackground ? undefined : rowOpacity,
               transform: 'scale(' + targetScale + ')',
-              transformOrigin: rowTransformOrigin,
-              // 保留退出中的逐字树，行透明度过渡结束后再切换为普通文本。
+              transformOrigin: isDuetRow ? 'right bottom' : 'left bottom',
               transition:
-                `opacity ${lyricsFadeDurationMs}ms, ` +
-                'transform ' +
-                interludeShiftDurationMs +
-                'ms cubic-bezier(0.25, 1, 0.5, 1)',
+                (isActive
+                  ? `transform 500ms ${lineChangeEasing} 150ms, `
+                  : `transform 350ms ${lineChangeEasing} 50ms, `) +
+                (rowOpacity === 1 ? lineFadeIn : lineFadeOut),
             }
       }
     >
       <MainLyricsText
         {...(hasWordRomanization ? { romanizationVisible: showWordRomanization } : {})}
-        className={clsx(
-          'block font-bold leading-[1.22] relative',
-          mainTextClass,
-          shouldRenderKaraoke
-            ? isBackground
-              ? isActive
-                ? bgTextActive
-                : bgTextInactive
-              : 'opacity-100'
+        className={clsx('block font-bold leading-[1.22] relative', mainTextClass)}
+        style={
+          karaokeWords.length > 0
+            ? animatedMotion
+              ? undefined
+              : {
+                  whiteSpace: 'pre-wrap',
+                  fontKerning: 'none',
+                  fontVariantLigatures: 'none',
+                }
             : isBackground
-              ? isActive
-                ? bgTextActive
-                : bgTextInactive
-              : 'transition-[opacity,color] duration-500 ease-in-out',
-          // 性能模式统一由行透明度控制，避免文字再减淡一次。
-          isBackground
-            ? undefined
-            : !shouldRenderKaraoke && (animatedMotion && !isActive ? 'opacity-30' : 'opacity-100'),
-        )}
-        style={{
-          ...(!shouldRenderKaraoke ? { transitionDelay: `${motionDelay}s` } : {}),
-          ...(!animatedMotion && karaokeWords.length > 0
-            ? ({
-                whiteSpace: 'pre-wrap',
-                fontKerning: 'none',
-                fontVariantLigatures: 'none',
-              } as const)
-            : {}),
-          // 没有逐字时间的和声保留纯文本透明度。
-          color:
-            isBackground && (!shouldRenderKaraoke || !animatedMotion)
-              ? 'rgba(255,255,255,0.3)'
-              : undefined,
-        }}
+              ? { color: `rgba(255,255,255,${lyricAlpha.backgroundSung})` }
+              : {
+                  color: 'white',
+                  opacity: isActive ? lyricAlpha.sung : lyricAlpha.resting,
+                  transition: isActive ? lineFadeIn : lineFadeOut,
+                }
+        }
       >
         {!animatedMotion && karaokeWords.length > 0 ? (
           <>
+            {/* 激活时与逐字层交替淡入；失活后由逐字层变暗、落回，再交替换回静态文字。 */}
             <span
-              style={{
-                display: 'block',
-                // 与逐字层未唱部分同亮度，层切换不改变基础亮度。
-                color: isBackground
-                  ? 'rgba(255,255,255,0.3)'
-                  : `rgba(255,255,255,${restingTextAlpha})`,
-                opacity: isKaraokeActive ? 0 : 1,
-                // 激活时立即交给逐字层，避免白色底文盖住尚未唱到的字符。
-                transition: isKaraokeActive ? 'none' : `opacity ${lyricsFadeDurationMs}ms`,
-              }}
+              className="performance-lyrics-rest"
+              data-hidden={isKaraokeActive ? '' : undefined}
+              style={
+                {
+                  '--rest-alpha': lyricAlpha.resting,
+                  transition: isKaraokeActive
+                    ? '--rest-shown var(--lyric-fade-in)'
+                    : shouldRenderKaraoke
+                      ? `--rest-shown ${restReturn}`
+                      : 'none',
+                } as CSSProperties
+              }
             >
               <StaticKaraokeText
                 words={karaokeWords}
@@ -306,29 +282,34 @@ function LyricsLineItem({
             {shouldRenderKaraoke && (
               <span
                 aria-hidden="true"
+                className="performance-lyrics-sung"
                 style={{
                   position: 'absolute',
                   inset: 0,
-                  opacity: isKaraokeActive ? 1 : 0,
-                  transition: isKaraokeActive ? 'none' : `opacity ${lyricsFadeDurationMs}ms`,
+                  ...(isKaraokeActive
+                    ? { transition: lineFadeIn }
+                    : {
+                        opacity: 0,
+                        mixBlendMode: 'plus-lighter',
+                        transition: `opacity ${restReturn}`,
+                      }),
                 }}
               >
                 <KaraokeText
+                  isPerformance
                   words={karaokeWords}
                   hasWordRomanization={hasWordRomanization}
                   showWordRomanization={showWordRomanization}
                   lineEndMs={lineEndMs}
                   nextLineStartMs={nextLineStartMs}
-                  enableTightHandoffTailCompression={enableTightHandoffTailCompression}
+                  enableTightHandoffTailCompression
                   currentMs={currentMs}
                   preciseMsRef={preciseMsRef}
                   isPlaying={isPlaying}
                   playbackSyncKey={playbackSyncKey}
                   isActive={isKaraokeActive}
                   isFocused={isActive}
-                  isSeekExiting={isSeekExiting}
                   glowDisabled={isBackground}
-                  fillAlpha={isBackground ? 0.3 : 1}
                 />
               </span>
             )}
@@ -338,7 +319,7 @@ function LyricsLineItem({
           <span
             style={{
               display: 'block',
-              color: `rgba(255,255,255,${lyricLineBlendEnabled ? (isBackground ? 0.08 : 0.2) : 0.3})`,
+              color: `rgba(255,255,255,${lyricAlpha.resting})`,
             }}
           >
             <StaticKaraokeText
@@ -363,7 +344,6 @@ function LyricsLineItem({
             isFocused={isActive}
             isSeekExiting={isSeekExiting}
             glowDisabled={isBackground}
-            fillAlpha={isBackground ? 0.3 : 1}
           />
         ) : (
           line.text
@@ -383,18 +363,10 @@ function LyricsLineItem({
             >
               <span
                 data-lyrics-annotation={kind}
-                style={{
-                  ...(isBackground && !shouldRenderKaraoke
-                    ? {
-                        transitionDelay: `${motionDelay}s`,
-                      }
-                    : {}),
-                  // Match the active background vocal's unfilled brightness.
-                  color:
-                    lyricLineBlendEnabled && isBackground ? 'rgba(255,255,255,0.16)' : undefined,
-                }}
+                // Match the unfilled brightness of the lyrics next to it.
+                style={{ color: `rgba(255,255,255,${lyricAlpha.resting})` }}
                 className={clsx(
-                  'block font-medium text-white/30',
+                  'block font-medium',
                   kind === 'romanization'
                     ? clsx(
                         'leading-normal',
@@ -403,8 +375,6 @@ function LyricsLineItem({
                           : 'text-(length:--np-annotation-font-size,clamp(0.88rem,2.365vmin,1.63rem))',
                       )
                     : clsx('leading-[1.34] mt-1', translationTextClass),
-                  // 译文不单独高亮；和声仍需随主文字出现和退出，避免残留。
-                  isBackground && (isActive ? bgTextActive : bgTextInactive),
                 )}
               >
                 {text}
@@ -415,16 +385,28 @@ function LyricsLineItem({
     </div>
   );
 
-  // 背景和声行：独立层承载从小变大过渡（配合文字淡入淡出），
-  // 原点随对齐方向（对唱行贴右侧放大），不与 animator 的 scale 层（data-animated-lyrics-scale）冲突
+  // 背景和声只在主句激活时显示：独立层整行放大淡入、缩小淡出，
+  // 不与 animator 的 scale 层（data-animated-lyrics-scale）冲突；对唱行贴右侧放大。
   const renderedContent = isBackground ? (
     <div
       className={clsx(
         'lyrics-bg-scale-layer',
-        isDuetRow ? 'origin-right' : 'origin-left',
-        isActive ? bgScaleActive : bgScaleInactive,
+        animatedMotion
+          ? isDuetRow
+            ? 'origin-right'
+            : 'origin-left'
+          : isDuetRow
+            ? 'origin-bottom-right'
+            : 'origin-bottom-left',
       )}
-      style={{ willChange: 'transform' }}
+      style={{
+        willChange: 'transform',
+        opacity: isActive ? 1 : 0,
+        transform: `scale(${isActive ? 1 : backgroundHiddenScale})`,
+        transition: isActive
+          ? `opacity ${backgroundEnter}, transform ${backgroundEnter}`
+          : `opacity 250ms cubic-bezier(0.39, 0.575, 0.565, 1), transform 500ms ${lineChangeEasing}`,
+      }}
     >
       {content}
     </div>
@@ -470,7 +452,7 @@ function LyricsLineItem({
       style={{
         ...renderingIsolationStyle,
         transform: 'translateY(' + interludeShift + 'px)',
-        transition: `transform ${interludeShiftDurationMs}ms cubic-bezier(${interludeGapEase.join(', ')})`,
+        transition: `transform ${interludeShiftDurationMs}ms ${lineChangeEasing} ${interludeShiftDelayMs}ms`,
       }}
       className={className}
     >
@@ -482,15 +464,12 @@ function LyricsLineItem({
 const areLyricsLineItemPropsEqual = (prev: LyricsLineItemProps, next: LyricsLineItemProps) =>
   prev.line === next.line &&
   prev.isActive === next.isActive &&
-  prev.isPast === next.isPast &&
   prev.isKaraokeActive === next.isKaraokeActive &&
   prev.isSeekExiting === next.isSeekExiting &&
-  prev.isUserScrolling === next.isUserScrolling &&
-  prev.pausedScroll === next.pausedScroll &&
-  ((prev.animatedMotion && next.animatedMotion) ||
-    prev.distanceFromActive === next.distanceFromActive) &&
   ((prev.animatedMotion && next.animatedMotion) || prev.interludeShift === next.interludeShift) &&
   prev.interludeShiftDurationMs === next.interludeShiftDurationMs &&
+  prev.interludeShiftDelayMs === next.interludeShiftDelayMs &&
+  prev.rowOpacity === next.rowOpacity &&
   prev.lineEndMs === next.lineEndMs &&
   prev.nextLineStartMs === next.nextLineStartMs &&
   prev.enableTightHandoffTailCompression === next.enableTightHandoffTailCompression &&
@@ -499,8 +478,6 @@ const areLyricsLineItemPropsEqual = (prev: LyricsLineItemProps, next: LyricsLine
   prev.playbackSyncKey === next.playbackSyncKey &&
   prev.onSeek === next.onSeek &&
   prev.animatedMotion === next.animatedMotion &&
-  ((prev.animatedMotion && next.animatedMotion && (prev.line.words?.length ?? 0) > 0) ||
-    prev.motionDelay === next.motionDelay) &&
   prev.variant === next.variant &&
   prev.isBackground === next.isBackground &&
   prev.hasDuetLine === next.hasDuetLine &&

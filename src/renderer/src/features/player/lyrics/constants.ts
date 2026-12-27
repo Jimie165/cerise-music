@@ -11,5 +11,19 @@ export const interludeExitCollapseDelayMs = 250;
 export const interludeFocusOffsetRatio = 0.9;
 export const nonInterludeNextLineFocusThresholdMs = 600;
 export const nonInterludeNextLineFocusLeadMs = 800;
+/** 性能模式换行滑动的最长时间，也是换行的最早提前量，滑动因此在下一行开唱时停稳。 */
+export const maxLineSlideMs = 750;
+/**
+ * 歌词亮度：未唱文字、译文和其他行的基础亮度相同，其他行再按距离减淡。
+ * 普通叠加的白字比增亮混合暗，关闭混合时取更高的值。
+ */
+export const lyricAlphas = {
+  blended: { resting: 0.18, sung: 0.85, backgroundSung: 0.35 },
+  plain: { resting: 0.4, sung: 0.94, backgroundSung: 0.65 },
+};
+/** 行失活后变暗所需的时间；与 index.css 的 --lyric-fade-out 一致。 */
+export const lineFadeOutMs = 350;
+/** 行失活后上浮的字落回原位的时间，逐字层保留到此时；与 index.css 的 --lyric-lift-release 一致。 */
+export const lineLiftReleaseMs = 1200;
 /** 动画模式换行最早提前量：慢弹簧需要约 1s 才能在下一行开唱前停稳。 */
 export const tightHandoffLeadMs = 1050;
