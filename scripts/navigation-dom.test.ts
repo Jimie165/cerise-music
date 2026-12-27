@@ -1057,6 +1057,7 @@ import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { usePersonalHome } from '@/features/home/usePersonalHome';
+import { loadRankingWeights, DEFAULT_RANKING_WEIGHTS } from '@/features/home/personalRankingModel';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -1065,23 +1066,33 @@ window.runScenario = async () => {
   const check = (condition, message) => { if (!condition) throw Error(message); };
   const settle = (time = 100) => new Promise(resolve => setTimeout(resolve, time));
   let loads = 0;
-  window.cerise = {local: {invoke: async method => {
-    if (method === 'history.recommendationProfile') loads++;
+  const listeners = new Set();
+  window.cerise = {local: {onEvent: fn => { listeners.add(fn); return () => listeners.delete(fn); }, invoke: async method => {
+    if (method === 'history.recommendationProfile') return {songs: [], version: ++loads};
     return [];
   }}};
+  let lastRequest;
   window.Worker = class {
-    postMessage() {
-      const lists = Object.fromEntries(['stations', 'dailyMixes', 'mixes', 'moods', 'shelves', 'releaseArtists'].map(name => [name, []]));
-      setTimeout(() => this.onmessage({data: {...lists, load: loads, personalMix: {songs: []}}}));
+    postMessage(request) {
+      lastRequest = request;
+      const lists = Object.fromEntries(['stations', 'artistStations', 'dailyMixes', 'mixes', 'moods', 'memories', 'shelves', 'releaseArtists', 'artists', 'similarArtistShelves'].map(name => [name, []]));
+      const personalMix = {songs: request.extra ?? [], meta: loads >= 5 ? {} : {p2: {features: DEFAULT_RANKING_WEIGHTS}}};
+      if (request.extra?.[0]?.path === 'qq-first' && loads <= 7) {
+        const artists = request.profile ? ['new', 'shared'] : ['old', 'shared'];
+        lists.dailyMixes = artists.map(key => ({lead: {provider: 'qq', id: key, key, name: key}, songs: []}));
+      }
+      setTimeout(() => this.onmessage({data: {...lists, load: loads, personalMix}}));
     }
     terminate() {}
   };
-  let shown;
-  const Probe = () => { shown = usePersonalHome()?.feed?.picks.load; return null; };
+  let shown, home;
+  const Probe = ({frozen}) => { home = usePersonalHome(frozen); shown = home?.feed?.picks.load; return null; };
+  const root = createRoot(document.getElementById('root'));
+  const player = frozen => flushSync(() => root.render(createElement(Probe, {frozen})));
   const page = currentPage => flushSync(() => useNavigationStore.setState({currentPage}));
   useOnlineMusicSettings.setState({personalized: true, enabled: false});
   page('home');
-  flushSync(() => createRoot(document.getElementById('root')).render(createElement(Probe)));
+  player(false);
   await settle();
   check(loads === 1 && shown === 1, 'a first visit loads: ' + [loads, shown]);
 
@@ -1102,10 +1113,203 @@ window.runScenario = async () => {
   page('library');
   await settle(1100);
   check(loads === 3, 'and refresh once the page has been left: ' + loads);
+  page('home');
+  home.rememberDecision('selected', home.feed.picks.personalMix);
+  const heard = (listened_ms, end_reason = null, recommendation_ref = 'recommendation:selected') => listeners.forEach(notify => notify({name: 'history:listen-updated',
+    payload: {media_path: 'p2', recommendation_ref, duration_ms: 180000, listened_ms, end_reason, skipped: Number(end_reason === 'switch')}}));
+  heard(170000, 'completed', null);
+  heard(5000, 'switch', 'recommendation:unrelated');
+  check(loadRankingWeights().updates === 0, 'library plays and unrelated decisions cannot train the recommendation');
+  heard(30000);
+  check(loadRankingWeights().updates === 0, 'a progress checkpoint is not final feedback');
+  heard(150000, 'completed');
+  heard(5000, 'switch');
+  check(loadRankingWeights().updates === 2, 'only final outcomes train the model');
+  await settle();
+  check(loads === 3 && shown === 3, 'rapid changes keep the current home visible');
+  await settle(1600);
+  check(loads === 4 && shown === 3, 'coalesced listens rank in the background: ' + [loads, shown]);
+  const push = type => flushSync(() => useNavigationStore.getState().push({type, data: {id: 'test'}}));
+  const entered = () => flushSync(() => useNavigationStore.getState().completeHomeOverlayEnter(useNavigationStore.getState().activeOverlay));
+  const pop = () => flushSync(() => useNavigationStore.getState().pop());
+  push('personal_playlist');
+  check(shown === 3, 'the home stays put throughout the detail entrance');
+  entered();
+  check(shown === 4, 'pending results apply as soon as the detail fully covers home');
+  push('artist_detail');
+  pop();
+  check(shown === 4, 'returning to the playlist leaves the home covered');
+  pop();
+  check(shown === 4 && loads === 4, 'returning from the playlist preserves the covered layout');
+  page('library');
+  heard(30000);
+  await settle(1700);
+  page('home');
+  await settle();
+  check(loads === 5 && shown === 5, 'a checkpoint updates the next visit: ' + [loads, shown]);
+  heard(170000, 'completed');
+  check(loadRankingWeights().updates === 3, 'final feedback survives the song leaving the recommendations');
+  let scans = 0, finishScan;
+  const portraits = [], finish = {};
+  window.cerise.online = {
+    accounts: async () => ['qq', 'netease'].map(provider => ({provider, connected: true, user_id: 'test'})),
+    catalog: async (kind, provider, id) => {
+      if (kind !== 'personalArtistCover') return [];
+      portraits.push(id);
+      if (id !== 'new') await new Promise(resolve => { finish[id] = resolve; });
+      return 'cover-' + id;
+    },
+  };
+  window.scan = async provider => {
+    if (provider === 'qq') await new Promise(resolve => { scans++; finishScan = resolve; });
+    return provider + '-first';
+  };
+  flushSync(() => useOnlineMusicSettings.setState({enabled: true}));
+  await settle(300);
+  check(scans === 1, 'online recall started');
+  await settle(1700);
+  check(loads === 6 && scans === 1, 'a listen does not restart an in-flight catalogue scan');
+  finishScan();
+  await settle(300);
+  check(loads === 7 && shown === 6 && scans === 1 && lastRequest.profile.version === 7 &&
+    lastRequest.extra[0].path === 'qq-first', 'rerank privately with fresh history and the same candidates: ' + [loads, shown, scans]);
+  for (let i = 0; i < 50 && portraits.length < 3; i++) await settle(20);
+  check(portraits.sort().join() === 'new,old,shared', 'new leads load and shared requests are reused: ' + portraits);
+  finish.old();
+  finish.shared();
+  await settle();
+  const covers = () => home.feed.picks.dailyMixes.map(m => m.cover).join();
+  check(shown === 6 && covers() === 'cover-old,cover-shared', 'late portraits update the visible mixes in place: ' + covers());
+  player(true);
+  check(shown === 7, 'the fully opened player hides the switch to the pending order');
+  player(false);
+  check(shown === 7 && loads === 7 && scans === 1 && covers() === 'cover-new,cover-shared',
+    'resuming under the player shows the ranked mixes with their own portraits: ' + covers());
+  window.scan = async provider => provider === 'qq' ? null : 'netease-new';
+  flushSync(() => home.refresh());
+  await settle(300);
+  const paths = () => home.feed.picks.personalMix.songs.map(s => s.path).sort().join();
+  check(shown === 8 && home.error && paths() === 'netease-new,qq-first',
+    'manual refresh uses cached candidates only for the failed provider: ' + [shown, paths()]);
+  window.scan = async () => { throw Error('offline'); };
+  heard(40000);
+  await settle(1800);
+  check(loads === 9 && shown === 8, 'failed background scans keep the open home stable');
+  page('library');
+  page('home');
+  check(shown === 9 && paths() === 'netease-new,qq-first', 'all providers offline still re-rank existing candidates');
+  flushSync(() => useLibraryStore.setState(state => ({favoritesVersion: state.favoritesVersion + 1})));
+  flushSync(() => home.refresh());
+  await settle(300);
+  check(shown === 10 && paths() === 'netease-new,qq-first', 'without a valid catalogue, re-rank saved selections');
+  window.scan = async provider => provider + '-back';
+  heard(45000);
+  player(true);
+  await settle(1800);
+  check(loads === 11 && shown === 11 && !home.error, 'background recovery updates the frozen home and clears the warning');
+  player(false);
+  check(shown === 11 && paths() === 'netease-back,qq-back', 'the player reveals the already updated home');
+  flushSync(() => useOnlineMusicSettings.setState({listeningHistory: false}));
+  await settle();
+  check(!listeners.size, 'turning history off stops listening for updates');
 };`,
     plugin: {
       ...bridgedSources,
       // The scenario stands in for the ranking worker, so it is not bundled.
+      transform: (code, id) => {
+        if (id.endsWith('personalCatalog.ts'))
+          return `
+          export const preferredStyles = () => [], personalMoodRecall = async () => ({}), personalReader = () => {};
+          export async function personalCatalog({provider}) {
+            const path = await window.scan(provider);
+            return {provider, failed: !path, songs: path ? [{path, online: {provider}}] : [], saved: [], signals: [], releases: [],
+              selected: [], related: [], genreHints: new Map(), links: new Map(), current: () => true};
+          }`;
+        return id.endsWith('usePersonalHome.ts')
+          ? code.replaceAll("new URL('./personalRanking.worker.ts', import.meta.url)", "'ranking'")
+          : null;
+      },
+    },
+  });
+});
+
+await test('home cover returns use the layout ranked behind the detail', async (t) => {
+  await runDomScenario(t, {
+    name: 'home-cover-return',
+    source: `import 'fixture:bridge';
+import { Activity, createElement as el } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import SharedCover, { CoverTransitionOverlay } from '@/components/common/SharedCover';
+import { usePersonalHome } from '@/features/home/usePersonalHome';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import { useNavigationStore } from '@/store/useNavigationStore';
+import { useThemeStore } from '@/store/useThemeStore';
+import { getCoverTransitionSource, getDetailStackExitMotion } from '@/utils/viewTransition';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const nav = useNavigationStore.getState;
+  window.cerise = {local: {onEvent: () => () => {}, invoke: async () => []}};
+  useOnlineMusicSettings.setState({personalized: true, enabled: false});
+  useThemeStore.setState({moreTransitionsEnabled: true});
+  useNavigationStore.setState({currentPage: 'home'});
+  let cards = ['a', 'b', 'c'], ranked;
+  window.Worker = class {
+    postMessage() {
+      const data = {cards, personalMix: {songs: []}, stations: [], mixes: [], moods: [], shelves: []};
+      setTimeout(() => this.onmessage({data}));
+    }
+    terminate() {}
+  };
+  const art = el('img', {width: 80, height: 80, src: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"/>'});
+  function Home() {
+    ranked = usePersonalHome(false)?.feed?.picks.cards;
+    const hidden = useNavigationStore(s => s.homeOverlayEntered);
+    const source = useNavigationStore(s => s.activeOverlay?.transitionSource);
+    return el('div', {'data-main-content-query': '', style: {width: 500, height: 400}},
+      el(Activity, {mode: hidden ? 'hidden' : 'visible'},
+        el('div', {'data-scroll-viewport': '', style: {display: 'flex', gap: 20}},
+          ranked?.map(id => el(SharedCover, {key: id, layoutId: id, style: {width: 80, height: 80}}, art)))),
+      source && el('div', {'data-scroll-viewport': ''},
+        el(SharedCover, {source, style: {width: 160, height: 160}}, art)),
+      el(CoverTransitionOverlay));
+  }
+  const root = createRoot(document.getElementById('root'));
+  flushSync(() => root.render(el(Home)));
+  const target = () => document.querySelector('[data-transition-cover="b"]:not([data-cover-detail])');
+  for (const order of [['c', 'b', 'a'], ['b', 'c', 'a'], ['a', 'c']]) {
+    await wait(100);
+    await target().querySelector('img').decode();
+    const source = getCoverTransitionSource(target());
+    flushSync(() => nav().push({type: 'personal_playlist', data: {id: 'mix'}, transitionSource: source}));
+    await wait(550);
+    flushSync(() => nav().completeHomeOverlayEnter(nav().activeOverlay));
+    cards = order;
+    window.dispatchEvent(new CustomEvent('history:listen-updated', {detail: {
+      media_path: 'song', listened_ms: 180000, duration_ms: 180000, end_reason: 'completed', skipped: 0,
+    }}));
+    for (let i = 0; i < 100 && ranked !== order; i++) await wait(25);
+    check(ranked === order, 'listening updates the fully covered home: ' + order);
+    nav().pop();
+    await new Promise(requestAnimationFrame);
+    const {coverTransition} = nav();
+    const exit = getDetailStackExitMotion(false, 'home', source, {destination: 'home', coverTransition, moreTransitionsEnabled: true});
+    if (order.includes('b')) {
+      const left = target().getBoundingClientRect().left;
+      check(coverTransition?.flight?.direction === 'return' && coverTransition.flight.to.left === left,
+        'the shared cover lands on the current card: ' + order);
+      check(parseFloat(exit.clipPath.split(' ')[3]) === order.indexOf('b') * 20,
+        'the detail closes at the same card: ' + exit.clipPath);
+    } else {
+      check(!target() && !coverTransition && exit.x === '100%', 'a removed card uses the normal slide exit');
+    }
+    await wait(500);
+  }
+};`,
+    plugin: {
+      ...bridgedSources,
       transform: (code, id) =>
         id.endsWith('usePersonalHome.ts')
           ? code.replaceAll("new URL('./personalRanking.worker.ts', import.meta.url)", "'ranking'")
@@ -1122,6 +1326,7 @@ import { createRoot } from 'react-dom/client';
 import PersonalHome from '@/features/home/components/PersonalHome';
 import { PersonalHomeContext } from '@/features/home/usePersonalHome';
 import { openLovedArtist } from '@/features/library/libraryNavigation';
+import { flushActivities } from '@/services/activityService';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
@@ -1139,9 +1344,14 @@ window.runScenario = async () => {
     album: 'Album', duration: 1, ...(online && {online: {provider: 'qq', id: 's' + id, title: 't', artist, artists: []}})});
   let songs = [song(1, 'Local'), song(2, 'Mixed', true)];
   const searches = [];
-  let loads = 0;
+  const events = [];
+  let decisionId, loads = 0;
   window.cerise = {
-    local: {invoke: async method => method === 'library.getLibrarySongs' ? (loads++, songs) : []},
+    local: {invoke: async (method, args) => {
+      if (method === 'history.getSettings') return {enabled: true, epoch: 'test'};
+      if (method === 'history.recordActivityBatch') { events.push(...args.events); return true; }
+      return method === 'library.getLibrarySongs' ? (loads++, songs) : [];
+    }},
     online: {catalog: async (kind, provider, value) => { searches.push(kind + ':' + value); return {items: []}; }},
   };
   const artist = (name, id = null) => [name.toLowerCase(), {name, provider: id && 'qq', id, cover: id && 'cover'}];
@@ -1153,7 +1363,7 @@ window.runScenario = async () => {
   const root = createRoot(document.getElementById('root'));
   const render = (feed, error = '') => root.render(createElement('div',
     {'data-scroll-viewport': '', style: {height: 2000, overflowY: 'auto', '--shelf-item-width': '40px'}},
-    createElement(PersonalHomeContext.Provider, {value: {feed, loading: false, error, refresh() {}}},
+    createElement(PersonalHomeContext.Provider, {value: {feed, loading: false, error, refresh() {}, rememberDecision(id) {decisionId = id;}}},
       createElement(PersonalHome, {recent: null, empty: null}))));
   render(feed);
   const shelf = () => document.querySelector('section[aria-label="喜爱的艺人"]');
@@ -1182,6 +1392,20 @@ window.runScenario = async () => {
   await until(() => !shelf(), 'no empty shelf is left behind');
   toggle(true);
   await until(() => names() === 'Online,Mixed,Local,Gone', 'back online, they all return');
+  const selection = kind => ({recommendation:{kind}, songs});
+  render({...feed, picks: {...feed.picks, ignored: new Map([['mix:personalMix', 1]]),
+    stations: [selection('personalRadio')], mixes: [selection('personalMix'), selection('replayMix')]}});
+  await until(() => document.querySelector('.personal-tall-card'), 'personal mixes are visible');
+  check(document.querySelector('.personal-tall-card').dataset.historyTarget === 'mix:replayMix', 'ignored mix moves down');
+  check(document.querySelectorAll('[data-history-target="station:personalRadio"]').length === 2, 'station and highlight share an exposure target');
+  document.querySelector('.personal-tall-card button').click();
+  await until(() => useNavigationStore.getState().activeOverlay?.type === 'personal_playlist', 'mix opens');
+  await flushActivities();
+  const decision = events.find(e => e.type === 'recommendation' && e.data.phase === 'decision');
+  check(decision?.data.algorithm_version === 'home-3-hybrid-mmr', 'home decisions identify the updated radio algorithm');
+  check(decision.data.recommendation_kind === 'replayMix', 'decision history distinguishes mixes from stations');
+  check(decisionId && decisionId === decision.data.decision_id && decisionId === useNavigationStore.getState().activeOverlay.data.id,
+    'the playlist, recorded decision and training features share the decision id');
   render(null, 'failed');
   await until(() => document.querySelector('output') && names() === 'Online,Mixed,Local,Gone', 'they show without recommendations');
 

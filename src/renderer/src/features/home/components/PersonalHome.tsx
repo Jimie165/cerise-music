@@ -28,7 +28,7 @@ import { useContext, useId } from 'react';
 import type { SongMetadata } from '@/types';
 import type { Selection } from '@/features/home/personalRecommendations';
 import type { Release } from '@/features/home/personalCatalog';
-import { PersonalHomeContext } from '@/features/home/usePersonalHome';
+import { HOME_ALGORITHM_VERSION, PersonalHomeContext } from '@/features/home/usePersonalHome';
 
 import {
   HighlightCard,
@@ -50,7 +50,7 @@ import {
 import { useOpenableFavoriteArtists } from '@/features/home/hooks/useOpenableFavoriteArtists';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { PersonalPlaylistTarget } from '@/features/online-music/OnlinePlaylistDetail';
-import { releasePreview } from '@/features/home/personalRecommendations';
+import { rankExposedCards, releasePreview } from '@/features/home/personalRecommendations';
 import SectionTitleButton from '@/components/common/SectionTitleButton';
 import CoverImage from '@/components/common/CoverImage';
 import SharedCover from '@/components/common/SharedCover';
@@ -59,12 +59,14 @@ const revealClass =
   'cover-reveal recommendation-cover-actions group-hover:reveal-cover-actions group-focus-within:reveal-cover-actions';
 
 function PersonalTallMixCard({
+  historyTarget,
   name,
   cover,
   subtitle,
   onOpen,
   onPlay,
 }: {
+  historyTarget: string;
   name: string;
   cover: string;
   subtitle?: string;
@@ -74,7 +76,11 @@ function PersonalTallMixCard({
   const { t } = useTranslation();
   const layoutId = useId();
   return (
-    <article data-music-context-target className="personal-tall-card group">
+    <article
+      data-music-context-target
+      data-history-target={historyTarget}
+      className="personal-tall-card group"
+    >
       <SharedCover layoutId={layoutId} data-shelf-cover className="personal-tall-cover">
         <CoverImage src={cover} className="size-full object-cover" />
         <button
@@ -210,7 +216,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
   const hasFavorites = useLibraryStore((s) => s.favoriteSet.size > 0);
   // Shelves size their covers by this container.
   if (!home) return <div className="online-recommendations">{recent}</div>;
-  const { feed, loading, refresh, error } = home;
+  const { feed, loading, refresh, error, rememberDecision } = home;
   const picks = feed?.picks;
   const refreshButton = (
     <RefreshButton
@@ -272,12 +278,14 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
   function decision(item: Selection) {
     const { kind } = item.recommendation;
     const id = crypto.randomUUID();
+    rememberDecision(id, item);
     void recordRecommendationDecision({
       decision_id: id,
       surface: 'home',
+      recommendation_kind: kind,
       generated_at: cutoff,
       data_cutoff: cutoff,
-      algorithm_version: 'home-2-hybrid-mmr',
+      algorithm_version: HOME_ALGORITHM_VERSION,
       feature_version: '2',
       configuration_version: '2',
       exploration: kind === 'discoveryRadio' || kind === 'discoveryMix',
@@ -379,9 +387,12 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       play: start,
     };
   }
-  const preview = releasePreview(releases, SHELF_LIMIT);
+  const { ignored } = picks;
+  const releaseKey = ({ provider, album }: Pick<Release, 'provider' | 'album'>) =>
+    provider + ':album:' + album.id;
+  const preview = rankExposedCards(releasePreview(releases, SHELF_LIMIT), ignored, releaseKey);
   const releaseCard = ({ album, provider }: Release): Highlight => ({
-    key: provider + album.id,
+    key: releaseKey({ provider, album }),
     title: album.name,
     reason: t('online.newRelease'),
     cover: album.cover,
@@ -470,8 +481,13 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
     anchor?: SongMetadata,
     artistAnchor?: { song: SongMetadata; name: string; cover?: string },
   ) {
+    const songs = rankExposedCards(data.songs, ignored, (song) =>
+      data.kind === 'albums'
+        ? 'album:' + song.path
+        : 'artist:' + (song.online?.artists?.[0]?.name || song.artist),
+    );
     const open =
-      !anchor && !artistAnchor && data.songs.length > SHELF_LIMIT ? grid(data) : undefined;
+      !anchor && !artistAnchor && songs.length > SHELF_LIMIT ? grid({ ...data, songs }) : undefined;
     return (
       <Shelf
         key={recommendationKey(data.recommendation)}
@@ -480,7 +496,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
         artistAnchor={artistAnchor}
         open={open}
       >
-        <GridCards grid={{ ...data, songs: data.songs.slice(0, SHELF_LIMIT) }} />
+        <GridCards grid={{ ...data, songs: songs.slice(0, SHELF_LIMIT) }} />
       </Shelf>
     );
   }
@@ -488,28 +504,32 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
     return (
       list.length > 0 && (
         <Shelf title={title} featured={tall}>
-          {list.map((m, index) => {
-            const item = collection(m, index);
-            return tall ? (
-              <PersonalTallMixCard
-                key={item.key}
-                name={item.title}
-                cover={String(item.cover)}
-                subtitle={item.subtitle}
-                onOpen={item.open}
-                onPlay={item.play}
-              />
-            ) : (
-              <CollectionCard
-                key={item.key}
-                name={item.title}
-                cover={m.cover || personalCoverArt(m.recommendation, 'square', index)}
-                subtitle={item.subtitle}
-                onOpen={item.open}
-                onPlay={item.play}
-              />
-            );
-          })}
+          {rankExposedCards(list, ignored, (m) => 'mix:' + recommendationKey(m.recommendation)).map(
+            (m, index) => {
+              const item = collection(m, index);
+              return tall ? (
+                <PersonalTallMixCard
+                  key={item.key}
+                  historyTarget={item.key}
+                  name={item.title}
+                  cover={String(item.cover)}
+                  subtitle={item.subtitle}
+                  onOpen={item.open}
+                  onPlay={item.play}
+                />
+              ) : (
+                <CollectionCard
+                  key={item.key}
+                  historyTarget={item.key}
+                  name={item.title}
+                  cover={m.cover || personalCoverArt(m.recommendation, 'square', index)}
+                  subtitle={item.subtitle}
+                  onOpen={item.open}
+                  onPlay={item.play}
+                />
+              );
+            },
+          )}
         </Shelf>
       )
     );
@@ -517,7 +537,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
   return (
     <div className="online-recommendations">
       <Shelf title={t('home.topPicks')} featured action={refreshButton}>
-        {highlights.map((item) => (
+        {rankExposedCards(highlights, ignored, (item) => item.key).map((item) => (
           <HighlightCard
             key={item.key}
             item={item}
@@ -531,15 +551,17 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       {albumRow(recommended)}
       {albumRow(likedAlbums)}
       {artistRow(similarArtistShelves[0])}
-      <Shelf title={t('home.stations')}>
-        {stations.map((m, i) => (
-          <StationCard
-            key={recommendationKey(m.recommendation)}
-            item={station(m, i, true)}
-            setHighlightMenu={setHighlightMenu}
-          />
-        ))}
-      </Shelf>
+      {stations.length > 0 && (
+        <Shelf title={t('home.stations')}>
+          {rankExposedCards(
+            stations.map((m, i) => station(m, i, true)),
+            ignored,
+            (item) => item.key,
+          ).map((item) => (
+            <StationCard key={item.key} item={item} setHighlightMenu={setHighlightMenu} />
+          ))}
+        </Shelf>
+      )}
       {albumRow(similar[0])}
       {collections(
         t('home.playlists'),

@@ -2,6 +2,15 @@ import { resetActivityCollection, flushActivities } from '@/services/activitySer
 import { invokeLocal } from '@/services/localService';
 import type { SongMetadata } from '@/types';
 
+export interface ListenUpdate {
+  media_path: string;
+  recommendation_ref: string | null;
+  listened_ms: number;
+  duration_ms: number | null;
+  end_reason: string | null;
+  skipped: number;
+}
+
 export interface SongListeningStats {
   /** Plays that meet the counted-play rule (30 s, or half of a shorter song). */
   play_count: number;

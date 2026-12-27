@@ -7,7 +7,7 @@ import {
 import type { RankingWeights, RetrievalHit } from '@/features/home/personalRankingModel';
 import type { SongMetadata } from '@/types';
 
-interface Snapshot {
+export interface Snapshot {
   profile: Profile;
   blocked: SongMetadata[];
   lovedArtists: string[];

@@ -122,12 +122,14 @@ export type PlayMode = 'play' | 'shuffle' | 'queue' | 'add';
 const revealClass =
   'cover-reveal recommendation-cover-actions group-hover:reveal-cover-actions group-focus-within:reveal-cover-actions';
 export function CollectionCard({
+  historyTarget,
   name,
   cover,
   onOpen,
   onPlay,
   subtitle,
 }: {
+  historyTarget?: string;
   name: string;
   cover: string | undefined;
   onOpen: (element: HTMLElement) => void;
@@ -137,7 +139,11 @@ export function CollectionCard({
   const { t } = useTranslation();
   const layoutId = useId();
   return (
-    <article data-music-context-target className="recommendation-collection group">
+    <article
+      data-music-context-target
+      data-history-target={historyTarget}
+      className="recommendation-collection group"
+    >
       <SharedCover layoutId={layoutId} data-shelf-cover className="recommendation-collection-cover">
         <button
           aria-label={t('common.openItem', { name })}
@@ -196,7 +202,11 @@ export function HighlightCard({
   const layoutId = useId();
   const Cover = item.station ? 'div' : SharedCover;
   return (
-    <article data-music-context-target className="recommendation-feature group">
+    <article
+      data-music-context-target
+      data-history-target={item.key}
+      className="recommendation-feature group"
+    >
       <Cover
         {...(!item.station && { layoutId })}
         data-shelf-cover
@@ -263,6 +273,7 @@ export function StationCard({
   const isSelected = selection?.selected ?? false;
   return (
     <article
+      data-history-target={item.key}
       role="presentation"
       className={clsx('recommendation-collection group', selectionMode && 'select-none')}
       onClick={

@@ -214,6 +214,8 @@ Library::Library(const fs::path& data, Emit emit) : media_(data), emit_(std::mov
           "NULL,"
           "created_at INTEGER NOT NULL,type TEXT NOT NULL,data TEXT NOT NULL)");
     query("CREATE INDEX IF NOT EXISTS activity_events_time ON activity_events(created_at)");
+    query("CREATE TEMP TABLE home_activity(target TEXT,local_day TEXT,engaged INTEGER,"
+          "last_at INTEGER,PRIMARY KEY(target,local_day,engaged)) WITHOUT ROWID");
     query("CREATE INDEX IF NOT EXISTS songs_file_identity ON "
           "songs(json_extract(data,'$.file_identity'))");
     query("CREATE TABLE IF NOT EXISTS song_snapshots(id INTEGER PRIMARY KEY AUTOINCREMENT,song_id "
@@ -605,8 +607,10 @@ Json Library::history(std::string_view method, const Json& a) {
             for (const auto* table : {"play_events", "playback_errors", "feedback_events",
                                       "search_interactions", "activity_events", "song_snapshots"})
                 query(std::format("DELETE FROM {}", table));
+            query("DELETE FROM home_activity");
             return Json{};
         });
+        homeActivityThrough_ = 0;
         ++historyRevisionCounter();
         return nullptr;
     }
@@ -667,15 +671,89 @@ Json Library::history(std::string_view method, const Json& a) {
         // Use the recorded local date for yearly mixes, even after a time zone change.
         const auto online = a.at("online").get<bool>();
         const auto enabled = historyEnabled();
-        auto listens = enabled
-                           ? query("SELECT e.song_id,strftime('%Y',e.started_at/1000+"
-                                   "e.tz_offset_min*60,'unixepoch') AS year,sum(o.counted) AS "
-                                   "plays,sum(o.skipped) AS skips,sum(o.counted AND "
-                                   "e.trigger='select') AS chosen,sum(o.counted AND "
-                                   "e.end_reason='completed') AS completed,max(e.started_at) AS "
-                                   "last FROM play_events e JOIN play_event_outcomes o ON "
-                                   "o.id=e.id WHERE e.song_id IS NOT NULL GROUP BY e.song_id,year")
-                           : Json::array();
+        auto listens = Json::array();
+        auto ignored = Json::array();
+        if (enabled) {
+            const auto now = nowMs();
+            // Decay each play before aggregation. Keep raw totals for yearly mixes and statistics.
+            listens = query(R"sql(
+                WITH events AS (
+                    SELECT e.song_id, e.started_at, e.listened_ms, o.counted, o.skipped,
+                           strftime('%Y',e.started_at/1000+e.tz_offset_min*60,'unixepoch') AS year,
+                           max(0, ? - e.started_at)/86400000.0 AS days,
+                           e.trigger='select' AS chosen, e.end_reason IS 'completed' AS completed,
+                           CASE WHEN e.duration_ms>0 THEN min(1.0,1.0*e.listened_ms/e.duration_ms)
+                                ELSE 0 END AS fraction,
+                           CASE WHEN e.duration_ms>0 THEN min(30000,e.duration_ms/2.0)
+                                ELSE 30000 END AS threshold
+                    FROM play_events e JOIN play_event_outcomes o ON o.id=e.id
+                    WHERE e.song_id IS NOT NULL
+                ), weighted AS (
+                    SELECT *, counted*(1+fraction+2*chosen+completed) AS interest
+                    FROM events
+                )
+                SELECT song_id, year, sum(counted) AS plays, sum(skipped) AS skips,
+                       sum(counted AND chosen) AS chosen, sum(counted AND completed) AS completed,
+                       sum(listened_ms) AS listened_ms,
+                       max(CASE WHEN counted THEN started_at ELSE 0 END) AS last,
+                       max(CASE WHEN skipped THEN started_at ELSE 0 END) AS last_skip,
+                       sum(interest*exp(-days/7)) AS recent,
+                       sum(interest*exp(-days/180)) AS long_term,
+                       sum(CASE WHEN skipped THEN (1.5-1.0*listened_ms/threshold)*exp(-days/30)
+                                ELSE 0 END) AS skip_weight
+                FROM weighted GROUP BY song_id, year
+            )sql",
+                            {now});
+            // Activity is append-only until history.clear. Parse new rows once, keeping only
+            // the latest timestamp per target, local day and outcome for the rolling window.
+            const auto since = now - 14LL * 86400000;
+            const auto through = query("SELECT coalesce(max(rowid),0) AS id FROM activity_events")
+                                     .at(0)
+                                     .at("id")
+                                     .get<std::int64_t>();
+            query("DELETE FROM home_activity WHERE last_at < ?", {since});
+            if (through > homeActivityThrough_) {
+                // Start with the time index, then seek directly to newly appended rows.
+                query(std::format(R"sql(
+                INSERT INTO home_activity(target,local_day,engaged,last_at)
+                WITH activity AS (
+                    SELECT created_at, json_extract(data,'$.target') AS target,
+                           date(created_at/1000 + coalesce(json_extract(data,'$.tz_offset_min'),0)*60,
+                                'unixepoch') AS local_day,
+                           json_extract(data,'$.position') AS position,
+                           json_extract(data,'$.media_path') AS current_path,
+                           type='operation' AS clicked
+                    FROM activity_events {}
+                    WHERE rowid > ?2 AND rowid <= ?3 AND created_at >= ?1
+                      AND type IN ('exposure','operation')
+                      AND (json_extract(data,'$.overlay') IN ('personal_playlist','personal_grid')
+                           OR (json_extract(data,'$.page')='home' AND json_extract(data,'$.overlay') IS NULL))
+                      AND ((type='exposure' AND json_extract(data,'$.phase')='end'
+                            AND json_extract(data,'$.visible_ms')>=1000)
+                           OR (type='operation' AND json_extract(data,'$.method')='content.click'))
+                )
+                SELECT target, local_day, clicked OR target IS current_path, max(created_at)
+                FROM activity WHERE typeof(target)='text' AND local_day IS NOT NULL
+                  -- Queue rows have no position. Only cards qualify without a row position.
+                  AND (clicked OR position IS NOT NULL OR target GLOB 'mix:*' OR target GLOB 'station:*'
+                       OR target GLOB 'artist:*' OR target GLOB 'album:*' OR target GLOB '*:album:*')
+                GROUP BY 1,2,3
+                ON CONFLICT(target,local_day,engaged) DO UPDATE SET last_at=max(last_at,excluded.last_at)
+                )sql",
+                                  homeActivityThrough_ ? "NOT INDEXED"
+                                                       : "INDEXED BY activity_events_time"),
+                      {since, homeActivityThrough_, through});
+                homeActivityThrough_ = through;
+            }
+            ignored = query(R"sql(
+                SELECT target, count(*) AS misses FROM home_activity
+                WHERE target NOT IN (SELECT media_path FROM play_events
+                                     WHERE started_at >= ?1 AND listened_ms > 0)
+                GROUP BY target
+                HAVING max(engaged)=0 AND count(*)>=3
+            )sql",
+                            {since});
+        }
         auto items = songs("SELECT id,path,data,status FROM songs WHERE status='active' AND "
                            "(path NOT LIKE 'online://%' OR (? AND (id IN (SELECT song_id FROM "
                            "online_library) OR json_extract(data,'$.is_favorite')=1 OR "
@@ -684,6 +762,7 @@ Json Library::history(std::string_view method, const Json& a) {
                            {online, enabled});
         return Json{{"songs", std::move(items)},
                     {"listens", std::move(listens)},
+                    {"ignored", std::move(ignored)},
                     {"members", query("SELECT DISTINCT playlist_id,song_id FROM playlist_items")}};
     }
     if (method == "history.listeningHours") {
@@ -834,9 +913,13 @@ Json Library::history(std::string_view method, const Json& a) {
         return nullptr;
     }
     if (method == "history.updateListen") {
-        return transaction([&] {
-            if (query("SELECT id FROM play_events WHERE id=? AND end_reason IS NULL", {a.at("id")})
-                    .empty())
+        Json notification;
+        const auto updated = transaction([&] {
+            const auto before =
+                query("SELECT o.counted FROM play_events e JOIN play_event_outcomes "
+                      "o ON o.id=e.id WHERE e.id=? AND e.end_reason IS NULL",
+                      {a.at("id")});
+            if (before.empty())
                 return Json(false);
             auto details = a.value("details", Json::object());
             for (const auto* key : {"controls", "segments"}) {
@@ -857,8 +940,24 @@ Json Library::history(std::string_view method, const Json& a) {
                    a.at("pause_count"), details.dump(),
                    reason.is_null() ? reason : Json(oneOf(reason, endReasons, "end reason")),
                    a.at("id")});
+            // Notify once when a checkpoint first counts, then with the final listening outcome.
+            if ((reason.is_null() && before[0].at("counted") == 0) ||
+                (!reason.is_null() && reason != "history_off" && reason != "app_exit")) {
+                const auto rows = query(
+                    "SELECT e.media_path,e.listened_ms,e.duration_ms,e.end_reason,o.skipped,"
+                    "CASE WHEN e.context_type='recent' AND NOT e.user_queued THEN e.context_ref "
+                    "END AS recommendation_ref FROM "
+                    "play_events e JOIN play_event_outcomes o ON o.id=e.id WHERE e.id=? AND "
+                    "(o.counted OR o.skipped)",
+                    {a.at("id")});
+                if (!rows.empty())
+                    notification = rows[0];
+            }
             return Json(true);
         });
+        if (!notification.is_null())
+            emit_("history:listen-updated", notification);
+        return updated;
     }
     if (method == "history.recoverListens") {
         // Rows still open belong to a run that never shut down: keep the last checkpoint.

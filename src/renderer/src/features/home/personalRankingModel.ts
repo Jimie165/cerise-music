@@ -60,7 +60,7 @@ const CHANNEL_WEIGHTS: Record<RetrievalChannel, number> = {
 };
 
 const RRF_K = 15;
-const WEIGHTS_STORAGE_KEY = 'cerise:personal-ranking-weights-v1';
+const WEIGHTS_STORAGE_KEY = 'cerise:personal-ranking-weights-v2';
 
 export function computeRrfScore(hits: readonly RetrievalHit[]): {
   rrf: number;

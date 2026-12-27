@@ -20,7 +20,15 @@ import {
 } from '@/features/home/personalCatalogCache';
 import { paused } from '@/features/home/personalRequests';
 import { recommendationEntry } from '@/features/online-music/onlineRecommendationCache';
-import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useHomeAccounts } from '@/features/home/useHomeAccounts';
 import {
   isPersonalizedActive,
@@ -30,7 +38,8 @@ import { useNavigationStore } from '@/store/useNavigationStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { invokeLocal } from '@/services/localService';
-import { historyService } from '@/services/historyService';
+import { listenDesktopEvent } from '@/services/eventService';
+import { historyService, type ListenUpdate } from '@/services/historyService';
 import {
   personalCatalog,
   personalMoodRecall,
@@ -42,7 +51,6 @@ import {
   artistKey,
   discoveryKeys,
   normalize,
-  type MoodPools,
   type Profile,
   type Selection,
 } from '@/features/home/personalRecommendations';
@@ -50,9 +58,9 @@ import {
   loadRankingWeights,
   saveRankingWeights,
   updateRankingWeights,
-  type FeatureVector,
 } from '@/features/home/personalRankingModel';
-import type { RankingRequest } from '@/features/home/personalRanking.worker';
+import type { RankingRequest, Snapshot } from '@/features/home/personalRanking.worker';
+import type { SongMetadata } from '@/types';
 import type { OnlineAccount, MusicProvider } from '@shared/music-catalog';
 
 export interface PortraitSource {
@@ -93,9 +101,14 @@ function excludePlayingAlbum(feed: Feed) {
 }
 
 const homeCache = () =>
-  recommendationEntry<{ key: string; scope: string; feed: Feed; genreRevision: number }>(
-    'personal/home',
-  );
+  recommendationEntry<{
+    key: string;
+    scope: string;
+    feed: Feed;
+    genreRevision: number;
+    partial: boolean;
+  }>('personal/home');
+const catalogWarning = (partial: boolean) => (partial ? i18n.t('home.partlyFailed') : '');
 function applyPreferredCopies(
   picks: Feed['picks'],
   provider: MusicProvider,
@@ -142,12 +155,45 @@ function applyPreferredCopies(
   };
 }
 type CatalogResult = Awaited<ReturnType<typeof personalCatalog>>;
+// A restored home has selections but no in-memory provider catalogue.
+function savedCandidates(picks: Feed['picks'], providers: Set<MusicProvider>) {
+  const songs = new Map<string, SongMetadata>();
+  for (const list of [
+    picks.personalMix,
+    ...picks.dailyMixes,
+    ...picks.mixes,
+    ...picks.stations,
+    ...picks.moods,
+    ...picks.memories,
+    ...picks.shelves,
+  ]) {
+    for (const song of list.songs) {
+      if (song.path && song.online && providers.has(song.online.provider))
+        songs.set(song.path, song);
+    }
+  }
+  return songs;
+}
+
 function collectArtistCovers(results: CatalogResult[]) {
   const covers = new Map<string, string>(stationMetadata()?.covers ?? []);
   for (const { links } of results)
     for (const [key, link] of links)
       if (link.cover && !covers.has(key)) covers.set(key, link.cover);
   return covers;
+}
+
+function withMixPortrait(feed: Feed, key: string, cover: string): Feed {
+  const { dailyMixes } = feed.picks;
+  const missing = (mix: Selection) => mix.lead?.key === key && !mix.cover;
+  if (!dailyMixes.some(missing)) return feed;
+  return {
+    ...feed,
+    picks: {
+      ...feed.picks,
+      dailyMixes: dailyMixes.map((mix) => (missing(mix) ? { ...mix, cover } : mix)),
+    },
+  };
 }
 
 async function loadPortrait(
@@ -191,22 +237,35 @@ export function clearPersonalHome() {
   clearPersonalCatalog();
   void storeHome();
 }
+export const HOME_ALGORITHM_VERSION = 'home-3-hybrid-mmr';
 export const PersonalHomeContext = createContext<ReturnType<typeof usePersonalHome>>(undefined);
 const offlineAccounts: OnlineAccount[] = [];
 /** Keeps the refresh that follows leaving the home page out of the page transition. */
 const LEAVE_REFRESH_DELAY = 1000;
-export function usePersonalHome() {
+
+export function usePersonalHome(playerFrozen: boolean) {
   const enabled = useOnlineMusicSettings(isPersonalizedActive);
   const online = useOnlineMusicSettings((s) => s.enabled);
   const { accounts: loaded } = useHomeAccounts(enabled && online);
   const accounts = online ? (loaded ?? offlineAccounts) : offlineAccounts;
   const ready = enabled && (!online || !!loaded);
   const manual = useRef(false);
+  const listenDirty = useRef(false);
+  const [listenRevision, setListenRevision] = useState(0);
   const pending = useRef<(() => void) | undefined>(undefined);
   const genreRequest = useRef<
-    { provider: MusicProvider; current: () => boolean; build: () => RankingRequest } | undefined
+    | {
+        provider: MusicProvider;
+        results: CatalogResult[];
+        current: () => boolean;
+        snapshot: Snapshot;
+        build: (snapshot: Snapshot) => RankingRequest;
+        saveWithPortraits: (feed: Feed) => void;
+      }
+    | undefined
   >(undefined);
   const visible = useNavigationStore((s) => s.currentPage === 'home');
+  const covered = useNavigationStore((s) => s.homeOverlayEntered) || playerFrozen;
   const library = useLibraryStore((s) => s.libraryVersion);
   const playlists = useLibraryStore((s) => s.playlistVersion);
   const favorites = useLibraryStore((s) => s.favoritesVersion);
@@ -221,6 +280,7 @@ export function usePersonalHome() {
   const preferred = useOnlineMusicSettings((s) => s.provider);
   const scope = JSON.stringify([
     'unified-catalog-v6',
+    HOME_ALGORITHM_VERSION,
     preferred,
     online,
     accountKey,
@@ -238,56 +298,50 @@ export function usePersonalHome() {
   const [feed, setFeed] = useState<Feed | undefined>(() =>
     cached?.scope === scope ? cached.feed : undefined,
   );
-  const featureLookup = useRef<Map<string, FeatureVector>>(new Map());
+  // Keep the features of the actual selection, even after home ranks another copy of a song.
+  const decisions = useRef(new Map<string, NonNullable<Selection['meta']>>());
+  const rememberDecision = useCallback((id: string, item: Selection) => {
+    if (!item.meta) return;
+    const recent = decisions.current;
+    recent.set('recommendation:' + id, item.meta);
+    if (recent.size > 32) recent.delete(recent.keys().next().value!);
+  }, []);
   useEffect(() => {
-    const map = new Map<string, FeatureVector>();
-    if (feed) {
-      const lists = [
-        feed.picks.personalMix,
-        ...feed.picks.stations,
-        ...(feed.picks.dailyMixes ?? []),
-        ...feed.picks.mixes,
-        ...feed.picks.moods,
-      ];
-      for (const list of lists) {
-        if (!list.meta) continue;
-        for (const [path, info] of Object.entries(list.meta)) map.set(path, info.features);
-      }
-    }
-    featureLookup.current = map;
-  }, [feed]);
-  useEffect(() => {
-    let trackedPath = '';
-    let maxTime = 0;
-    let trackedDuration = 0;
-    const flushFeedback = () => {
-      if (!trackedPath) return;
-      const features = featureLookup.current.get(trackedPath);
-      if (features && maxTime >= 2) {
-        const ratio = trackedDuration > 0 ? maxTime / trackedDuration : 0;
-        if (ratio >= 0.6 || maxTime >= 90) {
+    if (!enabled) return;
+    let timer: number | undefined;
+    const recent = decisions.current;
+    const reset = () => {
+      window.clearTimeout(timer);
+      recent.clear();
+      listenDirty.current = false;
+    };
+    const listener = listenDesktopEvent<ListenUpdate>('history:listen-updated', ({ payload }) => {
+      const { media_path, recommendation_ref, listened_ms, duration_ms, end_reason, skipped } =
+        payload;
+      const features = recommendation_ref && recent.get(recommendation_ref)?.[media_path]?.features;
+      if (end_reason && features && listened_ms >= 2000) {
+        const ratio = duration_ms ? listened_ms / duration_ms : 0;
+        if (ratio >= 0.6 || listened_ms >= 90000) {
           saveRankingWeights(updateRankingWeights(loadRankingWeights(), features, 1));
-        } else if (maxTime < 20 && (trackedDuration <= 0 || ratio < 0.25)) {
+        } else if (skipped && listened_ms < 20000 && ratio < 0.25) {
           saveRankingWeights(updateRankingWeights(loadRankingWeights(), features, 0));
         }
       }
-      trackedPath = '';
-      maxTime = 0;
-      trackedDuration = 0;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        listenDirty.current = true;
+        if (!pending.current) setListenRevision((r) => r + 1);
+      }, 1500);
+    });
+    window.addEventListener('cerise:history-changed', reset);
+    return () => {
+      reset();
+      window.removeEventListener('cerise:history-changed', reset);
+      void listener.then((stop) => stop());
     };
+  }, [enabled]);
+  useEffect(() => {
     return usePlayerStore.subscribe((player, previous) => {
-      const prevPath = previous.metadata?.path ?? '';
-      const nextPath = player.metadata?.path ?? '';
-      if (nextPath !== prevPath) {
-        flushFeedback();
-        if (nextPath && featureLookup.current.has(nextPath)) {
-          trackedPath = nextPath;
-          trackedDuration = player.metadata?.duration ?? 0;
-          maxTime = player.currentTime;
-        }
-      } else if (trackedPath && player.currentTime > maxTime) {
-        maxTime = player.currentTime;
-      }
       if (!player.isPlaying || (previous.isPlaying && previous.metadata === player.metadata))
         return;
       // The cached feed may already belong to the next visit.
@@ -295,7 +349,9 @@ export function usePersonalHome() {
     });
   }, []);
   const [loading, setLoading] = useState(!feed);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() =>
+    catalogWarning(cached?.scope === scope && cached.partial),
+  );
   useEffect(() => {
     const clear = () => {
       cache.items = undefined;
@@ -306,6 +362,23 @@ export function usePersonalHome() {
     window.addEventListener('cerise:history-changed', clear);
     return () => window.removeEventListener('cerise:history-changed', clear);
   }, [cache]);
+  // Apply pending and newly ranked results under the cover. The return animation measures
+  // the resumed home before popping the detail, so its layout must stay put on exit.
+  function showCachedHome() {
+    const latest = cache.items?.[0];
+    if (latest?.scope !== scope) return;
+    setFeed(excludePlayingAlbum(latest.feed));
+    setError(catalogWarning(latest.partial));
+  }
+  const visit = visible && ready ? scope : undefined;
+  const [lastVisit, setLastVisit] = useState({ scope: visit, covered });
+  if (visit !== lastVisit.scope || covered !== lastVisit.covered) {
+    setLastVisit({ scope: visit, covered });
+    if (visit && (visit !== lastVisit.scope || covered)) showCachedHome();
+  }
+  const syncCoveredHome = useEffectEvent(() => {
+    if (visit && covered) showCachedHome();
+  });
   // Batch metadata changes without re-fetching any catalogues or changing the visible feed.
   useEffect(() => {
     if (!ready || !online) return;
@@ -324,6 +397,7 @@ export function usePersonalHome() {
         const picks = applyPreferredCopies(entry.feed.picks, source.provider);
         if (picks !== entry.feed.picks) {
           entry.feed = { ...entry.feed, picks };
+          syncCoveredHome();
           void storeHome({ accountKey, scope, feed: entry.feed });
         }
         return;
@@ -337,7 +411,7 @@ export function usePersonalHome() {
         worker = undefined;
         console.error('后台个性化推荐更新失败', event.message);
       };
-      const request = source.build();
+      const request = source.build(source.snapshot);
       job.onmessage = (event: MessageEvent<Feed['picks']>) => {
         job.terminate();
         worker = undefined;
@@ -358,7 +432,8 @@ export function usePersonalHome() {
         }
         const next = { ...previous, picks };
         homeCache().items = [{ ...entry, feed: next, genreRevision }];
-        void storeHome({ accountKey, scope, feed: next });
+        syncCoveredHome();
+        source.saveWithPortraits(next);
       };
       job.postMessage(request);
     }, 15000);
@@ -375,33 +450,36 @@ export function usePersonalHome() {
       pending.current = undefined;
     };
   }, [ready, accounts, revision, key, cache]);
-  const visit = visible && ready ? scope : undefined;
-  const [lastVisit, setLastVisit] = useState(visit);
-  if (visit !== lastVisit) {
-    setLastVisit(visit);
-    if (visit && cached?.scope === visit) setFeed(excludePlayingAlbum(cached.feed));
-  }
   useEffect(() => {
     if (!ready || pending.current) return;
     const savedFeed = cache.items?.[0];
     const requested = visible && manual.current;
+    const historyChanged = listenDirty.current;
     manual.current = false;
-    const previous = savedFeed?.scope === scope ? savedFeed.feed : undefined;
-    // Opening a cached home never starts ranking, even if it is already stale.
-    if (visible && previous && !requested) {
+    let previous = savedFeed?.scope === scope ? savedFeed.feed : undefined;
+    if (visible && previous && !requested && !historyChanged) {
       setLoading(false);
       return;
     }
     let genreRevision = candidateGenreRevision();
-    if (!visible && (!savedFeed || (savedFeed.key === key && cache.expiresAt > Date.now()))) return;
+    if (
+      !visible &&
+      (!savedFeed || (!historyChanged && savedFeed.key === key && cache.expiresAt > Date.now()))
+    )
+      return;
     const onHome = () => useNavigationStore.getState().currentPage === 'home';
-    function publish(result: Feed, stale = false) {
+    // Only fill an empty home or a manual refresh in front of the user.
+    const showNow = () => onHome() && (!previous || requested);
+    function publish(result: Feed, { expiresAt = Date.now() + 3600000, partial = false } = {}) {
       const next = excludePlayingAlbum(result);
-      cache.items = [{ key, scope, feed: next, genreRevision }];
+      cache.items = [{ key, scope, feed: next, genreRevision, partial }];
       const midnight = new Date();
       midnight.setHours(24, 0, 0, 0);
-      cache.expiresAt = stale ? 0 : Math.min(midnight.getTime(), Date.now() + 3600000);
-      if (onHome()) setFeed(next);
+      cache.expiresAt = partial ? 0 : Math.min(midnight.getTime(), expiresAt);
+      if (showNow()) {
+        setFeed(next);
+        setError(catalogWarning(partial));
+      } else syncCoveredHome();
     }
     let cancelled = false;
     const epoch = catalogGeneration();
@@ -423,20 +501,22 @@ export function usePersonalHome() {
     async function load(retried = false): Promise<void> {
       if (!retried) {
         if (onHome() && !previous) setFeed(undefined);
-        setLoading(onHome());
+        setLoading(onHome() && (!historyChanged || requested || !previous));
       }
-      setError('');
+      if (showNow()) setError('');
       const cutoff = Date.now();
       const date = new Date(cutoff);
       const round =
         Math.floor((cutoff - date.getTimezoneOffset() * 60000) / 86400000) + revision * 100003;
       const connected = online ? accounts.filter((a) => a.connected && !a.expired) : [];
-      if (!retried && visible && !requested && connected.length && !previous) {
-        const snapshot = await restoreHome(accountKey, scope);
+      if (!retried && visible && !requested && !historyChanged && connected.length && !previous) {
+        const restored = await restoreHome(accountKey, scope);
         if (!active()) return;
-        if (snapshot) {
-          publish(snapshot, true);
-          return;
+        if (restored) {
+          // A listen may have ended during shutdown, after the last saved home.
+          publish(restored, { expiresAt: 0 });
+          previous = restored;
+          setLoading(false);
         }
       }
       const [profile, blocked] = await Promise.all([
@@ -448,7 +528,29 @@ export function usePersonalHome() {
       const lovedArtists = [...useLibraryStore.getState().favoriteArtists.values()].map(
         (artist) => artist.name,
       );
-      const local = await rank({ profile, blocked, lovedArtists, cutoff, round, weights });
+      const snapshot = { profile, blocked, lovedArtists, cutoff, round, weights };
+      const source = genreRequest.current;
+      // Re-rank cached candidates without extending the catalogue's lifetime.
+      if (
+        historyChanged &&
+        !requested &&
+        previous &&
+        savedFeed?.key === key &&
+        cache.expiresAt > cutoff &&
+        source?.current()
+      ) {
+        let picks = await rank(source.build(snapshot));
+        if (!active()) return;
+        if (source.current()) {
+          source.snapshot = snapshot;
+          if (connected.length > 1) picks = applyPreferredCopies(picks, source.provider);
+          const next = { ...previous, picks, cutoff };
+          publish(next, { expiresAt: cache.expiresAt });
+          source.saveWithPortraits(next);
+          return;
+        }
+      }
+      const local = await rank(snapshot);
       if (!active()) return;
       stage('本地排序');
       const seeds = local.releaseArtists;
@@ -517,8 +619,8 @@ export function usePersonalHome() {
           });
         });
       };
-      const [results, moodPools]: [CatalogResult[], MoodPools] = await Promise.all([
-        Promise.all(
+      const [scans, moodPools] = await Promise.all([
+        Promise.allSettled(
           connected.map((a) =>
             personalCatalog(
               a,
@@ -552,25 +654,49 @@ export function usePersonalHome() {
       stage('平台与心情候选');
       await progressivePromise;
       if (!active()) return;
+      let partial = false;
+      const missing = new Set<MusicProvider>();
+      const results: CatalogResult[] = [];
+      for (const [index, scan] of scans.entries()) {
+        const provider = connected[index].provider;
+        if (scan.status === 'fulfilled' && !scan.value.failed) {
+          results.push(scan.value);
+          continue;
+        }
+        partial = true;
+        if (scan.status === 'rejected')
+          console.warn('个性化推荐曲库读取失败', provider, scan.reason);
+        const prior = source?.results.find(
+          (r) => r.provider === provider && !r.failed && r.current(),
+        );
+        if (prior) results.push(prior);
+        else {
+          missing.add(provider);
+          if (scan.status === 'fulfilled') results.push(scan.value);
+        }
+      }
       const directories = results.map((result) => result.current);
       const currentDirectories = () => directories.every((current) => current());
       // Reuse the refresh's worker, but never publish a superseded playlist snapshot.
       const retry = () => {
         if (!retried) return load(true);
-        if (onHome()) {
+        if (showNow()) {
           setFeed(previous ?? initial);
           setError(i18n.t('home.playlistsUpdated'));
         }
       };
       if (!currentDirectories()) return retry();
-      const partial = results.some((r) => r.failed);
-      if (partial && onHome()) setError(i18n.t('home.partlyFailed'));
-      if (partial && previous) return;
       const extra = results.flatMap((r) => r.songs);
+      if (previous && missing.size) {
+        const fallback = savedCandidates(previous.picks, missing);
+        for (const song of extra) if (song.path) fallback.delete(song.path);
+        extra.push(...fallback.values());
+      }
       const saved = new Set(results.flatMap((r) => [...r.saved]));
       const signals = results.flatMap((r) => r.signals);
       const albums = new Map<string, Release>();
-      for (const item of results.flatMap((r) => r.releases)) {
+      const previousReleases = previous?.releases.filter((r) => missing.has(r.provider)) ?? [];
+      for (const item of [...previousReleases, ...results.flatMap((r) => r.releases)]) {
         const key =
           albumIdentity(item.album.name, '', item.album.artists) +
           '/' +
@@ -620,26 +746,26 @@ export function usePersonalHome() {
       genreRequest.current = {
         current: currentDirectories,
         provider: providers[0],
-        build: () => {
+        results,
+        snapshot,
+        saveWithPortraits,
+        build: (latest) => {
           const data = stationMetadata();
           const mix = mixMetadata();
           return {
-            profile,
-            blocked,
-            lovedArtists,
-            cutoff,
-            round,
             ...catalog,
+            ...latest,
             extra: [...extra, ...(data?.songs ?? []), ...(mix?.songs ?? [])],
             signals: [...signals, ...(mix?.signals ?? [])],
             related: data ? [...catalog.related, ...data.related] : catalog.related,
             artistCovers: new Map([...artistCovers, ...(data?.covers ?? [])]),
-            genreHints: cachedGenreHints(profile.songs, extra),
+            genreHints: cachedGenreHints(latest.profile.songs, extra),
           };
         },
       };
       // Keep complete cached stations until the idle metadata pass has ranked their replacements.
       if (
+        !historyChanged &&
         previous &&
         previousCurrent &&
         savedFeed?.key === key &&
@@ -675,49 +801,52 @@ export function usePersonalHome() {
         seeds: [...new Set(results.flatMap((r) => r.selected))],
       };
       stage('完整首页');
-      publish(next, partial);
-      const persist = picks.personalMix.songs.length && (extra.length || releases.length);
-      if (persist) void storeHome({ accountKey, scope, feed: next });
-      const current = () =>
-        currentDirectories() && homeCache() === cache && cache.items?.[0]?.feed.cutoff === cutoff;
-      const portraits = picks.dailyMixes.map(async ({ lead, cover }) => {
-        if (!lead?.key || cover) return;
-        try {
-          const url = await loadPortrait(lead, results, current);
-          if (!url || !current()) return;
-          artistCovers.set(lead.key, url);
-          const update = (feed: Feed): Feed => ({
-            ...feed,
-            picks: {
-              ...feed.picks,
-              dailyMixes: feed.picks.dailyMixes.map((m) =>
-                m.lead?.key === lead.key && !m.cover ? { ...m, cover: url } : m,
-              ),
-            },
-          });
-          const entry = cache.items![0];
-          entry.feed = update(entry.feed);
-          setFeed((shown) => (shown?.cutoff === cutoff ? update(shown) : shown));
-          return true;
-        } catch (error) {
-          if (error !== paused) console.warn('合辑头像获取失败', error);
-        }
-      });
-      void Promise.all(portraits).then((updated) => {
-        if (persist && updated.some(Boolean) && current())
-          void storeHome({ accountKey, scope, feed: cache.items![0].feed });
-      });
+      publish(next, { partial });
+      saveWithPortraits(next);
+
+      function saveWithPortraits(feed: Feed) {
+        const persist = feed.picks.personalMix.songs.length && (extra.length || releases.length);
+        if (persist) void storeHome({ accountKey, scope, feed });
+        // Portraits belong to the catalogue, even when a newer ranking changes the cutoff.
+        const current = () =>
+          genreRequest.current?.results === results &&
+          currentDirectories() &&
+          homeCache() === cache &&
+          cache.items?.[0]?.scope === scope;
+        const portraits = feed.picks.dailyMixes.map(async ({ lead, cover }) => {
+          if (!lead?.key || cover || !results.length) return;
+          try {
+            const url = artistCovers.get(lead.key) ?? (await loadPortrait(lead, results, current));
+            if (!url || !current()) return;
+            artistCovers.set(lead.key, url);
+            const entry = cache.items![0];
+            const updated = withMixPortrait(entry.feed, lead.key, url);
+            setFeed((shown) => shown && withMixPortrait(shown, lead.key, url));
+            if (updated === entry.feed) return;
+            entry.feed = updated;
+            return true;
+          } catch (error) {
+            if (error !== paused) console.warn('合辑头像获取失败', error);
+          }
+        });
+        void Promise.all(portraits).then((updated) => {
+          if (persist && updated.some(Boolean) && current())
+            void storeHome({ accountKey, scope, feed: cache.items![0].feed });
+        });
+      }
     }
     const start = () => {
+      listenDirty.current = false;
       pending.current = () => {
         cancelled = true;
+        if (historyChanged) listenDirty.current = true;
         worker?.terminate();
       };
       void load()
         .catch((reason: unknown) => {
           if (active()) {
             console.error('个性化推荐生成失败', reason);
-            if (onHome()) setError(i18n.t('home.failed'));
+            if (showNow()) setError(i18n.t('home.failed'));
           }
         })
         .finally(() => {
@@ -725,17 +854,30 @@ export function usePersonalHome() {
           if (!cancelled) {
             pending.current = undefined;
             setLoading(false);
+            if (listenDirty.current) setListenRevision((r) => r + 1);
           }
         });
     };
-    if (visible) {
+    if (visible || historyChanged) {
       start();
       return;
     }
     // Coming back sooner runs this effect again, which decides whether home has to load.
     const timer = window.setTimeout(start, LEAVE_REFRESH_DELAY);
     return () => window.clearTimeout(timer);
-  }, [ready, accounts, online, visible, revision, key, scope, accountKey, cache, preferred]);
+  }, [
+    ready,
+    accounts,
+    online,
+    visible,
+    revision,
+    listenRevision,
+    key,
+    scope,
+    accountKey,
+    cache,
+    preferred,
+  ]);
   if (!ready && feed) setFeed(undefined);
   const refresh = useCallback(() => {
     manual.current = true;
@@ -744,7 +886,7 @@ export function usePersonalHome() {
   }, []);
   // Navigation re-renders this hook; a stable value keeps every shelf out of that render.
   return useMemo(
-    () => (ready ? { feed, loading, error, refresh } : undefined),
-    [ready, feed, loading, error, refresh],
+    () => (ready ? { feed, loading, error, refresh, rememberDecision } : undefined),
+    [ready, feed, loading, error, refresh, rememberDecision],
   );
 }

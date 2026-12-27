@@ -94,23 +94,32 @@ const listen = (song_id: number, plays: number, year = '2025') => ({
   song_id,
   year,
   plays,
-  skips: 0,
-  chosen: plays,
+  skip_weight: 0,
+  last_skip: 0,
+  recent: plays * 5 * Math.exp(-4 / 7),
+  long_term: plays * 5 * Math.exp(-4 / 180),
   completed: plays,
-  last: now - 4 * 86400000,
+  listened_ms: plays * 180000,
+  last: plays ? now - 4 * 86400000 : 0,
 });
 type Song = ReturnType<typeof song>;
 type List = {
   recommendation: { kind: string; mood?: string; album?: string; artist?: string; decade?: number };
   songs: Song[];
 };
-const { recommend } = (await import(
+const { recommend, rankExposedCards } = (await import(
   pathToFileURL(resolve('src/renderer/src/features/home/personalRecommendations.ts')).href
 )) as {
+  rankExposedCards: (
+    items: string[],
+    ignored: Map<string, number>,
+    key: (item: string) => string,
+  ) => string[];
   recommend: (
     profile: {
       songs: Song[];
       listens: ReturnType<typeof listen>[];
+      ignored?: { target: string; misses: number }[];
       members: { playlist_id: number; song_id: number }[];
     },
     extra: Song[],
@@ -137,6 +146,7 @@ const { recommend } = (await import(
     },
   ) => {
     releaseArtists: string[];
+    ignored: Map<string, number>;
     playlistArtists: string[];
     dailyMixes: (List & { lead: { key: string }; cover?: string })[];
     personalMix: List & { meta?: Record<string, { source: string; score: number }> };
@@ -151,7 +161,7 @@ const { recommend } = (await import(
     moods: List[];
   };
 };
-const empty = { songs: [], members: [], listens: [] };
+const empty = { songs: [], members: [], listens: [], ignored: [] };
 
 await test('recording identity merges reordered credits, preserves cuts and shares feedback across sources', () => {
   const make = (id: number, provider: string, artists: string[]) => ({
@@ -219,7 +229,7 @@ await test('different sources share history and negative feedback, versions stay
   const profile = {
     ...empty,
     songs: [song(1), song(2), live, song(4)],
-    listens: [listen(1, 2), { ...listen(4, 0), skips: 3 }],
+    listens: [listen(1, 2), { ...listen(4, 0), skip_weight: 3 }],
   };
   const picks = recommend(profile, [copy], [], now, 1);
   assert.equal(picks.personalMix.songs.length, 3);
@@ -269,6 +279,216 @@ await test('profile changes the artist ranking, mixes, year-by-year replay and a
     'Second',
   );
 });
+await test('ranking uses decayed interest instead of applying the last play to lifetime counts', () => {
+  const songs = [song(1, 'Brief'), song(2, 'Deep')];
+  const rank = (first: number, second: number) =>
+    recommend(
+      {
+        ...empty,
+        songs,
+        listens: [first, second].map((weight, i) => ({
+          ...listen(i + 1, i === 0 ? 101 : 3),
+          recent: weight,
+          long_term: weight,
+        })),
+      },
+      [],
+      [],
+      now,
+      1,
+    );
+  assert.equal(rank(1, 3).artists[0]?.artist, 'Deep');
+  assert.equal(rank(3, 1).artists[0]?.artist, 'Brief');
+  const skips = { ...listen(1, 0), skip_weight: 2, listened_ms: 32000 };
+  const picks = recommend({ ...empty, songs, listens: [skips] }, [], [], now, 1);
+  assert.deepEqual(picks.artists, []);
+  assert.ok(!picks.personalMix.songs.some((s) => s.id === 1));
+});
+
+await test('counted plays soften skips without boosting the score of an unskipped track', () => {
+  const score = (plays: number, skip_weight: number) => {
+    // Keep all decayed interest and recency features fixed to isolate the skip penalty.
+    const row = { ...listen(1, 0), plays, skip_weight };
+    return recommend({ ...empty, songs: [song(1)], listens: [row] }, [], [], now, 1).personalMix
+      .meta!['local/1']!.score;
+  };
+  assert.equal(score(0, 0), score(10, 0));
+  assert.ok(score(0, 1) < score(1, 1));
+  assert.ok(score(1, 1) < score(3, 1));
+  assert.ok(score(3, 1) < score(3, 0));
+});
+
+await test('ignored targets lower song and card ranks without blocking them', () => {
+  const songs = [song(1), song(2)];
+  const before = recommend({ ...empty, songs }, [], [], now, 1);
+  const ignored = [
+    { target: 'local/1', misses: 4 },
+    { target: 'mix:personalMix', misses: 3 },
+  ];
+  const after = recommend({ ...empty, songs, ignored }, [], [], now, 1);
+  const heard = { ...empty, songs, listens: [listen(1, 3)] };
+  const copy = { ...songs[0]!, id: 3, path: 'online://qq/copy' };
+  const score = (misses: number) =>
+    recommend(
+      { ...heard, ignored: misses ? [{ target: copy.path, misses }] : [] },
+      [copy],
+      [],
+      now,
+      1,
+    ).personalMix.meta!['local/1']!.score;
+  assert.equal(score(6), score(0));
+  assert.ok(after.personalMix.meta!['local/1']!.score < before.personalMix.meta!['local/1']!.score);
+  assert.equal(
+    after.personalMix.meta!['local/2']!.score,
+    before.personalMix.meta!['local/2']!.score,
+  );
+  const cards = ['mix:personalMix', 'mix:favoritesMix', 'mix:replayMix'];
+  assert.deepEqual(
+    rankExposedCards(cards, after.ignored, (key) => key),
+    ['mix:favoritesMix', 'mix:personalMix', 'mix:replayMix'],
+  );
+});
+
+await test('new personal stations omit recent skips even for a favorite', () => {
+  const songs = [{ ...song(1), is_favorite: true }, song(2)];
+  const skipped = { ...listen(1, 4), last_skip: now - 1000, skip_weight: 0.8 };
+  const station = (last: number) =>
+    recommend(
+      { ...empty, songs, listens: [{ ...skipped, last }] },
+      [],
+      [],
+      now,
+      1,
+    ).stations[0]!.songs.map((s) => s.id);
+  assert.deepEqual(station(now - 60000), [2]);
+  assert.ok(station(now).includes(1));
+  const onlySkipped = recommend(
+    { ...empty, songs: songs.slice(0, 1), listens: [skipped] },
+    [],
+    [],
+    now,
+    1,
+  );
+  assert.deepEqual(onlySkipped.stations, []);
+});
+
+await test('artist station needs an eligible lead even when both guest portraits are available', () => {
+  const seed = song(1, 'Lead');
+  const guests = [song(2, 'First'), song(3, 'Second')];
+  const build = (last_skip: number) =>
+    recommend(
+      { ...empty, songs: [seed], listens: [{ ...listen(1, 10), last_skip }] },
+      guests,
+      [],
+      now,
+      1,
+      new Set(),
+      [
+        ['lead', 'first'],
+        ['lead', 'second'],
+      ],
+      new Map(),
+      {
+        artistCovers: new Map([
+          ['lead', 'L'],
+          ['first', 'F'],
+          ['second', 'S'],
+        ]),
+      },
+    );
+  assert.ok(build(0).stations.some((s) => s.recommendation.artist === 'lead'));
+  const cooled = build(now - 1000);
+  assert.ok(!cooled.stations.some((s) => s.recommendation.artist === 'lead'));
+  assert.equal(cooled.stations[0]!.songs.length, 2);
+});
+
+await test('replay ranks by lifetime plays across years, independent of decay and shuffle', () => {
+  const songs = Array.from({ length: 47 }, (_, i) => song(i + 1, i < 5 ? 'Old' : 'Artist ' + i));
+  const day = 86400000;
+  const listens = songs.map(({ id }) =>
+    id <= 5
+      ? { ...listen(id, 100, '2023'), last: now - 1095 * day, recent: 0, long_term: 0.1 }
+      : { ...listen(id, id === 47 ? 200 : 48 - id), last: now - (id === 47 ? 1 : 31) * day },
+  );
+  listens.push({ ...listen(5, 1, '2022'), last: now - 1400 * day, recent: 0, long_term: 0 });
+  for (let round = 0; round < 5; round++) {
+    const replay = recommend({ ...empty, songs, listens }, [], [], now, round).mixes.find(
+      (m) => m.recommendation.kind === 'replayMix',
+    )!;
+    assert.equal(replay.songs.length, 30);
+    assert.deepEqual(
+      replay.songs.slice(0, 6).map((s) => s.id),
+      [5, 1, 2, 3, 4, 6],
+    );
+    assert.equal(replay.meta?.['local/5']?.score, 101);
+    assert.ok(!replay.songs.some((s) => s.id === 47));
+  }
+});
+
+await test('replay skips recent rejections and spreads a dominant artist across the list', () => {
+  const songs = Array.from({ length: 160 }, (_, i) => song(i + 1, i < 130 ? 'Lead' : 'Guest ' + i));
+  const listens = songs.map(({ id }) => ({
+    ...listen(id, id <= 130 ? 100 - Math.floor((id - 1) / 2) : 1, '2023'),
+    last: now - 1095 * 86400000,
+    recent: 0,
+    long_term: 0.1,
+  }));
+  const rejection = { ...listen(1, 0, '2026'), last_skip: now - 2 * 86400000, skip_weight: 4 };
+  const replay = (size: number, skip = rejection) =>
+    recommend(
+      { ...empty, songs: songs.slice(0, size), listens: [...listens.slice(0, size), skip] },
+      [],
+      [],
+      now,
+      1,
+    ).mixes.find((m) => m.recommendation.kind === 'replayMix')!.songs;
+  const picks = replay(songs.length);
+  assert.equal(picks.length, 30);
+  assert.ok(!picks.some((s) => s.id === 1));
+  assert.deepEqual(
+    picks.filter((s) => s.artist === 'Lead').map((s) => s.id),
+    [2, 3, 4, 5, 6],
+  );
+  assert.ok(picks.every((s, i) => !i || picks[i - 1]!.artist !== s.artist));
+  const limited = replay(31);
+  assert.equal(new Set(limited.map((s) => s.id)).size, 30);
+  assert.ok(!limited.some((s) => s.id === 1));
+  // Four late skips in the past week still matter, but a single old skip can fade.
+  const lateSkips = 4 * (1.5 - 29 / 30) * Math.exp(-7 / 30);
+  assert.ok(!replay(31, { ...rejection, skip_weight: lateSkips }).some((s) => s.id === 1));
+  assert.ok(
+    !replay(31, { ...rejection, last_skip: now - 1000, skip_weight: 0.6 }).some((s) => s.id === 1),
+  );
+  assert.equal(
+    replay(31, { ...rejection, last_skip: now - 180 * 86400000, skip_weight: 0.01 })[0]?.id,
+    1,
+  );
+});
+
+await test('online lead credits only contribute actual artist listening time once', () => {
+  const songs = ['Core', 'Core', 'Other', 'Other'].map((artist, index) => ({
+    ...song(index + 1, artist),
+    online: { provider: 'qq', id: String(index + 1), artists: [{ name: artist }] },
+  }));
+  const rank = (seconds: number) =>
+    recommend(
+      {
+        ...empty,
+        songs,
+        listens: songs.map((s) => ({
+          ...listen(s.id, 2),
+          listened_ms: s.id <= 2 ? 360000 : seconds * 1000,
+        })),
+      },
+      [],
+      [],
+      now,
+      1,
+    );
+  assert.deepEqual(rank(149).releaseArtists, ['core']);
+  assert.ok(rank(150).releaseArtists.includes('other'));
+});
+
 await test('loved artists lead the catalogue seeds and rank higher, even before being played', () => {
   const songs = [song(1, 'Heard'), song(2, 'Heard')];
   const profile = { ...empty, songs, listens: [listen(1, 1), listen(2, 1)] };
@@ -323,7 +543,7 @@ await test('release candidates include playlist artists separately from plays an
   const profile = {
     songs: [song(1, 'Heard'), favorite, song(3, 'Playlist'), song(4, 'Skipped')],
     members: [{ song_id: 3, playlist_id: 1 }],
-    listens: [listen(1, 1), { ...listen(4, 0), skips: 1 }],
+    listens: [listen(1, 1), { ...listen(4, 0), skip_weight: 1 }],
   };
   const result = recommend(profile, [song(5, 'Imported')], [], now, 1, new Set(['local/5']));
   assert.deepEqual(result.releaseArtists.sort(), ['favorite', 'heard']);
@@ -908,7 +1128,7 @@ await test('casual test clicks and single-song artists do not pollute releaseArt
         listen(3, 2, '2026'),
         listen(4, 10, '2026'), // 10 plays of only 1 song -> still excluded!
         { ...listen(5, 2, '2026'), completed: 1 },
-        { ...listen(6, 0, '2026'), skips: 2, completed: 0 },
+        { ...listen(6, 0, '2026'), skip_weight: 2, completed: 0 },
       ],
       members: [],
     },

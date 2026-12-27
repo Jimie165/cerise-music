@@ -780,11 +780,13 @@ await test('preparing a different track cancels a pending open and keeps local p
 
 await test('predecoded automatic transition keeps the full audio duration and completed listening history', async (t) => {
   const ended = new Set<number>();
+  const updates: unknown[] = [];
   core = new LocalCore(
     executable,
     join(root, 'prepared-history'),
     (name, payload) => {
       if (name === 'audio:ended') ended.add(payload as number);
+      if (name === 'history:listen-updated') updates.push(payload);
     },
     true,
   );
@@ -829,7 +831,7 @@ await test('predecoded automatic transition keeps the full audio duration and co
     path: secondPath,
     session: second,
     duration: 4,
-    history: info(first, 'auto'),
+    history: { ...info(first, 'auto'), context_type: 'recent', context_ref: 'recommendation:test' },
   });
   t.diagnostic(
     `automatic prepared transition command: ${(performance.now() - started).toFixed(1)} ms`,
@@ -859,6 +861,16 @@ await test('predecoded automatic transition keeps the full audio duration and co
   );
   assert.equal(listen.start_position_ms, 0);
   assert.equal(listen.seek_count, 0);
+  assert.deepEqual(updates, [
+    {
+      media_path: secondPath,
+      recommendation_ref: 'recommendation:test',
+      listened_ms: listen.listened_ms,
+      duration_ms: 4000,
+      end_reason: 'completed',
+      skipped: 0,
+    },
+  ]);
 });
 
 await test('downloaded online audio retains identity across load, resume and seek', async (t) => {
@@ -1264,6 +1276,139 @@ await test('online favorites and playlist membership survive scans and registrat
   assert.deepEqual(rest, before, 'filling in the year leaves the rest of the song alone');
   assert.deepEqual(await invoke('library.getFavorites'), []);
 });
+await test('recommendation profile decays individual plays and skips and counts only ignored impressions', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const directory = join(root, 'ranking-history');
+  core = new LocalCore(executable, directory, () => {}, true);
+  t.after(() => core.close());
+  await invoke('library.addFolder', { folder: nested });
+  const library = await songs();
+  const db = new DatabaseSync(join(directory, 'library.sqlite3'), { timeout: 3000 });
+  const insert =
+    db.prepare(`INSERT INTO play_events(run_id,session_id,song_id,media_path,started_at,ended_at,
+    tz_offset_min,start_position_ms,max_position_ms,listened_ms,duration_ms,seek_count,pause_count,
+    trigger,user_queued,shuffle,repeat_mode,end_reason)
+    VALUES(1,?,?,?,?,?,0,0,?,?,180000,0,0,'auto',0,0,'off','skip_next')`);
+  const now = Date.now();
+  let session = 0;
+  function play(index: number, days: number, ms: number) {
+    const song = library[index]!;
+    const start = now - days * 86400000;
+    insert.run(++session, song.id, song.path, start, start + ms, ms, ms);
+  }
+  for (let i = 0; i < 100; i++) play(0, 1095, 180000);
+  play(0, 1, 30000);
+  play(0, 0, 3000);
+  play(1, 1, 30000);
+  play(2, 1, 160000);
+  play(3, 0, 25000);
+  play(4, 180, 3000);
+  const record = db.prepare('INSERT INTO activity_events VALUES(?,1,?,?,?)');
+  const heard = library[2]!.path;
+  const unplayed = 'online://qq/unplayed';
+  for (const target of [
+    'mix:ignored',
+    'mix:clicked',
+    'mix:quick',
+    'mix:library',
+    'mix:expired',
+    'station:scrolled',
+    'online://qq/queue',
+    'online://qq/playing',
+    heard,
+    unplayed,
+  ]) {
+    for (let i = 0; i < 3; i++) {
+      const row = [heard, unplayed, 'online://qq/playing'].includes(target);
+      const data = {
+        target,
+        page: target === 'mix:library' ? 'library' : 'home',
+        overlay: row ? 'personal_playlist' : null,
+        position: row ? '0' : null,
+        media_path: target === 'online://qq/playing' ? target : null,
+        exposure_id: target + i,
+      };
+      const days = target === 'station:scrolled' ? 1 : target === 'mix:expired' ? i + 13 : i + 1;
+      const time = now - days * 86400000;
+      for (const phase of ['start', 'end'])
+        record.run(
+          data.exposure_id + phase,
+          time,
+          'exposure',
+          JSON.stringify({ ...data, phase, visible_ms: target === 'mix:quick' ? 100 : 2000 }),
+        );
+      if (target === 'mix:clicked' && !i)
+        record.run(
+          'click',
+          time,
+          'operation',
+          JSON.stringify({ ...data, method: 'content.click' }),
+        );
+    }
+  }
+  db.close();
+  interface Row {
+    song_id: number;
+    last: number;
+    recent: number;
+    long_term: number;
+    skip_weight: number;
+  }
+  const profile = () =>
+    invoke<{ listens: Row[]; ignored: unknown[] }>('history.recommendationProfile', {
+      online: false,
+    });
+  const data = await profile();
+  const sum = (i: number, key: keyof Row) =>
+    data.listens.filter((l) => l.song_id === library[i]!.id).reduce((n, l) => n + l[key], 0);
+  assert.equal(sum(0, 'recent'), sum(1, 'recent'));
+  assert.ok(sum(0, 'long_term') < sum(1, 'long_term') + 0.5);
+  assert.ok(sum(2, 'recent') > sum(1, 'recent'));
+  assert.ok(sum(0, 'skip_weight') > sum(3, 'skip_weight') * 2);
+  assert.ok(sum(4, 'skip_weight') < 0.01);
+  assert.equal(sum(3, 'last'), 0);
+  assert.deepEqual(data.ignored, [
+    { target: 'mix:ignored', misses: 3 },
+    { target: unplayed, misses: 3 },
+  ]);
+  assert.deepEqual((await profile()).ignored, data.ignored);
+  const more = new DatabaseSync(join(directory, 'library.sqlite3'), { timeout: 3000 });
+  more
+    .prepare('INSERT INTO activity_events VALUES(?,1,?,?,?)')
+    .run(
+      'late-click',
+      now,
+      'operation',
+      JSON.stringify({ page: 'home', method: 'content.click', target: 'mix:ignored' }),
+    );
+  more.prepare('UPDATE play_events SET media_path=? WHERE session_id=?').run(unplayed, session - 1);
+  more.close();
+  assert.deepEqual(
+    (await profile()).ignored,
+    [],
+    'new clicks and listens override cached impressions',
+  );
+  await invoke('history.clear');
+  const fresh = new DatabaseSync(join(directory, 'library.sqlite3'), { timeout: 3000 });
+  const add = fresh.prepare('INSERT INTO activity_events VALUES(?,1,?,?,?)');
+  for (let i = 0; i < 3; i++)
+    add.run(
+      String(i),
+      now - i * 86400000,
+      'exposure',
+      JSON.stringify({
+        page: 'home',
+        target: 'mix:after-clear',
+        phase: 'end',
+        visible_ms: 2000,
+      }),
+    );
+  fresh.close();
+  assert.deepEqual((await profile()).ignored, [{ target: 'mix:after-clear', misses: 3 }]);
+  await invoke('history.setEnabled', { enabled: false });
+  assert.deepEqual((await profile()).ignored, []);
+});
+
 await test('listening history: v1 migration, end reasons, failures, feedback, switch, exit and crash', async (t) => {
   const { DatabaseSync } = await import('node:sqlite');
   const historyData = join(root, '收听历史数据库');
@@ -1388,6 +1533,7 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   inspect.close();
 
   // Normal playback, pause, seek and stale session-level commands.
+  const eventStart = events.length;
   const first = await start(wav, info('select', 'switch', 0));
   await wait(300);
   await invoke('audio.pause', { session: first });
@@ -1439,6 +1585,20 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   assert.ok(!bySession.has(superseded));
   assert.equal(history.play_events.length, 5);
   const firstEvent = bySession.get(first)!;
+  assert.deepEqual(
+    events
+      .slice(eventStart)
+      .filter((event) => event.name === 'history:listen-updated')
+      .map((event) => event.payload),
+    [first, second].map((session) => ({
+      media_path: session === first ? wav.path : flac.path,
+      recommendation_ref: null,
+      listened_ms: bySession.get(session)!.listened_ms,
+      duration_ms: 4000,
+      end_reason: bySession.get(session)!.end_reason,
+      skipped: 1,
+    })),
+  );
   assert.equal(firstEvent.song_id, wav.id);
   const observations = history.play_observations.filter(
     (row) => row.play_event_id === firstEvent.id,
@@ -1512,11 +1672,19 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   assert.deepEqual(await listeningHours(0, firstListen), { first: firstListen, hours: [] });
   assert.deepEqual(await invoke('history.songStats', { from: 0, to: firstListen }), []);
   const profile = () =>
-    invoke<{ songs: Song[]; listens: { song_id: number; year: string; skips: number }[] }>(
-      'history.recommendationProfile',
-      { online: false },
-    );
+    invoke<{
+      songs: Song[];
+      listens: { song_id: number; year: string; skips: number; listened_ms: number }[];
+    }>('history.recommendationProfile', { online: false });
   const profileData = await profile();
+  assert.equal(
+    profileData.listens
+      .filter((row) => row.song_id === wav.id)
+      .reduce((sum, row) => sum + row.listened_ms, 0),
+    history.play_events
+      .filter((event) => event.song_id === wav.id)
+      .reduce((sum, event) => sum + event.listened_ms, 0),
+  );
   assert.ok(profileData.songs.some((song) => song.id === wav.id));
   assert.ok(profileData.songs.every((song) => !song.path.startsWith('online://')));
   assert.ok(
@@ -1742,7 +1910,24 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
 
   // A normal shutdown closes the open listen; past half of the song it counts as a play.
   const exiting = await start(wav, info('select', 'switch', 0));
+  const checkpointStart = events.length;
   await wait(2300);
+  await invoke('audio.pause', { session: exiting });
+  await wait(100);
+  await invoke('audio.resume', { session: exiting });
+  await wait(100);
+  await invoke('audio.pause', { session: exiting });
+  await wait(100);
+  const checkpoints = events
+    .slice(checkpointStart)
+    .filter((event) => event.name === 'history:listen-updated');
+  assert.equal(
+    checkpoints.length,
+    1,
+    'only the first counted checkpoint refreshes recommendations',
+  );
+  assert.equal((checkpoints[0]!.payload as { end_reason: string | null }).end_reason, null);
+  await invoke('audio.resume', { session: exiting });
   await core.close();
   core = open();
   history = await exported();

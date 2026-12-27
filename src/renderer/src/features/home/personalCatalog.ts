@@ -209,8 +209,11 @@ export function preferredStyles(
   direct: ReadonlyMap<string, string>,
 ) {
   const scores = new Map<string, number>();
-  const plays = new Map<number, number>();
-  for (const l of profile.listens) plays.set(l.song_id, (plays.get(l.song_id) ?? 0) + l.plays);
+  const listens = new Map<number, number>();
+  for (const l of profile.listens) {
+    const total = (listens.get(l.song_id) ?? 0) + l.long_term + l.recent - 2 * l.skip_weight;
+    listens.set(l.song_id, total);
+  }
   const members = new Set(profile.members.map((m) => m.song_id));
   const seen = new Set<string>();
   for (const song of [...profile.songs, ...extra]) {
@@ -220,7 +223,8 @@ export function preferredStyles(
     seen.add(song.path);
     const id = typeof song.id === 'number' ? song.id : undefined;
     const weight =
-      (id !== undefined ? Math.log1p(plays.get(id) ?? 0) + Number(members.has(id)) : 0) +
+      (id !== undefined ? Math.log1p(Math.max(0, listens.get(id) ?? 0)) : 0) +
+      Number(id !== undefined && members.has(id)) +
       Number(saved.has(song.path)) +
       (song.is_favorite ? 3 : 0);
     if (weight) scores.set(name, (scores.get(name) ?? 0) + weight);

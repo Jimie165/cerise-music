@@ -14,6 +14,7 @@ import {
   artistKey,
   interleaveLead,
   normalize,
+  radioHistory,
   type Profile,
 } from '@/features/home/personalRecommendations';
 import { paused } from '@/features/home/personalRequests';
@@ -24,11 +25,40 @@ const REPLAY_GAP = 60;
 /** First page of the lead artist's catalogue that may still hold unplayed songs; 0 if none does. */
 let leadCursor = { key: '', page: 1 };
 
+export async function loadRadioSkipRule(queue: SongMetadata[], lead: string | undefined) {
+  const online = useOnlineMusicSettings.getState().enabled;
+  const profile = await invokeLocal<Profile>('history.recommendationProfile', { online });
+  const recording = recordingIndex([...queue, ...profile.songs]);
+  const { lastPlayed, isFamiliar } = radioHistory(profile, recording, Date.now());
+
+  return (previous: SongMetadata, current: SongMetadata) => {
+    const first = isFamiliar(previous);
+    const second = isFamiliar(current);
+    if (first && second) {
+      const since = Date.now() - 7 * 86400000;
+      return { kind: 'fresh' as const, avoid: (song: SongMetadata) => lastPlayed(song) >= since };
+    }
+    const artist = artistKey(current);
+    // One or two plays are inconclusive, not a reason to suppress an artist.
+    if (
+      !first &&
+      !second &&
+      !lastPlayed(previous) &&
+      !lastPlayed(current) &&
+      artist &&
+      artist !== lead &&
+      artist === artistKey(previous)
+    )
+      return { kind: 'artist' as const, avoid: (song: SongMetadata) => artistKey(song) === artist };
+  };
+}
+
 export async function personalRadioNext(
   { sessionId, mode, seedCount, artist }: Extract<RadioSession, { provider: 'personal' }>,
   queue: SongMetadata[],
   online: boolean,
   active: () => boolean,
+  avoid?: (song: SongMetadata) => boolean,
 ) {
   const [profile, disliked] = await Promise.all([
     invokeLocal<Profile>('history.recommendationProfile', { online }),
@@ -47,11 +77,8 @@ export async function personalRadioNext(
   const paths = new Set(blocked.map((song) => song.path));
   const recording = recordingIndex([...blocked, ...profile.songs]);
   const seen = new Set(blocked.map(recording));
-  const heard = new Set(profile.listens.filter((l) => l.last || l.plays).map((l) => l.song_id));
+  const { cooldown, lastPlayed } = radioHistory(profile, recording, Date.now());
   const saved = new Set(profile.members.map((m) => m.song_id));
-  const playedKeys = new Set(
-    profile.songs.filter((s) => s.id !== undefined && heard.has(s.id)).map(recording),
-  );
   const savedKeys = new Set(
     profile.songs
       .filter((s) => s.is_favorite || (s.id !== undefined && saved.has(s.id)))
@@ -72,8 +99,8 @@ export async function personalRadioNext(
     const source = sources.get(key);
     if (!source || (source.online && (!song.online || song.online.provider === preferred)))
       sources.set(key, song);
-    if (seen.has(key)) return;
-    const played = playedKeys.has(key);
+    if (seen.has(key) || cooldown.has(key)) return;
+    const played = !!lastPlayed(song);
     if (mode === 'discovery' && (played || savedKeys.has(key))) {
       seen.add(key);
       return;
@@ -137,32 +164,46 @@ export async function personalRadioNext(
   familiar.sort((a, b) => priority(b) - priority(a));
   // An artist's songs are finite, so earlier ones return, longest ago first, once new ones run out.
   const replays: SongMetadata[] = [];
-  const recentKeys = new Set(disliked.map(recording));
+  const recentKeys = new Set([...disliked.map(recording), ...cooldown]);
   for (const [age, song] of songs.toReversed().entries()) {
     const key = recording(song);
     if (age >= REPLAY_GAP && !recentKeys.has(key) && (online || !song.online)) replays.push(song);
     recentKeys.add(key);
   }
   familiar.push(...replays.reverse());
-  const unplayed = fresh.slice(0, relatedStart).sort((a, b) => priority(b) - priority(a));
-  const found = fresh.slice(relatedStart);
+  // Check the current streak after network requests, including skips during this refill.
+  const deferred: SongMetadata[] = [];
+  const preferredNow = (song: SongMetadata) => {
+    if (!avoid?.(preferredCopy(song))) return true;
+    deferred.push(song);
+    return false;
+  };
+  const finish = (songs: SongMetadata[]) =>
+    songs.concat(deferred.slice(0, 10 - songs.length)).map(preferredCopy);
+  const unplayed = fresh
+    .slice(0, relatedStart)
+    .sort((a, b) => priority(b) - priority(a))
+    .filter(preferredNow);
+  const found = fresh.slice(relatedStart).filter(preferredNow);
+  const known = familiar.filter(preferredNow);
   const next = [...found, ...unplayed];
   if (leadSeeds.length) {
     // The online top-up only fills in for lead songs the library lacks.
-    return interleaveLead(
-      [...unplayed, ...found, ...familiar].filter(isLead),
-      [...next, ...familiar].filter((song) => !isLead(song)),
-      10,
-    ).map(preferredCopy);
+    return finish(
+      interleaveLead(
+        [...unplayed, ...found, ...known].filter(isLead),
+        [...next, ...known].filter((song) => !isLead(song)),
+        10,
+      ),
+    );
   }
   const result: SongMetadata[] = [];
   let old = 0,
     recent = 0;
-  while (result.length < 10 && (old < familiar.length || recent < next.length)) {
+  while (result.length < 10 && (old < known.length || recent < next.length)) {
     const preferFresh = mode !== 'personal' || recent < Math.round((result.length + 1) * 0.3);
-    if (old === familiar.length || (preferFresh && recent < next.length))
-      result.push(next[recent++]);
-    else result.push(familiar[old++]);
+    if (old === known.length || (preferFresh && recent < next.length)) result.push(next[recent++]);
+    else result.push(known[old++]);
   }
-  return result.map(preferredCopy);
+  return finish(result);
 }

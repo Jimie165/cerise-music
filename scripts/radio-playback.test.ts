@@ -23,11 +23,13 @@ await test(
     interface Context {
       type: string;
       name: string;
+      id?: string;
       radio?: Radio;
     }
     interface Song {
       path: string;
       artist?: string;
+      genre?: string;
       is_queue_item?: boolean;
     }
     interface State {
@@ -57,16 +59,47 @@ await test(
     let plays = 0;
     let repeat = 'one';
     let accountChanged = () => {};
+    let listen: (event: {
+      payload: {
+        media_path: string;
+        recommendation_ref: string;
+        skipped: number;
+        end_reason: string | null;
+      };
+    }) => void;
+    const played = new Map<string, number>();
+    const counts = new Map<string, number>();
+    const favorites = new Set<string>();
     const bindings = {
       invokeLocal: () =>
         Promise.resolve({
-          songs: Array.from({ length: 36 }, (_, id) => ({
-            id,
-            path: 'local-' + id,
-            artist: id < 24 ? 'A' : 'B',
-            title: String(id),
-          })),
-          listens: Array.from({ length: 12 }, (_, song_id) => ({ song_id, plays: 1 })),
+          songs: [
+            ...Array.from({ length: 36 }, (_, id) => ({
+              id,
+              path: 'local-' + id,
+              artist: id < 24 ? 'A' : 'B',
+              title: String(id),
+            })),
+            ...[...new Set([...played.keys(), ...favorites])].map((path, i) => ({
+              path,
+              id: 36 + i,
+              is_favorite: favorites.has(path),
+            })),
+          ],
+          listens: [
+            ...Array.from({ length: 12 }, (_, song_id) => ({
+              song_id,
+              plays: 3,
+              last: Date.now(),
+              last_skip: 0,
+            })),
+            ...[...played].map(([path, last], i) => ({
+              song_id: 36 + i,
+              plays: counts.get(path) ?? 3,
+              last,
+              last_skip: 0,
+            })),
+          ],
           members: [],
         }),
       historyService: { dislikedSongs: () => Promise.resolve([{ path: 'local-0' }]) },
@@ -113,8 +146,9 @@ await test(
         },
       },
       useOnlineMusicSettings: { getState: () => ({ enabled: true }), subscribe: () => () => {} },
-      listenDesktopEvent: (_event: string, handler: () => void) => {
-        accountChanged = handler;
+      listenDesktopEvent: (event: string, handler: () => void) => {
+        if (event === 'history:listen-updated') listen = handler;
+        else accountChanged = handler;
         return Promise.resolve(() => {});
       },
     };
@@ -173,9 +207,12 @@ await test(
         current: () => boolean,
       ) => Promise<void>;
     };
+    const historyEvents = new EventTarget();
+    globals['window'] = historyEvents;
     const stop = startRadioRuntime();
     t.after(() => {
       stop();
+      delete globals['window'];
       hooks.deregister();
       delete globals['__radioModeTest'];
     });
@@ -360,6 +397,214 @@ await test(
       ids.slice(0, 10),
     );
     assert.equal(new Set(state.playlistIds).size, 80);
+    const upcoming = [
+      { path: 'first', artist: 'A', genre: 'rock' },
+      { path: 'second', artist: 'A', genre: 'jazz' },
+      { path: 'a', artist: 'A', genre: 'folk' },
+      { path: 'manual', artist: 'A', is_queue_item: true },
+      { path: 'b', artist: 'B', genre: '摇滚' },
+      { path: 'c', artist: 'C', genre: 'rock' },
+      { path: 'd', artist: 'D', genre: 'jazz' },
+      { path: 'e', artist: 'E', genre: 'folk' },
+    ];
+    const paths = upcoming.map((s) => s.path);
+    const feedback = (
+      path: string,
+      skipped = 1,
+      ref = 'recommendation:listen',
+      end_reason: string | null = skipped ? 'skip_next' : 'completed',
+    ) => listen({ payload: { media_path: path, recommendation_ref: ref, skipped, end_reason } });
+    const stationQueue = (id: string, lead?: string) =>
+      update({
+        playlist: upcoming,
+        playlistIds: paths,
+        originalPlaylist: upcoming,
+        originalPlaylistIds: paths,
+        currentSongIndex: 1,
+        queueContext: {
+          type: 'recommendation',
+          name: 'radio',
+          id: 'listen',
+          radio: {
+            provider: 'personal',
+            mode: lead ? 'artist' : 'personal',
+            ...(lead && { artist: lead }),
+            sessionId: id,
+            seedCount: upcoming.length,
+          },
+        },
+      });
+    stationQueue('artists');
+    feedback('first');
+    feedback('second', 1, 'recommendation:old');
+    assert.equal(
+      state.playlistIds,
+      paths,
+      'one skip and a late result from another station leave the queue alone',
+    );
+    feedback('second');
+    await settle();
+    assert.deepEqual(state.playlistIds, ['first', 'second', 'b', 'manual', 'c', 'd', 'e', 'a']);
+    assert.deepEqual(
+      state.playlist.map((s) => s.path),
+      state.playlistIds,
+    );
+    assert.equal(state.originalPlaylistIds, paths);
+    update({ currentSongIndex: 5 });
+    await Promise.resolve();
+    await waitForRadioRefill('artists');
+    assert.equal(state.playlist.length, 18);
+    assert.ok(
+      state.playlist.slice(6, 17).every((song) => song.artist !== 'A'),
+      'refill moves alternatives ahead of the repeated artist',
+    );
+    feedback('d', 0);
+    assert.deepEqual(
+      state.playlistIds.slice(6, 8),
+      ['a', 'e'],
+      'a counted play restores the remaining station order after a refill',
+    );
+    stationQueue('lead', 'a');
+    feedback('first');
+    feedback('second');
+    await settle();
+    assert.equal(
+      state.playlistIds,
+      paths,
+      'the lead artist is not suppressed in their own station',
+    );
+    stationQueue('mixed');
+    played.set('first', Date.now());
+    feedback('first');
+    feedback('second');
+    await settle();
+    assert.equal(
+      state.playlistIds,
+      paths,
+      'one familiar and one new song do not suppress the artist',
+    );
+    played.clear();
+    upcoming[1] = { path: 'second', artist: 'B', genre: '摇滚' };
+    stationQueue('genres');
+    feedback('first');
+    feedback('second', 0);
+    feedback('first');
+    assert.equal(state.playlistIds, paths, 'a counted listen breaks the streak');
+    feedback('second');
+    await settle();
+    assert.equal(state.playlistIds, paths, 'matching genres alone do not change the order');
+    for (const path of ['first', 'second', 'a', 'b', 'd']) played.set(path, Date.now());
+    played.set('c', Date.now() - 8 * 86400000);
+    counts.set('first', 1);
+    counts.set('second', 2);
+    stationQueue('occasional');
+    feedback('first');
+    feedback('second');
+    await settle();
+    assert.equal(state.playlistIds, paths, 'one or two plays are insufficient to trigger a change');
+    counts.clear();
+    played.delete('second');
+    favorites.add('second');
+    stationQueue('familiar');
+    feedback('first');
+    feedback('second');
+    await settle();
+    assert.deepEqual(
+      state.playlistIds,
+      ['first', 'second', 'c', 'manual', 'e', 'a', 'b', 'd'],
+      'three counted plays and a favorite with no plays both qualify, preserving manual slots',
+    );
+    const changed = state.playlistIds;
+    feedback('c', 0, undefined, null);
+    feedback('c', 0);
+    assert.equal(
+      state.playlistIds,
+      changed,
+      'a promoted track can count and finish without ending the change',
+    );
+    feedback('a', 0, undefined, null);
+    feedback('a', 0, undefined, 'skip_next');
+    assert.equal(
+      state.playlistIds,
+      changed,
+      'a checkpoint or partial play of a deferred track does not restore the order',
+    );
+    feedback('a', 0);
+    assert.deepEqual(
+      state.playlistIds,
+      paths,
+      'finishing a deferred track restores the remaining order',
+    );
+    favorites.clear();
+    played.set('second', Date.now());
+    stationQueue('ten');
+    const longQueue = [
+      ...upcoming.slice(0, 3),
+      ...Array.from({ length: 14 }, (_, i) => ({ path: 'new-' + i, artist: 'C' })),
+    ];
+    const longIds = longQueue.map((song) => song.path);
+    update({
+      playlist: longQueue,
+      playlistIds: longIds,
+      originalPlaylist: longQueue,
+      originalPlaylistIds: longIds,
+    });
+    feedback('first');
+    feedback('second');
+    await settle();
+    for (let i = 0; i < 10; i++) {
+      update({ currentSongIndex: i + 2 });
+      const path = 'new-' + i;
+      assert.equal(state.playlistIds[i + 2], path);
+      feedback(path, 0, undefined, null);
+      feedback('a', 0, 'recommendation:old');
+      assert.equal(
+        state.playlistIds.at(-1),
+        'a',
+        'checkpoints and unrelated stations do not spend a slot',
+      );
+      feedback(path, 0);
+    }
+    assert.equal(state.playlistIds[12], 'a', 'after ten final outcomes, the deferred song is next');
+    stationQueue('familiar-refill');
+    feedback('first');
+    feedback('second');
+    await settle();
+    update({ currentSongIndex: 4 });
+    await Promise.resolve();
+    await waitForRadioRefill('familiar');
+    assert.deepEqual(
+      state.playlistIds.slice(-3),
+      ['a', 'b', 'd'],
+      'a refill promotes new songs over recent plays',
+    );
+    const edited = state.playlist.slice();
+    [edited[5], edited[6]] = [edited[6]!, edited[5]!];
+    const editedIds = state.playlistIds.slice();
+    [editedIds[5], editedIds[6]] = [editedIds[6]!, editedIds[5]!];
+    update({ playlist: edited, playlistIds: editedIds });
+    feedback('e', 0);
+    assert.equal(state.playlistIds, editedIds, 'ending a streak respects a later manual reorder');
+    stationQueue('reset');
+    feedback('first');
+    feedback('second');
+    historyEvents.dispatchEvent(new Event('cerise:history-changed'));
+    await settle();
+    assert.deepEqual(
+      state.playlistIds,
+      paths,
+      'late history cannot reorder the queue after a reset',
+    );
+    feedback('first');
+    feedback('second');
+    stationQueue('replacement');
+    await settle();
+    assert.equal(state.playlistIds, paths, 'late skips cannot reorder another station');
+    feedback('first');
+    assert.equal(state.playlistIds, paths, 'a different session starts with no streak');
+    historyEvents.dispatchEvent(new Event('cerise:history-changed'));
+    feedback('second');
+    assert.equal(state.playlistIds, paths, 'clearing history resets pending radio feedback');
     stopRadioPlayback();
   },
 );

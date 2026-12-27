@@ -93,8 +93,16 @@ export function historyContext(context: QueueContext | null | undefined): {
 } {
   const type = context ? kinds[context.type] : undefined;
   if (!context || !type) return { context_type: null, context_ref: null };
-  if (context.type === 'recommendation')
-    return { context_type: type, context_ref: context.id ? `recommendation:${context.id}` : null };
+  if (context.type === 'recommendation') {
+    // Reopened stations have a session but no new home decision.
+    const radio = context.radio;
+    const ref = context.id
+      ? `recommendation:${context.id}`
+      : radio?.provider === 'personal'
+        ? `radio:${radio.sessionId}`
+        : null;
+    return { context_type: type, context_ref: ref };
+  }
   if (type === 'search')
     return {
       context_type: type,

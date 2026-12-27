@@ -34,16 +34,71 @@ interface Listen {
   song_id: number;
   year: string;
   plays: number;
-  chosen: number;
   completed: number;
-  skips: number;
   last: number;
-  listened_ms?: number;
+  last_skip: number;
+  recent: number;
+  long_term: number;
+  skip_weight: number;
+  listened_ms: number;
 }
+
 export interface Profile {
   songs: SongMetadata[];
   listens: Listen[];
+  ignored: { target: string; misses: number }[];
   members: { playlist_id: number; song_id: number }[];
+}
+
+// Count across years and copies. A later counted play clears the recording's cooldown.
+export function radioHistory(
+  profile: Profile,
+  recording: ReturnType<typeof recordingIndex>,
+  now: number,
+) {
+  const since = now - 86400000;
+  const songs = new Map(profile.songs.map((s) => [s.id, s]));
+  const favorites = new Set(profile.songs.filter((s) => s.is_favorite).map(recording));
+  const latest = new Map<
+    ReturnType<typeof recording>,
+    { play: number; skip: number; plays: number }
+  >();
+  for (const l of profile.listens) {
+    if (!l.plays && l.last_skip <= since) continue;
+    const song = songs.get(l.song_id);
+    if (!song) continue;
+    const key = recording(song);
+    const times = latest.get(key) ?? { play: 0, skip: 0, plays: 0 };
+    times.plays += l.plays;
+    if (l.plays) times.play = Math.max(times.play, l.last);
+    times.skip = Math.max(times.skip, l.last_skip);
+    latest.set(key, times);
+  }
+  const cooldown = new Set(
+    [...latest].filter(([, t]) => t.skip > since && t.skip > t.play).map(([key]) => key),
+  );
+  const isFamiliar = (song: SongMetadata) => {
+    const key = recording(song);
+    return (latest.get(key)?.plays ?? 0) >= 3 || !!song.is_favorite || favorites.has(key);
+  };
+  return {
+    cooldown,
+    isFamiliar,
+    lastPlayed: (song: SongMetadata) => latest.get(recording(song))?.play ?? 0,
+  };
+}
+
+/** Move repeatedly ignored cards back a few places without changing their contents. */
+export function rankExposedCards<T>(
+  items: T[],
+  ignored: Map<string, number>,
+  target: (item: T) => string,
+) {
+  if (!ignored?.size) return items;
+  return items
+    .map((item, index) => ({ item, rank: index + 3 * (ignored.get(target(item)) ?? 0) }))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ item }) => item);
 }
 export interface CandidateMeta {
   source: string;
@@ -249,6 +304,9 @@ export function recommend(
   const blocked = new Set(disliked.map(recording));
   const paths = new Set(disliked.map((s) => s.path));
   const history = group(profile.listens, (l) => l.song_id);
+  const ignored = new Map(
+    profile.ignored?.map(({ target, misses }) => [target, Math.min(2, (misses - 2) * 0.5)]),
+  );
   const lists = group(profile.members, (m) => m.song_id);
   const items = [...profile.songs, ...extra].filter(
     (s) =>
@@ -314,7 +372,8 @@ export function recommend(
     let last = 0,
       plays = 0,
       skips = 0,
-      chosen = 0,
+      recent = 0,
+      longTerm = 0,
       completed = 0,
       listenedSec = 0;
     const ids = new Set(copies.map((s) => s.id));
@@ -324,24 +383,19 @@ export function recommend(
       for (const l of history.get(id) ?? []) {
         if (l.plays) last = Math.max(last, l.last);
         plays += l.plays;
-        skips += l.skips;
-        chosen += l.chosen;
+        skips += l.skip_weight;
+        recent += l.recent;
+        longTerm += l.long_term;
         completed += l.completed;
-        if (l.listened_ms !== undefined) {
-          listenedSec += l.listened_ms / 1000;
-        } else if (l.plays > 0) {
-          const dur = song.duration > 0 ? song.duration : 180;
-          const partial = Math.max(0, l.plays - l.completed);
-          listenedSec += l.completed * dur + partial * Math.min(30, dur / 2);
-        }
+        listenedSec += l.listened_ms / 1000;
         if (l.plays) years.set(l.year, (years.get(l.year) ?? 0) + l.plays);
       }
     }
 
-    const age = (now - last) / 86400000;
+    const age = Math.max(0, now - last) / 86400000;
     const inPlaylist = copies.some((s) => saved.has(s.path!));
     const favorite = copies.some((s) => s.is_favorite);
-    if (last || plays || skips || favorite || inPlaylist || playlists.size) {
+    if (last || plays || skips >= 0.05 || favorite || inPlaylist || playlists.size) {
       for (const copy of copies) for (const key of discoveryKeys(copy)) familiarKeys.add(key);
     }
     const hits: RetrievalHit[] = [];
@@ -351,13 +405,19 @@ export function recommend(
       if (copyHits) hits.push(...copyHits);
     }
     const { rrf, consensus, primarySource } = computeRrfScore(hits);
-    const shortTerm =
-      last > 0 ? Math.log1p(plays + chosen * 2 + completed) * Math.exp(-Math.max(0, age) / 7) : 0;
+    const shortTerm = Math.log1p(recent);
+    // A skip is weaker evidence of dislike after counted listens. Keep the raw decayed
+    // skips for repeated rejections in replay mixes and the separate radio cooldown.
+    const skipPenalty = 2 * Math.log1p(skips / (1 + plays));
+    // A listen on one provider also protects the other copies of this recording.
+    const exposurePenalty =
+      last && age <= 14 ? 0 : Math.max(...copies.map((copy) => ignored.get(copy.path!) ?? 0));
     const affinity =
       (favorite ? 4 : 0) +
       Math.log1p(playlists.size + Number(inPlaylist)) +
-      Math.log1p(plays + chosen * 2 + completed) * (1 + Math.exp(-age / 14)) -
-      2 * Math.log1p(skips);
+      Math.log1p(longTerm) +
+      shortTerm -
+      skipPenalty;
     const isUnheard = !last && !inPlaylist && !playlists.size && !favorite;
     const features: FeatureVector = {
       graphPpr: 0,
@@ -404,7 +464,8 @@ export function recommend(
       affinity,
       skips,
       variation: jitter(song.path!, round + 1),
-      score: jitter(song.path!, round) * 1.5 - 3 * Math.exp(-age / 2) - 2 * Math.log1p(skips),
+      score:
+        jitter(song.path!, round) * 1.5 - 3 * Math.exp(-age / 2) - skipPenalty - exposurePenalty,
     };
   });
   type Track = (typeof tracks)[number];
@@ -569,7 +630,7 @@ export function recommend(
   for (const t of tracks) {
     if (!t.plays && !t.skips && !t.favorite && !t.playlists.size) continue;
     const credits = t.song.online?.artists?.map((a) => normalize(a.name)) ?? [];
-    for (const name of [t.artist, ...credits]) {
+    for (const name of new Set([t.artist, ...credits])) {
       if (!name) continue;
       const stats = artistEngagement.get(name) ?? {
         plays: 0,
@@ -675,6 +736,12 @@ export function recommend(
       limit,
       lambda,
     );
+    return selection(recommendation, picked);
+  }
+  function selection(
+    recommendation: Recommendation,
+    picked: { item: Track; score: number }[],
+  ): Selection {
     const meta: Record<string, CandidateMeta> = {};
     for (const entry of picked) {
       const path = entry.item.song.path;
@@ -735,22 +802,70 @@ export function recommend(
     { kind: 'favoritesMix' },
     seeds.filter((t) => t.plays || t.favorite),
   );
-  const replay = mix(
+  const { cooldown } = radioHistory(profile, recording, now);
+  // Keep lifetime counts as the ranking signal, but respect current negative feedback.
+  const replayPool = tracks
+    .filter(
+      (t) =>
+        t.plays &&
+        now - t.last > 30 * 86400000 &&
+        // One skip contributes at most 1.5. Repeated rejections outweigh past popularity.
+        t.skips <= 1.5 &&
+        !cooldown.has(recording(t.song)) &&
+        (!t.song.online || t.song.online.id),
+    )
+    .sort((a, b) => b.plays - a.plays);
+  const replayPicks: Track[] = [];
+  const overflow: Track[] = [];
+  const replayCounts = new Map<string, number>();
+  for (const t of replayPool) {
+    const count = replayCounts.get(t.artist) ?? 0;
+    if (t.artist && count >= 5) {
+      overflow.push(t);
+      continue;
+    }
+    replayCounts.set(t.artist, count + 1);
+    replayPicks.push(t);
+    if (replayPicks.length === 30) break;
+  }
+  // Small libraries can fill the remaining slots, without letting one artist take all of them.
+  if (replayPicks.length < 30 && overflow.length) {
+    const remaining = 30 - replayPicks.length;
+    replayPicks.push(...interleaveByArtist(overflow, remaining).slice(0, remaining));
+  }
+  // Spread the largest groups first so repeated songs don't bunch up at the end.
+  if (overflow.length) {
+    const groups = [...group(replayPicks, (t) => t.artist).values()];
+    replayPicks.length = 0;
+    while (groups.length) {
+      groups.sort((a, b) => b.length - a.length || b[0].plays - a[0].plays);
+      const i = groups.length > 1 && groups[0][0].artist === replayPicks.at(-1)?.artist ? 1 : 0;
+      replayPicks.push(groups[i].shift()!);
+      if (!groups[i].length) groups.splice(i, 1);
+    }
+  }
+  const replay = selection(
     { kind: 'replayMix' },
-    seeds.filter((t) => t.plays && now - t.last > 30 * 86400000),
+    replayPicks.map((item) => ({ item, score: item.plays })),
   );
-  const stations = [
-    balancedMix(
-      { kind: 'personalRadio' },
-      playableRanked
-        .map((t) => ({ ...t, score: t.score + 4 * t.variation }))
-        .sort((a, b) => b.score - a.score),
-      0.3,
-      60,
-    ),
-  ];
-  if (discovery.songs.length && seeds.length)
-    stations.push({ ...discovery, recommendation: { kind: 'discoveryRadio' } });
+  const radioTracks = playableRanked.filter((t) => !cooldown.has(recording(t.song)));
+  const stations: Selection[] = [];
+  if (radioTracks.length)
+    stations.push(
+      balancedMix(
+        { kind: 'personalRadio' },
+        radioTracks
+          .map((t) => ({ ...t, score: t.score + 4 * t.variation }))
+          .sort((a, b) => b.score - a.score),
+        0.3,
+        60,
+      ),
+    );
+  if (discovery.songs.length && seeds.length) {
+    const songs = discovery.songs.filter((s) => !cooldown.has(recording(s)));
+    if (songs.length)
+      stations.push({ ...discovery, songs, recommendation: { kind: 'discoveryRadio' } });
+  }
   const artistCovers = options.artistCovers;
   const artistStations: Selection[] = [];
   for (const seed of artists) {
@@ -759,8 +874,7 @@ export function recommend(
     // Never pull in unrelated artists just because they share a broad genre (e.g. Pop) or mixed playlist.
     const cover = artistCovers?.get(seed.artist);
     if (!cover) continue;
-    const portraits = new Map([[seed.artist, cover]]);
-    const related = playableRanked
+    const related = radioTracks
       .filter(
         (t) =>
           t.artist === seed.artist ||
@@ -779,10 +893,15 @@ export function recommend(
         );
         return directSimilar ? { ...t, score: t.score + 2.4 } : t;
       });
+    const leadTracks = related.filter((t) => t.artist === seed.artist);
+    if (!leadTracks.length) continue;
+    const portraits = new Map([[seed.artist, cover]]);
+    const required = [leadTracks[0].song];
     for (const t of related) {
       const portrait = artistCovers?.get(t.artist);
       if (!t.artist || !portrait || [...portraits.values()].includes(portrait)) continue;
       portraits.set(t.artist, portrait);
+      required.push(t.song);
       if (portraits.size === 3) break;
     }
     if (portraits.size !== 3) continue;
@@ -809,10 +928,7 @@ export function recommend(
       if (count >= (portrait ? 4 : 3)) overflow.push(t);
       else (portrait || isFresh(t) ? preferred : familiar).push(t);
     }
-    const leadMix = mix(
-      recommendation,
-      related.filter((t) => t.artist === seed.artist),
-    );
+    const leadMix = mix(recommendation, leadTracks);
     const guestMixes = [preferred, familiar, overflow].map((pool) => mix(recommendation, pool));
     const stationMix = {
       recommendation,
@@ -827,9 +943,6 @@ export function recommend(
       >,
     };
     // Reserve a slot for each portrait even when one artist dominates the ranking.
-    const required = [...portraits.keys()].map(
-      (name) => related.find((t) => t.artist === name)!.song,
-    );
     const missing = required.filter(
       (song) => !stationMix.songs.some((s) => artistKey(s) === artistKey(song)),
     );
@@ -928,7 +1041,8 @@ export function recommend(
         Math.min(2.4, (consensus - 1) * 0.95) +
         Math.min(2.5, artistAff * 0.8) +
         relatedBoost +
-        energyHint(song, spec.energy);
+        energyHint(song, spec.energy) -
+        (ignored.get(song.path) ?? 0);
       const isFamiliar = discoveryKeys(song).some((k) => familiarKeys.has(k));
       poolByRec.set(rec, {
         song,
@@ -1286,6 +1400,7 @@ export function recommend(
     .slice(0, 24)
     .map((t) => t.song);
   return {
+    ignored,
     releaseArtists: orderedArtists,
     playlistArtists: [...playlistArtists]
       .filter((name) => !releaseArtists.has(name))

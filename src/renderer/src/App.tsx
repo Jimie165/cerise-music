@@ -83,15 +83,17 @@ const RetainedPlaylistsRoot = memo(PlaylistsRoot);
 function RetainedHomePage({
   active,
   upcoming,
+  playerFrozen,
   scrollKey,
   onExitComplete,
 }: {
   active: boolean;
   upcoming: boolean;
+  playerFrozen: boolean;
   scrollKey: number | undefined;
   onExitComplete: () => void;
 }) {
-  const personalHome = usePersonalHome();
+  const personalHome = usePersonalHome(playerFrozen);
   const homeOverlayEntered = useNavigationStore((state) => state.homeOverlayEntered);
   return (
     <RetainedMediaPage
@@ -325,6 +327,7 @@ function App() {
         <RetainedHomePage
           active={currentPage === 'home' && displayedPage === 'home'}
           upcoming={currentPage === 'home' && displayedPage !== 'home'}
+          playerFrozen={isBaseLayerFrozen}
           onExitComplete={() => completePageExit('home')}
           scrollKey={currentPage === 'home' ? scrollKey : undefined}
         />

@@ -21,12 +21,13 @@ const metadata = (online: ReturnType<typeof track>) => ({
 type Song = Omit<ReturnType<typeof metadata>, 'online'> & { online?: ReturnType<typeof track> };
 
 let library: Song[] = [];
+let listens: { song_id: number; plays: number; last: number; last_skip: number }[] = [];
 let similar: Record<string, ReturnType<typeof track>[]> = {};
 const pages: number[] = [];
 const similarRequests: string[] = [];
 const globals = globalThis as unknown as Record<string, unknown>;
 globals['__personalRadio'] = {
-  invokeLocal: () => Promise.resolve({ songs: library, listens: [], members: [] }),
+  invokeLocal: () => Promise.resolve({ songs: library, listens, members: [] }),
   historyService: { dislikedSongs: () => Promise.resolve([]) },
   useOnlineMusicSettings: { getState: () => ({ provider: 'qq' }) },
   onlineTrackMetadata: metadata,
@@ -80,13 +81,19 @@ registerHooks({
   },
 });
 
-const { personalRadioNext } = (await import(source('features/home/personalRadio'))) as {
+const { personalRadioNext, loadRadioSkipRule } = (await import(
+  source('features/home/personalRadio')
+)) as {
   personalRadioNext: (
     session: Record<string, unknown>,
     queue: Song[],
     online: boolean,
     active: () => boolean,
   ) => Promise<Song[]>;
+  loadRadioSkipRule: (
+    queue: Song[],
+    lead: string | undefined,
+  ) => Promise<(previous: Song, current: Song) => { kind: string } | undefined>;
 };
 // Refills of one station share a session; separate tests must not.
 const startStation =
@@ -212,6 +219,71 @@ await test("the lead artist's unplayed library songs come before the online top-
       .map((song) => song.path),
     ['own-1.flac', 'own-2.flac'],
   );
+});
+
+await test('radio refills avoid skipped recordings across copies and replay, then treat expired skips as unheard', async (t) => {
+  t.after(() => {
+    library = [];
+    listens = [];
+  });
+  const now = Date.now();
+  const local = { id: 1, path: 'skip.flac', title: 'skip', artist: 'test' };
+  const copy = { ...local, id: 2, path: 'copy.flac' };
+  library = [local, copy];
+  const skip = { song_id: 1, plays: 0, last: 0, last_skip: now - 1000 };
+  listens = [skip];
+  const refill = (mode: string, queue: Song[] = []) =>
+    personalRadioNext({ provider: 'personal', mode, seedCount: 1 }, queue, false, () => true);
+  assert.deepEqual(await refill('personal'), []);
+  const queue = [
+    local,
+    ...Array.from({ length: 60 }, (_, i) => ({
+      path: String(i),
+      title: String(i),
+      artist: 'test',
+    })),
+  ];
+  assert.deepEqual(await refill('personal', queue), []);
+  listens = [{ ...skip, last_skip: now - 2 * 86400000 }];
+  assert.equal((await refill('discovery')).length, 1);
+  listens = [skip, { song_id: 2, plays: 1, last: now, last_skip: 0 }];
+  assert.equal((await refill('personal')).length, 1);
+  assert.equal((await refill('discovery')).length, 0);
+});
+
+await test('three plays or a favorite make a skip familiar, while refills keep their share of unheard songs', async (t) => {
+  t.after(() => {
+    library = [];
+    listens = [];
+  });
+  const songs = Array.from({ length: 24 }, (_, id) => ({
+    id,
+    title: 'track ' + id,
+    path: String(id),
+    artist: 'artist ' + id,
+    is_favorite: id === 23,
+  }));
+  library = [...songs, { ...songs[0]!, id: 24, path: 'copy' }];
+  const listen = (song_id: number, plays: number) => ({
+    song_id,
+    plays,
+    last: Date.now(),
+    last_skip: 0,
+  });
+  // The first recording reaches three plays across two years and another copy.
+  listens = [listen(0, 1), ...songs.slice(0, 12).map(({ id }) => listen(id, 1)), listen(24, 1)];
+  const rule = await loadRadioSkipRule(library, undefined);
+  assert.equal(rule(songs[0]!, songs[23]!)?.kind, 'fresh');
+  assert.equal(rule(songs[0]!, songs[1]!), undefined, 'one play is not familiar enough');
+
+  const result = await personalRadioNext(
+    { provider: 'personal', mode: 'personal', seedCount: 0 },
+    [],
+    false,
+    () => true,
+  );
+  assert.equal(result.length, 10);
+  assert.equal(result.filter((song) => Number(song.path) >= 12).length, 3);
 });
 
 await test('an exhausted artist station repeats songs from the fifth refill, 60 songs apart', async () => {
