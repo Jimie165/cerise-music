@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
+import { useThemeStore } from '@/store/useThemeStore';
 import { useTheme } from '@/hooks/useTheme';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 
@@ -108,6 +109,34 @@ export default function NowPlayingView({
     isNarrowLayout,
     onBeforeNarrowClose: handleBeforeNarrowClose,
   });
+
+  // The main process keeps these messages for its crash log.
+  useEffect(() => {
+    const { gpuLyricsEnabled, lyricFloatMode, lyricLineBlendEnabled } = useThemeStore.getState();
+    const state = {
+      isOpen,
+      isLyricsPanelOpen,
+      isQueueOpen,
+      isPlaying,
+      isNarrowLayout,
+      playerEffectMode,
+      gpuLyricsEnabled,
+      lyricFloatMode,
+      lyricLineBlendEnabled,
+      lyricsStatus,
+      path: metadata?.path,
+    };
+    console.debug('[now-playing]', JSON.stringify(state));
+  }, [
+    isOpen,
+    isLyricsPanelOpen,
+    isQueueOpen,
+    isPlaying,
+    isNarrowLayout,
+    playerEffectMode,
+    lyricsStatus,
+    metadata?.path,
+  ]);
 
   const { handleSeekChange, handleSeekStart, handleSeekEnd, handleVolumeChange } =
     useImmersivePlaybackControls({

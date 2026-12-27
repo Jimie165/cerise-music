@@ -2,6 +2,7 @@ import { setupLocalBackend } from '@main/local-backend.js';
 import { setupOnlineBackend } from '@main/online-backend.js';
 import type { OnlineAccounts } from '@main/online/accounts.js';
 import type { LocalBackend } from '@main/local-backend.js';
+import { rememberMessages, setupCrashLog } from '@main/crash-log.js';
 import { checkForUpdate, downloadUpdate, installUpdate } from '@main/updater.js';
 import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme, screen, shell } from 'electron';
 import type { IpcMainInvokeEvent, Rectangle } from 'electron';
@@ -13,6 +14,7 @@ import lightIconPath from '@resources/icon.png?asset';
 import darkIconPath from '@resources/icon-dark.png?asset';
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
+setupCrashLog();
 
 const directory = fileURLToPath(new URL('.', import.meta.url));
 
@@ -98,6 +100,7 @@ async function createWindow(): Promise<void> {
     },
   });
 
+  rememberMessages(window.webContents);
   window.setMenu(null);
   // Fractional display scaling can round the outer bounds up on every launch.
   window.setContentSize(width, height);
