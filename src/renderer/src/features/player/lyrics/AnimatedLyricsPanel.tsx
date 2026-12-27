@@ -130,7 +130,7 @@ function AnimatedLyricsPanel({
     [displayItems, lines, timingStrategy, isTtml],
   );
   const { renderCurrentMs, preciseMsRef, syncRevision, revealRevision, isRevealPending } =
-    usePrecisePlaybackTime(currentTime, syncOnReveal, timeline.getRenderKey, true, frameScheduler);
+    usePrecisePlaybackTime(currentTime, syncOnReveal, timeline.getRenderKey, frameScheduler);
   const [paintedRevealRevision, setPaintedRevealRevision] = useState(0);
   const {
     focusIndex: activeDisplayIndex,
@@ -735,7 +735,6 @@ function AnimatedLyricsPanel({
                           isBackground={item.line.role === 'background'}
                           hasDuetLine={hasDuetLine}
                           staticInactiveKaraoke={
-                            (gpuLyricsEnabled || lyricFloatMode === 'character') &&
                             staticKaraokeIndex >= 0 &&
                             Math.abs(staticKaraokeIndex - parentIndex) > 1
                           }

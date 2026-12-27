@@ -6,7 +6,6 @@ import { audioService } from '@/services/audioService';
 import { useThemeStore } from '@/store/useThemeStore';
 import type { LyricsFrameScheduler } from '@/features/player/lyrics/lyricsFrameScheduler';
 
-const RENDER_TICK_MS = 75;
 const CALIBRATION_INTERVAL_MS = 1500;
 const SOFT_SYNC_MS = 150;
 const HARD_SYNC_MS = 600;
@@ -17,8 +16,7 @@ const REVEAL_SNAPSHOT_WAIT_MS = 350;
 export function usePrecisePlaybackTime(
   currentTime: number,
   syncOnReveal: boolean,
-  getRenderKey?: (currentMs: number, force?: boolean) => number | string,
-  subscribeToPlayerTime = false,
+  getRenderKey: (currentMs: number, force?: boolean) => number | string,
   frameScheduler?: LyricsFrameScheduler,
 ) {
   const isPlaying = usePlayerStore(selectPlaybackAdvancing);
@@ -39,9 +37,7 @@ export function usePrecisePlaybackTime(
   const [isVisibilityActive, setIsVisibilityActive] = useState(!document.hidden);
   const lastTick = useRef(0);
   const lastExternalMs = useRef(currentTime * 1000);
-  const lastRenderTickRef = useRef(0);
   const lastCalibrationRef = useRef(0);
-  const currentTimeRef = useRef(currentTime);
   const playbackClockStateRef = useRef({ isPlaying, playbackRevision });
   const preciseMsRef = useRef(currentTime * 1000);
   const softNudgeRemainingMsRef = useRef(0);
@@ -55,19 +51,16 @@ export function usePrecisePlaybackTime(
   const deferredExternalSyncRef = useRef(false);
   const revealPendingRef = useRef(false);
   const renderKeyRef = useRef(getRenderKey);
-  const lastRenderKeyRef = useRef(getRenderKey?.(currentTime * 1000));
-  const usesRenderKey = getRenderKey !== undefined;
+  const lastRenderKeyRef = useRef(getRenderKey(currentTime * 1000));
 
   useLayoutEffect(() => {
     renderKeyRef.current = getRenderKey;
   }, [getRenderKey]);
 
   const publishRenderTime = useCallback((ms: number, force = false) => {
-    if (renderKeyRef.current) {
-      const renderKey = renderKeyRef.current(ms, force);
-      if (!force && renderKey === lastRenderKeyRef.current) return;
-      lastRenderKeyRef.current = renderKey;
-    }
+    const renderKey = renderKeyRef.current(ms, force);
+    if (!force && renderKey === lastRenderKeyRef.current) return;
+    lastRenderKeyRef.current = renderKey;
     setRenderCurrentMs(ms);
   }, []);
 
@@ -212,8 +205,7 @@ export function usePrecisePlaybackTime(
       setIsVisibilityActive(true);
       if (!syncOnReveal) {
         if (applyDeferredSync) {
-          const latestTime = subscribeToPlayerTime ? playback.currentTime : currentTimeRef.current;
-          hardSync(latestTime * 1000);
+          hardSync(playback.currentTime * 1000);
         } else {
           publishRenderTime(preciseMsRef.current, true);
         }
@@ -227,21 +219,11 @@ export function usePrecisePlaybackTime(
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       clearBackgroundPauseTimer();
     };
-  }, [
-    calibrateFromAudio,
-    cancelExternalSync,
-    hardSync,
-    publishRenderTime,
-    subscribeToPlayerTime,
-    syncOnReveal,
-  ]);
+  }, [calibrateFromAudio, cancelExternalSync, hardSync, publishRenderTime, syncOnReveal]);
 
   useEffect(() => {
-    if (!subscribeToPlayerTime) return;
-
     const unsubscribe = usePlayerStore.subscribe((state, previousState) => {
       if (state.currentTime === previousState.currentTime) return;
-      currentTimeRef.current = state.currentTime;
       const externalMs = state.currentTime * 1000;
       const externalStepMs = Math.abs(externalMs - lastExternalMs.current);
       const driftMs = Math.abs(externalMs - preciseMsRef.current);
@@ -258,36 +240,15 @@ export function usePrecisePlaybackTime(
     });
 
     return unsubscribe;
-  }, [scheduleExternalSync, subscribeToPlayerTime]);
-
-  useEffect(() => {
-    if (subscribeToPlayerTime || currentTime === currentTimeRef.current) return;
-    currentTimeRef.current = currentTime;
-    const externalMs = currentTime * 1000;
-    const externalStepMs = Math.abs(externalMs - lastExternalMs.current);
-    const driftMs = Math.abs(externalMs - preciseMsRef.current);
-
-    if (
-      backgroundPausedAtRef.current !== null ||
-      !isPlaying ||
-      externalStepMs > HARD_SYNC_MS ||
-      driftMs > HARD_SYNC_MS
-    ) {
-      scheduleExternalSync(externalMs);
-    }
-    lastExternalMs.current = externalMs;
-  }, [currentTime, isPlaying, scheduleExternalSync, subscribeToPlayerTime]);
+  }, [scheduleExternalSync]);
 
   useEffect(() => {
     const previous = playbackClockStateRef.current;
     playbackClockStateRef.current = { isPlaying, playbackRevision };
     if (previous.isPlaying !== isPlaying || previous.playbackRevision !== playbackRevision) {
-      const latestTime = subscribeToPlayerTime
-        ? usePlayerStore.getState().currentTime
-        : currentTimeRef.current;
-      scheduleExternalSync(latestTime * 1000);
+      scheduleExternalSync(usePlayerStore.getState().currentTime * 1000);
     }
-  }, [isPlaying, playbackRevision, scheduleExternalSync, subscribeToPlayerTime]);
+  }, [isPlaying, playbackRevision, scheduleExternalSync]);
 
   useEffect(() => {
     if (!isPlaying || !isVisibilityActive) return;
@@ -316,12 +277,7 @@ export function usePrecisePlaybackTime(
       preciseMsRef.current = advancedMs;
       if (revealPendingRef.current) return;
 
-      if (usesRenderKey) {
-        publishRenderTime(advancedMs);
-      } else if (now - lastRenderTickRef.current >= RENDER_TICK_MS) {
-        lastRenderTickRef.current = now;
-        publishRenderTime(advancedMs);
-      }
+      publishRenderTime(advancedMs);
 
       if (now - lastCalibrationRef.current >= CALIBRATION_INTERVAL_MS) {
         lastCalibrationRef.current = now;
@@ -330,7 +286,6 @@ export function usePrecisePlaybackTime(
     };
 
     lastTick.current = performance.now();
-    lastRenderTickRef.current = lastTick.current;
     lastCalibrationRef.current = lastTick.current;
     const unsubscribeFrame = frameScheduler ? frameScheduler.subscribe('clock', tick) : undefined;
     const requestNextFrame = () => {
@@ -344,14 +299,7 @@ export function usePrecisePlaybackTime(
       unsubscribeFrame?.();
       if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [
-    calibrateFromAudio,
-    frameScheduler,
-    isPlaying,
-    isVisibilityActive,
-    publishRenderTime,
-    usesRenderKey,
-  ]);
+  }, [calibrateFromAudio, frameScheduler, isPlaying, isVisibilityActive, publishRenderTime]);
 
   useLayoutEffect(() => {
     if (!syncOnReveal) return;

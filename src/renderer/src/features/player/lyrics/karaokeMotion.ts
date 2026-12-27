@@ -96,8 +96,12 @@ const criticalSpring = (x: number) => {
   if (x >= liftSettleSpring) return 1;
   return 1 - (1 + x) * Math.exp(-x);
 };
-/** Upward offset of `units` base lifts, `lift` being the CSS length of one. */
-const liftOffset = (units: number, lift: string) => `calc(${(-units).toFixed(6)} * ${lift})`;
+/**
+ * Upward offset of `units` base lifts, `lift` being the CSS length of one. Steps of 1/200 lift, at
+ * most 0.03px, let the spring's long tail repeat its value instead of restyling glyphs every frame.
+ */
+const liftOffset = (units: number, lift: string) =>
+  `calc(${Math.round(-units * 200) / 200} * ${lift})`;
 const getLiftTransform = (progress: number, lift: string) =>
   `translateY(${liftOffset(progress, lift)})`;
 const easeOutSine = (value: number) => Math.sin((clamp01(value) * Math.PI) / 2);

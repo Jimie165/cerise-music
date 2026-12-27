@@ -6,7 +6,6 @@ import { usePlayerStore } from '@/store/usePlayerStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { selectPlaybackAdvancing } from '@/features/player/runtime/selectPlaybackAdvancing';
 import {
-  interludeExitCollapseDelayMs,
   interludeFocusOffsetRatio,
   interludeGapEase,
   interludeGapOpenDurationMs,
@@ -24,13 +23,14 @@ import {
 import LyricsLineItem from '@/features/player/lyrics/LyricsLineItem';
 import {
   buildDisplayItems,
-  getActiveLyricsState,
   getLineKaraokeEndMs,
   getLineEndMsByIndex,
 } from '@/features/player/lyrics/lyricsDisplay';
+import { createAnimatedLyricsTimeline } from '@/features/player/lyrics/animatedLyricsTimeline';
+import { useAnimatedLyricsInterlude } from '@/features/player/lyrics/useAnimatedLyricsInterlude';
 import { performanceLyricsTimingStrategy } from '@/features/player/lyrics/timingStrategy';
 import { PerformanceLyricsScroll } from '@/features/player/lyrics/performanceLyricsScroll';
-import type { DisplayItem, LyricsPanelProps } from '@/features/player/lyrics/types';
+import type { LyricsPanelProps } from '@/features/player/lyrics/types';
 import {
   narrowControlsClipPath,
   useNarrowControlsMaskRef,
@@ -60,8 +60,30 @@ export default function LyricsPanel({
   // TTML 与 LRC 共用同一套切换/加速/淡出参数
   const timingStrategy = performanceLyricsTimingStrategy;
   const hasDuetLine = useMemo(() => lines.some((line) => line.is_duet === true), [lines]);
+  const displayItems = useMemo(
+    () => buildDisplayItems(lines, hasTimestamps, timingStrategy),
+    [hasTimestamps, lines, timingStrategy],
+  );
+  const timeline = useMemo(
+    () => createAnimatedLyricsTimeline(displayItems, lines, timingStrategy, isTtml),
+    [displayItems, lines, timingStrategy, isTtml],
+  );
+  // Renders only when the focus, active rows or interlude stage change; karaoke rows animate from
+  // preciseMsRef on their own frames.
   const { renderCurrentMs, preciseMsRef, syncRevision, revealRevision, isRevealPending } =
-    usePrecisePlaybackTime(currentTime, syncOnReveal);
+    usePrecisePlaybackTime(currentTime, syncOnReveal, timeline.getRenderKey);
+  const { focusIndex: activeDisplayIndex, activeIndices } = useMemo(
+    () => timeline.getSnapshot(renderCurrentMs, true),
+    [timeline, renderCurrentMs],
+  );
+  const { exitingInterludeIndex, interludeExitKey, keepCurrentInterludeForExit, playbackSyncKey } =
+    useAnimatedLyricsInterlude({
+      activeDisplayIndex,
+      displayItems,
+      currentMs: renderCurrentMs,
+      syncRevision,
+      revealRevision,
+    });
   const pendingLineSeekRef = useRef<{
     targetMs: number;
     revision: number;
@@ -85,18 +107,6 @@ export default function LyricsPanel({
   const lastAutoScrollOffsetRef = useRef<number | null>(null);
   const preferSmoothAutoScrollRef = useRef(false);
   const pausedScrollRef = useRef(false);
-  const interludeExitTimeoutRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
-  const previousPlaybackMsRef = useRef(currentTime * 1000);
-  const previousRevealRevisionRef = useRef(revealRevision);
-  const exitingInterludeIndexRef = useRef<number | null>(null);
-  const [interludeExit, setInterludeExit] = useState<{
-    index: number;
-    revealRevision: number;
-  } | null>(null);
-  const exitingInterludeIndex =
-    interludeExit?.revealRevision === revealRevision ? interludeExit.index : null;
-  const [interludeExitKey, setInterludeExitKey] = useState(0);
-  const [playbackSyncKey, setPlaybackSyncKey] = useState(0);
   const [isUserScrolling, setIsUserScrolling] = useState(false);
   const userScrollTimeoutRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
   const lastTouchYRef = useRef<number | null>(null);
@@ -185,9 +195,6 @@ export default function LyricsPanel({
       if (userScrollTimeoutRef.current) {
         clearTimeout(userScrollTimeoutRef.current);
       }
-      if (interludeExitTimeoutRef.current) {
-        clearTimeout(interludeExitTimeoutRef.current);
-      }
     };
   }, []);
 
@@ -240,21 +247,9 @@ export default function LyricsPanel({
 
   const enableTightHandoffTailCompression = timingStrategy.compressTightHandoffTail;
   const focusNextLineByVisualEnd = timingStrategy.focusNextLineByVisualEnd;
-  const displayItems = useMemo(
-    () => buildDisplayItems(lines, hasTimestamps, timingStrategy),
-    [hasTimestamps, lines, timingStrategy],
-  );
-  const { focusIndex: activeDisplayIndex, activeIndices } = useMemo(
-    () => getActiveLyricsState(displayItems, lines, renderCurrentMs / 1000, timingStrategy, isTtml),
-    [displayItems, lines, renderCurrentMs, timingStrategy, isTtml],
-  );
   if ((activeDisplayIndex < 0 || isUserScrolling) && displayedRevealRevision !== revealRevision) {
     setDisplayedRevealRevision(revealRevision);
   }
-
-  useEffect(() => {
-    exitingInterludeIndexRef.current = exitingInterludeIndex;
-  }, [exitingInterludeIndex]);
 
   const parentDisplayIndexMap = useMemo(() => {
     const map = new Map<number, number>();
@@ -332,35 +327,6 @@ export default function LyricsPanel({
     [visualInterludeShifts],
   );
 
-  const startInterludeExit = useCallback(
-    (displayIndex: number) => {
-      if (displayItems[displayIndex]?.type !== 'interlude') return;
-      if (exitingInterludeIndexRef.current === displayIndex) return;
-
-      if (interludeExitTimeoutRef.current) {
-        clearTimeout(interludeExitTimeoutRef.current);
-      }
-
-      exitingInterludeIndexRef.current = displayIndex;
-      setInterludeExit({ index: displayIndex, revealRevision });
-      setInterludeExitKey((key) => key + 1);
-      interludeExitTimeoutRef.current = window.setTimeout(() => {
-        exitingInterludeIndexRef.current = null;
-        setInterludeExit(null);
-        interludeExitTimeoutRef.current = null;
-      }, interludeExitCollapseDelayMs);
-    },
-    [displayItems, revealRevision],
-  );
-
-  const keepCurrentInterludeForExit = useCallback(() => {
-    const activeItem = displayItems[activeDisplayIndex];
-    if (activeItem?.type !== 'interlude') return;
-    if (renderCurrentMs < activeItem.startMs + interludeGapOpenDurationMs) return;
-
-    startInterludeExit(activeDisplayIndex);
-  }, [activeDisplayIndex, displayItems, renderCurrentMs, startInterludeExit]);
-
   const handleLineSeek = useCallback(
     (time: number) => {
       keepCurrentInterludeForExit();
@@ -401,56 +367,6 @@ export default function LyricsPanel({
     });
     return () => cancelAnimationFrame(frame);
   }, [isOpen, lyricsDocument, renderCurrentMs, syncRevision]);
-
-  useEffect(() => {
-    const previousMs = previousPlaybackMsRef.current;
-    const currentMs = renderCurrentMs;
-    previousPlaybackMsRef.current = currentMs;
-    const didReveal = previousRevealRevisionRef.current !== revealRevision;
-    previousRevealRevisionRef.current = revealRevision;
-
-    if (didReveal || Math.abs(currentMs - previousMs) < 900) return;
-
-    const findInterludeAt = (ms: number) =>
-      displayItems.findIndex(
-        (item) => item.type === 'interlude' && ms >= item.startMs && ms < item.endMs,
-      );
-    const previousActiveInterludeIndex = findInterludeAt(previousMs);
-    const currentActiveInterludeIndex = findInterludeAt(currentMs);
-
-    if (
-      previousActiveInterludeIndex >= 0 &&
-      previousActiveInterludeIndex === currentActiveInterludeIndex
-    ) {
-      return;
-    }
-
-    const syncFrame = requestAnimationFrame(() => {
-      setPlaybackSyncKey((key) => key + 1);
-    });
-
-    const previousInterludeIndex = displayItems.findIndex(
-      (item) =>
-        item.type === 'interlude' &&
-        previousMs >= item.startMs + interludeGapOpenDurationMs &&
-        previousMs < item.endMs - interludeNextLineFocusLeadMs,
-    );
-
-    if (previousInterludeIndex < 0) return () => cancelAnimationFrame(syncFrame);
-
-    const previousInterlude = displayItems[previousInterludeIndex] as Extract<
-      DisplayItem,
-      { type: 'interlude' }
-    >;
-    const stillInSameInterlude =
-      currentMs >= previousInterlude.startMs && currentMs < previousInterlude.endMs;
-
-    if (!stillInSameInterlude) {
-      startInterludeExit(previousInterludeIndex);
-    }
-
-    return () => cancelAnimationFrame(syncFrame);
-  }, [displayItems, renderCurrentMs, revealRevision, startInterludeExit]);
 
   const getAutoScrollOffset = useCallback(
     (displayIndex: number) => {

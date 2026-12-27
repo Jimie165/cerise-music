@@ -14,7 +14,7 @@ interface AnimatedLyricsInterludeArgs {
   revealRevision: number;
 }
 
-/** 管理动画优先歌词的间奏退出与跳播同步状态。 */
+/** 管理歌词间奏的退出与跳播同步状态。 */
 export function useAnimatedLyricsInterlude({
   activeDisplayIndex,
   displayItems,

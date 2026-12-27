@@ -8,7 +8,6 @@ import LyricsPanel from '@/features/player/lyrics/LyricsPanel';
 import PlainLyricsPanel from '@/features/player/lyrics/PlainLyricsPanel';
 import type { LyricsDocument } from '@/types';
 import { usePlayerStore } from '@/store/usePlayerStore';
-import type { LyricsPanelProps } from '@/features/player/lyrics/types';
 import { usePanelMotion, type PanelFlipIn } from '@/features/player/now-playing/panels/panelMotion';
 
 // 从队列切换过来时：歌词从下方滚动上来并淡入。
@@ -119,13 +118,14 @@ export default function NowPlayingLyricsPanel({
                 narrowControlsVisible={narrowControlsVisible}
               />
             ) : (
-              <SyncedPerformanceLyricsPanel
+              <LyricsPanel
                 key={`virtual-${lyricsPath ?? 'empty'}`}
                 isOpen={isLyricsOpen}
                 syncOnReveal={isLyricsOpen && isPlayerOpen}
                 lyricsDocument={lyricsDocument}
                 status={lyricsStatus}
                 playerEffectMode={playerEffectMode}
+                currentTime={usePlayerStore.getState().currentTime}
                 onSeek={onSeek}
                 onUserScrollDirection={onUserScrollDirection}
                 variant={variant}
@@ -136,9 +136,4 @@ export default function NowPlayingLyricsPanel({
       </div>
     </div>
   );
-}
-
-function SyncedPerformanceLyricsPanel(props: Omit<LyricsPanelProps, 'currentTime'>) {
-  const currentTime = usePlayerStore((state) => state.currentTime);
-  return <LyricsPanel {...props} currentTime={currentTime} />;
 }

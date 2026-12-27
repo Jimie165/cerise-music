@@ -54,12 +54,16 @@ export function createAnimatedLyricsTimeline(
   const snapshots = new Map<number, AnimatedLyricsSnapshot>();
   let previous: AnimatedLyricsSnapshot | undefined;
 
-  const getSnapshot = (timeMs: number, refresh = false): AnimatedLyricsSnapshot => {
+  const getSnapshot = (playbackMs: number, refresh = false): AnimatedLyricsSnapshot => {
+    // getActiveLyricsState converts seconds back to milliseconds. Both must round alike, or a time
+    // exactly on a boundary caches the previous state for the whole new interval.
+    const currentTime = playbackMs / 1000;
+    const timeMs = currentTime * 1000;
     const interval = getAnimatedLyricsRenderKey(boundaries, timeMs);
     const cached = snapshots.get(interval);
     if (cached && !refresh) return cached;
 
-    const state = getActiveLyricsState(items, lines, timeMs / 1000, strategy, isTtml);
+    const state = getActiveLyricsState(items, lines, currentTime, strategy, isTtml);
     // Retain collection identity even when only focus/interlude state changes.
     const activeIndices =
       previous && sameSet(previous.activeIndices, state.activeIndices)
