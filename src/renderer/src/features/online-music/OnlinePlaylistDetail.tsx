@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { IoAdd } from 'react-icons/io5';
 import { toast } from 'react-hot-toast';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
-import { circleButtonClassName } from '@/components/common/circleButton';
 import DetailHeader, {
+  detailActionButtonClassName,
   detailCoverClassName,
   detailToolbarClearance,
 } from '@/components/common/DetailHeader';
@@ -314,9 +314,9 @@ export default function OnlinePlaylistDetail({
                 aria-busy={adding}
                 disabled={!playlist || adding || loading}
                 onClick={() => void addToLocal()}
-                className={`${circleButtonClassName} size-9 disabled:opacity-40 disabled:pointer-events-none`}
+                className={detailActionButtonClassName}
               >
-                <IoAdd className="text-xl" aria-hidden="true" />
+                <IoAdd className="text-xl [&_path]:stroke-44" aria-hidden="true" />
               </button>
             </CustomTooltip>
           }

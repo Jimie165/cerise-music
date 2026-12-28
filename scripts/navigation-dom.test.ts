@@ -1995,16 +1995,24 @@ window.runScenario = async () => {
       document.querySelector('.main-content-query').style.width = width + 'px';
       await settle();
       const box = element => { const {left, top, width, height} = element.getBoundingClientRect(); return [left, top, width, height].map(Math.round); };
-      const button = text => [...document.querySelectorAll('header button')].find(item => item.textContent === text);
+      const button = text => [...document.querySelectorAll('header button')].find(item => (item.ariaLabel ?? item.textContent) === text);
       const cover = box(document.querySelector('header .rounded-cover-lg'));
       const play = box(button('播放')), shuffle = box(button('随机播放'));
       const row = box(document.querySelector('[data-history-position]'));
+      // Only the online playlist has a third button, which leaves play the only labelled one.
+      const round = name === 'onlinePlaylist';
+      if (!button('随机播放').textContent !== round) throw Error('shuffle of ' + name + ' is labelled: ' + !round);
+      if (round) {
+        const add = box(button('添加到播放列表'));
+        if (!(shuffle[0] < play[0] && play[0] < add[0] && shuffle[2] === 36 && add[2] === 36))
+          throw Error('round buttons surround play: ' + JSON.stringify({shuffle, play, add}));
+      } else (seen[width + ' buttons'] ??= {})[name] = width === 1400 ? {play, shuffle} : {play: play.slice(2), shuffle: shuffle.slice(2)};
       (seen[width] ??= {})[name] = width === 1400
-        ? {cover, play, shuffle, row, title: box(document.querySelector('h1'))[0]}
+        ? {cover, play: [play[1], play[3]], row, title: box(document.querySelector('h1'))[0]}
         // Stacked, the text above the buttons moves them; playlists also make room above their
         // cover for the search and sort buttons.
         : {cover: [cover[0], cover[1] - (name.toLowerCase().endsWith('playlist') ? 32 : 0), cover[2], cover[3]],
-          play: play.slice(2), shuffle: shuffle.slice(2), row: [row[0], row[1] - play[1], row[2], row[3]]};
+          play: play[3], row: [row[0], row[1] - play[1], row[2], row[3]]};
     }
   }
   const differing = Object.values(seen).filter(all =>

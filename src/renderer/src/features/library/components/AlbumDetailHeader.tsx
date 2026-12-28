@@ -24,7 +24,7 @@ type DetailHeaderProps = ComponentProps<typeof DetailHeader>;
 
 interface AlbumDetailHeaderProps extends Pick<
   DetailHeaderProps,
-  'metadata' | 'disabled' | 'onPlay' | 'onShuffle' | 'actions'
+  'metadata' | 'disabled' | 'onPlay' | 'onShuffle' | 'menu'
 > {
   name: string;
   artist: DetailHeaderProps['subtitle'];

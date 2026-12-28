@@ -3,14 +3,18 @@ import type { ReactNode, Ref } from 'react';
 import clsx from 'clsx';
 import { IoPlay } from 'react-icons/io5';
 import LoadingRing from '@/components/common/LoadingRing';
-import { playButtonColors } from '@/components/common/circleButton';
+import { circleButtonClassName, playButtonColors } from '@/components/common/circleButton';
+import CustomTooltip from '@/components/common/CustomTooltip';
 import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 
 /** The cover beside the title; every detail header draws its own artwork inside this frame. */
 export const detailCoverClassName =
   'w-67.5 max-w-full aspect-square rounded-cover-lg shadow-[0_10px_20px_rgba(0,0,0,0.2)] ring-1 ring-black/8 dark:ring-white/8 bg-surface-container overflow-hidden shrink-0 @min-[720px]:self-start';
 
-const playButtonClassName = `${playButtonColors} flex items-center justify-center gap-1.5 h-9 min-w-29 whitespace-nowrap rounded-full text-[14px] font-semibold transition-all active:scale-97 disabled:opacity-40 disabled:pointer-events-none`;
+/** Round icon buttons beside the play button. */
+export const detailActionButtonClassName = `${circleButtonClassName} size-9 shrink-0 disabled:opacity-40 disabled:pointer-events-none`;
+
+const playButtonClassName = `${playButtonColors} flex items-center justify-center gap-1.5 h-9 whitespace-nowrap rounded-full text-[14px] font-semibold transition-all active:scale-97 disabled:opacity-40 disabled:pointer-events-none`;
 
 /** Cover, title and play buttons above a song list, laid out alike for albums and playlists. */
 export default function DetailHeader({
@@ -26,6 +30,7 @@ export default function DetailHeader({
   onPlay,
   onShuffle,
   actions,
+  menu,
 }: {
   ref?: Ref<HTMLDivElement>;
   className?: string;
@@ -39,10 +44,24 @@ export default function DetailHeader({
   disabled?: boolean;
   onPlay: () => void;
   onShuffle: () => void;
-  /** Buttons after play and shuffle. */
+  /** Round buttons after play. Shuffle becomes one of them, leaving play the only labelled one. */
   actions?: ReactNode;
+  /** Button at the far end of the row. */
+  menu?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const playButton = (
+    <button
+      type="button"
+      disabled={disabled || playing}
+      aria-busy={playing}
+      onClick={onPlay}
+      className={clsx(playButtonClassName, 'px-5', actions ? 'min-w-32.5' : 'min-w-29')}
+    >
+      {playing ? <LoadingRing className="size-4.5" /> : <IoPlay className="text-[18px]" />}
+      {t('common.play')}
+    </button>
+  );
   return (
     <div ref={ref} className="@container">
       <header
@@ -73,27 +92,43 @@ export default function DetailHeader({
               </p>
             )}
           </div>
-          <div className="flex flex-wrap items-center justify-center @min-[720px]:justify-start gap-2.5 @min-[720px]:pt-4 w-full [&>.ml-auto]:ml-0 @min-[720px]:[&>.ml-auto]:ml-auto">
-            <button
-              type="button"
-              disabled={disabled || playing}
-              aria-busy={playing}
-              onClick={onPlay}
-              className={`${playButtonClassName} px-5`}
-            >
-              {playing ? <LoadingRing className="size-4.5" /> : <IoPlay className="text-[18px]" />}
-              {t('common.play')}
-            </button>
-            <button
-              type="button"
-              disabled={disabled || playing}
-              onClick={onShuffle}
-              className={`${playButtonClassName} px-4`}
-            >
-              <ShuffleIcon className="text-[16px]" />
-              {t('common.shuffle')}
-            </button>
-            {actions}
+          <div
+            className={clsx(
+              'flex flex-wrap items-center justify-center @min-[720px]:justify-start @min-[720px]:pt-4 w-full [&>.ml-auto]:ml-0 @min-[720px]:[&>.ml-auto]:ml-auto',
+              actions ? 'gap-3' : 'gap-2.5',
+            )}
+          >
+            {actions ? (
+              <>
+                <CustomTooltip text={t('common.shuffle')}>
+                  <button
+                    type="button"
+                    aria-label={t('common.shuffle')}
+                    disabled={disabled || playing}
+                    onClick={onShuffle}
+                    className={detailActionButtonClassName}
+                  >
+                    <ShuffleIcon className="text-[18px]" />
+                  </button>
+                </CustomTooltip>
+                {playButton}
+                {actions}
+              </>
+            ) : (
+              <>
+                {playButton}
+                <button
+                  type="button"
+                  disabled={disabled || playing}
+                  onClick={onShuffle}
+                  className={clsx(playButtonClassName, 'min-w-29 px-4')}
+                >
+                  <ShuffleIcon className="text-[16px]" />
+                  {t('common.shuffle')}
+                </button>
+              </>
+            )}
+            {menu}
           </div>
         </div>
       </header>

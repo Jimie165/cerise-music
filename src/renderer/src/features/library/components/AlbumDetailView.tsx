@@ -13,7 +13,7 @@ import { getCoverTransitionSource } from '@/utils/viewTransition';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useMemo } from 'react';
 import SongListView from '@/features/library/components/SongListView';
-import { circleButtonClassName } from '@/components/common/circleButton';
+import { detailActionButtonClassName } from '@/components/common/DetailHeader';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import type { SongMetadata } from '@/types';
@@ -118,10 +118,10 @@ export default function AlbumDetailView({
         }
         onPlay={onPlayAll}
         onShuffle={onShuffle}
-        actions={
+        menu={
           <SmartMusicContextMenu
             className="ml-auto"
-            buttonClassName={`${circleButtonClassName} size-7 text-primary! [&_svg]:size-4`}
+            buttonClassName={`${detailActionButtonClassName} text-primary! [&_svg]:size-5`}
             variant="clean"
             tooltipText={t('player.more')}
             items={album}
