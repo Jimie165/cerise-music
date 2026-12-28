@@ -110,8 +110,8 @@ export const libraryService = {
     })),
   removeFolder: (folder: string): Promise<LibraryFolder[]> =>
     invokeLocal('library.removeFolder', { folder }),
-  refreshLibrary: (): Promise<SongMetadata[]> =>
-    invokeLocal<SongMetadata[]>('library.refreshLibrary', {}).then(visibleSongs),
+  refreshLibrary: (): Promise<void> => invokeLocal('library.refreshLibrary', {}),
+  getCustomLyrics: (id: number): Promise<string | null> => invokeLocal('lyrics.getCustom', { id }),
   getIgnoredDirNames: (): Promise<string[]> => invokeLocal('library.getIgnoredDirNames', {}),
   setIgnoredDirNames: (names: string[]): Promise<string[]> =>
     invokeLocal('library.setIgnoredDirNames', { names }),

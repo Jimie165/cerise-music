@@ -18,6 +18,7 @@ export interface AudioCacheStatus extends AudioCacheLocation {
   usage: number | null;
 }
 export const LOCAL_METHODS = [
+  'lyrics.getCustom',
   'lyrics.saveIfMissing',
   'onlineLyrics.get',
   'onlineLyrics.save',
@@ -126,6 +127,7 @@ export type InternalLocalMethod =
   | 'file.coverThumbnail'
   | 'stream.details'
   | 'history.recordPlaybackError'
+  | 'history.expire'
   | 'audio.prepare'
   | 'audio.setMixPlan'
   | 'audio.captureStart'

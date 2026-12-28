@@ -1,14 +1,6 @@
 import type { RecommendationDecision } from '@shared/history';
 import { invokeLocal } from '@/services/localService';
-export type ActivityType =
-  | 'operation'
-  | 'navigation'
-  | 'visibility'
-  | 'exposure'
-  | 'search'
-  | 'queue'
-  | 'recommendation'
-  | 'catalog';
+export type ActivityType = 'operation' | 'exposure' | 'search' | 'recommendation';
 const rendererRun = crypto.randomUUID();
 let sequence = 0;
 let latestSearch: { query: string; event_id: string; search_id: unknown } | null = null;
@@ -166,18 +158,7 @@ export function activityRecorder() {
           new TextEncoder().encode(eventId).length > 160
         )
           throw new Error('Invalid activity id');
-        if (
-          ![
-            'operation',
-            'navigation',
-            'visibility',
-            'exposure',
-            'search',
-            'queue',
-            'recommendation',
-            'catalog',
-          ].includes(type)
-        )
+        if (!['operation', 'exposure', 'search', 'recommendation'].includes(type))
           throw new Error('Invalid activity type');
         const serialized = JSON.stringify({
           event_id: eventId,

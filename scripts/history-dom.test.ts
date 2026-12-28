@@ -6,7 +6,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-await test('real DOM observes late detail roots, reused rows and scrolling with click attribution', async (t) => {
+await test('real DOM records home exposures of late, reused and scrolled rows with click attribution', async (t) => {
   mkdirSync(resolve('build'), { recursive: true });
   const buildDirectory = realpathSync(resolve('build'));
   const directory = mkdtempSync(join(buildDirectory, 'history-dom-'));
@@ -22,7 +22,7 @@ await test('real DOM observes late detail roots, reused rows and scrolling with 
     .replace('export function useHistoryCollection', 'function useHistoryCollection');
   const bootstrap = `
     window.events = [];
-    const state = {currentPage:'playlists', scrollKey:1, searchQuery:'', activeOverlay:null, activePlaylistDetail:{id:1}};
+    const state = {currentPage:'home', scrollKey:1, searchQuery:'', activeOverlay:null, activePlaylistDetail:null};
     const useNavigationStore = {getState:()=>state, subscribe:()=>()=>{}};
     const getCurrentPlaylistDetail = state => state.activePlaylistDetail;
     const useLibraryStore = {getState:()=>({playlist:[],queueContext:null}),subscribe:()=>()=>{}};
@@ -45,21 +45,31 @@ await test('real DOM observes late detail roots, reused rows and scrolling with 
     window.dispatchEvent(new Event('cerise:history-roots'));
     await new Promise(r=>setTimeout(r,50));
     const row=document.createElement('div');row.style.height='40px';row.textContent='late row';row.setAttribute('data-history-target','song:late');root.append(row);
-    await until(()=>events.some(e=>e.type==='exposure'&&e.data.target==='song:late'&&e.data.phase==='start'));
-    row.click();
-    await until(()=>events.some(e=>e.type==='operation'&&e.data.method==='content.click'));
-    const start=events.find(e=>e.type==='exposure'&&e.data.target==='song:late'&&e.data.phase==='start');
-    const click=events.find(e=>e.type==='operation'&&e.data.method==='content.click');
-    if(click.data.exposure_id!==start.data.exposure_id)throw Error('Missing click attribution');
+    const exposed=target=>events.find(e=>e.type==='exposure'&&e.data.target===target);
+    const clicked=target=>events.find(e=>e.type==='operation'&&e.data.method==='content.click'&&e.data.target===target&&e.data.exposure_id);
+    await until(()=>{row.click();return clicked('song:late');});
     row.setAttribute('data-history-target','song:reused');
-    await until(()=>events.some(e=>e.type==='exposure'&&e.data.target==='song:reused'&&e.data.phase==='start'));
+    await until(()=>exposed('song:late'));
+    if(clicked('song:late').data.exposure_id!==exposed('song:late').data.exposure_id)throw Error('Missing click attribution');
+    await until(()=>{row.click();return clicked('song:reused');});
     const spacer=document.createElement('div');spacer.style.height='2000px';root.append(spacer);
     const later=document.createElement('div');later.style.height='40px';later.textContent='later';later.setAttribute('data-history-target','song:scrolled');root.append(later);
     await new Promise(r=>setTimeout(r,100));
-    if(events.some(e=>e.type==='exposure'&&e.data.target==='song:scrolled'))throw Error('Offscreen row was exposed');
+    later.click();
+    await new Promise(r=>setTimeout(r,25));
+    if(clicked('song:scrolled'))throw Error('Offscreen row was exposed');
     root.scrollTop=root.scrollHeight;
-    await until(()=>events.some(e=>e.type==='exposure'&&e.data.target==='song:scrolled'&&e.data.phase==='start'));
-    stopHistory();return 'history-dom-ok';
+    await until(()=>{later.click();return clicked('song:scrolled');});
+    await until(()=>exposed('song:reused'));
+    state.currentPage='library';
+    const other=document.createElement('div');other.style.height='40px';other.textContent='other';other.setAttribute('data-history-target','song:other');root.append(other);
+    root.scrollTop=root.scrollHeight;
+    await new Promise(r=>setTimeout(r,200));
+    stopHistory();
+    await until(()=>exposed('song:scrolled'));
+    if(exposed('song:other'))throw Error('A page recommendations never read was recorded');
+    if(events.some(e=>e.type==='exposure'&&e.data.phase!=='end'))throw Error('Only finished exposures are recorded');
+    return 'history-dom-ok';
   }`;
   writeFileSync(
     join(directory, 'main.cjs'),

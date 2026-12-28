@@ -102,7 +102,6 @@ export default function SearchPage() {
             scope: 'local',
             status: 'success',
             result_count: songs.length,
-            results: songs.map((song) => song.path),
           }).catch(console.error);
         if (!isCancelled) {
           setResults(songs);

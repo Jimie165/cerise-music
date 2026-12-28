@@ -25,10 +25,14 @@ function context() {
     queue_context: useLibraryStore.getState().queueContext,
   };
 }
+/** Must cover every view homeActivity counts in library.cpp; other exposures have no reader. */
+const affectsHomeRanking = ({ page, overlay }: ReturnType<typeof context>) =>
+  overlay === 'personal_playlist' ||
+  overlay === 'personal_grid' ||
+  (page === 'home' && overlay === null);
 export function useHistoryCollection(): void {
   useEffect(() => {
     let selectedExposure: string | null = null;
-    let refreshExposures = () => {};
     setHistoryContext(() => ({ ...context(), exposure_id: selectedExposure }));
     const send = (
       type: Parameters<Awaited<ReturnType<typeof activityRecorder>>>[0],
@@ -50,47 +54,6 @@ export function useHistoryCollection(): void {
       } = context();
       return JSON.stringify(view);
     };
-    let view = viewKey();
-    let entered = document.visibilityState === 'visible' ? performance.now() : null;
-    let elapsed = 0;
-    const navigation = useNavigationStore.subscribe(() => {
-      const next = viewKey();
-      if (next === view) return;
-      send('navigation', {
-        previous: JSON.parse(view),
-        visible_ms: elapsed + (entered === null ? 0 : performance.now() - entered),
-      });
-      elapsed = 0;
-      entered = document.visibilityState === 'visible' ? performance.now() : null;
-      view = next;
-      refreshExposures();
-    });
-    const recordQueue = (items: ReturnType<typeof useLibraryStore.getState>['playlist']) => {
-      const batch = crypto.randomUUID();
-      const count = Math.max(1, Math.ceil(items.length / 100));
-      for (let part = 0; part < count; part++)
-        send('queue', {
-          batch,
-          part,
-          parts: count,
-          size: items.length,
-          items: items.slice(part * 100, (part + 1) * 100).map((song, index) => ({
-            position: part * 100 + index,
-            path: song.path,
-            occurrence: song.unique_id,
-            user_queued: song.is_queue_item,
-            origin: song.queue_context,
-          })),
-        });
-    };
-    const queue = useLibraryStore.subscribe((state, previous) => {
-      if (
-        state.playlist !== previous.playlist &&
-        state.queueConsumptionRevision === previous.queueConsumptionRevision
-      )
-        recordQueue(state.playlist);
-    });
-    recordQueue(useLibraryStore.getState().playlist);
     const player = usePlayerStore.subscribe((state, previous) => {
       if (state.isShuffling !== previous.isShuffling || state.repeatMode !== previous.repeatMode)
         send('operation', {
@@ -143,46 +106,34 @@ export function useHistoryCollection(): void {
             document.visibilityState === 'visible'
           ) {
             const target = entry.target.getAttribute('data-history-target');
-            if (target && !visible.has(entry.target)) {
-              const id = crypto.randomUUID();
-              const record = activityRecorder();
-              const captured = context();
-              void record
-                .then((write) =>
-                  write(
-                    'exposure',
-                    {
-                      ...captured,
-                      target,
-                      exposure_id: id,
-                      phase: 'start',
-                      position: entry.target.getAttribute('data-history-position'),
-                      rule: 'intersection-half-v1',
-                    },
-                    id,
-                  ),
-                )
-                .catch(console.error);
+            const captured = context();
+            if (target && affectsHomeRanking(captured) && !visible.has(entry.target))
               visible.set(entry.target, {
-                id,
+                id: crypto.randomUUID(),
                 position: entry.target.getAttribute('data-history-position'),
                 start: performance.now(),
                 target,
                 context: captured,
-                record,
+                record: activityRecorder(),
               });
-            }
           } else finish(entry.target);
         }
       },
       { threshold: [0, 0.5] },
     );
-    refreshExposures = () => {
+    const refreshExposures = () => {
       for (const element of visible.keys()) finish(element);
       observer.disconnect();
       for (const element of document.querySelectorAll('[data-history-target]'))
         observer.observe(element);
     };
+    let view = viewKey();
+    const navigation = useNavigationStore.subscribe(() => {
+      const next = viewKey();
+      if (next === view) return;
+      view = next;
+      refreshExposures();
+    });
     const click = (event: MouseEvent) => {
       const element =
         event.target instanceof Element ? event.target.closest('[data-history-target]') : null;
@@ -240,28 +191,17 @@ export function useHistoryCollection(): void {
     };
     window.addEventListener('cerise:history-roots', refreshRoots);
     refreshRoots();
-    const visibility = () => {
-      if (entered !== null) elapsed += performance.now() - entered;
-      entered = document.visibilityState === 'visible' ? performance.now() : null;
-      for (const element of visible.keys()) finish(element);
-      send('visibility', { state: document.visibilityState });
-      observer.disconnect();
-      for (const element of document.querySelectorAll('[data-history-target]'))
-        observer.observe(element);
-    };
-    document.addEventListener('visibilitychange', visibility);
-    window.addEventListener('cerise:history-changed', visibility);
-    send('navigation', { action: 'mount' });
+    document.addEventListener('visibilitychange', refreshExposures);
+    window.addEventListener('cerise:history-changed', refreshExposures);
     return () => {
       document.removeEventListener('click', click, true);
       navigation();
-      queue();
       player();
       mutations.disconnect();
       window.removeEventListener('cerise:history-roots', refreshRoots);
       observer.disconnect();
-      document.removeEventListener('visibilitychange', visibility);
-      window.removeEventListener('cerise:history-changed', visibility);
+      document.removeEventListener('visibilitychange', refreshExposures);
+      window.removeEventListener('cerise:history-changed', refreshExposures);
       for (const element of visible.keys()) finish(element);
       setHistoryContext(() => ({}));
     };

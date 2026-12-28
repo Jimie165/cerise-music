@@ -38,7 +38,7 @@ export default function useOnlineSearchPage<T extends { id: string }>(
           page: next,
           status: 'success',
           has_more: data.has_more,
-          results: data.items,
+          result_count: data.items.length,
         }).catch(console.error);
         page.current = next;
         setResult((previous) => ({

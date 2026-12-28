@@ -62,9 +62,9 @@ int serve(int argc, char* argv[]) {
     const std::unique_ptr<FILE, decltype(&std::fclose)> protocol(pipe, &std::fclose);
     std::mutex output;
     const auto write = [&](const Json& value) {
+        const auto line = value.dump(-1, ' ', false, Json::error_handler_t::replace);
         const std::lock_guard lock(output);
-        std::println(protocol.get(), "{}",
-                     value.dump(-1, ' ', false, Json::error_handler_t::replace));
+        std::println(protocol.get(), "{}", line);
         std::fflush(protocol.get());
     };
     std::atomic_bool stopping{false};
@@ -85,7 +85,7 @@ int serve(int argc, char* argv[]) {
                    {"ok", false},
                    {"error", {{"code", value.error().code}, {"message", value.error().what()}}}});
     };
-    Queue libraryQueue, audioQueue, scanQueue;
+    Queue libraryQueue, audioQueue, scanQueue, profileQueue;
     std::atomic_bool volumeBalance{false};
     // Measurements from playback, written by the loudness thread so SQLite never holds up audio.
     // Until written, the latest one per key also answers lookups, so a replay right away (while
@@ -102,46 +102,33 @@ int serve(int argc, char* argv[]) {
     } loudnessWrites;
     Library libraryRepository(data, emit);
     Library scanRepository(data, emit);
+    Library profileRepository(data, emit);
     // Close listens left open by a run that never shut down, before any request is served.
     libraryRepository.dispatch("history.recoverListens", {}, stopping);
-    std::jthread library([&](std::stop_token stop) {
-        try {
-            auto& repository = libraryRepository;
-            while (!stop.stop_requested())
-                if (const auto request = libraryQueue.pop(stop)) {
-                    try {
-                        reply(*request,
-                              repository.dispatch(request->method, request->args, stopping));
-                    } catch (const Error& error) {
-                        reply(*request, std::unexpected(error));
-                    } catch (const std::exception& error) {
-                        reply(*request, std::unexpected(Error("INVALID_INPUT", error.what())));
+    const auto serveLibrary = [&](Queue& queue, Library& repository) {
+        return std::jthread([&](std::stop_token stop) {
+            try {
+                while (!stop.stop_requested())
+                    if (const auto request = queue.pop(stop)) {
+                        try {
+                            reply(*request,
+                                  repository.dispatch(request->method, request->args, stopping));
+                        } catch (const Error& error) {
+                            reply(*request, std::unexpected(error));
+                        } catch (const std::exception& error) {
+                            reply(*request, std::unexpected(Error("INVALID_INPUT", error.what())));
+                        }
                     }
-                }
-        } catch (const std::exception& error) {
-            write({{"fatal", error.what()}});
-            stopping.store(true);
-        }
-    });
-    std::jthread scanner([&](std::stop_token stop) {
-        try {
-            auto& repository = scanRepository;
-            while (!stop.stop_requested())
-                if (const auto request = scanQueue.pop(stop)) {
-                    try {
-                        reply(*request,
-                              repository.dispatch(request->method, request->args, stopping));
-                    } catch (const Error& error) {
-                        reply(*request, std::unexpected(error));
-                    } catch (const std::exception& error) {
-                        reply(*request, std::unexpected(Error("INVALID_INPUT", error.what())));
-                    }
-                }
-        } catch (const std::exception& error) {
-            write({{"fatal", error.what()}});
-            stopping.store(true);
-        }
-    });
+            } catch (const std::exception& error) {
+                write({{"fatal", error.what()}});
+                stopping.store(true);
+            }
+        });
+    };
+    auto library = serveLibrary(libraryQueue, libraryRepository);
+    auto scanner = serveLibrary(scanQueue, scanRepository);
+    // Its first request reads weeks of activity, which must not hold up opening an album.
+    auto profiler = serveLibrary(profileQueue, profileRepository);
     std::jthread audio([&](std::stop_token stop) {
         try {
             Player player(emit, argc > 3 && std::string_view(argv[3]) == "--null-audio");
@@ -738,6 +725,27 @@ int serve(int argc, char* argv[]) {
             std::println(stderr, "[audio-balance] {}", error.what());
         }
     });
+    std::jthread cleaner([&](std::stop_token stop) {
+        std::mutex mutex;
+        std::condition_variable_any wake;
+        const auto rest = [&](std::chrono::milliseconds duration) {
+            std::unique_lock lock(mutex);
+            wake.wait_for(lock, stop, duration, [] { return false; });
+        };
+        // Leaves startup alone, then checks once a day.
+        rest(std::chrono::minutes(1));
+        while (!stop.stop_requested()) {
+            try {
+                Library repository(data, emit);
+                while (!stop.stop_requested() &&
+                       repository.dispatch("history.expire", {}, stopping).get<std::int64_t>() > 0)
+                    rest(std::chrono::milliseconds(100));
+            } catch (const std::exception& error) {
+                std::println(stderr, "[history] {}", error.what());
+            }
+            rest(std::chrono::days(1));
+        }
+    });
     std::array<char, 16384> buffer{};
     std::string line;
     while (!stopping.load() && std::fgets(buffer.data(), static_cast<int>(buffer.size()), stdin)) {
@@ -788,6 +796,8 @@ int serve(int argc, char* argv[]) {
                        request.method == "library.refreshLibrary" ||
                        request.method == "library.addFolder")
                 scanQueue.push(std::move(request));
+            else if (request.method == "history.recommendationProfile")
+                profileQueue.push(std::move(request));
             else
                 libraryQueue.push(std::move(request));
         } catch (const std::exception& error) {
@@ -800,9 +810,13 @@ int serve(int argc, char* argv[]) {
     stopping.store(true);
     library.request_stop();
     scanner.request_stop();
+    profiler.request_stop();
+    cleaner.request_stop();
     audio.request_stop();
     library.join();
     scanner.join();
+    profiler.join();
+    cleaner.join();
     audio.join();
     loudness.request_stop();
     loudness.join();

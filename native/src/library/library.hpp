@@ -14,7 +14,7 @@ class Library {
     std::unique_ptr<sqlite3, DbCloser> db_;
     Media media_;
     Json interaction_ = Json::object();
-    std::int64_t homeActivityThrough_ = 0;
+    void importHomeActivity(std::int64_t since);
     Json dispatchImpl(std::string_view method, const Json& args, const std::atomic_bool& stopping);
     Emit emit_;
     Json query(std::string_view sql, std::initializer_list<Json> bindings = {});

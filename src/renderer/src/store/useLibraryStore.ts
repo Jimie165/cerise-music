@@ -52,7 +52,6 @@ interface LibraryState {
   originalPlaylistIds: string[];
   currentSongIndex: number;
   shuffleContextAnchorIndex: number | null;
-  queueConsumptionRevision: number;
   favoriteSet: Set<number>;
   favoritesLoaded: boolean;
   favoritesVersion: number;
@@ -212,7 +211,6 @@ export const useLibraryStore = create<LibraryState>()(
       originalPlaylistIds: [],
       currentSongIndex: -1,
       shuffleContextAnchorIndex: null,
-      queueConsumptionRevision: 0,
       queueContext: null,
       lastAddedToPlaylists: {},
 
@@ -495,20 +493,9 @@ export const useLibraryStore = create<LibraryState>()(
         }),
 
       setCurrentSongIndex: (currentSongIndex, direction = 'forward') =>
-        set((state) => {
-          const next = advanceQueueIndexFn(state, currentSongIndex, direction);
-          return next.playlist
-            ? { ...next, queueConsumptionRevision: state.queueConsumptionRevision + 1 }
-            : next;
-        }),
+        set((state) => advanceQueueIndexFn(state, currentSongIndex, direction)),
 
-      consumeCurrentQueueItem: () =>
-        set((state) => {
-          const next = consumeCurrentQueueItemFn(state);
-          return next
-            ? { ...next, queueConsumptionRevision: state.queueConsumptionRevision + 1 }
-            : state;
-        }),
+      consumeCurrentQueueItem: () => set((state) => consumeCurrentQueueItemFn(state) ?? state),
 
       toggleShuffleList: (enable) => {
         const next = toggleShuffleListFn(get(), enable);

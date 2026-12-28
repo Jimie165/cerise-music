@@ -5,6 +5,7 @@ import { useOnlineLyricsSettingsStore } from '@/features/settings/useOnlineLyric
 import { fetchAutomaticLyrics } from '@/features/player/runtime/autoOnlineLyrics';
 import { onlineLyricsService } from '@/services/onlineLyricsService';
 import { audioService } from '@/services/audioService';
+import { libraryService } from '@/services/libraryService';
 
 export function useAutoOnlineLyrics() {
   const autoFetchEnabled = useOnlineLyricsSettingsStore((state) => state.autoFetchEnabled);
@@ -41,7 +42,6 @@ export function useAutoOnlineLyrics() {
         song.lyrics_source_path?.trim()
       )
         return;
-      usePlayerStore.getState().setAutoLyricsSearchPath(path);
       const isCurrent = () => {
         const state = usePlayerStore.getState();
         return (
@@ -56,6 +56,10 @@ export function useAutoOnlineLyrics() {
         );
       };
       try {
+        // Even an empty or unparseable custom override belongs to the user.
+        if (!song.online && (await libraryService.getCustomLyrics(song.id)) !== null) return;
+        if (!isCurrent()) return;
+        usePlayerStore.getState().setAutoLyricsSearchPath(path);
         const text = await fetchAutomaticLyrics(
           song,
           useOnlineLyricsSettingsStore.getState().providerOrder,
@@ -72,7 +76,6 @@ export function useAutoOnlineLyrics() {
         const updated = { ...current.metadata, lyrics_text: text, lyrics_source_path: null };
         current.setMetadata(updated);
         const library = useLibraryStore.getState();
-        library.updateSongInQueues(updated);
         library.triggerLibraryUpdate();
         library.triggerPlaylistUpdate();
         await current.reloadLyricsForPath(path);

@@ -3,24 +3,17 @@ import { useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { SettingsGroup, SettingsRow } from '@/features/settings/components/SettingsControls';
 import { libraryService } from '@/services/libraryService';
-import { useLibraryStore } from '@/store/useLibraryStore';
 import RefreshIcon from '@/components/common/RefreshIcon';
 import { errorMessage } from '@/utils/errorMessage';
 
 export default function LibraryRefreshSection() {
   const { t } = useTranslation();
-  const triggerLibraryUpdate = useLibraryStore((s) => s.triggerLibraryUpdate);
-  const refreshFavorites = useLibraryStore((s) => s.refreshFavorites);
-  const refreshLibrarySnapshots = useLibraryStore((s) => s.refreshLibrarySnapshots);
   const [isRefreshingMusic, setIsRefreshingMusic] = useState(false);
   const handleRefreshMusicLibrary = async () => {
     if (isRefreshingMusic) return;
     setIsRefreshingMusic(true);
     try {
       await libraryService.refreshLibrary();
-      triggerLibraryUpdate();
-      await refreshFavorites();
-      await refreshLibrarySnapshots();
       toast.success(t('settings.library.refreshed'), { id: 'refresh-music-library' });
     } catch (error) {
       console.error('Failed to refresh music library', error);

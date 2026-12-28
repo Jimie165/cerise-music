@@ -14,6 +14,7 @@ export interface MetadataEditTab<T extends string> {
 interface MetadataEditDialogShellProps<T extends string> {
   isOpen: boolean;
   saving: boolean;
+  submitDisabled?: boolean;
   onClose: () => void;
   onSubmit: (event: React.FormEvent) => void;
   title: string;
@@ -33,6 +34,7 @@ interface MetadataEditDialogShellProps<T extends string> {
 export default function MetadataEditDialogShell<T extends string>({
   isOpen,
   saving,
+  submitDisabled,
   onClose,
   onSubmit,
   title,
@@ -147,7 +149,7 @@ export default function MetadataEditDialogShell<T extends string>({
                       </button>
                       <button
                         type="submit"
-                        disabled={saving}
+                        disabled={saving || submitDisabled}
                         className={`${button} border-transparent bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary hover:bg-primary/90 base-theme:dark:hover:bg-primary-container/80`}
                       >
                         {saving ? t('common.saving') : t('common.done')}

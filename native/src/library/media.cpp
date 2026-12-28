@@ -145,7 +145,15 @@ bool Media::audioFile(const fs::path& file) {
          ".ape", ".alac", ".ac3", ".ec3", ".eac3"});
     return std::ranges::contains(extensions, lower(utf8(file.extension())));
 }
-Json Media::metadata(const fs::path& file, bool cover) const {
+std::string Media::embeddedLyrics(const fs::path& file) {
+    localFile(file);
+    const auto tags = probe(utf8(file)).tags;
+    for (const auto& name : {"lyrics", "unsyncedlyrics", "lyrics-eng"})
+        if (tags.contains(name))
+            return tags.at(name).get<std::string>();
+    return {};
+}
+Json Media::metadata(const fs::path& file) const {
     localFile(file);
     const auto handle =
         CreateFileW(file.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -185,7 +193,6 @@ Json Media::metadata(const fs::path& file, bool cover) const {
                 {"play_count", 0},
                 {"is_favorite", false},
                 {"lyrics_offset_ms", 0},
-                {"lyrics_text", nullptr},
                 {"cover_path", nullptr},
                 {"embedded_cover_path", nullptr},
                 {"artwork_path", nullptr},
@@ -197,12 +204,7 @@ Json Media::metadata(const fs::path& file, bool cover) const {
         result[std::string(field) + "_total"] =
             slash == std::string::npos ? 0 : number(value.substr(slash + 1));
     }
-    for (const auto& name : {"lyrics", "unsyncedlyrics", "lyrics-eng"})
-        if (tags.contains(name)) {
-            result["embedded_lyrics"] = tags.at(name);
-            break;
-        }
-    if (cover && !media.picture.empty()) {
+    if (!media.picture.empty()) {
         try {
             const auto target = storeArtwork(media.picture, data_ / embeddedArtworkDirectory);
             result["cover_path"] = utf8(target);

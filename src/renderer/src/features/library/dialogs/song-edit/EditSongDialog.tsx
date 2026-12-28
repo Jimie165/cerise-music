@@ -71,7 +71,12 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
   const [artworkActionsContainer, setArtworkActionsContainer] = useState<HTMLDivElement | null>(
     null,
   );
-  const [loadingLyrics, setLoadingLyrics] = useState(false);
+  const [loadedLyrics, setLoadedLyrics] = useState<{
+    song: SongMetadata;
+    text: string | null;
+  } | null>(null);
+  const [lyricsError, setLyricsError] = useState('');
+  const lyricsReady = loadedLyrics !== null && loadedLyrics.song === song;
   const isOnline = Boolean(song?.online);
   const [trackQuality, setTrackQuality] = useState<OnlineQuality | 'default'>('default');
   const [changingQuality, setChangingQuality] = useState(false);
@@ -94,6 +99,8 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
         : 'default',
     );
     setOriginalValues(null);
+    setLoadedLyrics(null);
+    setLyricsError('');
     setErrors({});
     setMessage('');
     setActiveTab('details');
@@ -104,35 +111,33 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
     if (!isOpen || !song?.path) return;
 
     let cancelled = false;
-    if (song.online) {
-      void Promise.resolve().then(() => {
-        if (!cancelled) setLoadingLyrics(true);
-      });
-      void onlineMusicService
-        .lyricsOverride(song.path)
-        .then((saved) => {
-          if (!cancelled && saved)
-            setValues((current) =>
-              current
-                ? {
-                    ...current,
-                    lyricsText: saved.lyrics_text ?? '',
-                    customLyricsEnabled: saved.lyrics_text !== null,
-                    lyricsOffsetMs: saved.lyrics_offset_ms,
-                  }
-                : current,
-            );
-        })
-        .catch((error) => {
-          if (!cancelled) setMessage(errorMessage(error));
-        })
-        .finally(() => {
-          if (!cancelled) setLoadingLyrics(false);
-        });
+    const loadLyrics = async () => {
+      const saved = song.online ? await onlineMusicService.lyricsOverride(song.path!) : null;
+      const text = song.online
+        ? (saved?.lyrics_text ?? null)
+        : song.id !== undefined
+          ? await libraryService.getCustomLyrics(song.id)
+          : null;
+      if (cancelled) return;
+      setLoadedLyrics({ song, text });
+      setValues((current) =>
+        current
+          ? {
+              ...current,
+              lyricsText: text ?? '',
+              customLyricsEnabled: text !== null,
+              lyricsOffsetMs: saved?.lyrics_offset_ms ?? current.lyricsOffsetMs,
+            }
+          : current,
+      );
+    };
+    void loadLyrics().catch((error) => {
+      if (!cancelled) setLyricsError(errorMessage(error));
+    });
+    if (song.online)
       return () => {
         cancelled = true;
       };
-    }
     fileService
       .getOriginalMetadata(song.path)
       .then((original) => {
@@ -188,7 +193,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!song || !values || !song.path) return;
+    if (!song || !values || !song.path || !lyricsReady) return;
 
     if (song.online) {
       setSaving(true);
@@ -228,21 +233,30 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
       return;
     }
 
+    // A metadata-only edit must not overwrite lyrics acquired while the dialog was open.
+    const lyricsChanged =
+      values.customLyricsEnabled !== (loadedLyrics.text !== null) ||
+      (values.customLyricsEnabled &&
+        (values.lyricsText !== loadedLyrics.text ||
+          values.lyricsSourcePath !== (song.lyrics_source_path ?? '')));
+    if (!lyricsChanged) {
+      delete request.lyrics_text;
+      delete request.lyrics_source_path;
+    }
     setSaving(true);
     setMessage('');
     try {
       const updated = await libraryService.updateSongDetails(request);
-      updateSongInQueues(updated);
+      updateSongInQueues({ ...updated, lyrics_text: null });
       triggerLibraryUpdate();
       triggerPlaylistUpdate();
       await refreshLibrarySnapshots();
 
       if (isSameSong(playerMetadata, updated)) {
-        setPlayerMetadata({ ...playerMetadata, ...updated });
+        setPlayerMetadata({ ...playerMetadata, ...updated, lyrics_text: null });
         if (
           updated.path &&
-          (request.lyrics_text !== song.lyrics_text ||
-            request.lyrics_offset_ms !== (song.lyrics_offset_ms ?? 0))
+          (lyricsChanged || request.lyrics_offset_ms !== (song.lyrics_offset_ms ?? 0))
         ) {
           await reloadLyricsForPath(updated.path);
         }
@@ -318,7 +332,8 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
   return (
     <MetadataEditDialogShell
       isOpen={isOpen}
-      saving={saving || loadingLyrics || changingQuality}
+      saving={saving || changingQuality}
+      submitDisabled={!lyricsReady}
       onClose={searchOpen ? () => setSearchOpen(false) : onClose}
       onSubmit={(event) => {
         void handleSubmit(event).catch(console.error);
@@ -351,7 +366,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
       onTabChange={setActiveTab}
       tabLayoutId="edit-song-tab-underline"
       scrollContent={activeTab === 'details' || activeTab === 'quality'}
-      message={message}
+      message={lyricsError || message}
       footerStart={
         activeTab === 'artwork' ? <div ref={setArtworkActionsContainer} /> : lyricsFooter
       }
@@ -394,7 +409,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
           onChange={handleChange}
         />
       )}
-      {activeTab === 'lyrics' && !loadingLyrics && (
+      {activeTab === 'lyrics' && lyricsReady && (
         <SongLyricsFields
           songPath={song.path}
           values={resolvedValues}

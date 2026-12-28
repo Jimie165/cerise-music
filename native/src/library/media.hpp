@@ -7,7 +7,8 @@ class Media {
 
   public:
     explicit Media(fs::path data) : data_(std::move(data)) {}
-    Json metadata(const fs::path& file, bool cover = true) const;
+    Json metadata(const fs::path& file) const;
+    static std::string embeddedLyrics(const fs::path& file);
     fs::path coverCopy(const fs::path& source) const;
     fs::path coverThumbnail(const fs::path& source, unsigned size) const;
     fs::path videoCoverCopy(const fs::path& source) const;

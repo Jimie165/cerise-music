@@ -60,7 +60,6 @@ export default function MusicFoldersSection() {
       if (!folderPath) return;
       setIsAddingFolder(true);
       const result = await libraryService.addFolder(folderPath);
-      await reloadFolders();
       if (result.existing_folder) {
         if (result.excluded_songs.length > 0) {
           setRestorePrompt({ isOpen: true, folderPath, songs: result.excluded_songs });
@@ -68,7 +67,7 @@ export default function MusicFoldersSection() {
           toast(t('settings.library.folderExists'), { id: 'add-folder' });
         }
       } else {
-        await refreshViews();
+        useLibraryStore.getState().triggerPlaylistUpdate();
         toast.success(t('settings.library.folderAdded'), { id: 'add-folder' });
       }
     } catch (e: unknown) {

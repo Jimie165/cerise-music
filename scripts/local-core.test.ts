@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { registerHooks } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -604,8 +605,15 @@ await test('local library: real scanning, identity, edits, duplicates and restar
       artwork_source_path: join(root, 'cover.png'),
     },
   });
-  await invoke('library.refreshLibrary');
+  assert.equal(await invoke('library.refreshLibrary'), null);
+  assert.equal(
+    events.some((event) => event.name === 'library_scan_progress'),
+    false,
+  );
   const edited = (await songs()).find((item) => item.id === song.id)!;
+  assert.equal('lyrics_text' in edited, false);
+  assert.equal('embedded_lyrics' in edited, false);
+  assert.equal(await invoke('lyrics.getCustom', { id: song.id }), '[00:00.00]覆盖歌词');
   const snapshots = await invoke<Partial<Song>[]>('library.getSnapshotSongs', {
     paths: [
       song.path.replace(/^[a-z]/i, (drive) => drive.toLowerCase()),
@@ -1288,6 +1296,16 @@ await test('downloaded online audio retains identity across load, resume and see
   await invoke('audio.stop');
 });
 await test('online audio streams from the loopback proxy with seek and stream details', async (t) => {
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (!specifier.startsWith('@main/')) return next(specifier, context);
+      return {
+        url: pathToFileURL(resolve('src/main', specifier.slice(6).replace(/\.js$/, '.ts'))).href,
+        shortCircuit: true,
+      };
+    },
+  });
+  t.after(() => hooks.deregister());
   const { AudioStream, StreamServer } = (await import(
     pathToFileURL(resolve('src/main/online/stream.ts')).href
   )) as typeof StreamModule;
@@ -1750,16 +1768,21 @@ await test('recommendation profile decays individual plays and skips and counts 
     { target: 'mix:ignored', misses: 3 },
     { target: unplayed, misses: 3 },
   ]);
-  assert.deepEqual((await profile()).ignored, data.ignored);
+  await core.close();
   const more = new DatabaseSync(join(directory, 'library.sqlite3'), { timeout: 3000 });
-  more
-    .prepare('INSERT INTO activity_events VALUES(?,1,?,?,?)')
-    .run(
-      'late-click',
-      now,
-      'operation',
-      JSON.stringify({ page: 'home', method: 'content.click', target: 'mix:ignored' }),
-    );
+  core = new LocalCore(executable, directory, () => {}, true);
+  assert.deepEqual((await profile()).ignored, data.ignored, 'daily totals survive a restart');
+  more.prepare("UPDATE home_activity SET last_at=0 WHERE target='mix:ignored'").run();
+  assert.deepEqual((await profile()).ignored, [{ target: unplayed, misses: 3 }]);
+  more.prepare("UPDATE home_activity SET last_at=? WHERE target='mix:ignored'").run(now);
+  const activity = async (type: string, data: object) =>
+    invoke('history.recordActivity', {
+      event_id: crypto.randomUUID(),
+      epoch: (await invoke<{ epoch: string }>('history.getSettings')).epoch,
+      type,
+      data: { page: 'home', phase: 'end', visible_ms: 2000, ...data },
+    });
+  await activity('operation', { method: 'content.click', target: 'mix:ignored' });
   more.prepare('UPDATE play_events SET media_path=? WHERE session_id=?').run(unplayed, session - 1);
   more.close();
   assert.deepEqual(
@@ -1769,23 +1792,113 @@ await test('recommendation profile decays individual plays and skips and counts 
   );
   await invoke('history.clear');
   const fresh = new DatabaseSync(join(directory, 'library.sqlite3'), { timeout: 3000 });
-  const add = fresh.prepare('INSERT INTO activity_events VALUES(?,1,?,?,?)');
-  for (let i = 0; i < 3; i++)
-    add.run(
-      String(i),
-      now - i * 86400000,
-      'exposure',
-      JSON.stringify({
-        page: 'home',
-        target: 'mix:after-clear',
-        phase: 'end',
-        visible_ms: 2000,
-      }),
-    );
+  assert.equal(fresh.prepare('SELECT count(*) AS n FROM home_activity').get()?.n, 0);
+  // The offset moves an impression to another local day.
+  for (let day = 0; day < 3; day++) {
+    const tz_offset_min = -1440 * day;
+    for (let repeat = 0; repeat < 2; repeat++)
+      await activity('exposure', { target: 'mix:after-clear', tz_offset_min });
+    await activity('exposure', { target: 'mix:brief', tz_offset_min, visible_ms: 100 });
+    await activity('exposure', { target: 'mix:elsewhere', tz_offset_min, page: 'library' });
+    await activity('exposure', { target: 'mix:opened', tz_offset_min });
+  }
+  await activity('operation', { method: 'content.click', target: 'mix:opened' });
+  assert.deepEqual(
+    { ...fresh.prepare('SELECT count(*) AS n, min(type) AS type FROM activity_events').get() },
+    { n: 1, type: 'operation' },
+    'impressions are only kept as daily totals',
+  );
+  assert.equal(
+    fresh.prepare("SELECT count(*) AS n FROM home_activity WHERE target='mix:after-clear'").get()
+      ?.n,
+    3,
+  );
   fresh.close();
   assert.deepEqual((await profile()).ignored, [{ target: 'mix:after-clear', misses: 3 }]);
   await invoke('history.setEnabled', { enabled: false });
   assert.deepEqual((await profile()).ignored, []);
+});
+
+await test('expiry removes old activity detail but keeps listens, decisions and daily totals', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const directory = join(root, 'history-expiry');
+  core = new LocalCore(executable, directory, () => {}, true);
+  t.after(() => core.close());
+  assert.equal(await invoke('history.expire'), 0);
+  const db = new DatabaseSync(join(directory, 'library.sqlite3'), { timeout: 3000 });
+  t.after(() => db.close());
+  const now = Date.now();
+  const day = 86400000;
+  const old = now - 31 * day;
+  const recent = now - 29 * day;
+  db.prepare(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1500)
+    INSERT INTO activity_events SELECT 'old'||i,1,?,'catalog','{}' FROM n`,
+  ).run(old);
+  const event = db.prepare("INSERT INTO activity_events VALUES(?,1,?,?,'{}')");
+  event.run('recent', recent, 'operation');
+  event.run('decision', old, 'recommendation');
+  const listen =
+    db.prepare(`INSERT INTO play_events(id,run_id,session_id,media_path,started_at,ended_at,
+    tz_offset_min,start_position_ms,max_position_ms,listened_ms,seek_count,pause_count,
+    trigger,user_queued,shuffle,repeat_mode,end_reason)
+    VALUES(?,1,?,'p',?,?,0,0,1,1,0,0,'auto',0,0,'off','completed')`);
+  const detail = db.prepare("INSERT INTO play_observations VALUES(?,'controls',0,'{}')");
+  for (const [id, time] of [
+    [1, old],
+    [2, recent],
+  ] as const) {
+    listen.run(id, id, time, time);
+    detail.run(id);
+  }
+  const total = db.prepare("INSERT INTO home_activity VALUES(?,'2020-01-01',0,?)");
+  total.run('mix:year', now - 364 * day);
+  total.run('mix:expired', now - 366 * day);
+  assert.equal(await invoke('history.expire'), 1002, 'one batch at a time');
+  assert.equal(await invoke('history.expire'), 500);
+  assert.equal(await invoke('history.expire'), 0);
+  const all = (sql: string) =>
+    db
+      .prepare(sql)
+      .all()
+      .map((row) => Object.values(row)[0]);
+  assert.deepEqual(all('SELECT event_id FROM activity_events ORDER BY 1'), ['decision', 'recent']);
+  assert.deepEqual(all('SELECT id FROM play_events ORDER BY 1'), [1, 2]);
+  assert.deepEqual(all('SELECT play_event_id FROM play_observations'), [2]);
+  assert.deepEqual(all('SELECT target FROM home_activity'), ['mix:year']);
+});
+
+await test('reading the library does not wait for the recommendation profile', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const directory = join(root, 'profile-queue');
+  core = new LocalCore(executable, directory, () => {}, true);
+  t.after(() => core.close());
+  await invoke('library.addFolder', { folder: nested });
+  const db = new DatabaseSync(join(directory, 'library.sqlite3'), { timeout: 3000 });
+  // Enough recent activity to keep the first profile busy for a while.
+  db.prepare(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<300000)
+    INSERT INTO activity_events SELECT 'load'||i,1,?-(i%3)*86400000,'exposure',
+      json_object('page','home','target','mix:'||(i%500),'phase','end','visible_ms',2000) FROM n`,
+  ).run(Date.now());
+  db.close();
+  const finished: string[] = [];
+  await Promise.all([
+    invoke<{ ignored: unknown[] }>('history.recommendationProfile', { online: false }).then(
+      ({ ignored }) => {
+        finished.push('profile');
+        assert.deepEqual(ignored, [], 'clearing during the scan invalidates its results');
+      },
+    ),
+    songs().then(async () => {
+      finished.push('library');
+      await invoke('history.clear');
+    }),
+  ]);
+  assert.deepEqual(finished, ['library', 'profile']);
+  const inspect = new DatabaseSync(join(directory, 'library.sqlite3'));
+  assert.equal(inspect.prepare('SELECT count(*) AS n FROM home_activity').get()?.n, 0);
+  inspect.close();
 });
 
 await test('listening history: v1 migration, end reasons, failures, feedback, switch, exit and crash', async (t) => {
@@ -1885,7 +1998,7 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
     (await invoke<{ activity_events: unknown[] }>('history.export')).activity_events.length,
     1,
   );
-  assert.equal(snapshot.schema_version, 4);
+  assert.equal(snapshot.schema_version, 5);
   assert.ok(Array.isArray(snapshot.playlists));
   assert.ok(Array.isArray(snapshot.playlist_items));
   await invoke('history.clear');
@@ -1902,7 +2015,7 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   const inspect = new DatabaseSync(databaseFile, { readOnly: true });
   assert.equal(
     (inspect.prepare('SELECT version FROM schema_version').get() as { version: number }).version,
-    4,
+    5,
   );
   assert.ok(
     (inspect.prepare('PRAGMA table_info(playlist_items)').all() as { name: string }[]).some(
@@ -2509,6 +2622,48 @@ await test('removing a music folder retains preference identity and readding res
   assert.equal((await invoke<Song[]>('library.getFavorites'))[0]?.id, original.id);
 });
 
+await test('v4 local lyrics survive migration, metadata edits, moves and refresh', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const directory = join(root, 'v4-lyrics');
+  const folder = join(root, 'lyrics-move');
+  mkdirSync(folder);
+  const path = join(folder, 'before.flac');
+  ffmpeg(['-f', 'lavfi', '-i', 'anullsrc', '-t', '1', path]);
+  core = new LocalCore(executable, directory, () => {}, true);
+  await invoke('library.addFolder', { folder });
+  const { id, title, artist, album } = (await songs())[0]!;
+  await core.close();
+  const legacy = new DatabaseSync(join(directory, 'library.sqlite3'));
+  legacy.exec('DROP TABLE local_lyrics; UPDATE schema_version SET version=4');
+  const text = '  [00:01.00]自定义 🎵\r\n第二行\n';
+  legacy
+    .prepare(`UPDATE songs SET data=json_set(data,'$.lyrics_text',?,
+    '$.embedded_lyrics','embedded','$.lyrics_offset_ms',125,'$.lyrics_source_path','custom.lrc')`)
+    .run(text);
+  legacy.close();
+  core = new LocalCore(executable, directory, () => {}, true);
+  t.after(() => core.close());
+  const custom = () => invoke('lyrics.getCustom', { id });
+  assert.equal(await custom(), text);
+  const migrated = (await songs())[0]!;
+  assert.equal('lyrics_text' in migrated || 'embedded_lyrics' in migrated, false);
+  assert.equal(Reflect.get(migrated, 'lyrics_source_path'), 'custom.lrc');
+  const request = { id, title, artist, album };
+  await invoke('library.toggleFavorite', { id });
+  await invoke('library.updateSongDetails', { request });
+  const moved = join(folder, 'after.flac');
+  renameSync(path, moved);
+  await invoke('library.refreshLibrary');
+  assert.equal((await songs())[0]?.id, id);
+  assert.deepEqual(await invoke('audio.lyrics', { path: moved }), { text, offset_ms: 125 });
+  const exported = await invoke<{ local_lyrics: unknown[] }>('history.export');
+  assert.deepEqual(exported.local_lyrics, [{ song_id: id, lyrics_text: text }]);
+  await invoke('library.updateSongDetails', {
+    request: { ...request, lyrics_text: null, lyrics_source_path: null },
+  });
+  assert.equal(await custom(), null);
+});
+
 await test('v3 history migration rolls back on failure and removes duplicated payloads', async (t) => {
   const { DatabaseSync } = await import('node:sqlite');
   const directory = join(root, 'v3-migration');
@@ -2560,7 +2715,8 @@ await test('v3 history migration rolls back on failure and removes duplicated pa
     play_events: { details: string }[];
     play_observations: { kind: string }[];
   }>('history.export');
-  assert.equal(exported.schema_version, 4);
+  assert.equal(exported.schema_version, 5);
+  assert.equal(await invoke('lyrics.getCustom', { id: 1 }), 'large lyrics');
   assert.deepEqual(JSON.parse(exported.song_snapshots[0]!.data), { title: 'legacy' });
   assert.deepEqual(JSON.parse(exported.play_events[0]!.details), {
     song_snapshot: { title: 'legacy' },
