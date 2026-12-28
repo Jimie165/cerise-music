@@ -11,6 +11,7 @@ PreparedAudio::PreparedAudio()
                   return;
               const auto target = target_;
               const auto rate = rate_;
+              const auto channels = channels_;
               const auto revision = revision_;
               const auto cancellation = cancellation_.get_token();
               pending_ = false;
@@ -18,8 +19,10 @@ PreparedAudio::PreparedAudio()
               std::unique_ptr<Ready> ready;
               try {
                   ready = std::make_unique<Ready>();
-                  ready->decoder = std::make_unique<AudioDecoder>(target, rate, cancellation);
-                  const auto samples = static_cast<std::size_t>(rate * AudioDecoder::channels / 2);
+                  ready->decoder =
+                      std::make_unique<AudioDecoder>(target, rate, cancellation, channels);
+                  const auto samples = static_cast<std::size_t>(
+                      static_cast<unsigned>(rate) * ready->decoder->outputChannels() / 2);
                   // Windows opens JOC directly. A PCM fallback can decode from the untouched head.
                   while (!ready->decoder->isDolbyJoc() && ready->pcm.size() < samples &&
                          !cancellation.stop_requested()) {
@@ -48,14 +51,16 @@ PreparedAudio::~PreparedAudio() {
     cancel();
     changed_.notify_all();
 }
-bool PreparedAudio::prepare(const std::string& path, int outputRate, bool allowDolbyJoc) {
+bool PreparedAudio::prepare(const std::string& path, int outputRate, bool allowDolbyJoc,
+                            unsigned deviceChannels) {
     const std::lock_guard lock(mutex_);
-    if (target_ == path && rate_ == outputRate)
+    if (target_ == path && rate_ == outputRate && channels_ == deviceChannels)
         return ready_ && (allowDolbyJoc || !ready_->decoder->isDolbyJoc());
     cancellation_.request_stop();
     cancellation_ = std::stop_source{};
     target_ = path;
     rate_ = outputRate;
+    channels_ = deviceChannels;
     ++revision_;
     ready_.reset();
     pending_ = true;

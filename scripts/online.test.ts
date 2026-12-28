@@ -1370,13 +1370,16 @@ await test('prefetch respects switches, retries failures and readiness, and refr
   t.mock.timers.tick(0);
   await flush();
   assert.equal(sourceCalls(), beforeRetry + 1);
+  t.mock.timers.tick(1999);
+  await flush();
+  assert.equal(sourceCalls(), beforeRetry + 1, 'network errors must not use readiness polling');
   onlineError = undefined;
   ready = false;
-  t.mock.timers.tick(2000);
+  t.mock.timers.tick(1);
   await flush();
   assert.equal(sourceCalls(), beforeRetry + 2, 'failed request was never retried');
   ready = true;
-  t.mock.timers.tick(2000);
+  t.mock.timers.tick(100);
   await flush();
   assert.equal(sourceCalls(), beforeRetry + 3, 'native preparation was assumed ready too soon');
   t.mock.timers.tick(2000);
@@ -1417,13 +1420,30 @@ await test('prefetch respects switches, retries failures and readiness, and refr
   settings.patch({ autoSwitchSource: false });
   t.mock.timers.tick(0);
   await flush();
-  const firstPending = sourceCalls();
-  for (let index = 0; index < 4; index++) {
+  let expected = sourceCalls();
+  for (const delay of [100, 300, 1000, 2000, 2000, 2000]) {
+    t.mock.timers.tick(delay - 1);
+    await flush();
+    assert.equal(sourceCalls(), expected);
+    t.mock.timers.tick(1);
+    await flush();
+    expected++;
+    assert.equal(sourceCalls(), expected);
+  }
+  t.mock.timers.tick(2000);
+  await flush();
+  assert.equal(sourceCalls(), expected, 'retry attempts must be bounded');
+  onlineError = new Error('platform unavailable');
+  settings.patch({ autoSwitchSource: true });
+  await settle();
+  const firstFailure = sourceCalls();
+  for (let i = 0; i < 4; i++) {
     t.mock.timers.tick(2000);
     await flush();
   }
-  assert.equal(sourceCalls(), firstPending + 3, 'retry attempts must be bounded');
-  settings.patch({ autoSwitchSource: true });
+  assert.equal(sourceCalls(), firstFailure + 3, 'only three retries may request the platform');
+  onlineError = undefined;
+  settings.patch({ autoSwitchSource: false });
   t.mock.timers.tick(0);
   await flush();
   settings.patch({ enabled: false });
@@ -1436,7 +1456,7 @@ await test('prefetch respects switches, retries failures and readiness, and refr
   await flush();
   const clearCount = online.filter((value) => value === null).length;
   ready = true;
-  t.mock.timers.tick(2000);
+  t.mock.timers.tick(100);
   await flush();
   assert.equal(
     online.filter((value) => value === null).length,
@@ -4110,6 +4130,7 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   Object.defineProperty(process, 'resourcesPath', { configurable: true, value: directory });
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>();
   const calls: { method: string; args: Record<string, unknown> }[] = [];
+  let sourceRequests = 0;
   const measuredFallback = Promise.withResolvers<unknown>();
   const autoMixMeasurements = new Map<string, PromiseWithResolvers<void>>([
     ['online://netease/mix-current', Promise.withResolvers<void>()],
@@ -4231,8 +4252,10 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
       }
     },
     cacheCover: () => Promise.resolve(null),
-    loadWithFallback: (track: OnlineTrack, options: { load: (track: OnlineTrack) => unknown }) =>
-      options.load(track),
+    loadWithFallback: (track: OnlineTrack, options: { load: (track: OnlineTrack) => unknown }) => {
+      sourceRequests++;
+      return options.load(track);
+    },
   };
   const globals = globalThis as unknown as Record<string, unknown>;
   globals['__gaplessBackend'] = bindings;
@@ -4288,6 +4311,11 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   const a = { ...fallbackTrack, id: 'gapless-a', cover: 'https://p1.music.126.net/gapless-a.jpg' };
   const b = { ...fallbackTrack, id: 'gapless-b', cover: '' };
   await prefetch(event, a, 'high', false);
+  await prefetch(event, a, 'high', false);
+  assert.equal(sourceRequests, 1, 'readiness checks must reuse the cached online source');
+  const preparations = calls.filter((call) => call.method === 'audio.prepare');
+  assert.equal(preparations.length, 2);
+  assert.equal(preparations[0]!.args['path'], preparations[1]!.args['path']);
   const args = (track: OnlineTrack, token: string) => ({
     song: {
       path: `online://${track.provider}/${track.id}`,

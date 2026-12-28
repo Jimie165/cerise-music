@@ -8,7 +8,7 @@ import { fileService } from '@/services/fileService';
 import { formatTime } from '@/utils/time';
 import type { SongMetadata } from '@/types';
 import CoverImage from '@/components/common/CoverImage';
-import { audioQualityLabel, dolbyName } from '@/features/online-music/audioQuality';
+import { audioQualityLabel } from '@/features/online-music/audioQuality';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import type { MusicProvider } from '@/features/online-music/types';
@@ -87,11 +87,8 @@ export default function InfoDialog({ isOpen, onClose, song, title, description }
 
   const displayMeta = fullMetadata?.path === initialMetadata?.path ? fullMetadata : initialMetadata;
   const onlineQuality = fullMetadata?.path === initialMetadata?.path ? fullMetadata?.quality : null;
-  const quality = playingQuality || onlineQuality;
-  // A Dolby source is labelled by how it plays; its format is Atmos either way.
-  const audioFormat = dolbyName(quality)
-    ? t('settings.online.dolbyAtmos')
-    : quality && audioQualityLabel(quality);
+  const quality = playingQuality || (displayMeta?.dolby_joc ? 'dolbyAtmos' : onlineQuality);
+  const audioFormat = quality && audioQualityLabel(quality);
   const sourceProvider =
     fullMetadata?.path === initialMetadata?.path ? fullMetadata?.source_provider : undefined;
   const sourcePath =
@@ -211,6 +208,10 @@ export default function InfoDialog({ isOpen, onClose, song, title, description }
                           ? t(`providers.${sourceProvider}`)
                           : t(metadataFailed ? 'common.unknown' : 'common.loading')}
                       </div>
+                    </>
+                  )}
+                  {(displayMeta?.online || audioFormat) && (
+                    <>
                       <div className="text-on-surface-variant text-left sm:text-right whitespace-nowrap">
                         {t('properties.audioFormat')}
                       </div>

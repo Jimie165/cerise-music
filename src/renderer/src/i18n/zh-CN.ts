@@ -150,6 +150,7 @@ export default {
     mono: '单声道',
     stereo: '立体声',
     surround: '环绕声',
+    virtualSurround: '虚拟环绕声',
     multichannel: '多声道',
   },
   shelf: {

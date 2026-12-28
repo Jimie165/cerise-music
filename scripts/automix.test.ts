@@ -825,7 +825,8 @@ await test('spatial mixes use native-speed cues and preserve vocal limits', () =
   assert.ok(planSpatialMix(a, b, 0, 'aggressive'));
   assert.equal(planSpatialMix(a, b, 56, 'aggressive'), null);
 });
-await test('the coordinator plans PCM into Atmos and revokes an expired cue after a seek', async () => {
+await test('the coordinator replans after Atmos fallback and revokes an expired spatial cue', async () => {
+  let spatialNext = true;
   let position = 0;
   const a = analysis(),
     b = analysis();
@@ -841,7 +842,7 @@ await test('the coordinator plans PCM into Atmos and revokes an expired cue afte
           path: 'A',
           position,
           spatial_playback: false,
-          spatial_next: true,
+          spatial_next: spatialNext,
         });
       calls.push(args);
       return Promise.resolve(true);
@@ -859,10 +860,15 @@ await test('the coordinator plans PCM into Atmos and revokes an expired cue afte
   const plan = planSpatialMix(a, b, position, 'standard');
   assert.ok(plan && plan.fade_in > 0);
   assert.deepEqual(calls, [{ session: 1, token: 'next', spatial: plan }]);
+  spatialNext = false;
+  coordinator.refresh();
+  await new Promise<void>((done) => setImmediate(done));
+  assert.ok(Array.isArray((calls[1] as { clock_a?: unknown })?.clock_a));
+  spatialNext = true;
   position = 57;
   coordinator.refresh();
   await new Promise<void>((done) => setImmediate(done));
-  assert.deepEqual(calls[1], { session: 1, token: 'next', spatial: null });
+  assert.deepEqual(calls[2], { session: 1, token: 'next', spatial: null });
   await coordinator.close();
 });
 await test('queue replacement aborts analysis and stale replies cannot install any transition', async () => {

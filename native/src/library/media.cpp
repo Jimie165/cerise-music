@@ -140,9 +140,9 @@ fs::path storeArtwork(std::span<const std::uint8_t> image, const fs::path& direc
 }
 } // namespace
 bool Media::audioFile(const fs::path& file) {
-    static constexpr auto extensions =
-        std::to_array<std::string_view>({".mp3", ".flac", ".wav", ".ogg", ".oga", ".opus", ".m4a",
-                                         ".aac", ".aiff", ".aif", ".wma", ".ape", ".alac"});
+    static constexpr auto extensions = std::to_array<std::string_view>(
+        {".mp3", ".flac", ".wav", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".aiff", ".aif", ".wma",
+         ".ape", ".alac", ".ac3", ".ec3", ".eac3"});
     return std::ranges::contains(extensions, lower(utf8(file.extension())));
 }
 Json Media::metadata(const fs::path& file, bool cover) const {
@@ -176,6 +176,7 @@ Json Media::metadata(const fs::path& file, bool cover) const {
                 {"size", fs::file_size(file)},
                 {"sample_rate", media.sampleRate},
                 {"channels", media.channels},
+                {"dolby_joc", media.dolbyJoc},
                 {"bitrate", media.bitrate},
                 {"bit_depth", media.bitDepth},
                 {"album_artist", distinctValues(tags.value("album_artist", ""))},

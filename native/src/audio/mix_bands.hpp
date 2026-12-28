@@ -33,7 +33,7 @@ inline std::array<double, 6> mixGains(double time, double duration, double swap,
 // A 12 dB/oct low- or high-pass using Simper's trapezoidal SVF for continuous modulation.
 class SweepFilter {
     struct Stage {
-        std::array<double, 2> s1{}, s2{};
+        std::array<double, 8> s1{}, s2{};
     };
     Stage stage_;
     static constexpr double k_ = std::numbers::sqrt2;
@@ -63,7 +63,7 @@ class MixBands {
     friend class EchoOutEffect;
     struct Biquad {
         double b0 = 0, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
-        std::array<double, 2> z1{}, z2{};
+        std::array<double, 8> z1{}, z2{};
         void configure(double frequency, double rate, bool high) {
             const auto omega = 2 * std::numbers::pi * frequency / rate;
             const auto cosine = std::cos(omega), alpha = std::sin(omega) / std::sqrt(2.0);
@@ -113,20 +113,22 @@ class MixBands {
     }
 };
 class EchoOutEffect {
-    std::vector<std::array<float, 2>> delay_;
-    std::array<std::size_t, 2> head_{};
+    std::vector<float> delay_;
+    std::size_t stride_ = 2;
+    std::array<std::size_t, 8> head_{};
     MixBands::Biquad highpass_, lowpass_;
 
   public:
-    void configure(unsigned rate) {
+    void configure(unsigned rate, unsigned channels = 2) {
+        stride_ = channels;
         // Include the guard sample needed to interpolate a full second of delay.
-        delay_.resize(static_cast<std::size_t>(rate) + 1);
+        delay_.resize((static_cast<std::size_t>(rate) + 1) * stride_);
         highpass_.configure(250, rate, true);
         lowpass_.configure(std::min(3800.0, rate * 0.45), rate, false);
         reset();
     }
     void reset() noexcept {
-        std::ranges::fill(delay_, std::array<float, 2>{});
+        std::ranges::fill(delay_, 0.0F);
         head_ = {};
         highpass_.reset();
         lowpass_.reset();
@@ -142,16 +144,17 @@ class EchoOutEffect {
         const auto samples = cfg.delay * rate;
         const auto whole = static_cast<std::size_t>(samples);
         auto& head = head_[channel];
-        const auto size = delay_.size();
+        const auto size = delay_.size() / stride_;
         const auto recent = head >= whole ? head - whole : size - (whole - head);
         const auto older = recent ? recent - 1 : size - 1;
-        const auto tap = std::lerp(delay_[recent][channel], delay_[older][channel],
-                                   static_cast<float>(samples - static_cast<double>(whole)));
+        const auto tap =
+            std::lerp(delay_[recent * stride_ + channel], delay_[older * stride_ + channel],
+                      static_cast<float>(samples - static_cast<double>(whole)));
         const auto afterCut = time - cfg.cut;
         const auto dry = 1 - smooth(afterCut / 0.03);
         // Close the send smoothly just before the cut. Every repeat passes through the band-pass.
         const auto send = smooth((time - cfg.start) / 0.02) * smooth(-afterCut / 0.02);
-        delay_[head][channel] = static_cast<float>(lowpass_.process(
+        delay_[head * stride_ + channel] = static_cast<float>(lowpass_.process(
             highpass_.process(value * send + tap * cfg.feedback, channel), channel));
         if (++head == size)
             head = 0;

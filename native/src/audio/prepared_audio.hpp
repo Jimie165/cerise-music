@@ -16,7 +16,8 @@ class PreparedAudio {
     };
     PreparedAudio();
     ~PreparedAudio();
-    bool prepare(const std::string& path, int outputRate, bool allowDolbyJoc = true);
+    bool prepare(const std::string& path, int outputRate, bool allowDolbyJoc = true,
+                 unsigned deviceChannels = 2);
     void cancel();
     std::unique_ptr<Ready> take(const std::string& path, bool allowDolbyJoc = true);
 
@@ -25,6 +26,7 @@ class PreparedAudio {
     std::condition_variable_any changed_;
     std::string target_;
     int rate_ = 0;
+    unsigned channels_ = 2;
     std::uint64_t revision_ = 0;
     bool pending_ = false;
     std::stop_source cancellation_;

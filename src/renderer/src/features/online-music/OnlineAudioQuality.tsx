@@ -30,10 +30,21 @@ export default function OnlineAudioQuality({
   const quality = usePlayerStore((state) =>
     state.playbackPath === path ? state.audioQuality : null,
   );
+  const channels = usePlayerStore((state) =>
+    state.playbackPath === path ? state.surroundChannels : 0,
+  );
+  const virtual = usePlayerStore((state) => state.virtualSurround);
   const dolby = dolbyName(quality);
+  const surround =
+    !path || channels <= 2 || dolby
+      ? null
+      : (channels === 6 ? '5.1 ' : '7.1 ') +
+        t(virtual ? 'properties.virtualSurround' : 'properties.surround');
   const shown = !!path && !!quality && (path.startsWith('online://') || !!dolby);
   if (variant === 'text')
-    return shown ? (
+    return surround ? (
+      <span className={className}>{surround}</span>
+    ) : shown ? (
       <span
         aria-label={t('online.currentQuality', { quality: audioQualityLabel(quality) })}
         className={className}
@@ -49,7 +60,7 @@ export default function OnlineAudioQuality({
       : quality === 'lossless'
         ? t('settings.online.lossless')
         : null;
-  const key = dolby ?? label;
+  const key = dolby ?? surround ?? label;
   const fullLabel = quality ? audioQualityLabel(quality) : '';
   return (
     <AnimatePresence mode="wait" initial={false}>
@@ -57,7 +68,9 @@ export default function OnlineAudioQuality({
         <motion.span
           key={key}
           {...badgeMotion(reducedMotion)}
-          aria-label={dolby ? fullLabel : t('online.currentQuality', { quality: fullLabel })}
+          aria-label={
+            surround ?? (dolby ? fullLabel : t('online.currentQuality', { quality: fullLabel }))
+          }
           // Sized in em relative to surrounding time labels.
           className={clsx(
             'inline-flex font-medium leading-[1.45] whitespace-nowrap',
@@ -76,7 +89,7 @@ export default function OnlineAudioQuality({
           >
             {/* Logo fills 70% of its viewBox height, matching cap height. */}
             {dolby && <SiDolby aria-hidden="true" className="size-[1em] shrink-0" />}
-            {label && (
+            {label && !surround && (
               <span
                 aria-hidden="true"
                 // PNG ink spans 90% of its height to match time digit cap height.

@@ -63,6 +63,11 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   const executable = app.isPackaged ? built : join(native, 'cerise-core.dev.exe');
   const createCore = () =>
     new LocalCore(executable, data, (name, payload) => {
+      if (name === 'audio:mix-refresh') {
+        // A pending Atmos source fell back to PCM while the pair was being planned.
+        mixer.refresh();
+        return;
+      }
       if (
         name === 'audio:next-cleared' &&
         queuedStream?.token === (payload as { token: string }).token

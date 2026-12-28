@@ -1,17 +1,18 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 namespace cerise {
-// Five milliseconds of lookahead, with a shared stereo gain envelope.
+// Five milliseconds of lookahead, with a shared multichannel gain envelope.
 template <class Tag> class OutputLimiter {
   public:
     std::size_t latency = 0;
     struct Frame {
-        float left = 0, right = 0;
+        std::array<float, 8> samples{};
         Tag tag{};
     };
 
@@ -45,12 +46,14 @@ template <class Tag> class OutputLimiter {
         sustainedOverload_ = latency + rate * 2 / 1000 + 1;
     }
     unsigned pending() const { return pending_.load(); }
-    Frame process(Frame input, float ceiling = 1.0F) noexcept {
+    Frame process(Frame input, float ceiling = 1.0F, unsigned channels = 2) noexcept {
         frames_[write_] = {input, ceiling};
         if (input.tag.current)
             pending_.fetch_add(1);
-        const float required =
-            ceiling / std::max({ceiling, std::abs(input.left), std::abs(input.right)});
+        float peak = ceiling;
+        for (unsigned c = 0; c < channels; ++c)
+            peak = std::max(peak, std::abs(input.samples[c]));
+        const float required = ceiling / peak;
         const auto oldest = position_ >= latency ? position_ - latency : 0;
         while (count_ && minima_[head_].position < oldest) {
             head_ = (head_ + 1) % size;
@@ -88,8 +91,9 @@ template <class Tag> class OutputLimiter {
         auto output = delayed.audio;
         const auto gain = static_cast<float>(gain_);
         // Guard rounding at the ceiling carried by this frame through the delay line.
-        output.left = std::clamp(output.left * gain, -delayed.ceiling, delayed.ceiling);
-        output.right = std::clamp(output.right * gain, -delayed.ceiling, delayed.ceiling);
+        for (unsigned c = 0; c < channels; ++c)
+            output.samples[c] =
+                std::clamp(output.samples[c] * gain, -delayed.ceiling, delayed.ceiling);
         if (output.tag.current)
             pending_.fetch_sub(1);
         frames_[write_].audio.tag = {};

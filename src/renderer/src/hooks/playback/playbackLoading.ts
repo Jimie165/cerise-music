@@ -125,6 +125,8 @@ export async function loadAudio(
     isAudioLoaded: false,
     isSeeking: false,
     audioQuality: null,
+    surroundChannels: 0,
+    virtualSurround: false,
     audioBuffering: false,
     mediaKind: 'audio',
   });

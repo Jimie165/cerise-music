@@ -116,6 +116,385 @@ const invoke = async <T>(
 ): Promise<T> => (await core.invoke(method, args)) as T;
 const songs = () => invoke<Song[]>('library.getLibrarySongs');
 const hash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
+await test('surround PCM keeps channel order, folds down and leaves stereo on the fronts', async (t) => {
+  const fixture = (width: number) => join(root, 'layout-' + width + '.wav');
+  for (const width of [2, 6, 8]) {
+    // Each channel has a distinct constant level, so a swap or an unintended fold is visible.
+    const levels = Array.from({ length: width }, (_, i) => (i + 1) * 0.02).join('|');
+    ffmpeg([
+      '-f',
+      'lavfi',
+      '-i',
+      'aevalsrc=' + levels + ':s=48000:d=2:c=' + width + 'c',
+      '-c:a',
+      'pcm_f32le',
+      fixture(width),
+    ]);
+  }
+  for (const width of [2, 6, 8]) {
+    const player = new LocalCore(executable, join(root, 'layout-' + width), () => {}, true);
+    t.after(() => player.close());
+    await player.invoke('audio.testOutput', { channels: width });
+    await player.invoke('audio.setAutoMix', { enabled: true });
+    await player.invoke('audio.captureStart', {});
+    for (const source of [8, 6, 2]) {
+      const session = await player.invoke('audio.beginLoad', {});
+      const state = (await player.invoke('audio.play', {
+        session,
+        path: fixture(source),
+        duration: 2,
+      })) as { surround_channels: number; virtual_surround: boolean };
+      assert.equal(state.surround_channels, source === 2 ? 0 : Math.min(source, width));
+      assert.equal(state.virtual_surround, false);
+      await player.invoke('audio.seek', { position: 0.25, session });
+      await player.invoke('audio.captureRead', {});
+      const deadline = Date.now() + 3000;
+      let samples: number[] = [];
+      while (samples.length < width * 2400) {
+        assert.ok(Date.now() < deadline, 'no PCM after seek');
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        samples = samples.concat((await player.invoke('audio.captureRead', {})) as number[]);
+      }
+      const frame = samples.slice(-width).map((x) => Math.round(x * 1000));
+      if (source === 2) assert.deepEqual(frame, [20, 40, ...Array<number>(width - 2).fill(0)]);
+      else if (width === 2) assert.ok(frame[0]! > 20 && frame[1]! > 40);
+      else if (width === 6 && source === 8) {
+        assert.deepEqual(frame.slice(0, 4), [20, 40, 60, 80]);
+        assert.ok(frame[4]! > 140 && frame[5]! > 160);
+      } else if (width === 8 && source === 6)
+        assert.deepEqual(frame, [20, 40, 60, 80, 0, 0, 100, 120]);
+      else
+        assert.deepEqual(
+          frame,
+          Array.from({ length: width }, (_, i) => (i + 1) * 20),
+        );
+    }
+  }
+});
+
+await test('stereo bass drives the same background pulse on stereo and surround outputs', async (t) => {
+  const path = join(root, 'pulse.wav');
+  ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=80:sample_rate=48000:duration=1', '-ac', '2', path]);
+  const levels = [];
+  for (const channels of [2, 6, 8]) {
+    const reports: number[] = [];
+    const backend = new LocalCore(
+      executable,
+      join(root, 'pulse-' + channels),
+      (name, payload) => {
+        if (name === 'audio:pulse') reports.push(...(payload as { reports: number[] }).reports);
+      },
+      true,
+    );
+    t.after(() => backend.close());
+    await backend.invoke('audio.testOutput', { channels });
+    await backend.invoke('audio.setReactive', { enabled: true });
+    const session = await backend.invoke('audio.beginLoad', {});
+    await backend.invoke('audio.play', { path, session, duration: 1 });
+    const deadline = Date.now() + 3000;
+    while (reports.length < 15) {
+      assert.ok(Date.now() < deadline, 'no bass reports');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    levels.push(reports.slice(0, 15));
+  }
+  assert.ok(Math.max(...levels[0]!) > 0);
+  assert.deepEqual(levels[1], levels[0]);
+  assert.deepEqual(levels[2], levels[0]);
+});
+
+await test('multichannel playback cannot overwrite the stereo loudness cache', async (t) => {
+  const path = join(root, 'balance-51.wav');
+  ffmpeg([
+    '-f',
+    'lavfi',
+    '-i',
+    'aevalsrc=0|0|0.15*sin(2*PI*440*t)|0|0|0:c=5.1:s=48000:d=1.3',
+    path,
+  ]);
+  const backend = new LocalCore(executable, join(root, 'balance-51'), () => {}, true);
+  t.after(() => backend.close());
+  await backend.invoke('audio.setVolumeBalance', { enabled: true });
+  for (const channels of [6, 2]) {
+    await backend.invoke('audio.testOutput', { channels });
+    await backend.invoke('audio.setOutput', { device: null });
+    const session = await backend.invoke('audio.beginLoad', {});
+    const state = (await backend.invoke('audio.play', { path, session, duration: 1.3 })) as {
+      surround_channels: number;
+    };
+    assert.equal(state.surround_channels, channels);
+    const deadline = Date.now() + 5000;
+    while (
+      ((await backend.invoke('audio.snapshot', {})) as { status: string }).status !== 'ended'
+    ) {
+      assert.ok(Date.now() < deadline);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const result = (await backend.invoke('loudness.get', { key: path })) as { measured?: boolean };
+    assert.equal(result.measured === true, channels === 2);
+    await backend.invoke('audio.stop', {});
+  }
+});
+
+// Requires a stereo endpoint with Windows headphone spatial audio enabled.
+await test(
+  'headphone routing follows audible surround PCM, not the queue',
+  { skip: !process.env['CERISE_TEST_SPATIAL_HEADPHONES'] },
+  async (t) => {
+    const player = new LocalCore(executable, join(root, 'headphone-routing'), () => {}, false);
+    t.after(() => player.close());
+    const fixture = (width: number) => join(root, 'route-' + width + '.wav');
+    for (const width of [2, 6, 8]) {
+      ffmpeg([
+        '-f',
+        'lavfi',
+        '-i',
+        'anullsrc=r=48000:cl=' + width + 'c:d=5',
+        '-c:a',
+        'pcm_f32le',
+        fixture(width),
+      ]);
+    }
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const state = async () =>
+      (await player.invoke('audio.snapshot', {})) as {
+        path: string;
+        position: number;
+        mixing: boolean;
+        virtual_surround: boolean;
+        session_id: number;
+      };
+    await player.invoke('audio.setVolume', { volume: 0 });
+    await player.invoke('audio.setCrossfade', { seconds: 1 });
+    const session = await player.invoke('audio.beginLoad', {});
+    await player.invoke('audio.play', { session, path: fixture(2), duration: 5 });
+    const queue = async (width: number, token: string) => {
+      const path = fixture(width);
+      const current = (await state()).session_id;
+      for (let i = 0; i < 100; i++) {
+        if (await player.invoke('audio.prepare', { path })) break;
+        await wait(20);
+      }
+      assert.equal(
+        await player.invoke('audio.queueNext', { session: current, path, token, duration: 5 }),
+        true,
+      );
+    };
+    await queue(8, 'cancel');
+    await wait(150);
+    assert.equal((await state()).virtual_surround, false);
+    await player.invoke('audio.queueNext', { session, path: '', token: 'clear' });
+    assert.equal((await state()).virtual_surround, false);
+    for (const width of [6, 2]) {
+      await queue(width, 'next' + width);
+      let mixed = false;
+      let snapshot = await state();
+      assert.equal(snapshot.virtual_surround, width === 2);
+      for (let i = 0; i < 140; i++) {
+        await wait(50);
+        snapshot = await state();
+        if (snapshot.mixing) {
+          assert.equal(snapshot.virtual_surround, true);
+          mixed = true;
+        }
+        if (snapshot.path === fixture(width) && !snapshot.mixing && snapshot.position > 1.25) break;
+      }
+      assert.ok(mixed);
+      assert.equal(snapshot.path, fixture(width));
+      assert.equal(snapshot.virtual_surround, width === 6);
+      assert.ok(snapshot.position > 1.25);
+    }
+  },
+);
+
+// Requires an Atmos-enabled Windows endpoint and a local fragmented DD+ JOC track.
+const spatialFile = process.env['CERISE_TEST_ATMOS_FILE'];
+await test(
+  'JOC fallback follows the PCM output layout across changes',
+  { skip: !spatialFile },
+  async (t) => {
+    const player = new LocalCore(executable, join(root, 'joc-layout'), () => {}, true);
+    t.after(() => player.close());
+    const path = resolve(spatialFile!);
+    const metadata = (await player.invoke('file.metadata', { path })) as {
+      channels: number;
+      duration: number;
+    };
+    const session = await player.invoke('audio.beginLoad', {});
+    await player.invoke('audio.testOutput', { channels: 8, sample_rate: 96000 });
+    await player.invoke('audio.play', { session, path, duration: metadata.duration, position: 1 });
+    for (const channels of [8, 2, 6]) {
+      if (channels !== 8) {
+        await player.invoke('audio.testOutput', { channels, format_changed: true });
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+      const state = (await player.invoke('audio.snapshot', {})) as {
+        session_id: number;
+        quality: string;
+        surround_channels: number;
+        virtual_surround: boolean;
+        spatial_playback: boolean;
+        position: number;
+      };
+      assert.equal(state.session_id, session);
+      assert.equal(state.quality, 'dolbyAudio');
+      assert.equal(state.spatial_playback, false);
+      assert.equal(state.virtual_surround, false);
+      assert.equal(state.surround_channels, Math.min(channels, metadata.channels));
+      assert.ok(state.position >= 1);
+    }
+  },
+);
+await test('local Atmos advances after opening and seeking', { skip: !spatialFile }, async (t) => {
+  const backend = new LocalCore(executable, join(root, 'spatial'), () => {}, false);
+  t.after(() => backend.close());
+  const path = resolve(spatialFile!);
+  const metadata = (await backend.invoke('file.metadata', { path })) as {
+    duration: number;
+    dolby_joc: boolean;
+  };
+  assert.equal(metadata.dolby_joc, true);
+  await backend.invoke('audio.setVolume', { volume: 0 });
+  const session = await backend.invoke('audio.beginLoad', {});
+  await backend.invoke('audio.play', { path, session, duration: metadata.duration });
+  for (const position of [0, metadata.duration / 2]) {
+    if (position) await backend.invoke('audio.seek', { position, session });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const snapshot = (await backend.invoke('audio.snapshot', {})) as {
+      status: string;
+      quality: string;
+      position: number;
+    };
+    assert.equal(snapshot.status, 'playing');
+    assert.equal(snapshot.quality, 'dolbyAtmos');
+    assert.ok(snapshot.position > position && snapshot.position < position + 3);
+  }
+});
+
+await test(
+  'late queue changes during a fixed crossfade allow native Atmos to open',
+  { skip: !spatialFile },
+  async (t) => {
+    const player = new LocalCore(executable, join(root, 'late-atmos'), () => {}, false);
+    t.after(() => player.close());
+    const current = join(root, 'before-atmos.wav');
+    ffmpeg(['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo:d=16', current]);
+    const path = resolve(spatialFile!);
+    const { duration } = (await player.invoke('file.metadata', { path })) as { duration: number };
+    await player.invoke('audio.setVolume', { volume: 0 });
+    await player.invoke('audio.setCrossfade', { seconds: 6 });
+    for (const remaining of [5, 3]) {
+      const session = await player.invoke('audio.beginLoad', {});
+      await player.invoke('audio.play', {
+        session,
+        path: current,
+        duration: 16,
+        position: 16 - remaining,
+      });
+      const deadline = Date.now() + remaining * 1000;
+      while (!(await player.invoke('audio.prepare', { path }))) {
+        assert.ok(Date.now() < deadline, 'Atmos preparation timed out');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.equal(
+        await player.invoke('audio.queueNext', {
+          session,
+          path,
+          duration,
+          token: String(remaining),
+        }),
+        true,
+      );
+      for (;;) {
+        const state = (await player.invoke('audio.snapshot', {})) as {
+          path: string;
+          mixing: boolean;
+          quality: string;
+        };
+        if (state.path === path) {
+          assert.equal(state.quality, 'dolbyAtmos');
+          assert.ok(state.mixing);
+          break;
+        }
+        assert.ok(Date.now() < deadline, 'Atmos crossfade did not start');
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      }
+    }
+  },
+);
+
+await test(
+  'seeking into a fixed fade keeps the current song until EOF on either side of Atmos',
+  { skip: !spatialFile },
+  async (t) => {
+    const player = new LocalCore(executable, join(root, 'seek-atmos'), () => {}, false);
+    t.after(() => player.close());
+    const wav = join(root, 'seek-around-atmos.wav');
+    ffmpeg(['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo:d=16', wav]);
+    const atmos = resolve(spatialFile!);
+    const { duration } = (await player.invoke('file.metadata', { path: atmos })) as {
+      duration: number;
+    };
+    await player.invoke('audio.setVolume', { volume: 0 });
+    await player.invoke('audio.setCrossfade', { seconds: 6 });
+    for (const native of [false, true]) {
+      const session = await player.invoke('audio.beginLoad', {});
+      const current = native ? atmos : wav;
+      const next = native ? wav : atmos;
+      const length = native ? duration : 16;
+      await player.invoke('audio.play', { session, path: current, duration: length });
+      const deadline = Date.now() + 10000;
+      const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      while (!(await player.invoke('audio.prepare', { path: next }))) {
+        assert.ok(Date.now() < deadline);
+        await wait(10);
+      }
+      assert.equal(
+        await player.invoke('audio.queueNext', {
+          session,
+          path: next,
+          duration: native ? 16 : duration,
+          token: String(session),
+        }),
+        true,
+      );
+      await wait(600);
+      await player.invoke('audio.seek', { session, position: length - 3 });
+      for (;;) {
+        const state = (await player.invoke('audio.snapshot', {})) as {
+          path: string;
+          mixing: boolean;
+          quality: string;
+          position: number;
+        };
+        assert.equal(state.mixing, false);
+        if (state.path === atmos) assert.equal(state.quality, 'dolbyAtmos');
+        if (state.path === next) {
+          assert.ok(state.position < 0.5);
+          break;
+        }
+        assert.ok(Date.now() < deadline, 'queued song did not follow the seek');
+        await wait(40);
+      }
+    }
+  },
+);
+
+await test('ordinary EC-3 is scanned without being labelled Atmos', async (t) => {
+  const folder = join(root, 'ec3');
+  mkdirSync(folder);
+  const file = join(folder, '普通.EC3');
+  ffmpeg(['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=5.1:d=2', '-c:a', 'eac3', '-f', 'eac3', file]);
+  copyFileSync(file, join(folder, '普通.eac3'));
+  const backend = new LocalCore(executable, join(root, 'ec3-data'), () => {}, true);
+  t.after(() => backend.close());
+  const { songs } = (await backend.invoke('library.addFolder', { folder })) as {
+    songs: { dolby_joc: boolean }[];
+  };
+  assert.equal(songs.length, 2);
+  assert.ok(songs.every((song) => song.dolby_joc === false));
+});
+
 await test('static, square video and portrait video artwork are stored separately', async (t) => {
   const video = join(root, 'video-cover.mp4');
   const tall = join(root, 'portrait-video-cover.mp4');

@@ -369,7 +369,10 @@ export function useRecentPlayback() {
     const selected = await openFileDialog({
       multiple: false,
       filters: [
-        { name: i18n.t('dialogs.audioFiles'), extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a'] },
+        {
+          name: i18n.t('dialogs.audioFiles'),
+          extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'aac', 'ac3', 'ec3', 'eac3'],
+        },
       ],
     });
     const filePath = getSelectedPath(selected);

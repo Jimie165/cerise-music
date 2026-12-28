@@ -87,7 +87,7 @@ cerise_configure_target(cerise_decoding)
 
 add_executable(cerise-core
   src/app/main.cpp src/app/server.cpp
-  src/audio/player.cpp src/audio/pulse_analysis.cpp src/audio/tempo_processor.cpp src/audio/spatial_playback.cpp src/audio/spatial_pulse.cpp src/audio/volume_balance.cpp
+  src/audio/player.cpp src/audio/headphone_output.cpp src/audio/pulse_analysis.cpp src/audio/tempo_processor.cpp src/audio/spatial_playback.cpp src/audio/spatial_pulse.cpp src/audio/volume_balance.cpp
   src/library/library.cpp src/library/media.cpp src/library/artwork.cpp src/library/synced_lyrics.cpp
   src/platform/system_media.cpp)
 target_link_libraries(cerise-core PRIVATE cerise_decoding cerise_sqlite cerise_audio_device "${FFMPEG_DIR}/lib/avfilter.lib")
@@ -102,7 +102,7 @@ if(WIN32)
   target_include_directories(cerise-core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../resources")
   set_property(SOURCE src/platform/app_icon.rc APPEND PROPERTY OBJECT_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/../resources/icon.ico")
-  target_link_libraries(cerise-core PRIVATE ole32 uuid winmm windowsapp shcore shell32 shlwapi windowscodecs)
+  target_link_libraries(cerise-core PRIVATE ole32 uuid winmm avrt windowsapp shcore shell32 shlwapi windowscodecs)
 endif()
 cerise_configure_target(cerise-core)
 

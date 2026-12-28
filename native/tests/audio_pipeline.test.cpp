@@ -1,4 +1,5 @@
 #include "audio/audio_timing.hpp"
+#include "audio/headphone_buffer.hpp"
 #include "audio/mix_bands.hpp"
 #include "audio/output_limiter.hpp"
 #include "audio/pcm_queue.hpp"
@@ -24,6 +25,38 @@ void checkInvalid(const auto& action, const char* message) {
         return;
     }
     throw std::runtime_error(message);
+}
+void headphoneRateTest(unsigned rate) {
+    cerise::HeadphoneBuffer mix(rate, 480);
+    std::array<std::array<float, 511>, 8> data{};
+    std::array<float*, 8> planes{};
+    for (std::size_t c = 0; c < planes.size(); ++c)
+        planes[c] = data[c].data();
+    std::uint64_t input = 0, output = 0;
+    const auto render = [&](float* samples, unsigned frames) {
+        for (unsigned i = 0; i < frames; ++i, ++input) {
+            const double t = static_cast<double>(input) / rate;
+            for (unsigned c = 0; c < 8; ++c)
+                samples[i * 8 + c] = 0.05F * static_cast<float>(c + 1);
+            // Ultrasonic energy must not alias into the spatial output.
+            if (rate >= 96000)
+                samples[i * 8] +=
+                    static_cast<float>(0.4 * std::sin(2 * std::numbers::pi * 36000 * t));
+        }
+    };
+    for (int block = 0; block < 64; ++block) {
+        for (const auto count : {487U, 0U, 1U, 127U, 480U, 511U}) {
+            mix.fill(planes, count, render);
+            for (unsigned i = 0; i < count; ++i, ++output) {
+                if (rate != 48000 && output < 128)
+                    continue;
+                for (unsigned c = 0; c < 8; ++c)
+                    check(std::abs(data[c][i] - 0.05F * static_cast<float>(c + 1)) < 0.001F,
+                          "spatial conversion changed channel order, level or alias rejection");
+            }
+            check(input == output * rate / 48000, "spatial callback drifted from mix clock");
+        }
+    }
 }
 void filterKnotsTest() {
     using cerise::Json;
@@ -305,12 +338,12 @@ void overloadTest(unsigned rate) {
     float previousGain = 1;
     for (std::size_t i = 0; i < count + limiter.latency; ++i) {
         const auto output = limiter.process(
-            i < count ? Limiter::Frame{input[i], -input[i] / 2, {true}} : Limiter::Frame{});
+            i < count ? Limiter::Frame{{input[i], -input[i] / 2}, {true}} : Limiter::Frame{});
         if (!output.tag.current)
             continue;
-        const auto gain = output.left / input[i - limiter.latency];
-        check(std::abs(output.left) <= 1.0F, "dense/startup peaks exceeded full scale");
-        check(output.right == -output.left / 2, "dense peaks changed stereo image");
+        const auto gain = output.samples[0] / input[i - limiter.latency];
+        check(std::abs(output.samples[0]) <= 1.0F, "dense/startup peaks exceeded full scale");
+        check(output.samples[1] == -output.samples[0] / 2, "dense peaks changed stereo image");
         if (i > limiter.latency)
             check(previousGain - gain <= 1.0F / static_cast<float>(limiter.latency) + 0.00001F,
                   "dense peaks caused an instantaneous attack");
@@ -327,7 +360,7 @@ void limiterTest(float volume, unsigned rate, float ceiling = 1.0F) {
     for (std::size_t i = 0; i < count + limiter.latency; ++i) {
         const float input = i == peak ? 1.8F : 0.4F;
         const auto output = limiter.process(
-            i < count ? Limiter::Frame{input * volume, input * volume * 0.5F, {true}}
+            i < count ? Limiter::Frame{{input * volume, input * volume * 0.5F}, {true}}
                       : Limiter::Frame{},
             ceiling);
         if (!output.tag.current) {
@@ -335,13 +368,14 @@ void limiterTest(float volume, unsigned rate, float ceiling = 1.0F) {
             continue;
         }
         check(outputCount == i - limiter.latency, "lookahead latency changed");
-        check(std::abs(output.left) <= ceiling, "lookahead failed to limit a peak");
-        check(std::abs(output.right - output.left * 0.5F) < 0.000001F,
+        check(std::abs(output.samples[0]) <= ceiling, "lookahead failed to limit a peak");
+        check(std::abs(output.samples[1] - output.samples[0] * 0.5F) < 0.000001F,
               "limiter changed stereo image");
         const float original = (outputCount == peak ? 1.8F : 0.4F) * volume;
-        const float gain = output.left / original;
+        const float gain = output.samples[0] / original;
         if (volume < 1)
-            check(std::abs(output.left - original) < 0.000001F, "low-volume audio was compressed");
+            check(std::abs(output.samples[0] - original) < 0.000001F,
+                  "low-volume audio was compressed");
         check(previousGain - gain <= 1.0F / static_cast<float>(limiter.latency) + 0.00001F,
               "limiter attacked instantaneously");
         check(gain - previousGain <= 1.0F / (static_cast<float>(rate) * 0.005F) + 0.00001F,
@@ -353,13 +387,13 @@ void limiterTest(float volume, unsigned rate, float ceiling = 1.0F) {
     }
     check(outputCount == count && limiter.pending() == 0, "EOF flush lost the tail");
     for (std::size_t i = 0; i < 100; ++i)
-        limiter.process({0.5F, 0.5F, {true}});
+        limiter.process({{0.5F, 0.5F}, {true}});
     unsigned released = 0;
     limiter.reset([&](Tag) { ++released; });
     check(released == 100 && limiter.pending() == 0, "seek/reset left stale audio");
     for (std::size_t i = 0; i < limiter.latency + 1; ++i) {
         const auto frame = limiter.process({});
-        check(!frame.tag.current && frame.left == 0 && frame.right == 0,
+        check(!frame.tag.current && frame.samples[0] == 0 && frame.samples[1] == 0,
               "reset leaked stale samples");
     }
 }
@@ -377,24 +411,46 @@ void limiterReleaseTest(unsigned rate) {
     };
     for (std::size_t i = 0; i < sustainedEnd + rate * 6 / 100 + limiter.latency; ++i) {
         const auto original = input(i);
-        const auto output = limiter.process({original, -original / 2, {true}}, ceiling);
+        const auto output = limiter.process({{original, -original / 2}, {true}}, ceiling);
         if (i < limiter.latency)
             continue;
         const auto frame = i - limiter.latency;
         const auto expected = input(frame);
-        check(std::abs(output.left) <= ceiling && std::abs(output.right) <= ceiling,
+        check(std::abs(output.samples[0]) <= ceiling && std::abs(output.samples[1]) <= ceiling,
               "transient or sustained overload exceeded the ceiling");
         if (frame + limiter.latency < spikeStart ||
             (frame >= spikeEnd + limiter.latency && frame + limiter.latency < sustainedStart) ||
             frame >= sustainedEnd + rate / 20)
-            check(output.left == expected && output.right == -expected / 2,
+            check(output.samples[0] == expected && output.samples[1] == -expected / 2,
                   "normal samples must pass through unchanged after recovery");
         if (frame == sustainedEnd + limiter.latency)
-            check(std::abs(output.left) < std::abs(expected) * 0.9F,
+            check(std::abs(output.samples[0]) < std::abs(expected) * 0.9F,
                   "sustained overload released at the transient rate");
     }
 }
+void surroundLimiterTest() {
+    Limiter limiter;
+    limiter.setSampleRate(48000);
+    for (std::size_t i = 0; i < 2 * limiter.latency; ++i) {
+        const auto frame = limiter.process({{0.5F, 0, 0, 0, 0, 0, 0, -2.0F}, {true}}, 1, 8);
+        if (i >= limiter.latency) {
+            check(std::abs(frame.samples[7]) <= 1 && frame.samples[7] < 0,
+                  "side speaker exceeded the limiter ceiling");
+            check(frame.samples[0] == -frame.samples[7] / 4,
+                  "surround limiter lost the front-to-side level ratio");
+        }
+    }
+}
 void decoderTest(const std::string& input) {
+    // Like a queued JOC track, the decoder is open but unread when the endpoint changes.
+    for (const int rate : {48000, 96000}) {
+        cerise::AudioDecoder fallback(input, rate == 48000 ? 96000 : 48000);
+        fallback.setOutputFormat(rate, 2);
+        std::size_t frames = 0;
+        for (auto pcm = fallback.read(); !pcm.empty(); pcm = fallback.read())
+            frames += pcm.size() / fallback.outputChannels();
+        check(frames == static_cast<std::size_t>(rate), "queued fallback retained the old rate");
+    }
     for (const int rate : {44100, 48000, 96000, 192000}) {
         cerise::AudioDecoder decoder(input, rate);
         std::size_t frames = 0;
@@ -429,12 +485,14 @@ int main(int argc, char* const* argv) {
         for (int i = 1; i < argc; ++i)
             decoderTest(argv[i]);
         queueTest();
+        surroundLimiterTest();
         progressTimeoutTest();
         filterKnotsTest();
         clockSpeedTest();
         flatBandsTest();
         reverbOutConfigTest();
         for (const unsigned rate : {44100U, 48000U, 96000U, 192000U}) {
+            headphoneRateTest(rate);
             sweepFilterTest(rate);
             reverbOutTest(rate);
             echoOutTest(rate);

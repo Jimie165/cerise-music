@@ -1060,3 +1060,87 @@ await test('automix toggles and queue replacement preserve continuous current PC
     );
   }
 });
+
+for (const action of ['audio.seek', 'audio.setOutput'] as const) {
+  await test(
+    action + ' clears temporary AutoMix gain after the incoming track is announced',
+    async (t) => {
+      const directory = mkdtempSync(resolve('build/automix-interrupt-test-'));
+      const a = join(directory, 'a.wav'),
+        b = join(directory, 'b.wav');
+      tone(a, 440, 12);
+      tone(b, 440, 12);
+      const core = new LocalCore(executable, join(directory, 'data'), () => {}, true);
+      t.after(async () => {
+        await core.close();
+        assert.ok(directory.startsWith(resolve('build')));
+        rmSync(directory, { recursive: true, force: true });
+      });
+      const call = <T>(
+        method: LocalMethod | InternalLocalMethod,
+        args: Record<string, unknown> = {},
+      ) => core.invoke(method, args) as Promise<T>;
+      const peak = async () => {
+        await call('audio.captureStart');
+        await call('audio.captureRead'); // Discard samples captured during the overlap.
+        await pause(200);
+        return (await call<number[]>('audio.captureRead')).reduce(
+          (max, v) => Math.max(max, Math.abs(v)),
+          0,
+        );
+      };
+      await call('audio.setAutoMix', { enabled: true });
+      const session = await call<number>('audio.beginLoad');
+      await call('audio.load', { session, path: a, duration: 12 });
+      const deadline = Date.now() + 15000;
+      while (!(await call('audio.prepare', { path: b }))) {
+        assert.ok(Date.now() < deadline);
+        await pause(10);
+      }
+      assert.equal(
+        await call('audio.queueNext', { session, path: b, token: 'pair', duration: 12 }),
+        true,
+      );
+      assert.equal(
+        await call('audio.setMixPlan', {
+          session,
+          token: 'pair',
+          a_start: 5,
+          b_entry: 1,
+          duration: 4,
+          handover: 2,
+          announce: 1,
+          incoming_gain: 0.6,
+          lead_beat: true,
+          lead_body: false,
+          clock_a: [
+            [0, 5],
+            [4, 9],
+          ],
+          clock_b: [
+            [0, 1],
+            [4, 5],
+          ],
+        }),
+        true,
+      );
+      await call('audio.resume', { session });
+      await pause(300);
+      const reference = await peak();
+      assert.ok(reference > 0);
+      while (true) {
+        const state = await call<{ path: string; mixing: boolean }>('audio.snapshot');
+        if (state.path === b && state.mixing) break;
+        assert.ok(Date.now() < deadline, 'incoming track was never announced during overlap');
+        await pause(30);
+      }
+      await call(action, action === 'audio.seek' ? { position: 3 } : { device: null });
+      await pause(400);
+      const restored = await peak();
+      assert.ok(
+        Math.abs(restored / reference - 1) < 0.01,
+        'temporary gain persisted after ' + action,
+      );
+    },
+  );
+}

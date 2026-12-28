@@ -109,6 +109,8 @@ export function startOnlineAudioPrefetch() {
     .catch(console.error);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  const readinessDelays = [100, 300, 1000];
+  let readinessChecks = 0;
   let retries = 0;
   let localPreparedFor = '';
   let revision = 0;
@@ -117,18 +119,25 @@ export function startOnlineAudioPrefetch() {
     localPreparedFor = '';
     return onlineMusicService.prefetch(null, 'high');
   };
-  const retry = (version: number, path: string) => {
+  const retry = (version: number, path: string, preparing = false) => {
     if (disposed || version !== revision) return;
-    if (retries >= 3) {
+    // While the decoder is preparing, online prefetch reuses the cached stream.
+    // A failed request or queue adoption may need to open a new stream.
+    const delay = preparing ? readinessDelays[readinessChecks] : undefined;
+    if (delay !== undefined) {
+      readinessChecks++;
+    } else if (retries >= 3) {
       console.warn('下一首预取尚未就绪，等待下次检查', { path });
       return;
+    } else {
+      retries++;
     }
-    retries++;
+    clearTimeout(retryTimer);
     retryTimer = setTimeout(() => {
       if (disposed || version !== revision) return;
       lastKey = '';
       schedule();
-    }, 2000);
+    }, delay ?? 2000);
   };
   const prepare = () => {
     if (disposed) return;
@@ -173,20 +182,20 @@ export function startOnlineAudioPrefetch() {
         ready = await audioService.prefetch(next.path);
       }
       if (disposed || version !== revision) return;
-      if (ready) {
-        ready = await invokeLocal<boolean>('audio.queueNext', {
-          session: player.playbackSessionId,
-          token,
-          song: next,
-          quality,
-          autoSwitchSource: settings.autoSwitchSource,
-          preferDolbyAtmos: settings.preferDolbyAtmos,
-          queue_index: getNextIndexFn(queue, player.repeatMode),
-          history: playbackHistory(next, player.repeatMode === 'one' ? 'repeat' : 'auto'),
-        });
-        if (ready) queuedToken = token;
-      }
-      if (!ready) retry(version, next.path);
+      if (!ready) return retry(version, next.path, true);
+      const queued = await invokeLocal<boolean>('audio.queueNext', {
+        session: player.playbackSessionId,
+        token,
+        song: next,
+        quality,
+        autoSwitchSource: settings.autoSwitchSource,
+        preferDolbyAtmos: settings.preferDolbyAtmos,
+        queue_index: getNextIndexFn(queue, player.repeatMode),
+        history: playbackHistory(next, player.repeatMode === 'one' ? 'repeat' : 'auto'),
+      });
+      if (disposed || version !== revision) return;
+      if (queued) queuedToken = token;
+      else retry(version, next.path);
     })().catch((error: unknown) => {
       if (disposed || version !== revision) return;
       console.warn('下一首预取失败', { path: next?.path, error });
@@ -222,6 +231,7 @@ export function startOnlineAudioPrefetch() {
     const key = desiredResource();
     if (!force && key === resourceKey) {
       if (!queuedToken) {
+        readinessChecks = 0;
         retries = 0;
         lastKey = '';
         schedule();
@@ -230,6 +240,7 @@ export function startOnlineAudioPrefetch() {
     }
     resourceKey = key;
     clearTimeout(retryTimer);
+    readinessChecks = 0;
     retries = 0;
     revision++;
     queuedToken = '';

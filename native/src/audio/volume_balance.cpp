@@ -77,7 +77,7 @@ LoudnessMeter::~LoudnessMeter() = default;
 
 void LoudnessMeter::push(std::span<const float> samples) {
     auto& s = *state_;
-    const auto count = static_cast<int>(samples.size() / AudioDecoder::channels);
+    const auto count = static_cast<int>(samples.size() / AudioDecoder::stereoChannels);
     if (count == 0)
         return;
     for (const auto sample : samples)

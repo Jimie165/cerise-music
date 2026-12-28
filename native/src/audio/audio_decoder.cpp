@@ -32,6 +32,7 @@ struct AudioDecoder::State {
     std::unique_ptr<AVCodecContext, CodecCloser> codec;
     std::unique_ptr<SwrContext, ResamplerCloser> converter;
     int rate = 0;
+    unsigned channels = stereoChannels;
     // The input format the converter was built for.
     AVChannelLayout layout{};
     int sampleFormat = AV_SAMPLE_FMT_NONE, sampleRate = 0;
@@ -61,10 +62,11 @@ struct AudioDecoder::State {
         checked(av_channel_layout_copy(&layout, &frame->ch_layout));
         sampleFormat = frame->format;
         sampleRate = frame->sample_rate;
-        const AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
-        const auto result =
-            swr_alloc_set_opts2(std::out_ptr(converter), &stereo, AV_SAMPLE_FMT_FLT, rate, &layout,
-                                static_cast<AVSampleFormat>(sampleFormat), sampleRate, 0, nullptr);
+        AVChannelLayout outputLayout{};
+        av_channel_layout_default(&outputLayout, static_cast<int>(channels));
+        const auto result = swr_alloc_set_opts2(
+            std::out_ptr(converter), &outputLayout, AV_SAMPLE_FMT_FLT, rate, &layout,
+            static_cast<AVSampleFormat>(sampleFormat), sampleRate, 0, nullptr);
         checked(result);
         checked(swr_init(converter.get()));
     }
@@ -82,10 +84,10 @@ struct AudioDecoder::State {
                                       static_cast<std::size_t>(count - first) * channels);
     }
 };
-AudioDecoder::AudioDecoder(const std::string& input, int outputRate, std::stop_token preparation)
+AudioDecoder::AudioDecoder(const std::string& input, int outputRate, std::stop_token preparation,
+                           unsigned deviceChannels)
     : state_(std::make_unique<State>()) {
     auto& s = *state_;
-    s.rate = outputRate;
     s.preparation = preparation;
     if (!s.frame || !s.packet)
         throw std::bad_alloc();
@@ -105,7 +107,18 @@ AudioDecoder::AudioDecoder(const std::string& input, int outputRate, std::stop_t
     checked(avcodec_parameters_to_context(s.codec.get(), s.stream->codecpar));
     s.codec->pkt_timebase = s.stream->time_base;
     checked(avcodec_open2(s.codec.get(), decoder, nullptr));
+    setOutputFormat(outputRate, deviceChannels);
 }
+void AudioDecoder::setOutputFormat(int outputRate, unsigned deviceChannels) {
+    const auto source = sourceChannels();
+    state_->rate = outputRate;
+    state_->channels =
+        source == 6 || source == 8 ? std::min(source, deviceChannels) : stereoChannels;
+}
+unsigned AudioDecoder::sourceChannels() const {
+    return static_cast<unsigned>(state_->codec->ch_layout.nb_channels);
+}
+unsigned AudioDecoder::outputChannels() const { return state_->channels; }
 AudioDecoder::~AudioDecoder() = default;
 void AudioDecoder::finishPreparation() { state_->preparation = {}; }
 void AudioDecoder::interrupt(bool enabled) { state_->interrupted.store(enabled); }

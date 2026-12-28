@@ -38,6 +38,8 @@ interface PlayerState {
   playbackRevision: number;
   playbackSessionId: number;
   audioQuality: string | null;
+  surroundChannels: number;
+  virtualSurround: boolean;
   pendingQueuePlayback: { song: SongMetadata; index: number; sessionId: number } | null;
   mediaKind: MediaKind;
 
@@ -115,6 +117,8 @@ export const usePlayerStore = create<PlayerState>()(
       playbackRevision: 0,
       playbackSessionId: 0,
       audioQuality: null,
+      surroundChannels: 0,
+      virtualSurround: false,
       pendingQueuePlayback: null,
       mediaKind: null,
       isShuffling: false,
@@ -182,6 +186,8 @@ export const usePlayerStore = create<PlayerState>()(
                 : state.playbackRevision,
             playbackSessionId: snapshot.session_id,
             audioQuality: snapshot.quality ?? null,
+            surroundChannels: snapshot.surround_channels ?? 0,
+            virtualSurround: snapshot.virtual_surround ?? false,
             playbackRate: snapshot.playback_rate ?? 1,
             mixing: snapshot.mixing ?? false,
             audioBuffering: snapshot.buffering ?? false,

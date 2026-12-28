@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <combaseapi.h>
 #include <cstdio>
 #include <cstring>
 #include <format>
@@ -12,9 +13,39 @@
 #include <print>
 #include <ranges>
 #include <utility>
+#include <windows.h>
 namespace cerise {
 namespace {
-constexpr ma_uint32 channels = AudioDecoder::channels;
+// 5.1 uses a single surround pair. On a 7.1 bed it belongs at the sides.
+float channelSample(const float* data, unsigned width, unsigned frame, unsigned channel,
+                    unsigned outputWidth) noexcept {
+    if (width == 6 && outputWidth == 8 && channel >= 4) {
+        if (channel < 6)
+            return 0;
+        channel -= 2;
+    }
+    return channel < width ? data[frame * width + channel] : 0;
+}
+std::array<float, 2> spatialLevels(double progress, double duration, double fadeIn) noexcept {
+    const auto angle = static_cast<float>(progress) * std::numbers::pi_v<float> / 2;
+    const auto incoming = fadeIn > 0
+                              ? static_cast<float>(std::min(1.0, progress * duration / fadeIn))
+                              : std::sin(angle);
+    return {std::cos(angle), incoming};
+}
+bool supportedLayout(const ma_device& device) {
+    const auto& out = device.playback;
+    const auto* map = out.channelMap;
+    if (out.channels != 6 && out.channels != 8)
+        return false;
+    if (map[0] != MA_CHANNEL_FRONT_LEFT || map[1] != MA_CHANNEL_FRONT_RIGHT ||
+        map[2] != MA_CHANNEL_FRONT_CENTER || map[3] != MA_CHANNEL_LFE)
+        return false;
+    const bool back = map[4] == MA_CHANNEL_BACK_LEFT && map[5] == MA_CHANNEL_BACK_RIGHT;
+    return out.channels == 6
+               ? back || (map[4] == MA_CHANNEL_SIDE_LEFT && map[5] == MA_CHANNEL_SIDE_RIGHT)
+               : back && map[6] == MA_CHANNEL_SIDE_LEFT && map[7] == MA_CHANNEL_SIDE_RIGHT;
+}
 // Quality ids shared with AudioQualityId in music-catalog.ts.
 // The label of a platform Dolby candidate; only DD+ JOC may keep it.
 constexpr std::string_view dolbyAudioQuality = "dolbyAudio";
@@ -31,6 +62,8 @@ void maChecked(ma_result result) {
 } // namespace
 Player::Player(Emit emit, bool nullOutput)
     : emit_(std::move(emit)), nullOutput_(nullOutput), pulse_(static_cast<int>(rate_)) {
+    if (!nullOutput_)
+        SpatialPlayback::cleanupTemporaryFiles();
     const ma_backend backend = ma_backend_null;
     maChecked(ma_context_init(nullOutput_ ? &backend : nullptr, nullOutput_ ? 1U : 0U, nullptr,
                               &context_));
@@ -54,6 +87,7 @@ Player::Player(Emit emit, bool nullOutput)
 Player::~Player() {
     playing_.store(false);
     waitForCallback();
+    headphones_.reset();
     if (next_)
         stopDeck(*next_);
     stopDeck(*current_);
@@ -65,23 +99,30 @@ Player::~Player() {
         ma_pcm_rb_uninit(&monoRing_);
     if (captureReady_)
         ma_pcm_rb_uninit(&captureRing_);
+    // Release the last async future (joining the probe) before destroying its context.
+    formatCheck_ = {};
     if (contextReady_)
         ma_context_uninit(&context_);
 }
 void Player::callback(ma_device* device, void* output, const void*, ma_uint32 frameCount) noexcept {
     auto& player = *static_cast<Player*>(device->pUserData);
-    auto* samples = static_cast<float*>(output);
+    render(player, static_cast<float*>(output), device->playback.channels, frameCount, false);
+}
+void Player::render(Player& player, float* samples, unsigned channels, ma_uint32 frameCount,
+                    bool headphones) noexcept {
     std::fill_n(samples, static_cast<std::size_t>(frameCount) * channels, 0.0F);
-    // The epoch is odd while this callback may touch the buffers; it turns odd before
-    // playing_ is read, so a waitForCallback after clearing playing_ cannot miss a reader.
-    struct Epoch {
+    // Route publication is inside the epoch. A callback that saw the old route before
+    // the handoff must recheck it after acquiring exclusive access to the PCM queues.
+    if (player.virtualRoute_.load() != headphones)
+        return;
+    auto epoch = player.callbackEpoch_.load();
+    if (epoch % 2 || !player.callbackEpoch_.compare_exchange_strong(epoch, epoch + 1))
+        return;
+    struct Exit {
         std::atomic<std::uint64_t>& value;
-        explicit Epoch(std::atomic<std::uint64_t>& epoch) : value(epoch) { value.fetch_add(1); }
-        ~Epoch() { value.fetch_add(1); }
-        Epoch(const Epoch&) = delete;
-        Epoch& operator=(const Epoch&) = delete;
-    } const epoch(player.callbackEpoch_);
-    if (!player.playing_.load())
+        ~Exit() { value.fetch_add(1); }
+    } const exit{player.callbackEpoch_};
+    if (player.virtualRoute_.load() != headphones || !player.playing_.load())
         return;
     auto* deck = player.pcmTail_.load();
     if (!deck)
@@ -95,6 +136,27 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
             return;
     }
     ma_uint32 copied = 0;
+    // Only switch for PCM that is about to be consumed. Drain the old path's
+    // lookahead with a short ramp before the other clock takes over.
+    const auto switchRoute = [&](bool surround) {
+        const bool target = surround && (headphones || channels == 2);
+        if (target == headphones)
+            return false;
+        while (copied < frameCount && player.limiter_.pending()) {
+            auto* out = samples + copied++ * channels;
+            player.outputFrame(out, channels, {});
+            const auto gain = static_cast<float>(player.limiter_.pending()) /
+                              static_cast<float>(player.limiter_.latency);
+            for (unsigned c = 0; c < channels; ++c)
+                out[c] *= gain;
+        }
+        if (!player.limiter_.pending()) {
+            player.gateGain_ = 0;
+            player.rampSilent_.store(true);
+            player.virtualRoute_.store(target);
+        }
+        return true;
+    };
     const bool reactive = player.reactive_.load(std::memory_order_relaxed);
     while (copied < frameCount) {
         if (player.muted_.load() && player.rampSilent_.load())
@@ -141,6 +203,8 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
             if (!deck->fadeTotal && remaining && head >= cue && ready >= preroll && buffered &&
                 (!smart ||
                  std::min<std::uint64_t>(remaining, buffered) >= deck->sampleRate / 100)) {
+                if (switchRoute(deck->channels > 2 || following->channels > 2))
+                    return;
                 deck->fadeTotal = static_cast<ma_uint32>(remaining);
                 deck->fadeRequested = requested;
                 player.queued_.store(nullptr);
@@ -168,6 +232,8 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
         if (following && !deck->fadeTotal && end && fade && head < cue)
             available = static_cast<ma_uint32>(std::min<std::uint64_t>(available, cue - head));
         const bool mixing = following && deck->fadeTotal;
+        if (switchRoute(deck->channels > 2 || (mixing && following->channels > 2)))
+            return;
         const bool smartMixing = smart && mixing;
         if (mixing)
             available = std::min(available, deck->fadeTotal - deck->fadeDone);
@@ -278,10 +344,14 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
             outgoing *= deck->pcmBalance;
             if (newCount)
                 incoming *= following->pcmBalance;
-            auto left = (oldCount ? input[i * channels] * outgoing : 0) +
-                        (newCount ? nextInput[i * channels] * incoming : 0);
-            auto right = (oldCount ? input[i * channels + 1] * outgoing : 0) +
-                         (newCount ? nextInput[i * channels + 1] * incoming : 0);
+            std::array<float, 8> mixed{};
+            const auto dryA = [&](unsigned c) {
+                return oldCount ? channelSample(input, deck->channels, i, c, channels) : 0.0F;
+            };
+            const auto dryB = [&](unsigned c) {
+                return newCount ? channelSample(nextInput, following->channels, i, c, channels)
+                                : 0.0F;
+            };
             if (smartMixing) {
                 const auto smooth = [](double value) {
                     const auto p = std::clamp(value, 0.0, 1.0);
@@ -292,9 +362,15 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                 const double p = std::min(1.0, (deck->fadeDone + i) / plannedFrames);
                 const auto duration = clock->points.back()[0] - clock->points.front()[0];
                 const auto time = p * duration;
-                const auto g = clock->bandKnots.empty() ? mixGains(time, duration, clock->handover,
-                                                                   clock->leadBeat, clock->leadBody)
-                                                        : clock->bands(time);
+                std::array<double, 6> g{};
+                if (clock->spatialFadeIn) {
+                    const auto [a, b] = spatialLevels(p, duration, *clock->spatialFadeIn);
+                    g = {a, a, a, b, b, b};
+                } else {
+                    g = clock->bandKnots.empty() ? mixGains(time, duration, clock->handover,
+                                                            clock->leadBeat, clock->leadBody)
+                                                 : clock->bands(time);
+                }
                 const auto sweep = !clock->filterKnots.empty();
                 // Fade A while it still has PCM, even if the reader has not signalled EOF.
                 const auto toEnd = deck->fadeTotal - 1 - deck->fadeDone - i;
@@ -321,18 +397,17 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                     following->sweepLow.setCutoff(cutoff[2], following->sampleRate);
                     following->sweepHigh.setCutoff(cutoff[3], following->sampleRate);
                 }
-                const auto channel = [&](std::size_t c) {
-                    const auto dryA = oldCount ? input[i * channels + c] : 0.0F;
-                    const auto dryB = newCount ? nextInput[i * channels + c] : 0.0F;
+                const auto channel = [&](unsigned c) {
+                    const auto sourceA = dryA(c), sourceB = dryB(c);
                     float a = 0, b = 0;
                     if (clock->flatBands) {
-                        a = dryA * static_cast<float>(g[0]);
-                        b = dryB * static_cast<float>(g[3]);
+                        a = sourceA * static_cast<float>(g[0]);
+                        b = sourceB * static_cast<float>(g[3]);
                     } else {
                         if (oldCount)
-                            a = deck->bands.process(dryA, c, g[0], g[1], g[2]);
+                            a = deck->bands.process(sourceA, c, g[0], g[1], g[2]);
                         if (newCount)
-                            b = following->bands.process(dryB, c, g[3], g[4], g[5]);
+                            b = following->bands.process(sourceB, c, g[3], g[4], g[5]);
                     }
                     if (sweep) {
                         a = deck->sweepLow.process(deck->sweepHigh.process(a, c), c);
@@ -340,12 +415,12 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                     }
                     // Blend the whole filter path in together, including a cold sweep.
                     if (oldCount && deck->bandWet < 1)
-                        a = std::lerp(dryA, a, deck->bandWet);
-                    if (clock->echoOut)
+                        a = std::lerp(sourceA, a, deck->bandWet);
+                    if (clock->echoOut && (c < 2 || deck->channels > 2))
                         a = deck->echoOut.process(a, c, time, *clock->echoOut, duration,
                                                   deck->sampleRate);
                     if (newCount)
-                        b = std::lerp(dryB, b, following->bandWet);
+                        b = std::lerp(sourceB, b, following->bandWet);
                     return std::array{a, b};
                 };
                 const auto [aL, bL] = channel(0);
@@ -357,38 +432,48 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
                 const auto aGain =
                     deck->mixExitGain * deck->normalGain * deck->pcmBalance * deck->mixLevel;
                 const auto bGain = newCount ? following->pcmBalance * following->mixLevel : 0.0F;
-                left = outL * aGain + bL * bGain;
-                right = outR * aGain + bR * bGain;
+                mixed[0] = outL * aGain + bL * bGain;
+                mixed[1] = outR * aGain + bR * bGain;
+                // The stereo reverb returns to the front pair. Its dry cut applies to all speakers.
+                const auto surroundDry =
+                    clock->reverbOut && clock->reverbOut->dryCut < duration
+                        ? static_cast<float>(1 - smooth((time - clock->reverbOut->dryCut) / 0.04))
+                        : 1.0F;
+                for (unsigned c = 2; c < channels; ++c) {
+                    const auto [a, b] = channel(c);
+                    mixed[c] = a * aGain * surroundDry + b * bGain;
+                }
                 if (static_cast<double>(deck->fadeDone + i) / deck->sampleRate >= clock->announce)
                     player.audible_.store(following);
                 if (!newCount)
                     deck->mixMissed.store(true);
             } else if (const auto& bands = deck->incomingBands; bands && !mixing) {
-                const auto channel = [&](std::size_t c) {
-                    const auto dry = input[i * channels + c];
+                for (unsigned c = 0; c < channels; ++c) {
+                    const auto dry = dryA(c);
                     const auto& g = bands->gains;
                     auto wet = bands->flatBands ? dry * static_cast<float>(g[0])
                                                 : deck->bands.process(dry, c, g[0], g[1], g[2]);
                     if (bands->sweep)
                         wet = deck->sweepLow.process(deck->sweepHigh.process(wet, c), c);
-                    return std::lerp(dry, wet, deck->bandWet) * outgoing * deck->normalGain *
-                           deck->mixLevel;
-                };
-                left = channel(0);
-                right = channel(1);
-            } else {
-                // Return to dry output after the overlap.
-                if (deck->bandWet > 0) {
-                    const auto wetLeft = deck->bands.process(left, 0, 1, 1, 1);
-                    const auto wetRight = deck->bands.process(right, 1, 1, 1, 1);
-                    left = left * (1 - deck->bandWet) + wetLeft * deck->bandWet;
-                    right = right * (1 - deck->bandWet) + wetRight * deck->bandWet;
+                    mixed[c] = std::lerp(dry, wet, deck->bandWet) * outgoing * deck->normalGain *
+                               deck->mixLevel;
                 }
-                left *= deck->normalGain * deck->mixLevel;
-                right *= deck->normalGain * deck->mixLevel;
+            } else {
+                for (unsigned c = 0; c < channels; ++c) {
+                    auto value = dryA(c) * outgoing + dryB(c) * incoming;
+                    if (deck->bandWet > 0) {
+                        const auto wet = deck->bands.process(value, c, 1, 1, 1);
+                        value = value * (1 - deck->bandWet) + wet * deck->bandWet;
+                    }
+                    mixed[c] = value * deck->normalGain * deck->mixLevel;
+                }
             }
-            if (i < monoCount)
-                mono[i] = (left + right) * 0.5F;
+            if (i < monoCount) {
+                // Silent surround slots do not attenuate stereo or the bass detector.
+                mono[i] = (mixed[0] + mixed[1]) * 0.5F;
+                if (channels > 2)
+                    mono[i] += (mixed[2] + mixed[3]) * 0.5F;
+            }
             auto tag = newCount ? OutputTag{following, following->active_.load(),
                                             oldCount ? deck : nullptr, oldCount ? &buffer : nullptr}
                                 : OutputTag{deck, &buffer};
@@ -402,7 +487,8 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
             tag.currentPosition = sourcePosition(tag.current, tag.currentBuffer);
             if (tag.tail)
                 tag.tailPosition = sourcePosition(tag.tail, tag.tailBuffer);
-            player.outputFrame(samples + (copied + i) * channels, left, right, tag, peakCeiling);
+            player.outputFrame(samples + (copied + i) * channels, channels, mixed, tag,
+                               peakCeiling);
         }
         if (monoCount)
             ma_pcm_rb_commit_write(&player.monoRing_, monoCount);
@@ -433,8 +519,8 @@ void Player::callback(ma_device* device, void* output, const void*, ma_uint32 fr
     }
     for (ma_uint32 i = copied;
          i < frameCount && !(player.muted_.load() && player.rampSilent_.load()); ++i)
-        player.outputFrame(samples + i * channels, 0, 0);
-    if (player.captureReady_) {
+        player.outputFrame(samples + i * channels, channels, {});
+    if (player.captureReady_ && ma_pcm_rb_get_channels(&player.captureRing_) == channels) {
         ma_uint32 offset = 0;
         while (offset < frameCount) {
             ma_uint32 count = frameCount - offset;
@@ -468,8 +554,8 @@ void Player::resetOutput() {
             tag.tail->pendingFrames.fetch_sub(1);
     });
 }
-void Player::outputFrame(float* output, float left, float right, OutputTag tag,
-                         float peakCeiling) noexcept {
+void Player::outputFrame(float* output, unsigned channels, std::array<float, 8> samples,
+                         OutputTag tag, float peakCeiling) noexcept {
     const auto target = volume_.load(std::memory_order_relaxed) *
                         pcmTransitionGain_.load(std::memory_order_relaxed);
     volumeGain_ += std::clamp(target - volumeGain_, -rampStep_, rampStep_);
@@ -477,14 +563,15 @@ void Player::outputFrame(float* output, float left, float right, OutputTag tag,
         tag.current->pendingFrames.fetch_add(1);
     if (tag.tail)
         tag.tail->pendingFrames.fetch_add(1);
-    const auto frame =
-        limiter_.process({left * volumeGain_, right * volumeGain_, tag}, peakCeiling);
+    for (unsigned c = 0; c < channels; ++c)
+        samples[c] *= volumeGain_;
+    const auto frame = limiter_.process({samples, tag}, peakCeiling, channels);
     const bool muted = muted_.load();
     if (muted || frame.tag.current)
         gateGain_ =
             muted ? std::max(0.0F, gateGain_ - rampStep_) : std::min(1.0F, gateGain_ + rampStep_);
-    output[0] = frame.left * gateGain_;
-    output[1] = frame.right * gateGain_;
+    for (unsigned c = 0; c < channels; ++c)
+        output[c] = frame.samples[c] * gateGain_;
     rampSilent_.store(gateGain_ == 0);
     const auto account = [](Deck* deck, Buffer* buffer, double sourcePosition) {
         if (!deck)
@@ -538,6 +625,9 @@ ma_result Player::synchronizeDiscardedDevice(bool start) noexcept {
     return result;
 }
 void Player::discardDevice() noexcept {
+    ignoreFormatCheck_ = true;
+    headphones_.reset();
+    virtualRoute_.store(false);
     if (!deviceReady_)
         return;
     synchronizeDiscardedDevice(deviceStale_ || rerouted_.load());
@@ -545,21 +635,83 @@ void Player::discardDevice() noexcept {
     deviceReady_ = false;
     deviceStale_ = false;
 }
-bool Player::outputFormatChanged() {
+std::wstring Player::endpoint() const {
+    return preference_ && device_.playback.pID ? std::wstring(device_.playback.pID->wasapi)
+                                               : std::wstring{};
+}
+bool Player::ensureOutput(unsigned channels) {
+    if (channels <= device_.playback.channels || headphones_)
+        return true;
+    headphones_ = HeadphoneOutput::open(endpoint(), rate_, [this](float* samples, unsigned count) {
+        render(*this, samples, 8, count, true);
+    });
+    // An activation failure only affects this deck. The endpoint can be retried on the next one.
+    return headphones_ != nullptr;
+}
+void Player::preparePcmOutput(Deck& deck, const std::string& input) {
+    if (ensureOutput(deck.decoder_->outputChannels()))
+        return;
+    deck.preparedPcm_.clear();
+    deck.decoder_ = std::make_unique<AudioDecoder>(input, static_cast<int>(rate_));
+}
+Player::OutputChange Player::checkOutput(bool poll) {
     if (nullOutput_)
-        return std::exchange(nullOutputFormatChanged_, false);
+        return std::exchange(nullOutputFormatChanged_, false) ? OutputChange::pcm
+                                                              : OutputChange::none;
     if (context_.backend != ma_backend_wasapi)
-        return false;
-    // WASAPI's property-change notification is ignored by miniaudio. Query the live
-    // shared mix format, rather than the format cached in the existing device.
-    ma_device_info info{};
-    if (ma_context_get_device_info(&context_, ma_device_type_playback, device_.playback.pID,
-                                   &info) != MA_SUCCESS)
-        return true; // A fresh open reports the actual output error to the caller.
-    for (ma_uint32 i = 0; i < info.nativeDataFormatCount; ++i)
-        if (!(info.nativeDataFormats[i].flags & MA_DATA_FORMAT_FLAG_EXCLUSIVE_MODE))
-            return info.nativeDataFormats[i].sampleRate != rate_;
-    return false;
+        return OutputChange::none;
+    if (headphones_ && headphones_->failed())
+        return OutputChange::pcm;
+    if (formatCheck_.valid()) {
+        if (formatCheck_.wait_for(std::chrono::seconds::zero()) != std::future_status::ready)
+            return OutputChange::none;
+        const auto result = formatCheck_.get();
+        if (!ignoreFormatCheck_ && result != OutputChange::none)
+            return result;
+    }
+    if (!poll)
+        return OutputChange::none;
+    // Snapshot the endpoint. A discarded device invalidates the result without
+    // waiting for an outstanding Windows device enumeration.
+    const bool native = spatial_ != nullptr;
+    const bool spatial = native || spatialNext_ || quality_ == dolbyAudioQuality ||
+                         (next_ && next_->args.value("quality", "") == dolbyAudioQuality) ||
+                         (device_.playback.channels == 2 &&
+                          (current_->sourceChannels > 2 || (next_ && next_->sourceChannels > 2)));
+    const auto id =
+        deviceReady_ && device_.playback.pID ? std::optional{*device_.playback.pID} : std::nullopt;
+    ignoreFormatCheck_ = false;
+    formatCheck_ = std::async(
+        std::launch::async, [context = &context_, id, spatial, native, checkDevice = deviceReady_,
+                             endpointId = native ? spatialEndpoint_ : endpoint(),
+                             mode = native ? spatial_->openedMode() : outputMode_, rate = rate_,
+                             channels = device_.playback.internalChannels] {
+            if (spatial) {
+                const auto active = SpatialPlayback::mode(endpointId);
+                if (active != SpatialPlayback::Mode::unavailable && active != mode)
+                    return native ? OutputChange::spatial : OutputChange::pcm;
+            }
+            if (!checkDevice)
+                return OutputChange::none;
+            // WASAPI property changes are not reported by miniaudio.
+            ma_device_info info{};
+            const auto apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            const auto result = ma_context_get_device_info(context, ma_device_type_playback,
+                                                           id ? &*id : nullptr, &info);
+            if (SUCCEEDED(apartment))
+                CoUninitialize();
+            if (result != MA_SUCCESS)
+                return OutputChange::pcm;
+            for (ma_uint32 i = 0; i < info.nativeDataFormatCount; ++i) {
+                const auto& format = info.nativeDataFormats[i];
+                if (!(format.flags & MA_DATA_FORMAT_FLAG_EXCLUSIVE_MODE))
+                    return format.sampleRate != rate || format.channels != channels
+                               ? OutputChange::pcm
+                               : OutputChange::none;
+            }
+            return OutputChange::none;
+        });
+    return OutputChange::none;
 }
 void Player::createDevice(bool start) {
     if (deviceReady_)
@@ -567,7 +719,9 @@ void Player::createDevice(bool start) {
     outputs();
     auto config = ma_device_config_init(ma_device_type_playback);
     config.playback.format = ma_format_f32;
-    config.playback.channels = channels;
+    config.playback.channels = nullOutput_                             ? nullOutputChannels_
+                               : context_.backend == ma_backend_wasapi ? 0U
+                                                                       : 2U;
     config.sampleRate = nullOutput_ ? nullOutputRate_ : 0;
     config.wasapi.noAutoConvertSRC = MA_TRUE;
     config.wasapi.noAutoStreamRouting = !start;
@@ -602,6 +756,21 @@ void Player::createDevice(bool start) {
     if (nullOutput_ && nullOutputFailOpen_)
         throw Error("OUTPUT_UNAVAILABLE", "Test output cannot be opened");
     maChecked(ma_device_init(&context_, &config, &device_));
+    if (!nullOutput_ && device_.playback.channels != 2 && !supportedLayout(device_)) {
+        ma_device_uninit(&device_);
+        config.playback.channels = 2;
+        maChecked(ma_device_init(&context_, &config, &device_));
+    }
+    outputChannels_ = device_.playback.channels;
+    outputMode_ = context_.backend == ma_backend_wasapi && !nullOutput_
+                      ? SpatialPlayback::mode(endpoint())
+                      : SpatialPlayback::Mode::off;
+    if (outputChannels_ == 2 && SpatialPlayback::usesHeadphones(outputMode_))
+        outputChannels_ = 8;
+    if (captureReady_ && ma_pcm_rb_get_channels(&captureRing_) != outputChannels_) {
+        ma_pcm_rb_uninit(&captureRing_);
+        captureReady_ = false;
+    }
     deviceReady_ = true;
     deviceStale_ = false;
     try {
@@ -617,9 +786,18 @@ void Player::createDevice(bool start) {
             buffer.frames.store(0);
             buffer.outputFrames.store(0);
         }
+        // A pending native track survives a standby device change. Its PCM
+        // decoder has not read any frames yet, so both queues are still idle.
+        if (spatialNext_) {
+            next_->decoder_->setOutputFormat(static_cast<int>(rate_), outputChannels_);
+            for (auto& buffer : next_->buffers_)
+                buffer.ring.setSampleRate(rate_);
+        }
         setCrossfade(crossfadeSeconds_);
         rampStep_ = audioRampStep(rate_);
         limiter_.setSampleRate(rate_);
+        if (rate_ != previousRate)
+            spatialPulse_.reset();
         pulse_ = PulseAnalysis(static_cast<int>(rate_));
         if (monoRingReady_) {
             ma_pcm_rb_uninit(&monoRing_);
@@ -646,6 +824,49 @@ void Player::createDevice(bool start) {
 void Player::stopDeck(Deck& deck) {
     stopReader(deck);
     deck.decoder_.reset();
+}
+bool Player::installPcmMix(std::unique_ptr<MixClock> a, std::unique_ptr<MixClock> b, double gain) {
+    const double cue = a->points.front()[1], entry = b->points.front()[1];
+    if (position() + (a->spatialFadeIn ? 0 : 4) >= cue ||
+        (current_->clock.load() && current_->clock.load()->outgoing))
+        return false;
+    const auto origin = current_->clock.load() ? current_->clock.load()->output(cue) : cue;
+    for (auto& point : a->points)
+        point[0] += origin;
+    a->outgoing = true;
+    // The outgoing effects are idle until the new plan is published and starts.
+    current_->echoOut.reset();
+    current_->reverbOut.reset();
+    const auto* incoming = b.get();
+    next_->clocks.push_back(std::move(b));
+    next_->clock.store(incoming);
+    next_->preparedPcm_.clear();
+    seekDecoder(entry, *next_, true);
+    {
+        std::unique_lock lock(next_->progressMutex_);
+        next_->progress_.wait_for(lock, std::chrono::seconds(2), [&] {
+            return next_->active_.load()->ring.available() >= rate_ / 2 || next_->failed_.load() ||
+                   next_->eof_.load();
+        });
+    }
+    if (position() + (a->spatialFadeIn ? 0 : 3) >= cue ||
+        next_->active_.load()->ring.available() < rate_ / 2) {
+        dropIncomingClock();
+        return false;
+    }
+    next_->normalGain = static_cast<float>(gain);
+    next_->args["mix_entry"] = entry;
+    const auto* outgoing = a.get();
+    current_->clocks.push_back(std::move(a));
+    {
+        const std::lock_guard lock(current_->progressMutex_);
+        current_->clock.store(outgoing);
+        current_->active_.load()->clock.store(outgoing);
+        if (!current_->eof_.load() && current_->sourceEndFrame)
+            current_->endFrame.store(static_cast<std::uint64_t>(std::llround(
+                outgoing->output(static_cast<double>(current_->sourceEndFrame) / rate_) * rate_)));
+    }
+    return true;
 }
 void Player::cancelMixPlan() {
     const auto* clock = current_->clock.load();
@@ -693,10 +914,10 @@ void Player::dropIncomingClock() {
     if (!next_ || !next_->clock.load())
         return;
     seekDecoder(0, *next_);
-    next_->normalGain = 1;
     next_->args.erase("mix_entry");
 }
 void Player::stopDecoder(std::string_view tailReason, bool clearNext) {
+    ignoreFormatCheck_ = true;
     if (spatial_) {
         spatial_->update();
         current_->listened_.fetch_add(static_cast<std::uint64_t>(spatial_->listenedMs()) * rate_ /
@@ -718,7 +939,13 @@ void Player::stopDecoder(std::string_view tailReason, bool clearNext) {
     else
         clearSpatialMix();
     stopDeck(*current_);
+    current_->clearMixClock();
+    // A same-session reload keeps its queued deck and its prepared output.
+    // Otherwise tick() closes the headphone stream once its buffered fade has played.
+    if (!next_ || next_->channels == 2)
+        virtualRoute_.store(false);
     current_->active_.load()->ring.reset();
+    current_->channels = current_->sourceChannels = 2;
     current_->eof_.store(false);
     current_->failed_.store(false);
     current_->failure_.clear();
@@ -749,7 +976,8 @@ void Player::startDecoder(double position, bool allowSpatial) {
         current_->decoder_ = std::move(prepared->decoder);
         current_->preparedPcm_ = std::move(prepared->pcm);
     } else
-        current_->decoder_ = std::make_unique<AudioDecoder>(inputPath_, static_cast<int>(rate_));
+        current_->decoder_ = std::make_unique<AudioDecoder>(inputPath_, static_cast<int>(rate_),
+                                                            std::stop_token{}, outputChannels_);
     const bool joc = current_->decoder_->isDolbyJoc();
     if (!joc && quality_ == dolbyAudioQuality) {
         current_->decoder_.reset();
@@ -759,15 +987,13 @@ void Player::startDecoder(double position, bool allowSpatial) {
     // The decoded format, not the label, decides the policy; a local JOC file has no label.
     assignLoudness(*current_, joc);
     if (joc) {
-        if (quality_.empty())
-            quality_ = dolbyAudioQuality;
+        quality_ = dolbyAudioQuality;
         if (allowSpatial && !nullOutput_ && context_.backend == ma_backend_wasapi) {
-            spatialEndpoint_ = preference_ && device_.playback.pID
-                                   ? std::wstring(device_.playback.pID->wasapi)
-                                   : std::wstring{};
+            spatialEndpoint_ = endpoint();
             spatial_ = SpatialPlayback::open(inputPath_, spatialEndpoint_, position,
                                              volume_.load() * current_->spatialBalance);
             if (spatial_) {
+                spatialBuffering_ = spatial_->openingStatus() == SpatialPlayback::Status::buffering;
                 nativeDeck_.store(current_.get());
                 cancelNext(false);
                 current_->decoder_.reset();
@@ -777,6 +1003,8 @@ void Player::startDecoder(double position, bool allowSpatial) {
             }
         }
     }
+    preparePcmOutput(*current_, inputPath_);
+    virtualRoute_.store(current_->decoder_->outputChannels() > device_.playback.channels);
     seekDecoder(position, *current_);
 }
 void Player::stopReader(Deck& deck) {
@@ -824,20 +1052,18 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
         resetOutput();
     }
     const bool heldClock = current && deck.clock.load() && !preserveClock;
-    if (!preserveClock) {
-        deck.clock.store(nullptr);
-        for (auto& buffer : deck.buffers_)
-            buffer.clock.store(nullptr);
-        deck.clocks.clear();
-    }
+    if (!preserveClock)
+        deck.clearMixClock();
     deck.mixMissed.store(false);
-    next.ring.reset();
+    deck.channels = deck.decoder_->outputChannels();
+    deck.sourceChannels = deck.decoder_->sourceChannels();
+    next.ring.reset(deck.channels);
     next.frames.store(0);
     next.outputFrames.store(0);
     next.outputPosition.store(position);
     next.clock.store(deck.clock.load());
     deck.bands.configure(rate_);
-    deck.echoOut.configure(rate_);
+    deck.echoOut.configure(rate_, deck.channels == 2 ? 2U : outputChannels_);
     deck.reverbOut.configure(rate_);
     deck.bandWet = 0;
     deck.incomingBands.reset();
@@ -858,9 +1084,12 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
                 : deck.sourceEndFrame);
         deck.sourcePosition = position;
         // Reuse the decoded PCM to verify a source that has no local measurement yet.
-        const bool measure = volumeBalance_.load() && !deck.loudnessMeasured && position == 0;
+        // The shared cache describes the same stereo downmix as the background analyzer.
+        const bool measure =
+            deck.channels == 2 && volumeBalance_.load() && !deck.loudnessMeasured && position == 0;
         deck.reader_ = std::jthread([this, &deck, &next, measure,
                                      initial = std::move(deck.preparedPcm_)](std::stop_token stop) {
+            const auto channels = deck.channels;
             std::unique_ptr<LoudnessMeter> meter;
             // Measuring is incidental: a meter failure must never fail playback.
             const auto meterCall = [&](auto operation) {
@@ -918,7 +1147,8 @@ void Player::seekDecoder(double position, Deck& deck, bool preserveClock) {
                     // Start priming on demand, then retain the processor for this reader even
                     // if AutoMix is disabled. Unity playback remains a sample-exact passthrough.
                     if (!tempo && (autoMix_.load() || deck.clock.load()))
-                        tempo = std::make_unique<TempoProcessor>(static_cast<int>(deck.sampleRate));
+                        tempo = std::make_unique<TempoProcessor>(static_cast<int>(deck.sampleRate),
+                                                                 channels);
                     if (tempo) {
                         if (end) {
                             tempo->finish();
@@ -1093,6 +1323,9 @@ Json Player::advance(std::uint64_t session) {
     current_ = std::move(next_);
     const bool spatialAdvance = spatial_ || spatialNext_;
     if (spatialAdvance) {
+        ignoreFormatCheck_ = true;
+        if (spatialNext_)
+            current_->decoder_.reset();
         spatialTail_ = std::move(spatial_);
         spatial_ = std::move(spatialNext_);
         spatialNextEntry_ = 0;
@@ -1131,6 +1364,8 @@ Json Player::advance(std::uint64_t session) {
     return args;
 }
 Json Player::snapshot() {
+    const bool surround =
+        !spatial_ && (current_->sourceChannels == 6 || current_->sourceChannels == 8);
     return Json{
         {"session_id", session_},
         {"status", state_},
@@ -1138,6 +1373,8 @@ Json Player::snapshot() {
         {"position", position()},
         {"playback_rate", current_->clock.load() ? current_->clock.load()->rate(position()) : 1},
         {"spatial_playback", static_cast<bool>(spatial_)},
+        {"surround_channels", surround ? current_->channels : 0U},
+        {"virtual_surround", virtualRoute_.load()},
         {"spatial_next", hasSpatialNext()},
         {"mixing", spatialTail_ || pcmTail_.load() || fading_.load() != nullptr},
         {"duration", duration_ > 0 ? Json(duration_) : Json{}},
@@ -1253,14 +1490,9 @@ void Player::takeMeasurement(const std::string& key, const std::string& stamp,
     next_->loudnessMeasured = true;
 }
 void Player::spatialGains() {
-    const auto angle = static_cast<float>(spatialFadeProgress_) * std::numbers::pi_v<float> / 2;
     const auto volume = volume_.load();
-    const auto incoming =
-        spatialFadeInSeconds_ > 0
-            ? static_cast<float>(
-                  std::min(1.0, spatialFadeProgress_ * spatialFadeSeconds_ / spatialFadeInSeconds_))
-            : std::sin(angle);
-    const auto outgoing = std::cos(angle);
+    const auto [outgoing, incoming] =
+        spatialLevels(spatialFadeProgress_, spatialFadeSeconds_, spatialFadeInSeconds_);
     if (spatial_)
         spatial_->volume(volume * incoming * spatialBalance(*current_));
     if (spatialTail_)
@@ -1340,19 +1572,42 @@ SpatialPlayback::Status Player::prepareSpatialEntry(double entry) {
         return Status::failed;
     }
 }
-void Player::beginSpatialTransition(double duration, double position) {
+double Player::spatialTransitionDuration() const {
+    if (spatial_)
+        return spatial_->duration() > 0 ? spatial_->duration() : duration_;
+    const auto end = current_->endFrame.load();
+    if (!end)
+        return duration_;
+    // Decoder end frames are on the output clock; position() is in source time.
+    const auto output = static_cast<double>(end) / current_->sampleRate;
+    const auto* clock = current_->clock.load();
+    return clock ? clock->source(output) : output;
+}
+double Player::spatialCrossfade(double duration) const {
+    if (autoMix_ || crossfadeSeconds_ <= 0)
+        return 0;
+    const auto nextDuration = spatialNext_ && spatialNext_->duration() > 0
+                                  ? spatialNext_->duration()
+                                  : next_->args.value("duration", 0.0);
+    auto overlap = std::min(crossfadeSeconds_, duration / 2);
+    if (nextDuration > 0)
+        overlap = std::min(overlap, nextDuration / 2);
+    const auto seek = current_->crossfadeSeekFrame.load();
+    const auto cue = static_cast<std::uint64_t>(std::llround((duration - overlap) * rate_));
+    return seek && seek >= cue ? 0 : overlap;
+}
+void Player::beginSpatialTransition() {
     const auto* mix = spatialMix_ ? &*spatialMix_ : nullptr;
     if (!spatialArmed_ || advanced() || spatialTransitionActive() || fading_.load())
         return;
     spatialEndWaitUntil_ = 0;
-    const auto remaining =
-        (mix ? std::min(duration, mix->cue + mix->duration) : duration) - position;
-    const bool overlap =
-        autoMix_ ? mix != nullptr
-                 : crossfadeSeconds_ > 0 && remaining <= std::min(crossfadeSeconds_, duration / 2);
+    const auto duration = spatialTransitionDuration();
+    const auto at = position();
+    const auto remaining = (mix ? std::min(duration, mix->cue + mix->duration) : duration) - at;
+    const bool overlap = mix || (remaining > 0 && remaining <= spatialCrossfade(duration));
     if (!overlap && (!spatialNext_ || spatialNextEntry_ == 0))
         return;
-    if (mix && (position > mix->cue + 0.15 || remaining <= 0)) {
+    if (mix && (at > mix->cue + 0.15 || remaining <= 0)) {
         clearSpatialMix();
         return;
     }
@@ -1373,7 +1628,7 @@ void Player::beginSpatialTransition(double duration, double position) {
         clearSpatialMix();
         return;
     }
-    if (mix ? position < mix->cue : nextDuration > 0 && remaining > nextDuration / 2)
+    if (mix && at < mix->cue)
         return;
     const auto preroll = mix ? std::min(0.5, remaining) : remaining;
     if (!spatialNext_ && (next_->failed_.load() || next_->active_.load()->ring.available() <
@@ -1412,8 +1667,9 @@ bool Player::advanceSpatialAtEnd() {
 bool Player::startSpatialTransition(double remaining, double requested, double entry,
                                     double fadeIn) {
     const bool overlap = remaining > 0;
-    if (!spatialNext_ && (!deviceReady_ || rerouted_.load() || unavailable_.load() ||
-                          !ma_device_is_started(&device_) || outputFormatChanged()))
+    if (!spatialNext_ &&
+        (!deviceReady_ || rerouted_.load() || unavailable_.load() ||
+         !ma_device_is_started(&device_) || (headphones_ && headphones_->failed())))
         return false;
     try {
         if (spatialNext_) {
@@ -1477,19 +1733,89 @@ void Player::updateSpatialTransition(SpatialPlayback::Status status) {
         }
     }
 }
+bool Player::shouldFallbackSpatialNext() {
+    // openingStatus only reports buffering until MediaOpened. Leave later
+    // buffering and entry seeks to prepareSpatialEntry.
+    const auto status = spatialNext_->openingStatus();
+    if (status != SpatialPlayback::Status::buffering)
+        return status == SpatialPlayback::Status::failed;
+    const auto duration = spatialTransitionDuration();
+    if (!playing_.load() || duration <= 0)
+        return false;
+
+    constexpr double fallbackLead = 0.5;
+    double deadline = duration - fallbackLead;
+    if (spatialMix_)
+        deadline = spatialMix_->cue - fallbackLead;
+    else if (steadyMilliseconds() - spatialNextQueuedAt_ >= 2000)
+        deadline -= spatialCrossfade(duration);
+    return position() >= deadline;
+}
 std::optional<Player::Outcome> Player::tick() {
     std::optional<Outcome> outcome;
     saveMeasuredLoudness();
+    if (spatialNext_ && !advanced() && !rerouted_.load() && !unavailable_.load() &&
+        shouldFallbackSpatialNext()) {
+        // Reuse the queued decoder if native opening failed or ran out of time.
+        holdNext();
+        try {
+            if (!deviceReady_)
+                createDevice();
+            spatialNext_.reset();
+            spatialNextEntry_ = 0;
+            spatialEndWaitUntil_ = 0;
+            preparePcmOutput(*next_, next_->args.at("path").get<std::string>());
+            if (!spatial_ && spatialMix_) {
+                // The accepted spatial plan needs no time stretching. Preserve its
+                // cue and entry even inside the usual four-second analysis deadline.
+                const auto mix = *spatialMix_;
+                spatialMix_.reset();
+                auto a = std::make_unique<MixClock>();
+                auto b = std::make_unique<MixClock>();
+                a->points = {{0, mix.cue}, {mix.duration, mix.cue + mix.duration}};
+                b->points = {{0, mix.entry}, {mix.duration, mix.entry + mix.duration}};
+                a->flatBands = true;
+                a->spatialFadeIn = mix.fadeIn;
+                if (!installPcmMix(std::move(a), std::move(b), 1) && !next_->reader_.joinable())
+                    seekDecoder(0, *next_);
+            } else {
+                seekDecoder(spatialMix_ ? spatialMix_->entry : 0, *next_);
+                if (!spatial_ && autoMix_)
+                    emit_("audio:mix-refresh", Json{});
+            }
+            armNext();
+        } catch (const std::exception& error) {
+            std::println(stderr, "[audio-spatial] {}", error.what());
+            cancelNext();
+        }
+    }
     const auto outputCheckTime = steadyMilliseconds();
-    if (deviceReady_ && !path_.empty() && !rerouted_.load() &&
-        (nullOutputFormatChanged_ ||
-         (context_.backend == ma_backend_wasapi && outputCheckTime - lastOutputCheck_ >= 1000))) {
+    if (!advanced() && reportedVirtualRoute_ != virtualRoute_.load()) {
+        reportedVirtualRoute_ = virtualRoute_.load();
+        emit_("audio:state-changed", snapshot());
+    }
+    if (!headphones_ || virtualRoute_.load() || current_->channels > 2 ||
+        (next_ && next_->channels > 2) || fading_.load() || pcmTail_.load())
+        headphonesIdleAt_ = 0;
+    else if (!headphonesIdleAt_)
+        headphonesIdleAt_ = outputCheckTime;
+    else if (outputCheckTime - headphonesIdleAt_ >= 100)
+        // Stopping the stream discards what it has buffered, including the closing fade.
+        headphones_.reset();
+    bool nativeChanged = false;
+    if ((deviceReady_ || spatial_) && !path_.empty() && !rerouted_.load()) {
+        const bool poll =
+            context_.backend == ma_backend_wasapi && outputCheckTime - lastOutputCheck_ >= 1000;
+        const auto change = checkOutput(poll);
         const auto epoch = callbackEpoch_.load();
-        const bool changed = outputFormatChanged();
-        const bool stalled = context_.backend == ma_backend_wasapi && epoch == lastOutputEpoch_;
-        lastOutputCheck_ = outputCheckTime;
-        lastOutputEpoch_ = epoch;
-        if (changed || stalled) {
+        const bool stalled = deviceReady_ && poll && epoch == lastOutputEpoch_;
+        if (poll) {
+            lastOutputCheck_ = outputCheckTime;
+            lastOutputEpoch_ = epoch;
+        }
+        if (change == OutputChange::spatial && spatial_)
+            nativeChanged = true;
+        else if (change == OutputChange::pcm || stalled) {
             deviceStale_ = true;
             reroutedAt_.store(outputCheckTime - 1000);
             reroutedRate_.store(rate_);
@@ -1510,20 +1836,28 @@ std::optional<Player::Outcome> Player::tick() {
             }
         }
         if (deviceReady_ && !pcmTail_.load() && (rerouted_.load() || unavailable_.load())) {
-            if (next_ && !hasSpatialNext())
+            // The PCM device is only standing by for the next track. Keep the
+            // current MediaPlayer and its playback position intact.
+            const bool requeue = next_ && !hasSpatialNext();
+            if (requeue)
                 cancelNext();
             discardDevice();
             rerouted_.store(false);
             unavailable_.store(false);
+            if (requeue && !nativeChanged && status != SpatialPlayback::Status::failed)
+                emit_("audio:output-reset", Json{});
         }
-        if (status == SpatialPlayback::Status::ready)
-            beginSpatialTransition(spatial_->duration(), position());
-        if (status == SpatialPlayback::Status::failed) {
+        if (!nativeChanged && status == SpatialPlayback::Status::ready)
+            beginSpatialTransition();
+        if (nativeChanged || status == SpatialPlayback::Status::failed) {
             const auto at = position();
             const bool resume = playing_.load();
             stopDecoder();
+            discardDevice();
             try {
-                startDecoder(at, false);
+                startDecoder(at, nativeChanged && status != SpatialPlayback::Status::failed);
+                if (resume && spatial_)
+                    spatial_->play();
                 playing_.store(resume);
                 muted_.store(!resume);
             } catch (const std::exception& error) {
@@ -1533,6 +1867,7 @@ std::optional<Player::Outcome> Player::tick() {
                       {{"session_id", session_}, {"message", error.what()}});
                 outcome = Outcome{"error", error.what()};
             }
+            emit_("audio:output-reset", Json{});
             emit_("audio:state-changed", snapshot());
         } else if (status == SpatialPlayback::Status::ended && playing_.load() &&
                    !advanceSpatialAtEnd()) {
@@ -1583,8 +1918,11 @@ std::optional<Player::Outcome> Player::tick() {
     // loaded output in that gap. If the restart fails, allow a fresh open after one second.
     if (rerouted_.load() &&
         (path_.empty() || (!deviceStale_ && ma_device_is_started(&device_)) || rerouteTimedOut())) {
-        const bool rebuild = !path_.empty() && (deviceStale_ || reroutedRate_.load() != rate_ ||
-                                                !ma_device_is_started(&device_));
+        const bool rebuild =
+            !path_.empty() &&
+            (deviceStale_ || headphones_ || outputMode_ != SpatialPlayback::Mode::off ||
+             device_.playback.channels > 2 || device_.playback.internalChannels > 2 ||
+             reroutedRate_.load() != rate_ || !ma_device_is_started(&device_));
         if (rebuild)
             holdNext();
         if (!rebuild || !advanced()) {
@@ -1654,7 +1992,7 @@ std::optional<Player::Outcome> Player::tick() {
             : SpatialPlayback::Status::ready;
     updateSpatialTransition(pcmStatus);
     if (hasSpatialNext() && pcmStatus == SpatialPlayback::Status::ready && !unavailable_.load())
-        beginSpatialTransition(duration_, position());
+        beginSpatialTransition();
     if (hasSpatialNext() && pcmStatus == SpatialPlayback::Status::ended && playing_.load() &&
         limiter_.pending() == 0 && current_->pendingFrames.load() == 0 && !advanceSpatialAtEnd())
         cancelNext();
@@ -1777,51 +2115,19 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             std::abs(b->points.back()[0] - duration) > 1e-6 || a->points.back()[1] > duration_ ||
             b->points.back()[1] > next_->args.value("duration", 0.0))
             throw Error("INVALID_INPUT", "Mix plan is outside track coverage");
-        if (position() + 4 >= cue || (current_->clock.load() && current_->clock.load()->outgoing))
-            return false;
-        const auto origin = current_->clock.load() ? current_->clock.load()->output(cue) : cue;
-        for (auto& point : a->points)
-            point[0] += origin;
-        a->outgoing = true;
         a->handover = handover;
         a->announce = announce;
         a->leadBeat = args.at("lead_beat").get<bool>();
         a->leadBody = args.at("lead_body").get<bool>();
-        // The outgoing effects are idle until the new plan is published and starts.
-        current_->echoOut.reset();
-        current_->reverbOut.reset();
-        const auto* incoming = b.get();
-        next_->clocks.push_back(std::move(b));
-        next_->clock.store(incoming);
-        next_->preparedPcm_.clear();
-        seekDecoder(entry, *next_, true);
-        {
-            std::unique_lock lock(next_->progressMutex_);
-            next_->progress_.wait_for(lock, std::chrono::seconds(2), [&] {
-                return next_->active_.load()->ring.available() >= rate_ / 2 ||
-                       next_->failed_.load() || next_->eof_.load();
-            });
-        }
-        if (position() + 3 >= cue || next_->active_.load()->ring.available() < rate_ / 2) {
-            seekDecoder(0, *next_);
-            return false;
-        }
-        next_->normalGain = static_cast<float>(gain);
-        next_->args["mix_entry"] = entry;
-        const auto* outgoing = a.get();
-        current_->clocks.push_back(std::move(a));
-        {
-            const std::lock_guard lock(current_->progressMutex_);
-            current_->clock.store(outgoing);
-            current_->active_.load()->clock.store(outgoing);
-            if (!current_->eof_.load() && current_->sourceEndFrame)
-                current_->endFrame.store(static_cast<std::uint64_t>(std::llround(
-                    outgoing->output(static_cast<double>(current_->sourceEndFrame) / rate_) *
-                    rate_)));
-        }
-        return true;
+        return installPcmMix(std::move(a), std::move(b), gain);
     }
     if (method == "audio.testOutput" && nullOutput_) {
+        if (args.contains("channels")) {
+            const auto width = args.at("channels").get<unsigned>();
+            if (width != 2 && width != 6 && width != 8)
+                throw Error("INVALID_INPUT", "Unsupported test layout");
+            nullOutputChannels_ = width;
+        }
         if (args.contains("sample_rate")) {
             const auto rate = args.at("sample_rate").get<ma_uint32>();
             if (rate != 44100 && rate != 48000 && rate != 96000 && rate != 192000)
@@ -1852,8 +2158,8 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
     }
     if (method == "audio.captureStart" && nullOutput_) {
         if (!captureReady_) {
-            maChecked(ma_pcm_rb_init(ma_format_f32, channels, rate_ * 10, nullptr, nullptr,
-                                     &captureRing_));
+            maChecked(ma_pcm_rb_init(ma_format_f32, nullOutputChannels_, rate_ * 10, nullptr,
+                                     nullptr, &captureRing_));
             captureReady_ = true;
         }
         return true;
@@ -1866,7 +2172,8 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             if (count == 0 || ma_pcm_rb_acquire_read(&captureRing_, &count, &source) != MA_SUCCESS)
                 break;
             const auto* samples = static_cast<const float*>(source);
-            captured.insert(captured.end(), samples, samples + count * channels);
+            captured.insert(captured.end(), samples,
+                            samples + count * ma_pcm_rb_get_channels(&captureRing_));
             ma_pcm_rb_commit_read(&captureRing_, count);
         }
         return captured;
@@ -1893,8 +2200,8 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         if (spatialTail_ || pcmTail_.load())
             return false;
         const bool overlap = autoMix_ || crossfadeSeconds_ > 0;
-        const auto allowSpatial = overlap && !nullOutput_ && context_.backend == ma_backend_wasapi;
-        const auto ready = prepared_.take(input, allowSpatial);
+        const bool allowJoc = overlap || !SpatialPlayback::supportsAtmos(outputMode_);
+        const auto ready = prepared_.take(input, allowJoc);
         if (!ready)
             return false;
         const bool joc = ready->decoder->isDolbyJoc();
@@ -1914,16 +2221,17 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         assignLoudness(*deck, joc);
         if (joc) {
             if (!spatial_)
-                spatialEndpoint_ = preference_ && device_.playback.pID
-                                       ? std::wstring(device_.playback.pID->wasapi)
-                                       : std::wstring{};
-            spatialNext_ = SpatialPlayback::open(input, spatialEndpoint_, 0, 0, false);
-            if (deck->args.value("quality", "").empty())
-                deck->args["quality"] = dolbyAudioQuality;
+                spatialEndpoint_ = endpoint();
+            if (overlap && !nullOutput_ && context_.backend == ma_backend_wasapi) {
+                spatialNextQueuedAt_ = steadyMilliseconds();
+                spatialNext_ = SpatialPlayback::open(input, spatialEndpoint_, 0, 0, false);
+            }
+            deck->args["quality"] = dolbyAudioQuality;
         }
+        deck->decoder_ = std::move(ready->decoder);
+        deck->preparedPcm_ = std::move(ready->pcm);
         if (!spatialNext_) {
-            deck->decoder_ = std::move(ready->decoder);
-            deck->preparedPcm_ = std::move(ready->pcm);
+            preparePcmOutput(*deck, input);
             seekDecoder(0, *deck);
         }
         next_ = std::move(deck);
@@ -1941,12 +2249,12 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             return false;
         if (!deviceReady_)
             createDevice();
-        const auto allowSpatial = overlap && !nullOutput_ && context_.backend == ma_backend_wasapi;
+        const bool allowJoc = overlap || !SpatialPlayback::supportsAtmos(outputMode_);
         if (loopbackStream(input))
-            return prepared_.prepare(input, static_cast<int>(rate_), allowSpatial);
+            return prepared_.prepare(input, static_cast<int>(rate_), allowJoc, outputChannels_);
         const auto file = fs::weakly_canonical(path(input));
         localFile(file);
-        return prepared_.prepare(utf8(file), static_cast<int>(rate_), allowSpatial);
+        return prepared_.prepare(utf8(file), static_cast<int>(rate_), allowJoc, outputChannels_);
     }
     if (method == "audio.snapshot")
         return snapshot();
@@ -2065,7 +2373,6 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         stopDecoder("completed", !reload);
         // Reloading the same session (quality switch) continues the same listen.
         if (loadSession != session_) {
-            current_->normalGain = 1;
             current_->listened_.store(0);
             current_->crossfadeSeekFrame.store(0);
         }
@@ -2146,7 +2453,10 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
             } else if (method == "audio.seek") {
                 finishSpatialTail("interrupted");
                 clearSpatialMix();
-                spatial_->seek(duration_ > 0 ? std::min(seekPosition, duration_) : seekPosition);
+                const auto duration = spatialTransitionDuration();
+                spatial_->seek(duration > 0 ? std::min(seekPosition, duration) : seekPosition);
+                current_->crossfadeSeekFrame.store(
+                    static_cast<std::uint64_t>(std::llround(position() * rate_)));
                 emit_("audio:state-changed", snapshot());
                 return position();
             } else {

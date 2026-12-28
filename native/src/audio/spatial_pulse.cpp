@@ -41,7 +41,7 @@ void SpatialPulse::run(std::stop_token stop, double position) {
                 ended = true;
                 continue;
             }
-            const auto frames = samples.size() / AudioDecoder::channels;
+            const auto frames = samples.size() / decoder.outputChannels();
             {
                 const std::lock_guard lock(mutex_);
                 for (std::size_t i = 0; i < frames; ++i)

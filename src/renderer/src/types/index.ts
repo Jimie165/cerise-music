@@ -18,6 +18,7 @@ export interface SongMetadata {
   path?: string;
   size?: number;
   sample_rate?: number;
+  dolby_joc?: boolean;
   bit_depth?: number | null;
   bitrate?: number;
   album_artist?: string;
@@ -166,6 +167,8 @@ export type MediaKind = 'audio' | null;
 export type PlaybackStatus = 'idle' | 'playing' | 'paused' | 'ended';
 
 export interface PlaybackSnapshot {
+  surround_channels?: 0 | 2 | 6 | 8;
+  virtual_surround?: boolean;
   playback_rate?: number;
   mixing?: boolean;
   buffering?: boolean;

@@ -13,6 +13,7 @@ class PcmQueue {
     std::vector<std::unique_ptr<float[]>> blocks_;
     std::atomic<std::uint64_t> read_{0}, written_{0};
     std::atomic<ma_uint32> budget_{0};
+    unsigned channels_ = 2;
     std::uint64_t reclaimed_ = 0;
 
   public:
@@ -33,7 +34,7 @@ class PcmQueue {
         *count = std::min(
             {*count, available(), static_cast<ma_uint32>(blockFrames - position % blockFrames)});
         *data = *count ? blocks_[(position / blockFrames) % blocks_.size()].get() +
-                             (position % blockFrames) * AudioDecoder::channels
+                             (position % blockFrames) * channels_
                        : nullptr;
         return MA_SUCCESS;
     }
@@ -56,8 +57,8 @@ class PcmQueue {
         if (*count) {
             auto& block = blocks_[(position / blockFrames) % blocks_.size()];
             if (!block)
-                block = std::make_unique<float[]>(blockFrames * AudioDecoder::channels);
-            *data = block.get() + (position % blockFrames) * AudioDecoder::channels;
+                block = std::make_unique<float[]>(blockFrames * channels_);
+            *data = block.get() + (position % blockFrames) * channels_;
         }
         return MA_SUCCESS;
     }
@@ -65,7 +66,8 @@ class PcmQueue {
         written_.fetch_add(count, std::memory_order_release);
         return MA_SUCCESS;
     }
-    void reset() {
+    void reset(unsigned channels = 2) {
+        channels_ = channels;
         for (auto& block : blocks_)
             block.reset();
         read_.store(0);

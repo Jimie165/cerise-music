@@ -10,6 +10,15 @@ class SpatialPlayback {
 
   public:
     enum class Status { ready, buffering, ended, failed };
+    static void cleanupTemporaryFiles();
+    enum class Mode { unavailable, off, sonic, dts, atmosHeadphones, atmosSpeakers };
+    static Mode mode(const std::wstring& endpoint);
+    static bool supportsAtmos(Mode value) {
+        return value == Mode::atmosHeadphones || value == Mode::atmosSpeakers;
+    }
+    static bool usesHeadphones(Mode value) {
+        return value == Mode::sonic || value == Mode::dts || value == Mode::atmosHeadphones;
+    }
     // A null result leaves the stream on the player's PCM path.
     static std::unique_ptr<SpatialPlayback> open(const std::string& input,
                                                  const std::wstring& device, double position,
@@ -26,6 +35,7 @@ class SpatialPlayback {
     double position() const;
     double duration() const;
     std::int64_t listenedMs() const;
+    Mode openedMode() const;
     bool atmosActive() const;
 };
 } // namespace cerise

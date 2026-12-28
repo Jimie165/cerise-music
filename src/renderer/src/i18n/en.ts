@@ -167,6 +167,7 @@ export default {
     mono: 'Mono',
     stereo: 'Stereo',
     surround: 'Surround',
+    virtualSurround: 'Virtual Surround',
     multichannel: 'Multichannel',
   },
   shelf: {

@@ -18,6 +18,7 @@ class TempoProcessor {
     AVFilterContext* tempo_ = nullptr;
     Frame frame_;
     int rate_;
+    unsigned channels_;
     std::int64_t frames_ = 0;
     double lastRate_ = 1;
     bool stretched_ = false;
@@ -27,7 +28,7 @@ class TempoProcessor {
     std::size_t transitionLength_ = 0, transitionAt_ = 0;
 
   public:
-    explicit TempoProcessor(int rate);
+    explicit TempoProcessor(int rate, unsigned channels = 2);
     TempoProcessor(const TempoProcessor&) = delete;
     TempoProcessor& operator=(const TempoProcessor&) = delete;
     void push(std::span<const float> samples, double speed);

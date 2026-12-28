@@ -26,6 +26,8 @@ struct MixClock {
     // Output seconds into the transition at which B is reported as the current song.
     double announce = 0;
     bool leadBeat = false, leadBody = false;
+    // A native-speed transition already scheduled before Windows fell back to PCM.
+    std::optional<double> spatialFadeIn;
     std::optional<EchoOut> echoOut;
     void setEchoOut(const Json& value, double duration) {
         if (value.is_null()) {

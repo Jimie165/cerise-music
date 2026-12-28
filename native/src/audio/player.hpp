@@ -1,5 +1,6 @@
 #pragma once
 #include "audio/audio_decoder.hpp"
+#include "audio/headphone_output.hpp"
 #include "audio/mix_bands.hpp"
 #include "audio/mix_clock.hpp"
 #include "audio/output_limiter.hpp"
@@ -15,6 +16,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <functional>
+#include <future>
 #include <miniaudio.h>
 #include <mutex>
 #include <thread>
@@ -47,7 +49,7 @@ class Player {
         std::string failure_;
         ma_uint32 fadeTotal = 0, fadeDone = 0, fadeRequested = 0;
         float fadeOutGain = 1, fadeInGain = 0, recoveryGain = 1;
-        ma_uint32 sampleRate = 48000;
+        ma_uint32 sampleRate = 48000, channels = 2, sourceChannels = 2;
         double start_ = 0;
         Json args = Json::object();
         std::jthread reader_;
@@ -65,6 +67,14 @@ class Player {
         // Both filters are used only by plans with filter knots.
         SweepFilter sweepLow{false}, sweepHigh{true};
         float normalGain = 1;
+        // Only when the reader and callback no longer borrow the old clocks.
+        void clearMixClock() {
+            clock.store(nullptr);
+            for (auto& buffer : buffers_)
+                buffer.clock.store(nullptr);
+            clocks.clear();
+            normalGain = 1;
+        }
         float mixLevel = 1, mixExitGain = 1;
         std::atomic_bool mixMissed{false};
         // Protected by progressMutex_: source input consumed by the tempo processor.
@@ -90,6 +100,7 @@ class Player {
     std::atomic<Deck*> pcmTail_{nullptr}, nativeDeck_{nullptr};
     void cancelNext(bool restoreClock = true);
     void cancelMixPlan();
+    bool installPcmMix(std::unique_ptr<MixClock> a, std::unique_ptr<MixClock> b, double gain);
     // Restarts a queued deck from source zero at native speed; call with the queue held.
     void dropIncomingClock();
     void stopDeck(Deck& deck);
@@ -103,7 +114,20 @@ class Player {
     bool nullOutput_;
     std::atomic_bool autoMix_{false};
     ma_uint32 rate_ = 48000; // Deterministic null output; replaced by the device mix rate.
-    ma_uint32 nullOutputRate_ = 48000;
+    ma_uint32 nullOutputRate_ = 48000, nullOutputChannels_ = 2;
+    unsigned outputChannels_ = 2;
+    std::unique_ptr<HeadphoneOutput> headphones_;
+    std::int64_t headphonesIdleAt_ = 0;
+    enum class OutputChange { none, pcm, spatial };
+    std::future<OutputChange> formatCheck_;
+    std::atomic_bool virtualRoute_{false};
+    SpatialPlayback::Mode outputMode_ = SpatialPlayback::Mode::off;
+    bool reportedVirtualRoute_ = false;
+    bool ignoreFormatCheck_ = false;
+    std::wstring endpoint() const;
+    bool ensureOutput(unsigned channels);
+    static void render(Player& player, float* samples, unsigned channels, ma_uint32 frameCount,
+                       bool headphones) noexcept;
     bool nullOutputFailOpen_ = false, nullOutputFailRelease_ = false, deviceStale_ = false;
     bool nullOutputFormatChanged_ = false, nullOutputFailRestart_ = false;
     std::int64_t lastOutputCheck_ = 0;
@@ -127,10 +151,14 @@ class Player {
     };
     std::optional<SpatialMix> spatialMix_;
     double spatialNextEntry_ = 0;
+    std::int64_t spatialNextQueuedAt_ = 0;
     std::int64_t spatialEndWaitUntil_ = 0;
     double spatialFadeSeconds_ = 0, spatialFadeRequested_ = 0, spatialFadeProgress_ = 0;
     double spatialFadeEntry_ = 0, spatialFadeInSeconds_ = 0;
     void clearSpatialMix();
+    double spatialTransitionDuration() const;
+    double spatialCrossfade(double duration) const;
+    bool shouldFallbackSpatialNext();
     SpatialPlayback::Status prepareSpatialEntry(double entry);
     bool startSpatialTransition(double remaining, double requested, double entry, double fadeIn);
     bool advanceSpatialAtEnd();
@@ -141,7 +169,7 @@ class Player {
     void assignLoudness(Deck& deck, bool joc);
     void saveMeasuredLoudness();
     void finishSpatialTail(std::string_view reason);
-    void beginSpatialTransition(double duration, double position);
+    void beginSpatialTransition();
     void updateSpatialTransition(SpatialPlayback::Status status);
     std::string retiredReason_ = "completed";
     struct OutputTag {
@@ -159,8 +187,8 @@ class Player {
     std::atomic<float> pcmTransitionGain_{1};
     void setCrossfade(double seconds);
     void resetOutput();
-    void outputFrame(float* output, float left, float right, OutputTag tag = {},
-                     float peakCeiling = 1.0F) noexcept;
+    void outputFrame(float* output, unsigned channels, std::array<float, 8> samples,
+                     OutputTag tag = {}, float peakCeiling = 1.0F) noexcept;
     std::unique_ptr<SystemMedia> systemMedia_;
     std::atomic_bool playing_{false}, unavailable_{false};
     std::atomic<float> volume_{1};
@@ -188,9 +216,9 @@ class Player {
     ma_result synchronizeDiscardedDevice(bool start) noexcept;
     void discardDevice() noexcept;
     bool rerouteTimedOut() const;
-    bool outputFormatChanged();
-    // Only the JOC queue path publishes a deck without a PCM decoder.
-    bool hasSpatialNext() const { return next_ && !next_->decoder_; }
+    OutputChange checkOutput(bool poll);
+    bool hasSpatialNext() const { return spatialNext_ != nullptr; }
+    void preparePcmOutput(Deck& deck, const std::string& input);
     void startDecoder(double position, bool allowSpatial = true);
     void updateSystemMedia();
     void seekDecoder(double position, Deck& deck, bool preserveClock = false);
