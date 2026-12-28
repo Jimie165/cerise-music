@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { access, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { coverSaved, holdCover, recordCover } from '@main/online/cover-cache.js';
 import type { OnlineCoverResult } from '@shared/online-api.js';
 import { isNeteaseArtwork, onlineArtworkAtMost, onlineArtworkUrl } from '@shared/online-artwork.js';
 
@@ -24,10 +25,12 @@ const coverCacheBase = (url: string) =>
   `cache/online-covers/${createHash('sha256').update(`v2:${url}`).digest('hex')}`;
 
 async function findCachedCover(data: string, base: string): Promise<string | undefined> {
+  holdCover(data, 'online-covers', base);
   for (const extension of EXTENSIONS) {
     const path = `${base}.${extension}`;
     try {
       await access(join(data, path));
+      recordCover(data, 'online-covers', path);
       return path;
     } catch {
       // Not cached in this format.
@@ -221,5 +224,7 @@ async function downloadAndCacheCover(
       throw error;
     }
   }
+  recordCover(data, 'online-covers', path);
+  coverSaved(data, 'online-covers', bytes.length);
   return { path };
 }

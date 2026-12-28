@@ -1,9 +1,16 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { once } from 'node:events';
-import { createHash, randomUUID } from 'node:crypto';
-import { open } from 'node:fs/promises';
-import type { AudioFileCache } from '@main/online/audio-cache.js';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { access, open, type FileHandle } from 'node:fs/promises';
+import {
+  CACHE_WAIT_MS,
+  digest,
+  type AudioFileCache,
+  type CachedAudio,
+  type PendingAudio,
+} from '@main/online/audio-cache.js';
 import type { OnlineStream } from '@main/online/audio.js';
 
 const CHUNK_SIZE = 512 * 1024;
@@ -11,7 +18,21 @@ const MAX_CHUNKS = 8;
 const READ_AHEAD = 2;
 const REFRESH_STATUS = [401, 403, 404, 410];
 const PREFETCH_MAX_AGE = 5 * 60 * 1000;
-const digest = (head: Buffer) => createHash('sha256').update(head).digest('hex').slice(0, 16);
+const DOWNGRADE_MAX_AGE = 24 * 60 * 60 * 1000;
+const TEMPORARY_DOWNGRADE_MAX_AGE = 5 * 60 * 1000;
+
+function qualityRetryAt(requested: string, quality: string, created: number, temporary: boolean) {
+  const downgraded =
+    (requested === 'dolbyAudio' && quality !== requested) ||
+    (requested === 'hires' && quality !== 'hires') ||
+    (requested === 'lossless' && !['hires', 'lossless'].includes(quality)) ||
+    (requested === 'high' &&
+      !['hires', 'lossless', 'high'].includes(quality) &&
+      !quality.includes('320'));
+
+  if (!downgraded) return Infinity;
+  return created + (temporary ? TEMPORARY_DOWNGRADE_MAX_AGE : DOWNGRADE_MAX_AGE);
+}
 
 /** Rejects as soon as `signal` aborts, leaving the work behind `promise` running. */
 function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -62,32 +83,60 @@ export class AudioStream {
     number,
     { promise: Promise<Buffer>; controller: AbortController; foreground: boolean }
   >();
+  /** Disk reads under way, by range. A late one has made playback stop waiting for the drive. */
+  private readonly diskReads = new Map<number, { bytes: Promise<Buffer>; late: boolean }>();
+  /** The drive with this song last took too long to answer. */
+  private stalled = false;
+  private stall = Promise.withResolvers<void>();
   private readonly controller = new AbortController();
   private readonly refresh: (signal: AbortSignal) => Promise<OnlineStream>;
   private detachLoadCancellation: (() => void) | undefined;
-  private cacheKey = '';
+  readonly cacheKey: string;
+  private played = false;
+  private created = Date.now();
+  private retryAt = Infinity;
   private cachedFile: string | null = null;
   private materializing: {
     promise: Promise<string>;
     controller: AbortController;
     callers: number;
+    progress: PendingAudio;
   } | null = null;
+  // Forks share a content version, even though their decoders and cancellation are independent.
+  private sourceVersion = { valid: true };
+  get reusable() {
+    return this.sourceVersion.valid && Date.now() < this.retryAt && !this.retired;
+  }
+  /** The saved file was found damaged or replaced since. */
+  get retired() {
+    return this.cachedFile !== null && this.cache!.isRetired(this.cachedFile);
+  }
+  private changed(message: string) {
+    this.sourceVersion.valid = false;
+    return message;
+  }
   private validator: string | undefined;
   private headDigest = '';
-  private readonly cache: AudioFileCache | undefined;
+  readonly cache: AudioFileCache | undefined;
   constructor(
     spec: OnlineStream,
     refresh: (signal: AbortSignal) => Promise<OnlineStream>,
     signal?: AbortSignal,
     cache?: AudioFileCache,
+    cacheKey?: string,
   ) {
     signal?.throwIfAborted();
     this.cache = cache;
+    const address = new URL(spec.url);
+    this.cacheKey =
+      cacheKey ??
+      cache?.key(address.origin + address.pathname, spec.quality ?? '', false, '') ??
+      '';
     this.spec = spec;
     this.refresh = refresh;
     this.quality = spec.quality ?? '';
     this.mediaType = spec.mediaType ?? 'application/octet-stream';
-    this.file = new URL(spec.url).pathname.split('/').pop() ?? '';
+    this.file = address.pathname.split('/').pop() ?? '';
     if (signal) {
       const cancel = () => this.close();
       signal.addEventListener('abort', cancel, { once: true });
@@ -112,27 +161,126 @@ export class AudioStream {
     // The first range tells same-length contents apart where the server sends no validator.
     return `${this.size}:${this.validator ?? ''}:${this.headDigest}`;
   }
-  /** Reads the first range, which establishes the resource size. */
-  async open(): Promise<this> {
-    const head = await this.chunk(0);
-    this.headDigest = digest(head);
-    if (this.cache) {
-      this.cacheKey = this.cache.key(this.spec.url, this.quality, this.size, this.validator ?? '');
-      this.cachedFile = await this.cache.find(this.cacheKey, this.size, head);
+  static async fromCache(
+    cache: AudioFileCache,
+    key: string,
+    requested: string,
+    signal?: AbortSignal,
+    policy: 'fresh' | 'revalidate' | 'upgrade' = 'fresh',
+    /** Finds the platform's copy, for when the file can no longer be read. */
+    refresh?: (meta: CachedAudio, signal: AbortSignal) => Promise<OnlineStream>,
+  ) {
+    const hit = await cache.lookup(key, CHUNK_SIZE);
+    if (!hit) return null;
+    const { meta, path, head } = hit;
+    // Older entries have no reason recorded. Recheck only their downgraded audio early.
+    const temporaryFallback = meta.temporaryFallback ?? true;
+    const retryAt = qualityRetryAt(requested, meta.quality, meta.created, temporaryFallback);
+    // During revalidation the caller keeps the complete file pinned as an offline fallback.
+    if (
+      signal?.aborted ||
+      (policy === 'fresh' && Date.now() >= retryAt) ||
+      (policy === 'upgrade' && Number.isFinite(retryAt))
+    ) {
+      cache.release(path);
+      signal?.throwIfAborted();
+      return null;
     }
+    const spec = {
+      url: 'file:///' + meta.file,
+      referer: '',
+      quality: meta.quality,
+      temporaryFallback,
+      ...(meta.mediaType && { mediaType: meta.mediaType }),
+      ...(meta.loudness && { loudness: meta.loudness }),
+    };
+    const stream = new AudioStream(
+      spec,
+      (stop) => (refresh ? refresh(meta, stop) : Promise.resolve(spec)),
+      signal,
+      cache,
+      key,
+    );
+    stream.cachedFile = path;
+    stream.created = meta.created;
+    stream.retryAt = retryAt;
+    stream.length = meta.size;
+    stream.validator = meta.validator;
+    stream.headDigest = meta.headDigest;
+    stream.keep(0, head);
+    return stream;
+  }
+  deferQualityRetry() {
+    // Only this playback and its forks get a cooldown. No successful check was recorded on disk.
+    this.retryAt = Date.now() + 30_000;
+  }
+  get fresh() {
+    return Date.now() - this.created <= PREFETCH_MAX_AGE;
+  }
+  markPlayed() {
+    this.played = true;
+    if (this.cachedFile) void this.cache!.touch(this.cachedFile).catch(console.warn);
+  }
+  // A new decoder needs its own cancellation lifetime, even during a crossfade.
+  fork(signal?: AbortSignal) {
+    const stream = new AudioStream(this.spec, this.refresh, signal, this.cache, this.cacheKey);
+    stream.sourceVersion = this.sourceVersion;
+    stream.length = this.size;
+    stream.validator = this.validator;
+    stream.headDigest = this.headDigest;
+    stream.created = this.created;
+    stream.retryAt = this.retryAt;
+    for (const [index, bytes] of this.chunks) stream.keep(index, bytes);
+    if (this.cachedFile) {
+      this.cache!.pin(this.cachedFile);
+      stream.cachedFile = this.cachedFile;
+      stream.stalled = this.stalled;
+    }
+    return stream;
+  }
+  async warmHead(signal: AbortSignal) {
+    for (let index = 1; !this.cachedFile && index < 4 && index * CHUNK_SIZE < this.size; index++) {
+      signal.throwIfAborted();
+      if (this.cache) await untilAborted(this.cache.idle(), signal);
+      await untilAborted(this.chunk(index), signal);
+    }
+  }
+  /** Reads the first range, which establishes the resource size. */
+  async open(requested = this.quality): Promise<this> {
+    this.retryAt = qualityRetryAt(
+      requested,
+      this.quality,
+      this.created,
+      this.spec.temporaryFallback === true,
+    );
+    const request = this.chunk(0);
+    this.cache?.trackRead(request);
+    const head = await request;
+    this.headDigest = digest(head);
     return this;
   }
   /**
    * Low-priority full-file preparation shares all in-flight ranges with playback. Callers share
    * one download, which stops once all of them give up or the stream closes.
    */
-  async materialize(signal: AbortSignal): Promise<string> {
+  async materialize(signal: AbortSignal = this.controller.signal): Promise<string> {
     if (!this.cache) throw new Error('音频磁盘缓存未配置');
     signal.throwIfAborted();
-    if (this.cachedFile) return this.cachedFile;
+    const saved = this.cachedFile;
+    if (saved) {
+      try {
+        await access(saved);
+        return saved;
+      } catch (error) {
+        this.loseFile(saved, error);
+      }
+      this.controller.signal.throwIfAborted();
+      signal.throwIfAborted();
+    }
     if (!this.materializing) {
       const controller = new AbortController();
       const stop = AbortSignal.any([controller.signal, this.controller.signal]);
+      const progress: PendingAudio = { handle: null, written: 0 };
       const promise = this.cache
         .store(
           this.cacheKey,
@@ -147,6 +295,7 @@ export class AudioStream {
                 stop,
               );
             }
+            await untilAborted(this.cache!.idle(), stop);
             const range = this.chunk(index);
             const entry = this.pending.get(index);
             try {
@@ -161,19 +310,37 @@ export class AudioStream {
             }
           },
           stop,
+          {
+            file: this.file,
+            quality: this.quality,
+            size: this.size,
+            mediaType: this.spec.mediaType,
+            loudness: this.loudness,
+            validator: this.validator ?? '',
+            headDigest: this.headDigest,
+            created: this.created,
+            temporaryFallback: this.spec.temporaryFallback === true,
+          },
+          progress,
         )
         .then((file) => {
           if (this.controller.signal.aborted) {
             this.cache!.release(file);
             this.controller.signal.throwIfAborted();
           }
+          // A cancelled save can still finish after the next one has started.
+          if (this.cachedFile) {
+            this.cache!.release(file);
+            return this.cachedFile;
+          }
           this.cachedFile = file;
+          if (this.played) void this.cache!.touch(file).catch(console.warn);
           return file;
         })
         .finally(() => {
           if (this.materializing?.promise === promise) this.materializing = null;
         });
-      this.materializing = { promise, controller, callers: 0 };
+      this.materializing = { promise, controller, callers: 0, progress };
     }
     const shared = this.materializing;
     shared.callers++;
@@ -186,6 +353,19 @@ export class AudioStream {
         shared.controller.abort();
       }
     }
+  }
+  /** The file can no longer be read, as when its drive is gone; the platform's copy takes over. */
+  private loseFile(file: string, error: unknown): void {
+    if (this.cachedFile !== file) return;
+    console.warn('音频缓存无法读取，改用在线音源', error);
+    this.cachedFile = null;
+    // Reads still waiting for the drive go online, as nothing times them out any more.
+    this.stall.resolve();
+    this.stall = Promise.withResolvers();
+    this.stalled = false;
+    this.diskReads.clear();
+    this.cache!.release(file);
+    this.cache!.reportFailure(error);
   }
   get materializedFile(): string | null {
     return this.cachedFile;
@@ -205,12 +385,12 @@ export class AudioStream {
   chunk(index: number, foreground = true): Promise<Buffer> {
     const cached = this.chunks.get(index);
     if (cached) return Promise.resolve(cached);
-    if (this.cachedFile) return this.diskChunk(index);
     let pending = this.pending.get(index);
     if (!pending) {
       const controller = new AbortController();
       const entry = { controller, foreground, promise: Promise.resolve<Buffer>(Buffer.alloc(0)) };
-      entry.promise = this.fetchWithRetry(index, controller.signal).finally(() => {
+      const signal = AbortSignal.any([this.controller.signal, controller.signal]);
+      entry.promise = this.load(index, signal).finally(() => {
         if (this.pending.get(index) === entry) this.pending.delete(index);
       });
       pending = entry;
@@ -219,10 +399,98 @@ export class AudioStream {
     if (foreground) pending.foreground = true;
     return pending.promise;
   }
-  private async diskChunk(index: number): Promise<Buffer> {
+  /**
+   * Reads a range from disk when it is there. While the drive stalls the platform is asked as well,
+   * and the disk stays at hand for when the network fails or the drive is back. Cancelling ends the
+   * wait at once, though a read already given to the drive runs on.
+   */
+  private async load(index: number, signal: AbortSignal): Promise<Buffer> {
+    const written = this.materializing?.progress.written ?? 0;
+    if (!this.cachedFile && index * CHUNK_SIZE >= written)
+      return this.fetchWithRetry(index, signal);
+    // Whichever answers first ends the other.
+    const answered = new AbortController();
+    const either = AbortSignal.any([signal, answered.signal]);
+    const disk = this.fromDisk(index, either);
+    try {
+      if (!this.stalled) {
+        const bytes = await untilAborted(
+          Promise.race([disk.catch(() => null), this.stall.promise]),
+          signal,
+        );
+        if (bytes) return bytes;
+      }
+      return await untilAborted(Promise.any([this.fetchWithRetry(index, either), disk]), signal);
+    } catch (error) {
+      throw error instanceof AggregateError ? error.errors[0] : error;
+    } finally {
+      answered.abort();
+    }
+  }
+  private async fromDisk(index: number, signal: AbortSignal): Promise<Buffer> {
+    // Stuck reads hold up other work on files, which shares a few threads. Two at a time are enough
+    // for reading ahead, and one to find out whether a stalled drive is back.
+    while (!this.diskReads.has(index) && this.diskReads.size >= (this.stalled ? 1 : 2))
+      await untilAborted(
+        Promise.race([...this.diskReads.values()].map(({ bytes }) => bytes.catch(() => null))),
+        signal,
+      );
+    signal.throwIfAborted();
+    return (this.diskReads.get(index) ?? this.diskRead(index)).bytes;
+  }
+  private diskRead(index: number) {
+    let file = this.cachedFile;
+    const writing = this.materializing;
+    const start = async () => {
+      // Reads and writes both specify offsets on the shared handle.
+      if (!file && writing?.progress.handle) return this.diskChunk(index, writing.progress.handle);
+      // All writes finished. Wait for publication across close/rename.
+      if (!file && writing?.progress.written === this.size) file = await writing.promise;
+      if (!file) throw new Error('音频尚未缓存');
+      return this.diskChunk(index);
+    };
+    const finish = () => {
+      if (this.diskReads.get(index) === read) this.diskReads.delete(index);
+    };
+    const read = {
+      late: false,
+      bytes: start().then(
+        (bytes) => {
+          finish();
+          if (!read.late && ![...this.diskReads.values()].some(({ late }) => late))
+            this.driveAnswered();
+          return bytes;
+        },
+        (error: unknown) => {
+          finish();
+          this.controller.signal.throwIfAborted();
+          if (file) this.loseFile(file, error);
+          throw error;
+        },
+      ),
+    };
+    this.diskReads.set(index, read);
+    void sleep(CACHE_WAIT_MS, undefined, { ref: false }).then(() => {
+      if (this.diskReads.get(index) !== read || this.controller.signal.aborted) return;
+      read.late = true;
+      if (this.stalled) return;
+      this.stalled = true;
+      this.stall.resolve();
+      this.cache!.reportFailure(
+        Object.assign(new Error('音频缓存没有及时响应'), { code: 'ETIMEDOUT', syscall: 'read' }),
+      );
+    });
+    return read;
+  }
+  private driveAnswered(): void {
+    if (!this.stalled) return;
+    this.stalled = false;
+    this.stall = Promise.withResolvers();
+  }
+  private async diskChunk(index: number, partial?: FileHandle): Promise<Buffer> {
     const start = index * CHUNK_SIZE;
     if (start < 0 || start >= this.size) throw new Error('音频读取超出范围');
-    const handle = await open(this.cachedFile!, 'r');
+    const handle = partial ?? (await open(this.cachedFile!, 'r'));
     try {
       const bytes = Buffer.alloc(Math.min(CHUNK_SIZE, this.size - start));
       const result = await handle.read(bytes, 0, bytes.length, start);
@@ -231,7 +499,7 @@ export class AudioStream {
       this.keep(index, bytes);
       return bytes;
     } finally {
-      await handle.close();
+      if (!partial) await handle.close();
     }
   }
   /** Serves `index` and keeps the following chunks loading in the background. */
@@ -244,11 +512,16 @@ export class AudioStream {
         this.completedPositions.delete(position);
     this.cancelUnusedReadAhead();
     // Reader-owned requests remain cancellable when their last reader goes away.
-    const result = await this.chunk(index, false);
+    const request = this.chunk(index, false);
+    if (!this.cachedFile || this.stalled) this.cache?.trackRead(request);
+    const result = await request;
     for (let ahead = 1; this.readers.get(reader) === index && ahead <= READ_AHEAD; ahead++) {
       const next = index + ahead;
-      if (this.length !== undefined && next * CHUNK_SIZE < this.length)
-        this.chunk(next, false).catch(() => {});
+      if (this.length !== undefined && next * CHUNK_SIZE < this.length) {
+        const aheadRequest = this.chunk(next, false);
+        if (!this.cachedFile || this.stalled) this.cache?.trackRead(aheadRequest);
+        void aheadRequest.catch(() => {});
+      }
     }
     return result;
   }
@@ -292,7 +565,7 @@ export class AudioStream {
         // The same length and no validator can still be other content: a renewed address is
         // accepted only with the first range this stream opened with.
         if (this.headDigest && (await this.headDigestOf(spec)) !== this.headDigest)
-          throw new Error('音频资源发生变化，请重新播放');
+          throw new Error(this.changed('音频资源发生变化，请重新播放'));
         this.spec = spec;
       })
       .finally(() => {
@@ -320,7 +593,7 @@ export class AudioStream {
       : response.status !== 206 || !range || !response.body
         ? '音频服务器不支持范围读取'
         : Number(range[3]) !== this.size
-          ? '音频资源发生变化，请重新播放'
+          ? this.changed('音频资源发生变化，请重新播放')
           : Number(range[1]) !== 0 || Number(range[2]) !== expected - 1
             ? '音频服务器返回了错误的数据范围'
             : null;
@@ -337,6 +610,12 @@ export class AudioStream {
       requestSignal,
       AbortSignal.timeout(20000),
     ]);
+    // A stream opened from disk has no address until its file is lost.
+    if (this.spec.url.startsWith('file:')) {
+      await this.renew();
+      // Another server may tag the same content differently; its size and first range matched.
+      this.validator = undefined;
+    }
     let response: Response | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
       // One address per attempt, even if another request renews it meanwhile.
@@ -387,13 +666,13 @@ export class AudioStream {
     }
     if (this.length !== undefined && total !== this.length) {
       await response.body.cancel();
-      throw new Error('音频资源发生变化，请重新播放');
+      throw new Error(this.changed('音频资源发生变化，请重新播放'));
     }
     this.length = total;
     const validator = response.headers.get('etag') ?? response.headers.get('last-modified') ?? '';
     if (this.validator !== undefined && validator !== this.validator) {
       await response.body.cancel();
-      throw new Error('音频资源版本发生变化，请重新播放');
+      throw new Error(this.changed('音频资源版本发生变化，请重新播放'));
     }
     this.validator = validator;
     const bytes = await readRange(response.body, Math.min(CHUNK_SIZE, total - start));
@@ -407,7 +686,7 @@ export class AudioStream {
       let victim: number | undefined;
       for (const key of this.chunks.keys())
         if (
-          key !== 0 &&
+          key >= 4 &&
           (victim === undefined || Math.abs(key - this.position) > Math.abs(victim - this.position))
         )
           victim = key;
@@ -520,10 +799,22 @@ export class StreamServer {
 
 /** Bounded nearby-track tasks; playback can adopt an unfinished task. */
 export class PrefetchSlot {
+  private readonly capacity: number;
+  constructor(capacity = 2) {
+    this.capacity = capacity;
+  }
   private readonly tasks = new Map<
     string,
-    { at: number; promise: Promise<AudioStream>; controller: AbortController }
+    {
+      at: number;
+      promise: Promise<AudioStream>;
+      controller: AbortController;
+      playback: PromiseWithResolvers<void>;
+    }
   >();
+  retain(targets: Set<string>) {
+    for (const target of this.tasks.keys()) if (!targets.has(target)) this.discard(target);
+  }
   private discard(target: string): void {
     const task = this.tasks.get(target);
     this.tasks.delete(target);
@@ -539,7 +830,7 @@ export class PrefetchSlot {
   }
   prepare(
     target: string,
-    open: (signal: AbortSignal) => Promise<AudioStream>,
+    open: (signal: AbortSignal, playback: Promise<void>) => Promise<AudioStream>,
   ): Promise<AudioStream> {
     const existing = this.tasks.get(target);
     if (existing && Date.now() - existing.at <= PREFETCH_MAX_AGE) {
@@ -548,9 +839,15 @@ export class PrefetchSlot {
       return existing.promise;
     }
     this.discard(target);
-    while (this.tasks.size >= 2) this.discard(this.tasks.keys().next().value!);
+    while (this.tasks.size >= this.capacity) this.discard(this.tasks.keys().next().value!);
     const controller = new AbortController();
-    const task = { at: Date.now(), promise: open(controller.signal), controller };
+    const playback = Promise.withResolvers<void>();
+    const task = {
+      at: Date.now(),
+      promise: open(controller.signal, playback.promise),
+      controller,
+      playback,
+    };
     this.tasks.set(target, task);
     return task.promise.then(
       (stream) => stream,
@@ -560,7 +857,11 @@ export class PrefetchSlot {
       },
     );
   }
-  take(target: string, signal?: AbortSignal): Promise<AudioStream> | null {
+  take(
+    target: string,
+    signal?: AbortSignal,
+    playback?: Promise<void>,
+  ): Promise<AudioStream> | null {
     signal?.throwIfAborted();
     const task = this.tasks.get(target);
     if (!task) return null;
@@ -569,7 +870,14 @@ export class PrefetchSlot {
       return null;
     }
     this.tasks.delete(target);
+    // A nearby stream can move to the next decoder before playback actually asks for it.
+    if (playback) void playback.then(task.playback.resolve);
+    else task.playback.resolve();
     signal?.addEventListener('abort', () => task.controller.abort(), { once: true });
-    return task.promise;
+    return task.promise.then((stream) => {
+      if (stream.reusable) return stream;
+      stream.close();
+      throw new Error('预取音频资源发生变化，请重新播放');
+    });
   }
 }

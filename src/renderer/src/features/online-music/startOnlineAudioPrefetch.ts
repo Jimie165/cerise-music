@@ -4,7 +4,8 @@ import type { PlaybackSnapshot, SongMetadata } from '@/types';
 import { listenDesktopEvent } from '@/services/eventService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
-import { getNextIndexFn } from '@/store/actions/queueActions';
+import type { NearbyTrack } from '@shared/local-api';
+import { getNextIndexFn, getPreviousIndexFn } from '@/store/actions/queueActions';
 import { audioService } from '@/services/audioService';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
@@ -22,6 +23,9 @@ export function startOnlineAudioPrefetch() {
     });
   };
   void syncCrossfade().catch(console.error);
+  void invokeLocal('audioCache.setLimit', {
+    limit: useOnlineMusicSettings.getState().cacheLimit,
+  }).catch(console.error);
   type Advancement = PlaybackSnapshot & {
     previous_session: number;
     token: string;
@@ -139,6 +143,51 @@ export function startOnlineAudioPrefetch() {
       schedule();
     }, delay ?? 2000);
   };
+  let warmKey = '';
+  const warm = () => {
+    const player = usePlayerStore.getState();
+    if (player.audioLoadingCount > 0) return;
+    const queue = useLibraryStore.getState();
+    const settings = useOnlineMusicSettings.getState();
+    const current = queue.playlist[queue.currentSongIndex];
+    const targets: NearbyTrack[] = [];
+    const mode = player.repeatMode === 'one' ? 'off' : player.repeatMode;
+    const next = getNextIndexFn(queue, mode);
+    const primary = queue.playlist[getNextIndexFn(queue, player.repeatMode)];
+    if (
+      settings.enabled &&
+      player.mediaKind === 'audio' &&
+      player.isAudioLoaded &&
+      current?.path === player.metadata?.path
+    ) {
+      const second =
+        next < 0 ? -1 : getNextIndexFn({ playlist: queue.playlist, currentSongIndex: next }, mode);
+      const previous = getPreviousIndexFn(queue, mode);
+      const paths = new Set([current?.path, primary?.path]);
+      // The native queue owns the automatic successor. Repeat-one has a separate manual successor.
+      for (const index of [next, previous, second]) {
+        const song = queue.playlist[index];
+        if (!song?.online || !song.path || paths.has(song.path)) continue;
+        paths.add(song.path);
+        targets.push({ track: song.online, quality: settings.qualityFor(song.path) });
+      }
+    }
+    const args = {
+      targets,
+      autoSwitchSource: settings.autoSwitchSource,
+      preferDolbyAtmos: settings.preferDolbyAtmos,
+    };
+    const key = JSON.stringify([
+      player.playbackSessionId,
+      primary?.path,
+      ...targets.map(({ track, quality }) => [track.provider, track.id, quality]),
+      args.autoSwitchSource,
+      args.preferDolbyAtmos,
+    ]);
+    if (key === warmKey) return;
+    warmKey = key;
+    void invokeLocal('audio.warm', args).catch(console.error);
+  };
   const prepare = () => {
     if (disposed) return;
     const player = usePlayerStore.getState();
@@ -154,16 +203,22 @@ export function startOnlineAudioPrefetch() {
     const settings = useOnlineMusicSettings.getState();
     const quality = track ? settings.qualityFor(`online://${track.provider}/${track.id}`) : 'high';
     const token = `${player.playbackSessionId}:${revision}`;
-    if (queuedToken === token) return;
+    if (queuedToken === token) return warm();
     const key = `${revision}:${player.metadata?.path ?? ''}:${next?.path ?? ''}:${quality}`;
     if (key === lastKey) return;
     lastKey = key;
     const version = revision;
     void (async () => {
-      if (!eligible || !next?.path) return clearCache();
+      if (!eligible || !next?.path) {
+        warm();
+        return clearCache();
+      }
       let ready: boolean;
       if (track) {
-        if (!settings.enabled) return clearCache();
+        if (!settings.enabled) {
+          warm();
+          return clearCache();
+        }
         ready = await onlineMusicService.prefetch(
           track,
           quality,
@@ -182,6 +237,7 @@ export function startOnlineAudioPrefetch() {
         ready = await audioService.prefetch(next.path);
       }
       if (disposed || version !== revision) return;
+      warm();
       if (!ready) return retry(version, next.path, true);
       const queued = await invokeLocal<boolean>('audio.queueNext', {
         session: player.playbackSessionId,
@@ -198,6 +254,7 @@ export function startOnlineAudioPrefetch() {
       else retry(version, next.path);
     })().catch((error: unknown) => {
       if (disposed || version !== revision) return;
+      warm();
       console.warn('下一首预取失败', { path: next?.path, error });
       if (next?.path) retry(version, next.path);
     });
@@ -230,6 +287,7 @@ export function startOnlineAudioPrefetch() {
   const invalidate = (force = false) => {
     const key = desiredResource();
     if (!force && key === resourceKey) {
+      if (queuedToken) warm();
       if (!queuedToken) {
         readinessChecks = 0;
         retries = 0;
@@ -243,11 +301,13 @@ export function startOnlineAudioPrefetch() {
     readinessChecks = 0;
     retries = 0;
     revision++;
+    warmKey = '';
     queuedToken = '';
     void cancelQueued().catch(console.error);
     schedule();
   };
   const clear = (force = false) => {
+    if (force) void invokeLocal('audio.warm', { targets: [] }).catch(console.error);
     if (!force && desiredResource() === resourceKey) {
       invalidate();
       return;
@@ -342,6 +402,7 @@ export function startOnlineAudioPrefetch() {
   }, 60_000);
   return () => {
     disposed = true;
+    void invokeLocal('audio.warm', { targets: [] }).catch(console.error);
     stopAdvanced?.();
     void cancelQueued().catch(console.error);
     clearTimeout(timer);

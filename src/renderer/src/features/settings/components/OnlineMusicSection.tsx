@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { toast } from 'react-hot-toast';
 import {
@@ -14,7 +14,154 @@ import type { OnlineQuality } from '@/features/online-music/types';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useThemeStore } from '@/store/useThemeStore';
+import { audioService } from '@/services/audioService';
 import { errorMessage } from '@/utils/errorMessage';
+import {
+  AUDIO_CACHE_LIMITS,
+  type AudioCacheLocation,
+  type AudioCacheStatus,
+} from '@shared/local-api';
+
+const formatCacheSize = (bytes: number) => {
+  const mb = bytes / 1024 ** 2;
+  return mb < 1024 ? `${Math.round(mb)} MB` : `${(mb / 1024).toFixed(1)} GB`;
+};
+
+const buttonClass =
+  'settings-control rounded-md px-3 py-1 text-[13px] font-medium text-on-surface transition-transform active:scale-[0.97] disabled:text-on-surface-variant';
+
+function SongCacheRows() {
+  const { t } = useTranslation();
+  const limit = useOnlineMusicSettings((state) => state.cacheLimit);
+  const setLimit = useOnlineMusicSettings((state) => state.setCacheLimit);
+  const songPath = usePlayerStore((state) => state.metadata?.path);
+  const [status, setStatus] = useState<
+    AudioCacheStatus | (AudioCacheLocation & { usage?: never }) | null
+  >(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    audioService
+      .getCacheLocation()
+      .then((location) => setStatus((current) => current ?? location))
+      .catch(console.error);
+  }, []);
+
+  // Songs are saved while they play, so the size is read again with each song.
+  useEffect(() => {
+    let cancelled = false;
+    audioService
+      .getCacheStatus()
+      .then((next) => {
+        if (!cancelled) setStatus(next);
+      })
+      .catch(console.error);
+    return () => {
+      cancelled = true;
+    };
+  }, [songPath]);
+
+  const changeLimit = async (value: string) => {
+    const next = AUDIO_CACHE_LIMITS.find((option) => String(option) === value)!;
+    setLimit(next);
+    try {
+      setStatus(await audioService.setCacheLimit(next));
+    } catch (error) {
+      toast.error(errorMessage(error, 'saveSettings'));
+    }
+  };
+  const clear = async () => {
+    setBusy(true);
+    try {
+      setStatus(await audioService.clearCache());
+      toast.success(t('settings.online.songCacheCleared'));
+    } catch (error) {
+      toast.error(errorMessage(error, 'clearSongCache'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const changeLocation = async (change: () => Promise<AudioCacheStatus>) => {
+    setBusy(true);
+    try {
+      setStatus(await change());
+    } catch (error) {
+      toast.error(errorMessage(error, 'changeSongCacheLocation'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <SettingsRow
+        label={t('settings.online.songCache')}
+        description={
+          status?.usage !== undefined &&
+          (status.usage === null ? (
+            <span className="text-error">{t('settings.online.songCacheUnavailable')}</span>
+          ) : (
+            t('settings.online.songCacheUsed', { size: formatCacheSize(status.usage) })
+          ))
+        }
+      >
+        <SettingsPopup
+          label={t('settings.online.songCacheLimit')}
+          value={String(limit)}
+          onChange={(value) => void changeLimit(value)}
+          buttonLabel={t('settings.online.songCacheUpTo', { size: `${limit} GB` })}
+          options={AUDIO_CACHE_LIMITS.map((option) => ({
+            value: String(option),
+            label: `${option} GB`,
+          }))}
+        />
+        <button
+          type="button"
+          aria-label={`${t('common.clear')} ${t('settings.online.songCache')}`}
+          disabled={busy || !status?.usage}
+          onClick={() => void clear()}
+          className={buttonClass}
+        >
+          {t('common.clear')}
+        </button>
+      </SettingsRow>
+      <SettingsRow
+        label={t('settings.online.songCacheLocation')}
+        description={
+          status && (
+            <>
+              <span className="wrap-anywhere">{status.directory}</span>
+              {status.fallback && status.usage !== null && (
+                <span className="block text-error">{t('settings.online.songCacheFallback')}</span>
+              )}
+            </>
+          )
+        }
+      >
+        {status?.custom && (
+          <button
+            type="button"
+            aria-label={`${t('settings.online.resetLocation')} ${t('settings.online.songCacheLocation')}`}
+            disabled={busy}
+            onClick={() => void changeLocation(audioService.resetCacheDirectory)}
+            className={buttonClass}
+          >
+            {t('settings.online.resetLocation')}
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label={`${t('settings.online.changeLocation')} ${t('settings.online.songCacheLocation')}`}
+          disabled={busy}
+          onClick={() => void changeLocation(audioService.chooseCacheDirectory)}
+          className={buttonClass}
+        >
+          {t('settings.online.changeLocation')}
+        </button>
+      </SettingsRow>
+    </>
+  );
+}
 
 export default function OnlineMusicSection() {
   const { t } = useTranslation();
@@ -138,6 +285,7 @@ export default function OnlineMusicSection() {
               onChange={setPlaylistSourceColumn}
             />
           </SettingsRow>
+          <SongCacheRows />
         </div>
       </div>
     </SettingsGroup>

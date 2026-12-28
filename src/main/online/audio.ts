@@ -8,6 +8,8 @@ export interface OnlineStream {
   url: string;
   referer: string;
   quality?: string;
+  /** A higher quality could not be checked reliably during this resolution. */
+  temporaryFallback?: boolean;
   mediaType?: 'audio/mp4';
   loudness?: { lufs: number; peak: number };
 }
@@ -37,6 +39,8 @@ export async function resolveDolbyAudio(
       signal,
     );
     const data = list(f(result, 'data'))[0] ?? null;
+    if (!data || f(data, 'code') === 429 || Number(f(data, 'code')) >= 500)
+      throw new Error('网易云杜比音源响应异常');
     const address = httpAddress(str(f(data, 'url')));
     if (
       address &&
@@ -55,7 +59,7 @@ export async function resolveDolbyAudio(
     }
   } else if (track.provider === 'qq' && /^[a-z\d_-]+$/i.test(track.id)) {
     // The track volume describes the stereo mix, not the Dolby one.
-    const { media } = await qqPlaybackInfo(track, c, signal, false);
+    const { media, detailFailed } = await qqPlaybackInfo(track, c, signal, false);
     const ids = [...new Set([media, track.id].filter(Boolean))];
     // D003 (768 kbps) and D001 (448 kbps) are DD+ JOC, best first; QQ's D004 is AC-4.
     const prefixes = ['D003', 'D001'];
@@ -78,12 +82,14 @@ export async function resolveDolbyAudio(
       false,
       signal,
     );
+    const infos = f(result, 'midurlinfo');
+    if (!Array.isArray(infos)) throw new Error('QQ 杜比音源响应异常');
     const bases = list(f(result, 'sip')).map(str).filter(Boolean);
     if (!bases.length) bases.push('https://ws.stream.qqmusic.qq.com/');
     // Like ordinary QQ audio, a relative file is tried on every CDN host; an absolute address
     // needs no host. A malformed address or host only drops that one candidate.
     const candidates = new Map<string, { priority: number; stream: OnlineStream }>();
-    for (const info of list(f(result, 'midurlinfo'))) {
+    for (const info of infos) {
       const purl = str(f(info, 'purl'));
       if (f(info, 'result') !== 0 || !purl) continue;
       const absolute = httpAddress(purl);
@@ -105,6 +111,12 @@ export async function resolveDolbyAudio(
           });
       }
     }
+    if (
+      !candidates.size &&
+      (detailFailed ||
+        infos.some((info) => f(info, 'result') === 429 || f(info, 'result') === null))
+    )
+      throw new Error('QQ 杜比音源信息请求失败');
     // The response order is the platform's; quality order is ours. The sort keeps host order.
     return [...candidates.values()]
       .sort((a, b) => a.priority - b.priority)
@@ -129,6 +141,7 @@ async function qqPlaybackInfo(
   stereo: boolean,
 ) {
   let media = track.media_id;
+  let detailFailed = false;
   let volume = stereo ? track.volume : undefined;
   // Search results carry neither volume nor always a media id; the song detail has both.
   if (!media || (stereo && !volume)) {
@@ -142,6 +155,7 @@ async function qqPlaybackInfo(
       signal,
     ).catch(() => {
       signal?.throwIfAborted();
+      detailFailed = !media;
       return null;
     });
     if (detail) {
@@ -151,7 +165,7 @@ async function qqPlaybackInfo(
     }
   }
   if (media && !/^[a-z\d_-]+$/i.test(media)) throw new Error('无效 QQ 音频标识');
-  return { media, volume };
+  return { media, volume, detailFailed };
 }
 
 export async function resolveAudio(
@@ -168,6 +182,7 @@ export async function resolveAudio(
     !['standard', 'high', 'lossless', 'hires'].includes(quality)
   )
     throw new Error('无效在线歌曲或音质');
+  let temporaryFallback = false;
   if (track.provider === 'netease') {
     if (!/^\d+$/.test(track.id)) throw new Error('无效网易云歌曲 ID');
     const levels =
@@ -194,10 +209,15 @@ export async function resolveAudio(
       } catch (error) {
         signal?.throwIfAborted();
         // Accounts without Hi-Res access may reject the level outright.
-        if (level === 'hires') continue;
+        if (level === 'hires') {
+          temporaryFallback = true;
+          continue;
+        }
         throw error;
       }
       const data = list(f(v, 'data'))[0] ?? null;
+      if (!data || f(data, 'code') === 429 || Number(f(data, 'code')) >= 500)
+        temporaryFallback = true;
       const address = str(f(data, 'url'));
       if (address && f(data, 'code') === 200 && f(data, 'freeTrialInfo') === null) {
         // The stereo gain is relative to -18 LUFS, as checked against the served audio.
@@ -210,6 +230,7 @@ export async function resolveAudio(
         return {
           url: address,
           referer: 'https://music.163.com/',
+          temporaryFallback,
           ...(loudness && { loudness }),
           quality:
             str(f(data, 'level')) === 'hires'
@@ -224,7 +245,7 @@ export async function resolveAudio(
       }
     }
   } else if (track.provider === 'qq') {
-    const { media, volume } = await qqPlaybackInfo(track, c, signal, true);
+    const { media, volume, detailFailed } = await qqPlaybackInfo(track, c, signal, true);
     const formats =
       quality === 'hires'
         ? ['RS01:flac', 'F000:flac', 'M800:mp3', 'M500:mp3', 'C400:m4a']
@@ -262,6 +283,7 @@ export async function resolveAudio(
       unreachable = false;
     for (const info of list(f(v, 'midurlinfo'))) {
       const purl = str(f(info, 'purl'));
+      if (f(info, 'result') === 429 || f(info, 'result') === null) temporaryFallback = true;
       if (f(info, 'result') !== 0 || !purl) continue;
       const bases = list(f(v, 'sip')).map(str).filter(Boolean);
       if (!bases.length) bases.push('https://ws.stream.qqmusic.qq.com/');
@@ -300,6 +322,7 @@ export async function resolveAudio(
           return {
             url: address.href,
             referer: 'https://y.qq.com/',
+            temporaryFallback: temporaryFallback || detailFailed,
             ...(loudness && { loudness }),
             quality:
               prefix === 'RS01'
@@ -315,6 +338,8 @@ export async function resolveAudio(
         }
         rejected.push(response.status);
       }
+      // Moving to a lower candidate after all its predecessor's hosts failed.
+      temporaryFallback = true;
     }
     const infos = list(f(v, 'midurlinfo'));
     if (infos.some((info) => Number(f(info, 'result')) === 104013))
@@ -361,6 +386,7 @@ export async function resolveAudio(
         signal?.throwIfAborted();
         return null;
       });
+      if (!list(f(details, 'data')).length) temporaryFallback = true;
       hiresHash = str(
         f(
           list(f(list(f(details, 'data'))[0] ?? null, 'relate_goods')).find(
@@ -369,7 +395,10 @@ export async function resolveAudio(
           'hash',
         ),
       );
-      if (!/^[a-f\d]{32}$/i.test(hiresHash)) hiresHash = '';
+      if (hiresHash && !/^[a-f\d]{32}$/i.test(hiresHash)) {
+        temporaryFallback = true;
+        hiresHash = '';
+      }
     }
     const qualities =
       quality === 'hires' || quality === 'lossless'
@@ -416,6 +445,7 @@ export async function resolveAudio(
       } catch (error) {
         signal?.throwIfAborted();
         // A rejected quality falls through to the next lower one.
+        temporaryFallback = true;
         failure = error as Error;
         continue;
       }
@@ -450,6 +480,7 @@ export async function resolveAudio(
         return {
           url: address,
           referer: 'https://www.kugou.com/',
+          temporaryFallback,
           ...(loudness && { loudness }),
           quality:
             extension === 'flac'
@@ -464,8 +495,10 @@ export async function resolveAudio(
       // Refusals carry a nonzero status and trials an address; anything else is a failed request.
       const code = str(f(v, 'error_code'));
       const limited = code === '429';
-      if (limited || (!address && !Number(f(v, 'status'))))
+      if (limited || (!address && !Number(f(v, 'status')))) {
+        temporaryFallback = true;
         failure = requestError(`酷狗请求失败（${code || '返回结构异常'}）`, limited);
+      }
     }
     if (failure) throw failure;
   }

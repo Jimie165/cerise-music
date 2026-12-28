@@ -7,7 +7,12 @@ import type {
   SongMetadata,
 } from '@/types';
 import { parseLyrics } from '@/utils/lyrics/parseLyrics';
-import type { PlaybackHistoryInfo } from '@shared/local-api';
+import type {
+  AudioCacheLimit,
+  AudioCacheLocation,
+  AudioCacheStatus,
+  PlaybackHistoryInfo,
+} from '@shared/local-api';
 import { invokeLocal } from '@/services/localService';
 import { libraryService } from '@/services/libraryService';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
@@ -74,6 +79,15 @@ export const audioService = {
   setVolume: (volume: number): Promise<void> => invokeLocal('audio.setVolume', { volume }),
   setVolumeBalance: (enabled: boolean): Promise<void> =>
     invokeLocal('audio.setVolumeBalance', { enabled }),
+  /** Answers at once, while the status waits for the folder. */
+  getCacheLocation: (): Promise<AudioCacheLocation> => invokeLocal('audioCache.location'),
+  getCacheStatus: (): Promise<AudioCacheStatus> => invokeLocal('audioCache.status'),
+  setCacheLimit: (limit: AudioCacheLimit): Promise<AudioCacheStatus> =>
+    invokeLocal('audioCache.setLimit', { limit }),
+  clearCache: (): Promise<AudioCacheStatus> => invokeLocal('audioCache.clear'),
+  /** Asks for a folder; cancelling keeps the current one. */
+  chooseCacheDirectory: (): Promise<AudioCacheStatus> => invokeLocal('audioCache.chooseDirectory'),
+  resetCacheDirectory: (): Promise<AudioCacheStatus> => invokeLocal('audioCache.resetDirectory'),
   getCurrentTime: async (): Promise<number> => (await audioService.getPlaybackSnapshot()).position,
   getLyrics: async (path: string): Promise<LyricsDocument> => {
     if (path.startsWith('online://')) {

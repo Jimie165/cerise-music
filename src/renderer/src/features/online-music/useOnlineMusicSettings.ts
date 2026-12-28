@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { AudioCacheLimit } from '@shared/local-api';
 import type { MusicProvider, OnlineQuality } from '@/features/online-music/types';
 
 interface OnlineMusicSettings {
@@ -18,6 +19,9 @@ interface OnlineMusicSettings {
   videoCovers?: boolean;
   setPreferDolbyAtmos: (enabled: boolean) => void;
   setAutoSwitchSource: (enabled: boolean) => void;
+  /** Size limit of the song cache, in GB. */
+  cacheLimit: AudioCacheLimit;
+  setCacheLimit: (limit: AudioCacheLimit) => void;
   provider: MusicProvider;
   quality: OnlineQuality;
   trackQualities: Record<string, OnlineQuality>;
@@ -49,6 +53,8 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
       preferDolbyAtmos: false,
       setPreferDolbyAtmos: (preferDolbyAtmos) => set({ preferDolbyAtmos }),
       setAutoSwitchSource: (autoSwitchSource) => set({ autoSwitchSource }),
+      cacheLimit: 2,
+      setCacheLimit: (cacheLimit) => set({ cacheLimit }),
       provider: 'netease',
       quality: 'high',
       trackQualities: {},
@@ -75,6 +81,7 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
         autoSwitchSource,
         preferDolbyAtmos,
         videoCovers,
+        cacheLimit,
         provider,
         quality,
         trackQualities,
@@ -87,6 +94,7 @@ export const useOnlineMusicSettings = create<OnlineMusicSettings>()(
         autoSwitchSource,
         preferDolbyAtmos,
         videoCovers,
+        cacheLimit,
         provider,
         quality,
         trackQualities,

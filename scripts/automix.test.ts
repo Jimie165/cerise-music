@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { registerHooks, syncBuiltinESMExports } from 'node:module';
-import fsPromises from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import fsPromises from 'node:fs/promises';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import type { PendingAudio } from '@main/online/audio-cache.js';
 import type { MixPlan, TrackAnalysis } from '@main/automix/planner.js';
 registerHooks({
   resolve(specifier, context, next) {
@@ -916,7 +917,7 @@ await test('compressed cache publishes complete files only, validates identity a
   });
   const cache = new AudioFileCache(directory, 12),
     signal = new AbortController().signal;
-  const key = cache.key('https://example.test/private-token', 'high', 8, 'v1');
+  const key = cache.key('https://example.test/private-token', 'high', false, 'v1');
   const file = await cache.store(
     key,
     8,
@@ -926,9 +927,9 @@ await test('compressed cache publishes complete files only, validates identity a
   );
   assert.equal((await readFile(file)).toString(), 'abcdefgh');
   assert.equal(await cache.find(key, 8, Buffer.from('xxxx')), null);
-  assert.notEqual(key, cache.key('https://example.test/private-token', 'high', 8, 'v2'));
+  assert.notEqual(key, cache.key('https://example.test/private-token', 'high', false, 'v2'));
   cache.release(file);
-  const otherKey = cache.key('other', 'high', 8, 'v1');
+  const otherKey = cache.key('other', 'high', false, 'v1');
   const other = await cache.store(
     otherKey,
     8,
@@ -959,6 +960,1407 @@ await test('compressed cache publishes complete files only, validates identity a
     false,
   );
 });
+await test('stable audio keys reopen complete streams offline and reject damaged files', async (t) => {
+  const { AudioStream } = await import('@main/online/stream.js');
+  const directory = await mkdtemp(resolve('build/audio-offline-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const cache = new AudioFileCache(directory);
+  const key = cache.key('online://qq/42', 'high', false, 'alice');
+  assert.notEqual(key, cache.key('online://qq/42', 'high', true, 'alice'));
+  assert.notEqual(key, cache.key('online://qq/42', 'high', false, 'bob'));
+  assert.notEqual(key, cache.key('online://qq/42', 'lossless', false, 'alice'));
+  const spec = {
+    url: 'https://cdn.example/42.mp4?token=secret',
+    referer: '',
+    quality: 'high',
+    mediaType: 'audio/mp4' as const,
+    loudness: { lufs: -16, peak: 0.8 },
+  };
+  let reads = 0;
+  t.mock.method(globalThis, 'fetch', () => {
+    reads++;
+    return Promise.resolve(
+      new Response('abcd', { headers: { 'Content-Length': '4', etag: 'v1' } }),
+    );
+  });
+  const original = await new AudioStream(
+    spec,
+    () => Promise.resolve(spec),
+    undefined,
+    cache,
+    key,
+  ).open();
+  const path = await original.materialize();
+  assert.equal(
+    await AudioStream.fromCache(cache, key, 'dolbyAudio', undefined, 'upgrade'),
+    null,
+    'explicit Dolby retry skips cached stereo',
+  );
+  const version = original.version;
+  original.close();
+  assert.ok(!(await readFile(path + '.json', 'utf8')).includes('secret'));
+  const reopened = await AudioStream.fromCache(new AudioFileCache(directory), key, 'high');
+  assert.ok(reopened);
+  assert.equal(reopened.version, version);
+  assert.equal(reopened.file, '42.mp4');
+  assert.equal(reopened.mediaType, spec.mediaType);
+  assert.deepEqual(reopened.loudness, spec.loudness);
+  assert.equal((await reopened.read(0)).toString(), 'abcd');
+  reopened.close();
+  assert.equal(reads, 1);
+  await writeFile(path, 'xxxx');
+  assert.equal(await AudioStream.fromCache(cache, key, 'high'), null);
+  assert.deepEqual(await readdir(directory), []);
+});
+
+await test('downgraded audio is revalidated daily and confirmation renews the cache', async (t) => {
+  const { AudioStream } = await import('@main/online/stream.js');
+  const directory = await mkdtemp(resolve('build/audio-refresh-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const cache = new AudioFileCache(directory);
+  const key = cache.key('online://qq/42', 'hires', false, 'alice');
+  const spec = { url: 'https://cdn.test/42.flac', quality: 'lossless', referer: '' };
+  t.mock.method(globalThis, 'fetch', () =>
+    Promise.resolve(new Response('abcd', { headers: { 'Content-Length': '4' } })),
+  );
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const confirm = async () => {
+    const stream = await new AudioStream(
+      spec,
+      () => Promise.resolve(spec),
+      undefined,
+      cache,
+      key,
+    ).open();
+    await stream.materialize();
+    stream.close();
+  };
+  await confirm();
+  now += 6 * 60 * 1000;
+  const early = await AudioStream.fromCache(cache, key, 'hires');
+  early?.close();
+  now += 24 * 60 * 60 * 1000;
+  assert.equal(await AudioStream.fromCache(cache, key, 'hires'), null);
+  await confirm();
+  const renewed = await AudioStream.fromCache(cache, key, 'hires');
+  renewed?.close();
+  assert.ok(renewed, 'confirmed file must be reusable');
+  assert.ok(early, 'six minutes should not expire a downgrade');
+});
+
+await test('temporary downgrades expire after five minutes across memory, prefetch and disk', async (t) => {
+  const { AudioStream, PrefetchSlot } = await import('@main/online/stream.js');
+  const directory = await mkdtemp(resolve('build/audio-temporary-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const cache = new AudioFileCache(directory);
+  const key = cache.key('online://qq/42', 'lossless', false, 'alice');
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'fetch', () =>
+    Promise.resolve(new Response('abcd', { headers: { 'Content-Length': '4' } })),
+  );
+  const spec = {
+    url: 'https://cdn.test/42.mp3',
+    referer: '',
+    quality: 'MP3 · 320 kbps',
+    temporaryFallback: true,
+  };
+  const stream = await new AudioStream(
+    spec,
+    () => Promise.resolve(spec),
+    undefined,
+    cache,
+    key,
+  ).open('lossless');
+  const path = await stream.materialize();
+  const fork = stream.fork();
+  now += 4 * 60 * 1000;
+  const slot = new PrefetchSlot();
+  const hit = await slot.prepare(
+    key,
+    async (signal) => (await AudioStream.fromCache(cache, key, 'lossless', signal))!,
+  );
+  assert.ok(hit.reusable);
+  now += 60 * 1000;
+  assert.equal(stream.reusable, false);
+  assert.equal(fork.reusable, false);
+  await assert.rejects(slot.take(key)!);
+  assert.equal((await stream.read(0)).toString(), 'abcd', 'playing audio must remain readable');
+  stream.close();
+  fork.close();
+  const start = now - 5 * 60 * 1000;
+  for (const hours of [1, 12, 23]) {
+    now = start + hours * 60 * 60 * 1000;
+    assert.equal(
+      await AudioStream.fromCache(cache, key, 'lossless'),
+      null,
+      'must retry after ' + hours + ' hours',
+    );
+  }
+  const confirmed = { ...spec, temporaryFallback: false };
+  const resolved = await new AudioStream(
+    confirmed,
+    () => Promise.resolve(confirmed),
+    undefined,
+    cache,
+    key,
+  ).open('lossless');
+  assert.equal(await resolved.materialize(), path);
+  resolved.close();
+  now += 23 * 60 * 60 * 1000;
+  const cached = await AudioStream.fromCache(cache, key, 'lossless');
+  assert.ok(cached);
+  cached.close();
+});
+
+await test('playback reads evicted ranges from an unfinished cache write', async (t) => {
+  const { AudioStream } = await import('@main/online/stream.js');
+  const directory = await mkdtemp(resolve('build/audio-partial-'));
+  const cache = new AudioFileCache(directory);
+  const spec = { url: 'https://cdn.test/partial.flac', referer: '' };
+  const size = 512 * 1024;
+  const blocked = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const requests: number[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
+    const start = Number(new Headers(init.headers).get('Range')!.slice(6).split('-')[0]);
+    const index = start / size;
+    requests.push(index);
+    if (index === 25) {
+      blocked.resolve();
+      await resume.promise;
+    }
+    return new Response(new Uint8Array(size).fill(index), {
+      status: 206,
+      headers: { 'Content-Range': `bytes ${start}-${start + size - 1}/${40 * size}` },
+    });
+  });
+  const stream = await new AudioStream(spec, () => Promise.resolve(spec), undefined, cache).open();
+  t.after(async () => {
+    resume.resolve();
+    stream.close();
+    await cache.settled();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const writing = stream.materialize();
+  await Promise.race([blocked.promise, writing]);
+  for (let i = 4; i < 21; i++) assert.equal((await stream.read(i))[0], i);
+  resume.resolve();
+  const file = await readFile(await writing);
+  for (let i = 0; i < 40; i++) assert.equal(file[i * size], i);
+  assert.equal(requests.length, 40);
+});
+
+await test('a failed quality upgrade leaves the complete fallback file intact', async (t) => {
+  const { digest } = await import('@main/online/audio-cache.js');
+  const directory = await mkdtemp(resolve('build/audio-upgrade-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const cache = new AudioFileCache(directory, 8);
+  const key = cache.key('42', 'lossless', false, '');
+  const store = (quality: string, fail = false) =>
+    cache.store(
+      key,
+      8,
+      4,
+      (index) => {
+        if (fail && index === 1) return Promise.reject(new Error('connection lost'));
+        return Promise.resolve(Buffer.from(quality === 'lossless' ? 'flac' : 'data'));
+      },
+      new AbortController().signal,
+      {
+        file: '42',
+        size: 8,
+        validator: quality,
+        created: Date.now(),
+        quality,
+        headDigest: digest(Buffer.from(quality === 'lossless' ? 'flac' : 'data')),
+      },
+    );
+  const path = await store('high');
+  cache.release(path);
+  await assert.rejects(store('lossless', true), /connection lost/);
+  const old = await cache.lookup(key, 4);
+  assert.equal(old?.meta.quality, 'high');
+  assert.equal((await readFile(path)).toString(), 'datadata');
+  cache.release(path);
+  const upgraded = await store('lossless');
+  cache.release(upgraded);
+  assert.equal((await readFile(upgraded)).toString(), 'flacflac');
+  assert.deepEqual((await readdir(directory)).sort(), [basename(upgraded), key + '.audio.json']);
+});
+await test('overlapping seeks cannot displace cache writes', async (t) => {
+  const directory = await mkdtemp(resolve('build/audio-overlap-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const cache = new AudioFileCache(directory);
+  const size = 64 * 1024;
+  const data = Buffer.alloc(64 * size - 137);
+  for (let i = 0; i < data.length; i += size)
+    data.fill(i / size, i, Math.min(i + size, data.length));
+  const progress: PendingAudio = { handle: null, written: 0 };
+  const seeks: Promise<boolean>[] = [];
+  const file = await cache.store(
+    cache.key('overlap', 'high', false, ''),
+    data.length,
+    size,
+    (index) => {
+      assert.equal(progress.written, index * size);
+      // Keep reads outstanding when the writer starts the next chunk.
+      if (index > 0) {
+        for (let i = 0; i < 8; i++) {
+          const start = ((17 + i * 31) % index) * size;
+          const buffer = Buffer.alloc(size);
+          seeks.push(
+            progress
+              .handle!.read(buffer, 0, size, start)
+              .then(
+                ({ bytesRead }) =>
+                  bytesRead === size && buffer.equals(data.subarray(start, start + size)),
+              ),
+          );
+        }
+      }
+      return Promise.resolve(data.subarray(index * size, (index + 1) * size));
+    },
+    new AbortController().signal,
+    undefined,
+    progress,
+  );
+  cache.release(file);
+  const results = await Promise.all(seeks);
+  assert.ok((await readFile(file)).equals(data), 'concurrent reads corrupted the published audio');
+  assert.ok(results.every(Boolean), 'a seek returned incorrect audio');
+});
+
+await test('a running cache recovers after its directory is deleted', async (t) => {
+  const directory = await mkdtemp(resolve('build/audio-recreate-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const cache = new AudioFileCache(directory);
+  const key = cache.key('recreate', 'high', false, '');
+  const store = () =>
+    cache.store(
+      key,
+      4,
+      4,
+      () => Promise.resolve(Buffer.from('abcd')),
+      new AbortController().signal,
+    );
+  cache.release(await store());
+  await rm(directory, { recursive: true });
+  const file = await store();
+  cache.release(file);
+  assert.equal((await readFile(file)).toString(), 'abcd');
+});
+
+await test('cache initialization retries and an undeletable orphan does not block playback', async (t) => {
+  const root = await mkdtemp(resolve('build/audio-retry-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const directory = join(root, 'audio-cache');
+  const cache = new AudioFileCache(directory);
+  const key = cache.key('42', 'high', false, '');
+  await writeFile(directory, 'blocked');
+  await assert.rejects(cache.lookup(key, 4));
+  await fsPromises.unlink(directory);
+  await fsPromises.mkdir(directory);
+  const part = join(directory, key + '-23456789-1234-4567-89ab-123456789abc.part');
+  // A directory makes unlink fail on both Windows and POSIX.
+  await fsPromises.mkdir(part);
+  await writeFile(part + '.json', 'leftover');
+  const warning = t.mock.method(console, 'warn', () => {});
+  assert.equal(await cache.lookup(key, 4), null);
+  assert.equal(warning.mock.callCount(), 1);
+  await assert.rejects(readFile(part + '.json'), { code: 'ENOENT' });
+  const file = await cache.store(
+    key,
+    4,
+    4,
+    () => Promise.resolve(Buffer.from('abcd')),
+    new AbortController().signal,
+  );
+  assert.equal((await readFile(file)).toString(), 'abcd');
+  cache.release(file);
+  assert.equal(warning.mock.callCount(), 1);
+});
+
+await test('cache startup removes orphan downloads only', async (t) => {
+  const directory = await mkdtemp(resolve('build/audio-orphan-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const cache = new AudioFileCache(directory);
+  const key = cache.key('42', 'high', false, '');
+  const part = key + '-23456789-1234-4567-89ab-123456789abc.part';
+  await Promise.all(
+    [part, part + '.json', 'unrelated.part', key + '.audio'].map((name) =>
+      writeFile(join(directory, name), 'abcd'),
+    ),
+  );
+  await cache.lookup(key, 4);
+  assert.deepEqual((await readdir(directory)).sort(), [key + '.audio', 'unrelated.part'].sort());
+});
+await test('playing a cache hit updates eviction order and pins prevent removal', async (t) => {
+  const directory = await mkdtemp(resolve('build/audio-lru-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const cache = new AudioFileCache(directory, 8);
+  const put = (id: string) =>
+    cache.store(
+      cache.key(id, 'high', false, ''),
+      4,
+      4,
+      () => Promise.resolve(Buffer.from('abcd')),
+      new AbortController().signal,
+    );
+  const first = await put('1');
+  cache.release(first);
+  const second = await put('2');
+  cache.release(second);
+  await fsPromises.utimes(second, new Date(), new Date(1000));
+  await cache.touch(first);
+  const third = await put('3');
+  assert.equal((await readFile(first)).toString(), 'abcd');
+  await assert.rejects(readFile(second), { code: 'ENOENT' });
+  await cache.prune(4);
+  assert.equal((await readFile(third)).toString(), 'abcd');
+  cache.release(third);
+});
+
+await test('clearing and lowering the limit remove only songs that are not in use', async (t) => {
+  const directory = await mkdtemp(resolve('build/audio-clear-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const cache = new AudioFileCache(directory, 100);
+  const put = async (id: string) => {
+    const file = await cache.store(
+      cache.key(id, 'high', false, ''),
+      4,
+      4,
+      () => Promise.resolve(Buffer.from('abcd')),
+      new AbortController().signal,
+    );
+    await fsPromises.utimes(file, new Date(), new Date(Number(id) * 1000));
+    return file;
+  };
+  await writeFile(join(directory, 'unrelated.txt'), 'keep');
+  const [playing, older, newer] = [await put('1'), await put('2'), await put('3')];
+  cache.release(older);
+  cache.release(newer);
+  assert.equal(await cache.usage(), 12);
+  await cache.setBudget(8);
+  assert.equal(await cache.usage(), 8);
+  await assert.rejects(readFile(older), { code: 'ENOENT' }, 'the oldest unused song goes first');
+  await cache.setBudget(2);
+  assert.equal(await cache.usage(), 4, 'a song in use may exceed the new limit');
+  await cache.setBudget(100);
+  cache.release(await put('4'));
+
+  // A download under way when the cache is cleared still finishes and stays usable.
+  const started = Promise.withResolvers<void>();
+  const body = Promise.withResolvers<Buffer>();
+  const saving = cache.store(
+    cache.key('5', 'high', false, ''),
+    4,
+    4,
+    () => {
+      started.resolve();
+      return body.promise;
+    },
+    new AbortController().signal,
+  );
+  // The first read identifies the file; clearing must not wait for the download.
+  await started.promise;
+  await cache.clear();
+  assert.equal(await cache.usage(), 4);
+  body.resolve(Buffer.from('wxyz'));
+  assert.equal((await readFile(await saving)).toString(), 'wxyz');
+  assert.equal((await readFile(playing)).toString(), 'abcd');
+  assert.equal((await readFile(join(directory, 'unrelated.txt'))).toString(), 'keep');
+  cache.release(playing);
+  await cache.clear();
+  assert.equal(await cache.usage(), 4, 'the song just saved is still in use');
+});
+
+await test('a discarded cache folder empties as its songs are released and can be used again', async (t) => {
+  const directory = await mkdtemp(resolve('build/audio-discard-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const cache = new AudioFileCache(directory);
+  const body = Promise.withResolvers<Buffer>();
+  const put = (
+    id: string,
+    read: () => Promise<Buffer> = () => Promise.resolve(Buffer.from('abcd')),
+  ) => cache.store(cache.key(id, 'high', false, ''), 4, 4, read, new AbortController().signal);
+  const playing = await put('1');
+  cache.release(await put('2'));
+  const started = Promise.withResolvers<void>();
+  const saving = put('3', () => {
+    started.resolve();
+    return body.promise;
+  });
+  await started.promise;
+  await cache.discard();
+  assert.equal(await cache.usage(), 4, 'only the song in use stays');
+  body.resolve(Buffer.from('wxyz'));
+  const late = await saving;
+  assert.equal((await readFile(late)).toString(), 'wxyz', 'a download under way still finishes');
+  cache.release(late);
+  cache.release(playing);
+  await cache.settled();
+  await assert.rejects(readdir(directory), { code: 'ENOENT' });
+
+  await cache.restore();
+  cache.release(await put('4'));
+  await cache.settled();
+  assert.equal(await cache.usage(), 4, 'a folder used again keeps its songs');
+
+  await writeFile(join(directory, 'mine.txt'), 'mine');
+  await cache.discard();
+  assert.deepEqual(await readdir(directory), ['mine.txt'], 'other files keep the folder');
+});
+
+await test('a shared cache folder removes only files with valid song metadata', async (t) => {
+  const { digest } = await import('@main/online/audio-cache.js');
+  const directory = await mkdtemp(resolve('build/audio-shared-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const cache = new AudioFileCache(directory, undefined, { shared: true });
+  const body = Buffer.from('abcd');
+  const meta = {
+    file: 'song.flac',
+    size: 4,
+    quality: 'high',
+    validator: '',
+    headDigest: digest(body),
+    created: 1,
+  };
+  const put = (id: string) =>
+    cache.store(
+      cache.key(id, 'high', false, ''),
+      4,
+      4,
+      () => Promise.resolve(body),
+      new AbortController().signal,
+      meta,
+    );
+  cache.release(await put('ours'));
+  const playing = await put('playing');
+  const bare = 'a'.repeat(64) + '.audio';
+  const other = 'b'.repeat(64) + '.audio';
+  await writeFile(join(directory, bare), 'mine');
+  await writeFile(join(directory, other), 'mine');
+  await writeFile(join(directory, other + '.json'), '{"title":"mine"}');
+  await cache.clear();
+  await cache.invalidate(playing);
+  assert.equal((await readFile(playing)).toString(), 'abcd', 'a song in use stays readable');
+  cache.release(playing);
+  await cache.discard();
+  const left = [bare, other, other + '.json'].sort();
+  for (let i = 0; i < 50 && (await readdir(directory)).length !== left.length; i++)
+    await new Promise((done) => setTimeout(done, 10));
+  assert.deepEqual((await readdir(directory)).sort(), left);
+});
+
+await test(
+  'a stalled cache drive neither interrupts playback nor is given up',
+  { concurrency: true },
+  async (t) => {
+    // As the app's window does; the waits under test do not.
+    const running = setInterval(() => {}, 1000);
+    const { digest } = await import('@main/online/audio-cache.js');
+    const { AudioStream } = await import('@main/online/stream.js');
+    const directory = await mkdtemp(resolve('build/audio-stalled-'));
+    const chunk = 512 * 1024;
+    const size = 8 * chunk;
+    const range = (index: number) => Buffer.alloc(chunk, index + 1);
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    // Every song has its own drive and its own network, so the cases run at the same time.
+    const setup = async (id: string) => {
+      const state = { failures: 0, reads: 0, requests: 0, network: 0 as number | null, disk: 0 };
+      let woken = Promise.withResolvers<void>();
+      const cache = new AudioFileCache(directory, undefined, {
+        shared: true,
+        onFailure: () => state.failures++,
+      });
+      const key = cache.key(id, 'high', false, '');
+      const file = await cache.store(
+        key,
+        size,
+        chunk,
+        (index) => Promise.resolve(range(index)),
+        new AbortController().signal,
+        {
+          file: 'song.flac',
+          size,
+          quality: 'high',
+          validator: '',
+          headDigest: digest(range(0)),
+          created: Date.now(),
+        },
+      );
+      cache.release(file);
+      const url = `https://cdn.example/${id}`;
+      const stream = (await AudioStream.fromCache(cache, key, 'high', undefined, 'fresh', () =>
+        Promise.resolve({ url, referer: '', quality: 'high' }),
+      ))!;
+      songs.set(file, async () => {
+        state.reads++;
+        if (state.disk === Infinity) await woken.promise;
+        else await wait(state.disk);
+      });
+      songs.set(url, async (start) => {
+        state.requests++;
+        if (state.network === null) throw new TypeError('fetch failed');
+        // The first range only confirms a renewed address.
+        if (start) await wait(state.network);
+      });
+      return Object.assign(state, {
+        stream,
+        cache,
+        file,
+        wake: () => {
+          state.disk = 0;
+          woken.resolve();
+          woken = Promise.withResolvers();
+        },
+        /** Reads a range, checks its content and returns how long it took. */
+        read: async (index: number, reader?: symbol) => {
+          const from = performance.now();
+          const bytes = await (reader ? stream.read(index, reader) : stream.chunk(index));
+          assert.ok(bytes.equals(range(index)));
+          return performance.now() - from;
+        },
+      });
+    };
+    const songs = new Map<string, (start?: number) => Promise<void>>();
+    const lengths = new Map<string, number>();
+    const idle = (cache: InstanceType<typeof AudioFileCache>) =>
+      Promise.race([cache.idle().then(() => true), wait(300).then(() => false)]);
+    const { open } = fsPromises;
+    t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+      const aborted = new Promise<never>((_done, fail) =>
+        init.signal!.addEventListener('abort', () => fail(init.signal!.reason as Error)),
+      );
+      const start = Number(new Headers(init.headers).get('Range')!.slice(6).split('-')[0]);
+      await Promise.race([songs.get(url.href)!(start), aborted]);
+      return new Response(new Uint8Array(range(start / chunk)), {
+        status: 206,
+        headers: {
+          'Content-Range': `bytes ${start}-${start + chunk - 1}/${lengths.get(url.href) ?? size}`,
+        },
+      });
+    });
+    const publishing = new Map<string, Promise<void>>();
+    /** A song written up to its last two ranges, or up to its last step when that has a gate. */
+    const saving = async (id: string, gate?: Promise<void>) => {
+      const count = 24;
+      const state = { requests: 0, reads: 0, network: 0 as number | null, disk: 0 };
+      const cache = new AudioFileCache(directory);
+      const key = cache.key(id, 'high', false, '');
+      const url = `https://cdn.example/${id}`;
+      if (gate) publishing.set(key, gate);
+      lengths.set(url, count * chunk);
+      songs.set(url, async (start) => {
+        state.requests++;
+        if (!gate && start! >= 22 * chunk) await wait(6000);
+        if (state.network === null) throw new TypeError('fetch failed');
+      });
+      songs.set(key, async () => {
+        state.reads++;
+        await wait(state.disk);
+      });
+      const spec = { url, referer: '', quality: 'high' };
+      const stream = new AudioStream(spec, () => Promise.resolve(spec), undefined, cache, key);
+      await stream.open();
+      void stream.materialize().catch(() => {});
+      const written = gate ? 24 : 23;
+      for (let i = 0; i < 500 && state.requests < written; i++) await wait(10);
+      assert.equal(state.requests, written);
+      await wait(100);
+      return Object.assign(state, {
+        stream,
+        read: async (index: number) => {
+          const from = performance.now();
+          assert.ok((await stream.read(index, Symbol('reader'))).equals(range(index)));
+          return performance.now() - from;
+        },
+      });
+    };
+    const all = await Promise.all(
+      ['back', 'offline', 'seek', 'slow', 'gone', 'scrub', 'closed', 'lost'].map(setup),
+    );
+    const [back, offline, seek, slow, gone, scrub, closed, lost] = all as [
+      (typeof all)[0],
+      (typeof all)[0],
+      (typeof all)[0],
+      (typeof all)[0],
+      (typeof all)[0],
+      (typeof all)[0],
+      (typeof all)[0],
+      (typeof all)[0],
+    ];
+    t.mock.method(fsPromises, 'open', async (...args: Parameters<typeof open>) => {
+      await songs.get(args[0] as string)?.();
+      const handle = await open(...args);
+      const [name] = args;
+      if (String(name).endsWith('.part')) {
+        const read = handle.read.bind(handle) as (...args: unknown[]) => Promise<unknown>;
+        handle.read = (async (...args: unknown[]) => {
+          await songs.get(basename(String(name)).slice(0, 64))?.();
+          return read(...args);
+        }) as unknown as typeof handle.read;
+      }
+      return handle;
+    });
+    const { rename } = fsPromises;
+    t.mock.method(fsPromises, 'rename', async (from: string, to: string) => {
+      if (from.endsWith('.part')) await publishing.get(basename(from).slice(0, 64));
+      return rename(from, to);
+    });
+    syncBuiltinESMExports();
+    t.after(async () => {
+      clearInterval(running);
+      for (const { stream, wake } of all) {
+        stream.close();
+        wake();
+      }
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+      await wait(50);
+      await rm(directory, { recursive: true, force: true });
+    });
+
+    await Promise.all([
+      t.test('the platform takes over until the drive is back', async () => {
+        back.disk = Infinity;
+        const [first] = await Promise.all([back.read(2), back.read(2)]);
+        assert.ok(first > 1000 && first < 2000, `took ${first} ms`);
+        assert.equal(back.failures, 1, 'the folder is checked');
+        for (const index of [3, 4]) {
+          const took = await back.read(index);
+          assert.ok(took < 700, `later ranges do not wait again: ${took} ms`);
+        }
+        assert.equal(back.reads, 1, 'no more reads pile up on the drive');
+
+        back.wake();
+        await wait(50);
+        back.network = null;
+        await back.read(5);
+        const requests = back.requests;
+        await back.read(6);
+        assert.equal(back.requests, requests, 'an awake drive is enough again');
+      }),
+      t.test('offline, the drive is waited for', async () => {
+        offline.disk = Infinity;
+        offline.network = null;
+        setTimeout(offline.wake, 2300);
+        const [took] = await Promise.all([offline.read(2), offline.read(3)]);
+        assert.ok(took > 1800, `took ${took} ms`);
+        assert.equal(offline.stream.materializedFile, offline.file);
+      }),
+      t.test('returning to a position goes online again', async () => {
+        seek.disk = Infinity;
+        seek.network = 4000;
+        const reader = Symbol('reader');
+        void seek.read(2, reader).catch(() => {});
+        await wait(1900);
+        assert.ok(seek.requests > 0);
+        seek.stream.releaseReader(reader);
+        seek.network = 0;
+        const took = await Promise.race([seek.read(2, Symbol('reader')), wait(1000)]);
+        assert.ok(took !== undefined, 'the cancelled request is not waited for');
+        const passing = Symbol('reader');
+        seek.network = 4000;
+        void seek.read(5, passing).catch(() => {});
+        assert.equal(await idle(seek.cache), false);
+        seek.stream.releaseReader(passing);
+        assert.ok(await idle(seek.cache), 'nor does it hold up saving other songs');
+      }),
+      t.test('closing a stream ends its reads', async () => {
+        closed.disk = Infinity;
+        closed.network = 4000;
+        void closed.read(2, Symbol('reader')).catch(() => {});
+        await wait(1700);
+        // This one is asked for while the drive is known to stall.
+        void closed.read(5, Symbol('reader')).catch(() => {});
+        closed.stream.close();
+        assert.ok(await idle(closed.cache));
+      }),
+      t.test('positions passed while seeking are not downloaded', async () => {
+        scrub.disk = Infinity;
+        for (const index of [1, 2, 3, 4, 5, 6]) {
+          const reader = Symbol('reader');
+          void scrub.read(index, reader).catch(() => {});
+          await wait(20);
+          scrub.stream.releaseReader(reader);
+        }
+        await wait(1900);
+        assert.equal(scrub.requests, 0);
+        assert.ok(scrub.reads <= 2, `${scrub.reads} reads hold up other work on files`);
+        assert.ok((await scrub.read(7, Symbol('reader'))) < 700, 'the last position is');
+      }),
+      t.test('a drive that stalls while a song is being saved', async () => {
+        const song = await saving('saving');
+        song.disk = 4000;
+        for (const [index, limit] of [
+          [10, 2000],
+          [9, 700],
+        ] as const) {
+          const took = await song.read(index);
+          assert.ok(took < limit, `took ${took} ms`);
+        }
+        song.stream.close();
+      }),
+      t.test('a slow drive serves an unfinished song offline', async () => {
+        const song = await saving('saving-offline');
+        song.disk = 2000;
+        song.network = null;
+        await Promise.all([song.read(10), song.read(12)]);
+        song.disk = 0;
+        await song.read(14);
+        const { requests } = song;
+        await song.read(16);
+        assert.equal(song.requests, requests, 'the unfinished file is enough again');
+        song.stream.close();
+      }),
+      t.test('seeking in an unfinished song reads no more than two ranges at once', async () => {
+        const song = await saving('saving-scrub');
+        song.disk = 1800;
+        const { requests } = song;
+        for (let index = 8; index < 18; index++) {
+          const reader = Symbol('reader');
+          void song.stream.read(index, reader).catch(() => {});
+          await wait(20);
+          song.stream.releaseReader(reader);
+        }
+        await wait(1900);
+        assert.ok(song.reads <= 2, `${song.reads} reads`);
+        assert.equal(song.requests, requests);
+        song.stream.close();
+      }),
+      t.test('a song whose last step stalls', async () => {
+        const gate = Promise.withResolvers<void>();
+        const song = await saving('publishing', gate.promise);
+        const took = await song.read(9);
+        assert.ok(took < 2000, `took ${took} ms`);
+        song.network = null;
+        setTimeout(gate.resolve, 500);
+        await song.read(15);
+        assert.ok(song.stream.materializedFile);
+        song.stream.close();
+      }),
+      t.test('losing the file wakes the reads still waiting for it', async () => {
+        lost.disk = Infinity;
+        const waiting = lost.read(2);
+        await wait(50);
+        await rm(lost.file);
+        lost.disk = 0;
+        await lost.read(3);
+        const took = await Promise.race([waiting, wait(2400)]);
+        assert.ok(took !== undefined && (took as number) < 700, `took ${took as number} ms`);
+      }),
+      t.test('a drive that is always slow is waited for once', async () => {
+        slow.disk = 1900;
+        slow.network = 200;
+        await slow.read(2);
+        await wait(700);
+        for (const index of [3, 4]) {
+          const took = await slow.read(index);
+          assert.ok(took < 900, `took ${took} ms`);
+        }
+      }),
+      t.test('a drive that fails after stalling is given up', async () => {
+        gone.disk = Infinity;
+        await gone.read(2);
+        await rm(gone.file);
+        gone.wake();
+        await wait(100);
+        assert.equal(gone.stream.materializedFile, null);
+        await gone.read(5);
+      }),
+    ]);
+  },
+);
+
+await test('a crash at any point of an upgrade leaves a playable version', async (t) => {
+  const { digest } = await import('@main/online/audio-cache.js');
+  const { cp, rename, unlink } = fsPromises;
+  const body = Buffer.from('abcd');
+  for (const shared of [true, false]) {
+    const directory = await mkdtemp(resolve('build/audio-upgrade-'));
+    const snapshots: string[] = [];
+    t.after(() =>
+      Promise.all(
+        [directory, ...snapshots].map((path) => rm(path, { recursive: true, force: true })),
+      ),
+    );
+    const cache = new AudioFileCache(directory, undefined, { shared });
+    const key = cache.key('song', 'high', false, '');
+    const put = async (file: string) =>
+      cache.release(
+        await cache.store(key, 4, 4, () => Promise.resolve(body), new AbortController().signal, {
+          file,
+          size: 4,
+          quality: 'high',
+          validator: '',
+          headDigest: digest(Buffer.from(body)),
+          created: 1,
+        }),
+      );
+    await put('0.mp3');
+    const snapshot = async () => {
+      const copy = `${directory}-${snapshots.length}`;
+      snapshots.push(copy);
+      await cp(directory, copy, { recursive: true });
+    };
+    const steps = [
+      t.mock.method(fsPromises, 'rename', async (from: string, to: string) => {
+        await snapshot();
+        await rename(from, to);
+        await snapshot();
+      }),
+      t.mock.method(fsPromises, 'unlink', async (file: string) => {
+        await snapshot();
+        await unlink(file);
+      }),
+    ];
+    syncBuiltinESMExports();
+    // The versions differ in content, so a file never passes for another one.
+    for (const version of ['1', '2']) {
+      body.fill(version);
+      await put(version + '.flac');
+    }
+    for (const step of steps) step.mock.restore();
+    syncBuiltinESMExports();
+    assert.ok(snapshots.length >= 10);
+    for (const copy of snapshots) {
+      const reopened = new AudioFileCache(copy, undefined, { shared });
+      const found = await reopened.lookup(key, 4);
+      assert.ok(found, copy);
+      reopened.release(found.path);
+      await reopened.clear();
+      assert.deepEqual(await readdir(copy), [], 'and nothing that cannot be cleared');
+    }
+  }
+});
+
+await test('files of others under the name of a song are neither removed nor replaced', async (t) => {
+  const { digest } = await import('@main/online/audio-cache.js');
+  const directory = await mkdtemp(resolve('build/audio-foreign-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let failures = 0;
+  const cache = new AudioFileCache(directory, undefined, {
+    shared: true,
+    onFailure: () => failures++,
+  });
+  const body = Buffer.from('abcd');
+  const put = (key: string, file = 'song.flac') =>
+    cache.store(
+      key,
+      4,
+      2,
+      (index) => Promise.resolve(body.subarray(index * 2, index * 2 + 2)),
+      new AbortController().signal,
+      {
+        file,
+        size: 4,
+        quality: 'high',
+        validator: '',
+        headDigest: digest(body.subarray(0, 2)),
+        created: 1,
+      },
+    );
+  const [both, audio, metadata, upper, similar, ours, interrupted] = '1234567'
+    .split('')
+    .map((id) => cache.key(id, 'high', false, '')) as [
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
+  const files = {
+    [both + '.audio']: 'mine',
+    [both + '.audio.json']: '{"title":"mine"}',
+    [audio + '.audio']: 'mine',
+    [metadata + '.audio.json']: 'mine',
+    // Windows opens this one under the lower-case name too.
+    ...(process.platform === 'win32' && { [upper + '.AUDIO']: 'mine' }),
+    // The size and the start of the song, but not the rest.
+    [similar + '.audio']: 'abcX',
+  };
+  for (const [name, text] of Object.entries(files)) await writeFile(join(directory, name), text);
+  const names = Object.keys(files);
+  for (const name of names) {
+    const key = name.slice(0, 64);
+    assert.equal(await cache.lookup(key, 2), null);
+    if (names.includes(key + '.audio.json')) await assert.rejects(put(key), /同名文件/);
+    else {
+      cache.release(await put(key));
+      await cache.touch((await cache.lookup(key, 2))!.path);
+    }
+  }
+  assert.equal(await cache.usage(), 4 * names.filter((name) => !name.endsWith('.json')).length - 4);
+  // Nothing is pinned any more, and every song looks older than the other files.
+  const others = new AudioFileCache(directory, undefined, { shared: true });
+  await others.clear();
+  assert.equal(await others.usage(), 0);
+  assert.deepEqual((await readdir(directory)).sort(), names.sort());
+  for (const [name, text] of Object.entries(files))
+    assert.equal(await readFile(join(directory, name), 'utf8'), text);
+  assert.equal(failures, 0, 'the folder itself is fine');
+
+  // A crash between the two renames neither stops the next save nor leaves a file for good.
+  const { rename } = fsPromises;
+  const crash = t.mock.method(fsPromises, 'rename', (from: string, to: string) =>
+    to.endsWith('.json') ? Promise.reject(new Error('crash')) : rename(from, to),
+  );
+  const kept = t.mock.method(fsPromises, 'unlink', () => Promise.resolve());
+  syncBuiltinESMExports();
+  await assert.rejects(put(ours), /crash/);
+  crash.mock.restore();
+  kept.mock.restore();
+  syncBuiltinESMExports();
+  cache.release(await put(ours));
+  const hit = await cache.lookup(ours, 2);
+  assert.ok(hit);
+  const audioOf = async (key: string) =>
+    (await readdir(directory)).filter((name) => name.startsWith(key + '-'));
+  assert.equal((await audioOf(ours)).length, 3, 'the new song, and the old one with its mark');
+  assert.equal(await new AudioFileCache(directory, undefined, { shared: true }).usage(), 4);
+  assert.equal((await audioOf(ours)).length, 1, 'the next start removes what the crash left');
+  // The same for a damaged song that was still playing when the app crashed.
+  const playing = await put(interrupted);
+  await cache.invalidate(playing);
+  assert.equal(await cache.lookup(interrupted, 2), null);
+  await new AudioFileCache(directory, undefined, { shared: true }).usage();
+  assert.deepEqual(await audioOf(interrupted), []);
+  cache.release(playing);
+  const closed = await put(interrupted);
+  await cache.invalidate(closed);
+  cache.release(closed);
+  for (let i = 0; i < 50 && (await audioOf(interrupted)).length; i++)
+    await new Promise((done) => setTimeout(done, 10));
+  assert.deepEqual(await audioOf(interrupted), []);
+  // And for the version that an upgrade replaced while it was playing.
+  const lossy = await put(interrupted);
+  const lossless = await put(interrupted, 'lossless.flac');
+  assert.equal((await audioOf(interrupted)).filter((name) => name.endsWith('.audio')).length, 2);
+  const restarted = new AudioFileCache(directory, undefined, { shared: true });
+  assert.equal(await restarted.usage(), 8, 'the new version and the other song');
+  assert.deepEqual(await audioOf(interrupted), [basename(lossless)]);
+  cache.release(lossy);
+  cache.release(lossless);
+  // An unfinished upgrade leaves the current version as it was.
+  const failing = t.mock.method(fsPromises, 'rename', (from: string, to: string) =>
+    to.endsWith('.audio.json') ? Promise.reject(new Error('full')) : rename(from, to),
+  );
+  syncBuiltinESMExports();
+  await assert.rejects(put(interrupted, 'hires.flac'), /full/);
+  failing.mock.restore();
+  syncBuiltinESMExports();
+  assert.deepEqual(await audioOf(interrupted), [basename(lossless)]);
+  const upgraded = await put(interrupted, 'hires.flac');
+  cache.release(upgraded);
+  assert.deepEqual(await audioOf(interrupted), [basename(upgraded)]);
+  // Its own damaged song is still removed.
+  await writeFile(hit.path, 'xxxx');
+  cache.release(hit.path);
+  assert.equal(await cache.lookup(ours, 2), null);
+  assert.equal(await cache.lookup(ours, 2), null);
+  for (const [name, text] of Object.entries(files))
+    assert.equal(await readFile(join(directory, name), 'utf8'), text);
+});
+
+await test('a full drive makes room from older songs, and a locked file does not stop clearing', async (t) => {
+  const directory = await mkdtemp(resolve('build/audio-room-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const mb = 1024 ** 2;
+  const body = Buffer.alloc(mb);
+  let failures = 0;
+  const cache = new AudioFileCache(directory, undefined, {
+    shared: true,
+    onFailure: () => failures++,
+  });
+  const { digest } = await import('@main/online/audio-cache.js');
+  const put = (id: string) =>
+    cache.store(
+      cache.key(id, 'high', false, ''),
+      mb,
+      mb,
+      () => Promise.resolve(body),
+      new AbortController().signal,
+      {
+        file: 'song.flac',
+        size: mb,
+        quality: 'high',
+        validator: '',
+        headDigest: digest(body),
+        created: 1,
+      },
+    );
+  const songs = async () =>
+    (await readdir(directory)).filter((name) => name.endsWith('.audio')).length;
+  const mocked = (name: 'statfs' | 'unlink', replacement: (path: string) => Promise<unknown>) => {
+    const mock = t.mock.method(fsPromises, name, replacement as never);
+    syncBuiltinESMExports();
+    return () => {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    };
+  };
+  const first = await put('1');
+  cache.release(first);
+  const second = await put('2');
+  await cache.touch(second);
+  // Three megabytes in all, two of them taken by the songs.
+  const capacity = mocked('statfs', async () => ({
+    bavail: 3 * mb - (await songs()) * mb,
+    bsize: 1,
+  }));
+  cache.release(await put('3'));
+  await assert.rejects(readFile(first), { code: 'ENOENT' }, 'the oldest song gives way');
+  assert.equal(await songs(), 2);
+  assert.equal(failures, 0);
+  capacity();
+  const full = mocked('statfs', () => Promise.resolve({ bavail: 0, bsize: 1 }));
+  await assert.rejects(put('4'), /磁盘空间不足/);
+  assert.equal(failures, 1, 'the owner learns that songs no longer fit');
+  full();
+
+  cache.release(await put('5'));
+  cache.release(second);
+  const locked = await put('6');
+  cache.release(locked);
+  const { unlink } = fsPromises;
+  const unlock = mocked('unlink', (path) =>
+    path === locked
+      ? Promise.reject(Object.assign(new Error('locked'), { code: 'EBUSY', syscall: 'unlink' }))
+      : unlink(path),
+  );
+  await cache.clear();
+  assert.equal(await songs(), 1, 'the other songs are removed');
+  assert.equal(await cache.usage(), mb, 'the locked one still counts');
+  unlock();
+  await cache.clear();
+  assert.equal(await songs(), 0, 'and is removed later');
+});
+
+for (const shared of [true, false])
+  await test(`upgrades in a ${shared ? 'chosen' : 'default'} folder keep a playable version`, async (t) => {
+    const { digest } = await import('@main/online/audio-cache.js');
+    const { readFile: readReal } = fsPromises;
+    const directory = await mkdtemp(resolve('build/audio-keep-'));
+    t.after(async () => {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+      await rm(directory, { recursive: true, force: true });
+    });
+    const cache = new AudioFileCache(directory, undefined, { shared });
+    const key = (id: string) => cache.key(id, 'high', false, '');
+    const put = (id: string, file: string, second?: () => Promise<void>, created = 1) => {
+      const body = Buffer.from(file.slice(0, 4).repeat(2));
+      return cache.store(
+        key(id),
+        8,
+        4,
+        async (index) => {
+          if (index) await second?.();
+          return body.subarray(0, 4);
+        },
+        new AbortController().signal,
+        {
+          file,
+          size: 8,
+          quality: 'high',
+          validator: '',
+          headDigest: digest(body.subarray(0, 4)),
+          created,
+        },
+      );
+    };
+    const found = async (id: string) => {
+      const hit = await cache.lookup(key(id), 4);
+      if (hit) cache.release(hit.path);
+      return hit?.meta;
+    };
+    const mocked = (
+      name: 'open' | 'statfs' | 'readFile' | 'rename' | 'writeFile',
+      replacement: unknown,
+    ) => {
+      const mock = t.mock.method(fsPromises, name, replacement as never);
+      syncBuiltinESMExports();
+      return () => {
+        mock.mock.restore();
+        syncBuiltinESMExports();
+      };
+    };
+
+    // The song being upgraded is the oldest one, and there is only space after removing a song.
+    const old = await put('song', 'low1.mp3');
+    cache.release(old);
+    const other = await put('other', 'othe.mp3');
+    cache.release(other);
+    await cache.touch(other);
+    const left = async () =>
+      (await readdir(directory)).filter((name) => name.endsWith('.audio')).length;
+    const restore = mocked('statfs', async () => ({
+      bavail: 1024 ** 2 + ((await left()) > 1 ? 0 : 8),
+      bsize: 1,
+    }));
+    const lost = () => Promise.reject(new Error('connection lost'));
+    await assert.rejects(put('song', 'high.flac', lost), /connection lost/);
+    assert.equal((await found('song'))?.file, 'low1.mp3');
+    assert.equal(await found('other'), undefined, 'another song gives way');
+    restore();
+    const full = mocked('statfs', () => Promise.resolve({ bavail: 1024 ** 2, bsize: 1 }));
+    await assert.rejects(put('song', 'high.flac'), /磁盘空间不足/);
+    assert.equal((await found('song'))?.file, 'low1.mp3');
+    full();
+
+    // A version found damaged while its replacement, or its renewal, is being published.
+    for (const [id, file, inUse] of [
+      ['unused', 'high.flac', false],
+      ['in use', 'high.flac', true],
+      ['renewed', 'low1.mp3', true],
+    ] as const) {
+      const damaged = await put(id, 'low1.mp3');
+      if (!inUse) cache.release(damaged);
+      const reading = Promise.withResolvers<void>();
+      const gate = Promise.withResolvers<void>();
+      let invalidating: Promise<void> | undefined;
+      const invalidate = () => {
+        const slow = mocked('readFile', async (...args: Parameters<typeof readReal>) => {
+          const raw = await readReal(...args);
+          if (args[0] !== join(directory, key(id) + '.audio.json')) return raw;
+          slow();
+          reading.resolve();
+          await gate.promise;
+          return raw;
+        });
+        invalidating = cache.invalidate(damaged);
+        return reading.promise;
+      };
+      if (file === 'low1.mp3') await invalidate();
+      const published = put(id, file, invalidate, 2);
+      await Promise.race([published, new Promise((done) => setTimeout(done, 200))]);
+      gate.resolve();
+      const current = await published;
+      await invalidating;
+      if (inUse) cache.release(damaged);
+      cache.release(current);
+      await new Promise((done) => setTimeout(done, 50));
+      assert.equal((await found(id))?.file, file, id);
+      assert.equal((await readFile(current)).toString(), file.slice(0, 4).repeat(2));
+    }
+    // Nor is a version found damaged while it is looked up.
+    const looked = await put('looked', 'low1.mp3');
+    const { readFile: read } = fsPromises;
+    const looking = mocked('readFile', async (...args: Parameters<typeof read>) => {
+      const raw = await read(...args);
+      looking();
+      await cache.invalidate(looked);
+      return raw;
+    });
+    assert.equal(await found('looked'), undefined);
+    cache.release(looked);
+    const closing = await put('closing', 'low1.mp3');
+    const { open } = fsPromises;
+    const opening = mocked('open', async (...args: Parameters<typeof open>) => {
+      const handle = await open(...args);
+      opening();
+      const close = handle.close.bind(handle);
+      handle.close = async () => {
+        await close();
+        await cache.invalidate(closing);
+      };
+      return handle;
+    });
+    assert.equal(await found('closing'), undefined);
+    cache.release(closing);
+
+    // Windows refuses to replace metadata while something reads it.
+    cache.release(await put('read', 'low1.mp3'));
+    const reader = await fsPromises.open(join(directory, key('read') + '.audio.json'));
+    setTimeout(() => void reader.close(), 100);
+    cache.release(await put('read', 'high.flac'));
+    assert.equal((await found('read'))?.file, 'high.flac');
+
+    // It stays marked for the next start when its replacement cannot be published either.
+    const marked = await put('marked', 'low1.mp3');
+    const { rename } = fsPromises;
+    const fail = async () => {
+      await cache.invalidate(marked);
+      const failing = mocked('rename', (from: string, to: string) => {
+        if (!to.endsWith('.audio.json')) return rename(from, to);
+        failing();
+        return Promise.reject(new Error('full'));
+      });
+    };
+    await assert.rejects(put('marked', 'high.flac', fail), /full/);
+    const names = (await readdir(directory)).filter((name) => name.startsWith(key('marked')));
+    const mark = basename(marked).replace('.audio', '.part.json');
+    assert.deepEqual(names.sort(), [basename(marked), ...(shared ? [mark] : [])]);
+    cache.release(marked);
+
+    // A version found damaged while it is renewed is saved again, and does not return if that fails.
+    const { writeFile: writeReal } = fsPromises;
+    const renew = async (second?: () => Promise<void>) => {
+      const damaged = await put('late', 'low1.mp3');
+      await writeFile(damaged, 'low1XXXX');
+      const renewing = mocked('writeFile', async (...args: Parameters<typeof writeReal>) => {
+        renewing();
+        await writeReal(...args);
+        await cache.invalidate(damaged);
+      });
+      try {
+        return await put('late', 'low1.mp3', second, 2);
+      } finally {
+        cache.release(damaged);
+      }
+    };
+    await assert.rejects(renew(lost), /connection lost/);
+    await new Promise((done) => setTimeout(done, 50));
+    assert.ok((await readdir(directory)).every((name) => !name.startsWith(key('late'))));
+    const again = await renew();
+    assert.equal((await readFile(again)).toString(), 'low1low1');
+    cache.release(again);
+    assert.equal((await found('late'))?.created, 2);
+    assert.equal(await cache.usage(), 48);
+    await cache.clear();
+    assert.deepEqual(await readdir(directory), []);
+  });
+
+for (const shared of [true, false])
+  await test(`a save that comes to nothing costs no other song in a ${shared ? 'chosen' : 'default'} folder`, async (t) => {
+    const { digest } = await import('@main/online/audio-cache.js');
+    const directory = await mkdtemp(resolve('build/audio-cancel-'));
+    t.after(async () => {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+      await rm(directory, { recursive: true, force: true });
+    });
+    const margin = 1024 ** 2;
+    const cache = new AudioFileCache(directory, 24, { shared });
+    const put = (id: string, signal = new AbortController().signal, size = 8) => {
+      const body = Buffer.alloc(size, 'data');
+      return cache.store(
+        cache.key(id, 'high', false, ''),
+        size,
+        size,
+        () => Promise.resolve(body),
+        signal,
+        {
+          file: 'song.mp3',
+          size,
+          quality: 'high',
+          validator: '',
+          headDigest: digest(body),
+          created: 1,
+        },
+      );
+    };
+    const playing = [await put('1'), await put('2')];
+    cache.release(await put('3'));
+    const songs = async () =>
+      (await readdir(directory)).filter((name) => name.endsWith('.audio')).length;
+    const statfs = (free: () => number) => {
+      const mock = t.mock.method(fsPromises, 'statfs', (() =>
+        Promise.resolve({ bavail: free(), bsize: 1 })) as never);
+      syncBuiltinESMExports();
+      return () => {
+        mock.mock.restore();
+        syncBuiltinESMExports();
+      };
+    };
+
+    // Cancelled while the drive reports its free space.
+    let controller = new AbortController();
+    let restore = statfs(() => {
+      controller.abort();
+      return margin;
+    });
+    await assert.rejects(put('4', controller.signal), { name: 'AbortError' });
+    assert.equal(await songs(), 3);
+    restore();
+
+    // Cancelled while the limit is applied to the finished download.
+    controller = new AbortController();
+    const { readdir: list } = fsPromises;
+    const listing = t.mock.method(fsPromises, 'readdir', (async (path: string) => {
+      const names = await list(path);
+      if (names.some((name) => name.endsWith('.part'))) controller.abort();
+      return names;
+    }) as never);
+    syncBuiltinESMExports();
+    await assert.rejects(put('4', controller.signal), { name: 'AbortError' });
+    listing.mock.restore();
+    syncBuiltinESMExports();
+    assert.equal(await songs(), 3);
+
+    // Songs in use leave too little room, whatever else goes.
+    restore = statfs(() => margin - 8);
+    await assert.rejects(put('4'), /磁盘空间不足/);
+    assert.equal(await songs(), 3);
+    restore();
+    playing.push(await put('3'));
+    playing.forEach((file) => cache.release(file));
+    cache.release(await put('4'));
+    assert.equal(await songs(), 3, 'an unused song gives way once that is enough');
+
+    // Cancelled during each of the file operations in turn, until a save has fewer of them: either
+    // the other songs all stay, or the new one takes their place.
+    const cancelDuring = async (
+      names: ('readFile' | 'unlink' | 'utimes' | 'writeFile')[],
+      size: number,
+    ) => {
+      let saved = 0;
+      for (let at = 1, done = false; !done; at++) {
+        await cache.clear();
+        for (const id of ['1', '2', '3']) cache.release(await put(id));
+        const before = (await readdir(directory)).sort();
+        const cancelled = new AbortController();
+        let count = 0;
+        const mocks = names.map((name) => {
+          const real = fsPromises[name] as (...args: unknown[]) => Promise<unknown>;
+          return t.mock.method(fsPromises, name, (async (...args: unknown[]) => {
+            const last = ++count === at;
+            try {
+              return await real(...args);
+            } finally {
+              if (last) cancelled.abort();
+            }
+          }) as never);
+        });
+        syncBuiltinESMExports();
+        const file = await put('new', cancelled.signal, size).catch((error: Error) => {
+          assert.equal(error.name, 'AbortError');
+          return null;
+        });
+        for (const mock of mocks) mock.mock.restore();
+        syncBuiltinESMExports();
+        if (file) {
+          saved++;
+          assert.equal((await readFile(file)).length, size);
+          cache.release(file);
+          assert.equal(await cache.usage(), 24);
+        } else assert.deepEqual((await readdir(directory)).sort(), before, `${names.join()} ${at}`);
+        done = count < at;
+      }
+      assert.ok(saved);
+    };
+    for (const size of [8, 16])
+      await cancelDuring(['readFile', 'unlink', 'utimes', 'writeFile'], size);
+    // The drive has room for three songs. Once one is removed for a download, only that can replace it.
+    const { readdir: entries } = fsPromises;
+    const capacity = t.mock.method(fsPromises, 'statfs', (async () => ({
+      bavail:
+        margin +
+        24 -
+        8 * (await entries(directory)).filter((name) => name.endsWith('.audio')).length,
+      bsize: 1,
+    })) as never);
+    syncBuiltinESMExports();
+    await cancelDuring(['readFile'], 8);
+    capacity.mock.restore();
+    syncBuiltinESMExports();
+  });
+
 await test('a shared download goes on for its callers and stops once they all give up', async (t) => {
   const { createServer } = await import('node:http');
   const { once } = await import('node:events');
@@ -1017,6 +2419,27 @@ await test('a shared download goes on for its callers and stops once they all gi
     1,
     'only the completed download is cached',
   );
+
+  // Giving up while the download is being published, then asking again, uses the song only once.
+  const late = new AbortController();
+  const { rename } = fsPromises;
+  const publishing = t.mock.method(fsPromises, 'rename', async (from: string, to: string) => {
+    if (from.endsWith('.part')) {
+      late.abort();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return rename(from, to);
+  });
+  syncBuiltinESMExports();
+  await assert.rejects(abandoned.materialize(late.signal));
+  const file = await abandoned.materialize();
+  publishing.mock.restore();
+  syncBuiltinESMExports();
+  assert.equal(abandoned.materializedFile, file);
+  shared.close();
+  abandoned.close();
+  await abandoned.cache!.clear();
+  assert.deepEqual(await readdir(directory), []);
 });
 
 await test('a cancelled download does not hold up the next file the cache writes', async (t) => {

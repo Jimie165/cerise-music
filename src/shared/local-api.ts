@@ -1,4 +1,22 @@
-import type { OnlineTrack } from '@shared/music-catalog.js';
+import type { OnlineTrack, OnlineQuality } from '@shared/music-catalog.js';
+export interface NearbyTrack {
+  track: OnlineTrack;
+  quality: OnlineQuality;
+}
+/** Selectable sizes of the online song cache, in GB. */
+export const AUDIO_CACHE_LIMITS = [1, 2, 5, 10] as const;
+export type AudioCacheLimit = (typeof AUDIO_CACHE_LIMITS)[number];
+export interface AudioCacheLocation {
+  directory: string;
+  /** Whether the user chose the folder. */
+  custom: boolean;
+  /** Whether the default folder stands in for the chosen one, which cannot be used. */
+  fallback: boolean;
+}
+export interface AudioCacheStatus extends AudioCacheLocation {
+  /** Bytes taken by saved songs, or null while none can be saved. */
+  usage: number | null;
+}
 export const LOCAL_METHODS = [
   'lyrics.saveIfMissing',
   'onlineLyrics.get',
@@ -9,6 +27,13 @@ export const LOCAL_METHODS = [
   'file.readText',
   'audio.beginLoad',
   'audio.prefetch',
+  'audio.warm',
+  'audioCache.location',
+  'audioCache.status',
+  'audioCache.setLimit',
+  'audioCache.clear',
+  'audioCache.chooseDirectory',
+  'audioCache.resetDirectory',
   'audio.queueNext',
   'audio.setCrossfade',
   'audio.setAutoMix',

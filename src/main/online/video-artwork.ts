@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { access, link, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { coverSaved, holdCover, recordCover } from '@main/online/cover-cache.js';
 import { qqRequest } from '@main/online/catalog.js';
 import { cookie, field, json, list, request, str, url } from '@main/online/http.js';
 import type { Credentials } from '@main/online/platforms.js';
@@ -176,6 +177,20 @@ export async function cacheVideoCover(
   shape: VideoCoverShape,
   credentials: () => Promise<Credentials>,
 ): Promise<string | null> {
+  for (const name of [`${provider}-${id}`, `${provider}-${id}-square`])
+    holdCover(data, 'online-video-covers', name);
+  const path = await findVideoCover(data, provider, id, shape, credentials);
+  if (path) recordCover(data, 'online-video-covers', path);
+  return path;
+}
+
+async function findVideoCover(
+  data: string,
+  provider: VideoProvider,
+  id: string,
+  shape: VideoCoverShape,
+  credentials: () => Promise<Credentials>,
+): Promise<string | null> {
   const file = (square: boolean) =>
     `cache/online-video-covers/${provider}-${id}${square ? '-square' : ''}.mp4`;
   const square = provider === 'qq' && shape === 'square';
@@ -212,6 +227,8 @@ async function saveVideo(
     } finally {
       await rm(temporary, { force: true });
     }
+    recordCover(data, 'online-video-covers', path);
+    coverSaved(data, 'online-video-covers', bytes.length);
     return path;
   }
   return null;
