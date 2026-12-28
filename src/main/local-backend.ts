@@ -251,16 +251,17 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   };
   const switchCache = async (target: string) => {
     let directory: string;
+    let created = false;
     try {
       // Choosing a folder just left: its cleanup must not remove the folder again.
       await audioCaches.get(target)?.restore();
-      await mkdir(target, { recursive: true });
+      created = (await mkdir(target, { recursive: true })) !== undefined;
       // The default keeps its own spelling, which marks it as the default.
       directory = target === defaultCacheDirectory ? target : await realpath(target);
       await checkUsable(directory);
     } catch (error) {
-      // Leaves nothing behind; a folder with files in it stays.
-      await rmdir(target).catch(() => {});
+      // A previously chosen folder must survive a failed check so retries can use it.
+      if (created) await rmdir(target).catch(() => {});
       throw new Error('所选文件夹无法写入或空间不足，请选择其他文件夹', { cause: error });
     }
     if (directory === cacheDirectory) return checkCache();

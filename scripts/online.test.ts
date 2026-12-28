@@ -5638,6 +5638,8 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
         () => () => Promise.resolve({ bavail: 100, bsize: 1024 ** 2 }),
       );
       assert.equal((await cache('audioCache.status')).fallback, true);
+      await assert.rejects(cache('audioCache.chooseDirectory'), /空间不足/);
+      assert.deepEqual(await readdir(chosen), [], 'reselecting a full drive keeps its empty cache');
       chosenFolder = join(directory, 'Full');
       await mkdir(chosenFolder);
       await assert.rejects(cache('audioCache.chooseDirectory'), /空间不足/);
