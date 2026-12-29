@@ -1104,6 +1104,54 @@ window.runScenario = async () => {
   });
 });
 
+await test('scrolling a song list renders only the rows it adds and keeps some ahead', async (t) => {
+  await runDomScenario(t, {
+    name: 'list-rows',
+    source: `import 'fixture:bridge';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import SongListView from '@/features/library/components/SongListView';
+import SortableSongList from '@/features/playlists/songlist/SortableSongList';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const settle = (time) => new Promise(resolve => setTimeout(resolve, time));
+  // Every render of a row reads the duration of its song.
+  const reads = new Map();
+  const songs = Array.from({length: 200}, (_, id) => ({id, path: 'p' + id, title: 'T' + id, artist: 'A', album: 'B',
+    get duration() { reads.set(id, (reads.get(id) ?? 0) + 1); return 60; }}));
+  const onPlay = () => {};
+  const root = createRoot(document.getElementById('root'));
+  for (const [name, list] of [
+    ['library', createElement(SongListView, {songs, onPlay, context: 'library', disableSort: true})],
+    ['playlist', createElement(SortableSongList, {songs, onPlay, playlistId: 1, active: true})],
+  ]) {
+    flushSync(() => root.render(createElement('div', {key: name, 'data-scroll-viewport': true,
+      style: {height: 500, overflow: 'auto'}}, list)));
+    await settle(1000);
+    const shown = () => [...document.querySelectorAll('[data-history-target]')].map(row => +row.dataset.historyTarget.slice(1));
+    const before = shown();
+    reads.clear();
+    const viewport = document.querySelector('[data-scroll-viewport]');
+    check(viewport.hasAttribute('data-virtual-scroll'), name + ' scrolls on its own layer');
+    const rows = document.querySelectorAll.bind(document, '[data-history-target]');
+    let ahead = Infinity;
+    for (let step = 0; step < 12; step++) {
+      viewport.scrollTop += 40;
+      await settle(30);
+      ahead = Math.min(ahead, [...rows()].at(-1).getBoundingClientRect().bottom - viewport.getBoundingClientRect().bottom);
+    }
+    check(ahead > 300, name + ' runs out of rows ahead: ' + ahead);
+    const kept = shown().filter(id => before.includes(id));
+    check(reads.size > 0 && kept.length > 0, name + ' adds rows while others stay: ' + reads.size + ', ' + kept.length);
+    check(!kept.some(id => reads.has(id)), name + ' renders its rows again: ' + kept.filter(id => reads.has(id)));
+  }
+};`,
+    plugin: bridgedSources,
+  });
+});
+
 await test('the playlist source column fits its labels in every language', async (t) => {
   await runDomScenario(t, {
     name: 'source-column',
@@ -1722,16 +1770,22 @@ window.runScenario = async () => {
     check(view.scrollTop === 0, name + ' starts at the top: ' + view.scrollTop);
     const header = document.querySelector('[data-artist-header]');
     check(!!header === !loved.includes(name), name + ' has a header with its albums');
+    const visibility = selector => getComputedStyle(document.querySelector(selector)).visibility;
+    check(visibility('[data-detail-scroll-header]') === 'hidden', 'the compact header replaces the page background');
+    check(visibility('[data-compact-page-header] > .page-scroll-header-backdrop') === (header ? 'hidden' : 'visible'),
+      name + ' has one header background');
     if (name === 'Artist 00') {
       row.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: 50, clientY: 50}));
       await settle(100);
       const action = [...document.querySelectorAll('[data-menu-portal] button')]
         .find(button => button.textContent === '前往艺人');
       check(action, 'artist context menu includes the artist action');
+      check(document.body.hasAttribute('data-cursor-menu-open'), 'an open menu shields the cards');
       action.click();
       await settle();
       const target = destinations.pop();
       check(target?.type === 'online_artist_detail' && target.data.id === 'artist-19', 'artist menu opens online');
+      check(!document.body.hasAttribute('data-cursor-menu-open'), 'a closed menu releases the cards');
     }
     const headerTop = header?.getBoundingClientRect().top;
     const top = list.getBoundingClientRect().top;

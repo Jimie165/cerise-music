@@ -43,21 +43,27 @@
   container-type: inline-size;
 }
 
+/* Below 150% display scaling Chromium redraws a scroller on every scroll unless it has a layer of its
+   own. Only the viewports of virtual lists get one, see useViewportOverscan. */
+[data-virtual-scroll] {
+  will-change: scroll-position;
+}
+
+/* PageContainer marks the viewport. A :has() on the viewport or the body restyles their content for
+   every row and cover a virtual list adds. */
 /* 紧凑标题栏的背景已向上覆盖窗口标题栏，隐藏通用滚动背景，避免两层模糊衔接不一致。 */
-[data-scroll-viewport]:has([data-compact-page-header]) [data-detail-scroll-header] {
+[data-compact-page] [data-detail-scroll-header] {
   visibility: hidden;
 }
 
-[data-scroll-viewport]:has([data-compact-page-header]),
-[data-scroll-viewport]:has([data-compact-page-header]) + .overlay-scrollbar {
+[data-compact-page],
+[data-compact-page] + .overlay-scrollbar {
   /* The sticky header starts at 2.5rem and is 2.75rem tall. */
   --compact-header-bottom: 5.25rem;
 }
 
 /* The artist header draws one background for itself and the page title above it. */
-[data-scroll-viewport]:has([data-artist-header])
-  [data-compact-page-header]
-  > .page-scroll-header-backdrop {
+[data-compact-page-header]:has(+ * [data-artist-header]) > .page-scroll-header-backdrop {
   visibility: hidden;
 }
 
@@ -81,8 +87,6 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant base-theme (&:not(:where([data-artwork-theme], [data-artwork-theme] *)));
-/* The title of a search card, which plays a song when clicked. */
-@custom-variant search-title-hover (&:where(.search-top-card:has(.search-top-title:hover) *));
 
 *[data-tauri-drag-region]:not([data-tauri-drag-region='false']) {
   app-region: drag;
@@ -1168,7 +1172,7 @@ body {
 }
 
 /* A cursor menu shields the cards until its close animation finishes. */
-body:has(> [data-cursor-menu-backdrop]) {
+body[data-cursor-menu-open] {
   & .cover-reveal {
     --cover-reveal: 0;
     --cover-reveal-duration: 0ms;

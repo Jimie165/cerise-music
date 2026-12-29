@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import clsx from 'clsx';
 import ScrollHeaderBackdrop from '@/components/common/ScrollHeaderBackdrop';
 import { useScrollBlur } from '@/hooks/useScrollBlur';
@@ -33,9 +33,19 @@ export default function PageContainer({
     };
   }, []);
   const { isScrolled, topSentinelRef } = useScrollBlur({ enabled: compactHeader });
+  const rootRef = useRef<HTMLDivElement>(null);
+  const compact = compactHeader && !hideHeader;
+  // The page background and scrollbar outside this container make room for the compact header.
+  useLayoutEffect(() => {
+    const viewport = compact && rootRef.current?.closest('[data-scroll-viewport]');
+    if (!viewport) return;
+    viewport.setAttribute('data-compact-page', '');
+    return () => viewport.removeAttribute('data-compact-page');
+  }, [compact]);
 
   return (
     <div
+      ref={rootRef}
       data-history-root
       className={clsx('page-content-inset flex flex-col h-full w-full min-h-0', className)}
     >

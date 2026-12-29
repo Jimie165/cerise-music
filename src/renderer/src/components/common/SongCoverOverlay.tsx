@@ -93,7 +93,7 @@ export default function SongCoverOverlay({
             ? 'bg-transparent'
             : isCurrent
               ? 'bg-black/50 group-hover:bg-black/30 group-hover/overlay:bg-black/30'
-              : 'bg-transparent group-hover:bg-black/30 group-hover/overlay:bg-black/30 search-title-hover:bg-black/30',
+              : 'song-cover-dim bg-transparent group-hover:bg-black/30 group-hover/overlay:bg-black/30',
         )}
       >
         {/*
@@ -126,7 +126,7 @@ export default function SongCoverOverlay({
           </>
         ) : (
           /* Not Current: Only show Play icon on hover */
-          <div className="hidden group-hover:flex group-hover/overlay:flex search-title-hover:flex group-focus-visible/overlay:flex items-center justify-center">
+          <div className="song-cover-play hidden group-hover:flex group-hover/overlay:flex group-focus-visible/overlay:flex items-center justify-center">
             <CoverPlaybackIcon
               className={trackNumber === undefined ? undefined : 'text-on-surface'}
             />

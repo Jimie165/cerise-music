@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
-import { useState, useEffect, memo, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { IoTimeOutline } from 'react-icons/io5';
@@ -49,6 +49,7 @@ import {
 import { useMainContentWidth } from '@/hooks/useMainContentWidth';
 import { useScrollViewport } from '@/hooks/useScrollViewport';
 import StickySongListHeader from '@/components/common/StickySongListHeader';
+import VirtualizedItem from '@/components/common/VirtualizedItem';
 import { useViewportOverscan } from '@/hooks/useViewportOverscan';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
@@ -105,7 +106,7 @@ type SortableItemProps = {
   context: MusicMenuContext;
 };
 
-const SortableItem = memo((props: SortableItemProps) => {
+const SortableItem = (props: SortableItemProps) => {
   const { song, index, isDraggingGroup = false } = props;
   const uniqueId = getSongId(song, index);
 
@@ -134,7 +135,7 @@ const SortableItem = memo((props: SortableItemProps) => {
       <SongListItem {...props} isDragging={effectivelyDragging} />
     </div>
   );
-});
+};
 
 export default function SortableSongList({
   active,
@@ -323,7 +324,7 @@ export default function SortableSongList({
   // Derived state for dragging to show proper visuals
   const isDraggingSelection = !!(activeId && selectedIds.has(activeId));
 
-  const renderItem = (song: SongMetadata, index: number) => {
+  const renderItem = (index: number, song: SongMetadata) => {
     const uniqueId = getSongId(song, index);
     const isFav =
       song.id !== undefined && typeof song.id === 'number'
@@ -435,8 +436,10 @@ export default function SortableSongList({
               customScrollParent={scrollParent}
               data={displaySongs}
               computeItemKey={(index, song) => getSongId(song, index)}
-              itemContent={(index, song) => renderItem(song, index)}
-              overscan={overscan}
+              itemContent={(index, song) => (
+                <VirtualizedItem index={index} item={song} renderItem={renderItem} />
+              )}
+              {...overscan}
               className="w-full"
             />
           ) : (

@@ -30,6 +30,12 @@ export default function CursorContextMenu({
 
   useMenuDismiss(true, ref, close);
 
+  // Cards hide their hover controls until the menu has closed.
+  useLayoutEffect(() => {
+    document.body.setAttribute('data-cursor-menu-open', '');
+    return () => document.body.removeAttribute('data-cursor-menu-open');
+  }, []);
+
   // Smart Positioning Logic
   useLayoutEffect(() => {
     if (ref.current) {
@@ -75,7 +81,6 @@ export default function CursorContextMenu({
     <>
       <div
         role="presentation"
-        data-cursor-menu-backdrop
         data-tauri-drag-region="false"
         className="fixed inset-0 z-9998"
         style={{ touchAction: 'none' }}

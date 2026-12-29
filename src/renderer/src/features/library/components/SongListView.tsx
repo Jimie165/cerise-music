@@ -309,6 +309,14 @@ export default function SongListView({
     [handleCheckboxClick],
   );
 
+  // Rows are memoized; a function made per row would render them all whenever the list grows.
+  const handleToggleFavorite = useCallback(
+    (song: SongMetadata) => {
+      void toggleFavorite(song).catch(console.error);
+    },
+    [toggleFavorite],
+  );
+
   const scrollParent = useScrollViewport(true, listRef);
   const overscan = useViewportOverscan(scrollParent);
 
@@ -365,9 +373,7 @@ export default function SongListView({
           onDelete={onDelete}
           onPlay={handlePlay}
           formatDuration={formatDuration}
-          toggleFavorite={(song) => {
-            void toggleFavorite(song).catch(console.error);
-          }}
+          toggleFavorite={handleToggleFavorite}
           onOpenArtist={onOpenArtist}
           onOpenAlbum={onOpenAlbum}
           onContextMenu={handleContextMenu}
@@ -414,7 +420,7 @@ export default function SongListView({
           data={sortedSongs}
           itemContent={itemContent}
           endReached={onEndReached}
-          overscan={overscan}
+          {...overscan}
           className="w-full"
           context={{ footerSpacerClassName }}
           components={{

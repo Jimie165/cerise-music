@@ -80,7 +80,7 @@ function ArtistRows({
           data={artists}
           computeItemKey={(_, artist) => artist.name}
           fixedItemHeight={rowHeight}
-          overscan={overscan}
+          {...overscan}
           itemContent={(_, artist) => <div style={{ height: rowHeight }}>{renderRow(artist)}</div>}
         />
       )}
