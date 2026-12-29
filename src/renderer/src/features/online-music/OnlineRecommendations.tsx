@@ -227,14 +227,13 @@ export function HighlightCard({
         {item.portraits && <StationArtwork covers={item.portraits} />}
         <div className="recommendation-feature-shade" />
         <div className={revealClass}>
+          {/* Stations have no menu button, so the other cards hide theirs and keep the right-click menu. */}
           {item.target ? (
-            <OnlineCardMenu target={item.target} className="absolute top-3 right-3" />
+            <OnlineCardMenu target={item.target} className="hidden" />
           ) : (
             !item.station && (
               <MusicContextMenu
-                className="absolute top-3 right-3"
-                variant="cover"
-                tooltipText={t('player.more')}
+                className="hidden"
                 renderGroups={(render) => (
                   <CollectionGroups
                     type="playlist"

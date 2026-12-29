@@ -1972,7 +1972,7 @@ import { createElement as h } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import OnlineAlbumCard from '@/features/online-music/OnlineAlbumCard';
-import { CollectionCard } from '@/features/online-music/OnlineRecommendations';
+import { CollectionCard, HighlightCard } from '@/features/online-music/OnlineRecommendations';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -2032,6 +2032,20 @@ window.runScenario = async () => {
     await wait();
   }
   useNavigationStore.setState({activeOverlay: null});
+  // Highlights show no more button, but keep the whole menu on right-click.
+  for (const target of [{provider:'qq',id:'b',name:'B'},{provider:'qq',playlist,play:noop},undefined]) {
+    flushSync(() => root.render(h(HighlightCard, {key:JSON.stringify(target), onMenu:noop,
+      item:{key:'k',target,reason:'',title:'Mix',subtitle:'',cover:'',open:noop,play:noop}})));
+    await wait();
+    const card = document.querySelector('[data-music-context-target]');
+    if ([...card.querySelectorAll('[aria-haspopup]')].some(button => button.checkVisibility())) throw Error('highlight shows a more button');
+    card.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:90,clientY:90}));
+    await wait();
+    const labels = menu().map(button => button.textContent).join();
+    if (!labels.includes('添加到播放列表...,播放,随机播放,加入播放队列')) throw Error('highlight menu: ' + labels);
+    window.dispatchEvent(new CustomEvent('app:close-cursor-menus'));
+    await wait();
+  }
   const pl = {id: 9, name: 'Local', song_count: 2};
   let edited, selections = 0;
   const onSelect = () => selections++;
