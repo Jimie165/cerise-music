@@ -1,4 +1,4 @@
-import { useCallback, useInsertionEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import type { AnimatedSpringParams } from '@/features/player/lyrics/animatedLyricsSpring';
 import { AnimatedLyricsSpring } from '@/features/player/lyrics/animatedLyricsSpring';
@@ -94,7 +94,7 @@ interface LatestTargets {
   visualShifts: number[];
   isUserScrolling: boolean;
   pausedScroll: boolean;
-  variant: 'side' | 'narrow';
+  getRowVisual: (index: number) => AnimatedLyricsRowVisualStyle;
   parentDisplayIndexMap?: Map<number, number>;
   itemTops: readonly number[];
   itemHeights: readonly number[];
@@ -123,8 +123,7 @@ const getRowTargetY = (
 const getRowY = (state: RowAnimationState) =>
   state.translateY.getPosition() + (state.parent?.translateY.getPosition() ?? 0);
 
-// 激活行判定与 getRowVisualStyle 一致：activeIndices 含重叠双亮的非焦点行，
-// 使重叠时两行都放大到 ACTIVE_SCALE，而不是只有焦点行放大
+// 重叠时所有激活行都放大，滚动焦点仍可停留在第一行。
 const getScaleTarget = (
   index: number,
   activeIndices: Set<number>,
@@ -134,28 +133,18 @@ const getScaleTarget = (
     ? ACTIVE_SCALE
     : INACTIVE_SCALE;
 
-export const getRowVisualStyle = (
-  index: number,
-  activeDisplayIndex: number,
-  activeIndices: Set<number>,
-  isUserScrolling: boolean,
-  pausedScroll: boolean,
-  variant: 'side' | 'narrow',
-  _delay: number,
-  parentDisplayIndexMap?: Map<number, number>,
-): AnimatedLyricsRowVisualStyle => {
-  const effectiveIndex = getEffectiveIndex(index, parentDisplayIndexMap);
-  // 激活行含重叠双亮的非焦点行：在 activeIndices 中的行不模糊、不透明减淡
-  const isActive = activeIndices.has(effectiveIndex);
-  const distance = activeDisplayIndex >= 0 ? Math.abs(activeDisplayIndex - effectiveIndex) : 0;
-  return getAnimatedLyricsRowVisualStyle({
-    distanceFromActive: distance,
-    isActive,
-    isUserScrolling,
-    pausedScroll,
-    variant,
+// 和声与主行共用逻辑行号，包括排在主行上方的和声。
+function buildVisualIndices(rowCount: number, parents?: ReadonlyMap<number, number>) {
+  const indices = new Array<number>(rowCount);
+  let next = 0;
+  for (let index = 0; index < rowCount; index++) {
+    if (!parents?.has(index)) indices[index] = next++;
+  }
+  parents?.forEach((parent, index) => {
+    indices[index] = indices[parent];
   });
-};
+  return indices;
+}
 
 export class AnimatedLyricsAnimator {
   private readonly rows = new Map<number, RowAnimationState>();
@@ -873,6 +862,31 @@ export function useAnimatedLyricsAnimator({
 }: AnimatedLyricsAnimatorArgs) {
   const [animator] = useState(() => new AnimatedLyricsAnimator(frameScheduler));
   const positionedRevealRef = useRef(0);
+  const visualIndices = useMemo(
+    () => buildVisualIndices(rowCount, parentDisplayIndexMap),
+    [rowCount, parentDisplayIndexMap],
+  );
+  const getRowVisual = useMemo(() => {
+    // 重叠演唱时从选中区间的两端计算距离；首句开始前只用焦点定位。
+    let first = Infinity;
+    let last = -Infinity;
+    for (const index of activeIndices) {
+      first = Math.min(first, visualIndices[index]);
+      last = Math.max(last, visualIndices[index]);
+    }
+    if (!activeIndices.size) first = last = visualIndices[activeDisplayIndex] ?? -1;
+
+    return (index: number) => {
+      const line = visualIndices[index];
+      return getAnimatedLyricsRowVisualStyle({
+        distanceFromActive: first < 0 ? 0 : Math.max(first - line, line - last, 0),
+        isActive: activeIndices.size > 0 && line >= first && line <= last,
+        isUserScrolling,
+        pausedScroll,
+        variant,
+      });
+    };
+  }, [activeDisplayIndex, activeIndices, visualIndices, isUserScrolling, pausedScroll, variant]);
   const latestTargetsRef = useRef<LatestTargets>({
     modelIdentity,
     rowCount,
@@ -884,7 +898,7 @@ export function useAnimatedLyricsAnimator({
     visualShifts,
     isUserScrolling,
     pausedScroll,
-    variant,
+    getRowVisual,
     parentDisplayIndexMap,
     itemTops,
     itemHeights,
@@ -913,7 +927,7 @@ export function useAnimatedLyricsAnimator({
       visualShifts,
       isUserScrolling,
       pausedScroll,
-      variant,
+      getRowVisual,
       parentDisplayIndexMap,
       itemTops,
       itemHeights,
@@ -946,17 +960,7 @@ export function useAnimatedLyricsAnimator({
       targets.activeIndices,
       targets.springParams,
       geometryChanged ? () => 0 : targets.getDelay,
-      (index, delay) =>
-        getRowVisualStyle(
-          index,
-          targets.activeDisplayIndex,
-          targets.activeIndices,
-          targets.isUserScrolling,
-          targets.pausedScroll,
-          targets.variant,
-          delay,
-          targets.parentDisplayIndexMap,
-        ),
+      targets.getRowVisual,
       targets.parentDisplayIndexMap,
       (manualScrollRef?.current ?? targets.isUserScrolling) || targets.pausedScroll,
     );
@@ -966,6 +970,7 @@ export function useAnimatedLyricsAnimator({
     animator,
     fallbackVisibleIndices,
     getDelays,
+    getRowVisual,
     isUserScrolling,
     itemHeights,
     itemTops,
@@ -978,7 +983,6 @@ export function useAnimatedLyricsAnimator({
     springParams,
     syncRevision,
     targetScrollY,
-    variant,
     viewportHeight,
     visualShifts,
   ]);
@@ -1012,16 +1016,7 @@ export function useAnimatedLyricsAnimator({
         getScaleTarget(index, targets.activeIndices, targets.parentDisplayIndexMap),
         targets.springParams,
         targets.getDelay(index),
-        getRowVisualStyle(
-          index,
-          targets.activeDisplayIndex,
-          targets.activeIndices,
-          targets.isUserScrolling,
-          targets.pausedScroll,
-          targets.variant,
-          targets.getDelay(index),
-          targets.parentDisplayIndexMap,
-        ),
+        targets.getRowVisual(index),
       );
     },
     [animator],
