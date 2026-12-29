@@ -13,6 +13,37 @@ const SOFT_NUDGE_DURATION_MS = 900;
 const BACKGROUND_PAUSE_DELAY_MS = 10_000;
 const REVEAL_SNAPSHOT_WAIT_MS = 350;
 
+type Playback = ReturnType<typeof usePlayerStore.getState>;
+
+const canReadPosition = (state: Playback) =>
+  state.isAudioLoaded &&
+  !state.isSeeking &&
+  !state.audioSeekInFlight &&
+  state.audioLoadingCount === 0;
+
+const playbackChanged = (state: Playback, previous: Playback) =>
+  state.playbackRevision !== previous.playbackRevision ||
+  state.playbackSessionId !== previous.playbackSessionId ||
+  state.isPlaying !== previous.isPlaying ||
+  state.metadata?.path !== previous.metadata?.path;
+
+async function readAudioMs(requested: Playback) {
+  try {
+    const snapshot = await audioService.getPlaybackSnapshot();
+    const current = usePlayerStore.getState();
+    if (
+      canReadPosition(current) &&
+      !playbackChanged(current, requested) &&
+      snapshot.session_id === current.playbackSessionId &&
+      snapshot.path === current.playbackPath &&
+      Number.isFinite(snapshot.position)
+    )
+      return snapshot.position * 1000;
+  } catch (error) {
+    console.warn('Failed to sync lyric clock', error);
+  }
+}
+
 export function usePrecisePlaybackTime(
   currentTime: number,
   syncOnReveal: boolean,
@@ -20,36 +51,28 @@ export function usePrecisePlaybackTime(
   frameScheduler?: LyricsFrameScheduler,
 ) {
   const isPlaying = usePlayerStore(selectPlaybackAdvancing);
-  const playbackRevision = usePlayerStore((state) => state.playbackRevision);
   const [renderCurrentMs, setRenderCurrentMs] = useState(currentTime * 1000);
   const [syncRevision, setSyncRevision] = useState(0);
   const [revealRevision, setRevealRevision] = useState(0);
+  const waitForReveal = () =>
+    syncOnReveal && (document.hidden || !useThemeStore.getState().backgroundPlaybackSync);
+  const [isRevealPending, setIsRevealPending] = useState(waitForReveal);
   const [previousSyncOnReveal, setPreviousSyncOnReveal] = useState(syncOnReveal);
-  const [isRevealPending, setIsRevealPending] = useState(
-    () => syncOnReveal && (document.hidden || !useThemeStore.getState().backgroundPlaybackSync),
-  );
   if (previousSyncOnReveal !== syncOnReveal) {
     setPreviousSyncOnReveal(syncOnReveal);
-    setIsRevealPending(
-      syncOnReveal && (document.hidden || !useThemeStore.getState().backgroundPlaybackSync),
-    );
+    setIsRevealPending(waitForReveal());
   }
   const [isVisibilityActive, setIsVisibilityActive] = useState(!document.hidden);
   const lastTick = useRef(0);
   const lastExternalMs = useRef(currentTime * 1000);
   const lastCalibrationRef = useRef(0);
-  const playbackClockStateRef = useRef({ isPlaying, playbackRevision });
   const preciseMsRef = useRef(currentTime * 1000);
   const softNudgeRemainingMsRef = useRef(0);
   const softNudgeTimeLeftMsRef = useRef(0);
   const calibrationRequestRef = useRef(false);
   const clockEpochRef = useRef(0);
-  const isPlayingRef = useRef(isPlaying);
-  const backgroundPauseTimerRef = useRef<number | null>(null);
-  const backgroundPausedAtRef = useRef<number | null>(null);
   const externalSyncFrameRef = useRef<number | null>(null);
-  const deferredExternalSyncRef = useRef(false);
-  const revealPendingRef = useRef(false);
+  const revealTimeout = useRef<number | undefined>(undefined);
   const renderKeyRef = useRef(getRenderKey);
   const lastRenderKeyRef = useRef(getRenderKey(currentTime * 1000));
 
@@ -70,6 +93,9 @@ export function usePrecisePlaybackTime(
     externalSyncFrameRef.current = null;
   }, []);
 
+  // 面板开关只影响恢复定位，不能取消仍在等下一帧的播放进度同步。
+  useLayoutEffect(() => cancelExternalSync, [cancelExternalSync]);
+
   const hardSync = useCallback(
     (ms: number) => {
       cancelExternalSync();
@@ -84,171 +110,155 @@ export function usePrecisePlaybackTime(
     [cancelExternalSync, publishRenderTime],
   );
 
-  const scheduleExternalSync = useCallback(
-    (ms: number) => {
-      if (backgroundPausedAtRef.current !== null) {
-        // The resume handler reads the latest time once, after background media controls settle.
-        deferredExternalSyncRef.current = true;
-        return;
-      }
-      cancelExternalSync();
-      externalSyncFrameRef.current = requestAnimationFrame(() => {
-        externalSyncFrameRef.current = null;
-        if (!revealPendingRef.current) hardSync(ms);
-      });
-    },
-    [cancelExternalSync, hardSync],
-  );
-
   const calibrateFromAudio = useCallback(async () => {
-    if (calibrationRequestRef.current) return;
+    const state = usePlayerStore.getState();
+    if (calibrationRequestRef.current || !canReadPosition(state) || !selectPlaybackAdvancing(state))
+      return;
     calibrationRequestRef.current = true;
     const epoch = clockEpochRef.current;
-    const requestedState = usePlayerStore.getState();
-    if (!selectPlaybackAdvancing(requestedState)) {
-      calibrationRequestRef.current = false;
+    const audioMs = await readAudioMs(state);
+    calibrationRequestRef.current = false;
+    if (
+      audioMs === undefined ||
+      epoch !== clockEpochRef.current ||
+      !selectPlaybackAdvancing(usePlayerStore.getState())
+    )
       return;
-    }
 
-    try {
-      const audioMs = (await audioService.getCurrentTime()) * 1000;
-      const state = usePlayerStore.getState();
-      // An older IPC reply must not overwrite a seek, pause or new song.
-      if (
-        !selectPlaybackAdvancing(state) ||
-        !Number.isFinite(audioMs) ||
-        epoch !== clockEpochRef.current ||
-        state.playbackSessionId !== requestedState.playbackSessionId ||
-        state.playbackRevision !== requestedState.playbackRevision ||
-        state.isPlaying !== requestedState.isPlaying
-      )
-        return;
-      const driftMs = audioMs - preciseMsRef.current;
-      const absDriftMs = Math.abs(driftMs);
-
-      if (absDriftMs > HARD_SYNC_MS) {
-        hardSync(audioMs);
-      } else if (absDriftMs > SOFT_SYNC_MS) {
-        softNudgeRemainingMsRef.current = driftMs;
-        softNudgeTimeLeftMsRef.current = SOFT_NUDGE_DURATION_MS;
-      } else {
-        softNudgeRemainingMsRef.current = 0;
-        softNudgeTimeLeftMsRef.current = 0;
-      }
-    } catch (error) {
-      console.warn('Failed to calibrate lyric clock', error);
-    } finally {
-      calibrationRequestRef.current = false;
+    const driftMs = audioMs - preciseMsRef.current;
+    if (Math.abs(driftMs) > HARD_SYNC_MS) {
+      hardSync(audioMs);
+    } else {
+      const adjust = Math.abs(driftMs) > SOFT_SYNC_MS;
+      softNudgeRemainingMsRef.current = adjust ? driftMs : 0;
+      softNudgeTimeLeftMsRef.current = adjust ? SOFT_NUDGE_DURATION_MS : 0;
     }
   }, [hardSync]);
 
-  useEffect(() => {
-    if (document.hidden) backgroundPausedAtRef.current = performance.now();
-  }, []);
+  useLayoutEffect(() => {
+    let pauseTimer: number | undefined;
+    let paused = document.hidden;
+    let deferredSync = false;
+    if (paused) lastTick.current = performance.now();
 
-  useEffect(
-    () => () => {
+    const clearRevealTimeout = () => {
+      window.clearTimeout(revealTimeout.current);
+      revealTimeout.current = undefined;
+    };
+    const cancelReveal = () => {
       clockEpochRef.current++;
+      clearRevealTimeout();
+    };
+    // 定位、超时和播放状态变化都通过 hardSync 使旧快照失效。
+    const finishReveal = (ms: number) => {
+      clearRevealTimeout();
+      deferredSync = false;
+      lastExternalMs.current = ms;
+      hardSync(ms);
+      lastCalibrationRef.current = lastTick.current;
+      setRevealRevision((value) => value + 1);
+      setIsRevealPending(false);
+    };
+    const reveal = async () => {
       cancelExternalSync();
-    },
-    [cancelExternalSync],
-  );
-
-  useEffect(() => {
-    isPlayingRef.current = isPlaying;
-  }, [isPlaying]);
-
-  useEffect(() => {
-    const clearBackgroundPauseTimer = () => {
-      if (backgroundPauseTimerRef.current === null) return;
-      window.clearTimeout(backgroundPauseTimerRef.current);
-      backgroundPauseTimerRef.current = null;
+      const state = usePlayerStore.getState();
+      if (!canReadPosition(state)) {
+        finishReveal(state.currentTime * 1000);
+        return;
+      }
+      const epoch = ++clockEpochRef.current;
+      setIsRevealPending(true);
+      const finishWithEstimate = () => {
+        const current = usePlayerStore.getState();
+        finishReveal(
+          !deferredSync && selectPlaybackAdvancing(current)
+            ? preciseMsRef.current
+            : current.currentTime * 1000,
+        );
+      };
+      revealTimeout.current = window.setTimeout(finishWithEstimate, REVEAL_SNAPSHOT_WAIT_MS);
+      const ms = await readAudioMs(state);
+      if (epoch !== clockEpochRef.current) return;
+      if (ms === undefined) finishWithEstimate();
+      else finishReveal(ms);
     };
 
-    const handleVisibilityChange = () => {
-      clearBackgroundPauseTimer();
-
-      if (document.hidden) {
+    const unsubscribe = usePlayerStore.subscribe((state, previous) => {
+      if (revealTimeout.current !== undefined) {
+        if (playbackChanged(state, previous) || (state.isSeeking && !previous.isSeeking))
+          finishReveal(state.currentTime * 1000);
+        return;
+      }
+      const advancing = selectPlaybackAdvancing(state);
+      const changed =
+        advancing !== selectPlaybackAdvancing(previous) ||
+        state.playbackRevision !== previous.playbackRevision;
+      if (!changed && state.currentTime === previous.currentTime) return;
+      const ms = state.currentTime * 1000;
+      const needsSync =
+        changed ||
+        !advancing ||
+        Math.abs(ms - lastExternalMs.current) > HARD_SYNC_MS ||
+        Math.abs(ms - preciseMsRef.current) > HARD_SYNC_MS;
+      lastExternalMs.current = ms;
+      if (paused) {
+        deferredSync = true;
+      } else if (needsSync) {
         cancelExternalSync();
-        // 短暂最小化时维持热状态，避免频繁切回窗口造成歌词动画冷启动。
-        backgroundPauseTimerRef.current = window.setTimeout(() => {
-          const now = performance.now();
-          if (isPlayingRef.current) {
-            preciseMsRef.current +=
-              Math.max(0, now - lastTick.current) * usePlayerStore.getState().playbackRate;
-          }
-          lastTick.current = now;
-          backgroundPausedAtRef.current = now;
-          if (externalSyncFrameRef.current !== null) {
-            deferredExternalSyncRef.current = true;
-            cancelExternalSync();
-          }
-          backgroundPauseTimerRef.current = null;
-          setIsVisibilityActive(false);
-        }, BACKGROUND_PAUSE_DELAY_MS);
+        externalSyncFrameRef.current = requestAnimationFrame(() => {
+          externalSyncFrameRef.current = null;
+          hardSync(ms);
+        });
+      }
+    });
+
+    const pause = () => {
+      paused = true;
+      deferredSync ||= externalSyncFrameRef.current !== null;
+      cancelExternalSync();
+      setIsVisibilityActive(false);
+    };
+    const handleVisibility = () => {
+      window.clearTimeout(pauseTimer);
+      if (document.hidden) {
+        cancelReveal();
+        deferredSync ||= externalSyncFrameRef.current !== null;
+        cancelExternalSync();
+        if (syncOnReveal) flushSync(() => setIsRevealPending(true));
+        // 短暂最小化时保留动画时钟，长时间隐藏后再停帧。
+        pauseTimer = window.setTimeout(pause, BACKGROUND_PAUSE_DELAY_MS);
         return;
       }
 
       const now = performance.now();
-      const pausedAt = backgroundPausedAtRef.current;
-      const playback = usePlayerStore.getState();
-      const isAdvancing = selectPlaybackAdvancing(playback);
-      const applyDeferredSync =
-        pausedAt !== null && (deferredExternalSyncRef.current || !isAdvancing);
-      backgroundPausedAtRef.current = null;
-      deferredExternalSyncRef.current = false;
-      if (isAdvancing) {
-        preciseMsRef.current +=
-          Math.max(0, now - (pausedAt ?? lastTick.current)) * playback.playbackRate;
+      const state = usePlayerStore.getState();
+      if (selectPlaybackAdvancing(state)) {
+        preciseMsRef.current += Math.max(0, now - lastTick.current) * state.playbackRate;
       }
       lastTick.current = now;
+      paused = false;
       setIsVisibilityActive(true);
-      if (!syncOnReveal) {
-        if (applyDeferredSync) {
-          hardSync(playback.currentTime * 1000);
-        } else {
-          publishRenderTime(preciseMsRef.current, true);
-        }
+      if (syncOnReveal) {
+        void reveal();
+      } else {
+        if (deferredSync || !selectPlaybackAdvancing(state)) hardSync(state.currentTime * 1000);
+        else publishRenderTime(preciseMsRef.current, true);
+        deferredSync = false;
+        lastExternalMs.current = preciseMsRef.current;
         void calibrateFromAudio();
       }
-      lastExternalMs.current = preciseMsRef.current;
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+    if (paused) pauseTimer = window.setTimeout(pause, BACKGROUND_PAUSE_DELAY_MS);
+    else if (syncOnReveal && !useThemeStore.getState().backgroundPlaybackSync) void reveal();
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      clearBackgroundPauseTimer();
+      document.removeEventListener('visibilitychange', handleVisibility);
+      unsubscribe();
+      window.clearTimeout(pauseTimer);
+      cancelReveal();
     };
   }, [calibrateFromAudio, cancelExternalSync, hardSync, publishRenderTime, syncOnReveal]);
-
-  useEffect(() => {
-    const unsubscribe = usePlayerStore.subscribe((state, previousState) => {
-      if (state.currentTime === previousState.currentTime) return;
-      const externalMs = state.currentTime * 1000;
-      const externalStepMs = Math.abs(externalMs - lastExternalMs.current);
-      const driftMs = Math.abs(externalMs - preciseMsRef.current);
-
-      if (
-        backgroundPausedAtRef.current !== null ||
-        !isPlayingRef.current ||
-        externalStepMs > HARD_SYNC_MS ||
-        driftMs > HARD_SYNC_MS
-      ) {
-        scheduleExternalSync(externalMs);
-      }
-      lastExternalMs.current = externalMs;
-    });
-
-    return unsubscribe;
-  }, [scheduleExternalSync]);
-
-  useEffect(() => {
-    const previous = playbackClockStateRef.current;
-    playbackClockStateRef.current = { isPlaying, playbackRevision };
-    if (previous.isPlaying !== isPlaying || previous.playbackRevision !== playbackRevision) {
-      scheduleExternalSync(usePlayerStore.getState().currentTime * 1000);
-    }
-  }, [isPlaying, playbackRevision, scheduleExternalSync]);
 
   useEffect(() => {
     if (!isPlaying || !isVisibilityActive) return;
@@ -275,7 +285,7 @@ export function usePrecisePlaybackTime(
       const advancedMs =
         preciseMsRef.current + delta * usePlayerStore.getState().playbackRate + nudgeMs;
       preciseMsRef.current = advancedMs;
-      if (revealPendingRef.current) return;
+      if (revealTimeout.current !== undefined) return;
 
       publishRenderTime(advancedMs);
 
@@ -300,105 +310,6 @@ export function usePrecisePlaybackTime(
       if (frame !== null) cancelAnimationFrame(frame);
     };
   }, [calibrateFromAudio, frameScheduler, isPlaying, isVisibilityActive, publishRenderTime]);
-
-  useLayoutEffect(() => {
-    if (!syncOnReveal) return;
-    let request = 0;
-    let timeout: number | undefined;
-    const cancelReveal = () => {
-      request++;
-      window.clearTimeout(timeout);
-      revealPendingRef.current = false;
-    };
-    const finishReveal = (ms: number) => {
-      cancelReveal();
-      lastExternalMs.current = ms;
-      hardSync(ms);
-      lastCalibrationRef.current = lastTick.current;
-      setRevealRevision((value) => value + 1);
-      setIsRevealPending(false);
-    };
-    const unsubscribe = usePlayerStore.subscribe((state, previous) => {
-      if (
-        revealPendingRef.current &&
-        ((state.isSeeking && !previous.isSeeking) ||
-          state.isPlaying !== previous.isPlaying ||
-          state.playbackRevision !== previous.playbackRevision ||
-          state.metadata?.path !== previous.metadata?.path)
-      ) {
-        finishReveal(state.currentTime * 1000);
-      }
-    });
-    const syncOnVisibility = async () => {
-      if (revealPendingRef.current) return;
-      const requested = usePlayerStore.getState();
-      if (
-        !requested.isAudioLoaded ||
-        requested.isSeeking ||
-        requested.audioSeekInFlight ||
-        requested.audioLoadingCount > 0
-      ) {
-        finishReveal(requested.currentTime * 1000);
-        return;
-      }
-
-      const revision = ++request;
-      revealPendingRef.current = true;
-      setIsRevealPending(true);
-      cancelExternalSync();
-      clockEpochRef.current++;
-      const finishWithEstimate = () => {
-        const state = usePlayerStore.getState();
-        finishReveal(
-          selectPlaybackAdvancing(state) ? preciseMsRef.current : state.currentTime * 1000,
-        );
-      };
-      timeout = window.setTimeout(finishWithEstimate, REVEAL_SNAPSHOT_WAIT_MS);
-      try {
-        const snapshot = await audioService.getPlaybackSnapshot();
-        if (revision !== request) return;
-        const current = usePlayerStore.getState();
-        if (
-          !current.isAudioLoaded ||
-          current.isSeeking ||
-          current.audioSeekInFlight ||
-          current.audioLoadingCount > 0 ||
-          current.isPlaying !== requested.isPlaying ||
-          current.playbackRevision !== requested.playbackRevision ||
-          current.playbackSessionId !== requested.playbackSessionId ||
-          current.metadata?.path !== requested.metadata?.path ||
-          snapshot.session_id !== current.playbackSessionId ||
-          snapshot.path !== current.playbackPath ||
-          !Number.isFinite(snapshot.position)
-        ) {
-          finishWithEstimate();
-          return;
-        }
-
-        finishReveal(snapshot.position * 1000);
-      } catch (error) {
-        if (revision !== request) return;
-        console.warn('Failed to sync lyrics on reveal', error);
-        finishWithEstimate();
-      }
-    };
-    const handleVisibility = () => {
-      if (document.hidden) {
-        cancelReveal();
-        flushSync(() => setIsRevealPending(true));
-      } else {
-        void syncOnVisibility();
-      }
-    };
-    if (!document.hidden && !useThemeStore.getState().backgroundPlaybackSync)
-      void syncOnVisibility();
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      cancelReveal();
-      unsubscribe();
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [cancelExternalSync, hardSync, syncOnReveal]);
 
   return {
     renderCurrentMs,

@@ -29,6 +29,8 @@ import { getLineLeadMs, PerformanceLyricsScroll } from '@/features/player/lyrics
 import { performanceLyricsTimingStrategy } from '@/features/player/lyrics/timingStrategy';
 import LyricsLineItem from '@/features/player/lyrics/LyricsLineItem';
 import LyricsPanel from '@/features/player/lyrics/LyricsPanel';
+import AnimatedLyricsPanel from '@/features/player/lyrics/AnimatedLyricsPanel';
+import { audioService } from '@/services/audioService';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { applyLanguage } from '@/i18n/index';
@@ -495,6 +497,62 @@ window.runScenario = async () => {
   const listBox = document.querySelector('[data-virtuoso-scroller]').getBoundingClientRect();
   const offCenter = box.top + box.height / 2 - listBox.top - listBox.height * 0.4;
   check(Math.abs(offCenter) < 20, 'a long scroll finishes when playback resumes, stopped ' + offCenter + 'px away');
+  // Simulate throttling without depending on the offscreen window's visibility policy.
+  const visibility = hidden => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  visibility(false);
+  useThemeStore.setState({ backgroundPlaybackSync: false, gpuLyricsEnabled: false });
+  usePlayerStore.setState({ playbackSessionId: 1, playbackPath: 'first', currentTime: 5 });
+  const snapshot = { session_id: 1, path: 'first', position: 61 };
+  audioService.getPlaybackSnapshot = async () => snapshot;
+  const showLyrics = syncOnReveal => flushSync(() => root.render(<div style={{ height: 480 }}>
+    <AnimatedLyricsPanel isOpen syncOnReveal={syncOnReveal} lyricsDocument={song} status="ready"
+      currentTime={5} onSeek={() => {}} variant="side" />
+  </div>));
+  showLyrics(true);
+  const activeRow = () => document.querySelector('[data-animated-lyrics-scale="active"]');
+  const checkPosition = index => {
+    const row = activeRow();
+    check(row && getComputedStyle(row).visibility === 'visible' &&
+      row.closest('[data-animated-lyrics-row-key]').dataset.animatedLyricsRowKey === String(index),
+      'expected visible line ' + index + ', got ' + row?.textContent);
+    const box = row.getBoundingClientRect();
+    const panel = document.querySelector('[data-animated-display-count]').parentElement.getBoundingClientRect();
+    check(box.top >= panel.top && box.bottom <= panel.bottom, 'line ' + index + ' is outside the viewport');
+  };
+  await frame();
+  checkPosition(30);
+  visibility(true);
+  snapshot.position = 91;
+  visibility(false);
+  await frame();
+  checkPosition(45);
+  let reply;
+  audioService.getPlaybackSnapshot = () => new Promise(resolve => { reply = resolve; });
+  visibility(true);
+  visibility(false);
+  usePlayerStore.setState({ playbackSessionId: 2, playbackPath: 'second', currentTime: 25 });
+  reply(snapshot);
+  await frame();
+  checkPosition(12);
+  visibility(true);
+  visibility(false);
+  await new Promise(resolve => setTimeout(resolve, 450));
+  checkPosition(12);
+  reply({ session_id: 2, path: 'second', position: 85 });
+  await frame();
+  checkPosition(12);
+  // Opening the player before the next frame must not cancel a paused seek.
+  showLyrics(false);
+  useThemeStore.setState({ backgroundPlaybackSync: true });
+  usePlayerStore.setState({ isSeeking: true, currentTime: 29 });
+  showLyrics(true);
+  usePlayerStore.setState({ isSeeking: false });
+  await frame();
+  checkPosition(14);
+  delete document.hidden;
   root.unmount();
   // Rows follow each other upwards, but move down together: a row that left first would run into the next.
   const list = document.body.appendChild(document.createElement('div'));
