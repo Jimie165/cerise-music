@@ -151,8 +151,7 @@
   aspect-ratio: 1;
   border-radius: var(--radius-cover);
 }
-/* Loading placeholders and covers still on their way get a soft highlight sweeping across; a
-   cover stops once its image has decoded (or turned out to have none). */
+/* Loading placeholders get a soft highlight sweeping across. */
 .online-recommendations {
   --shimmer-base: var(--color-surface-container-high);
   --shimmer-light: color-mix(in srgb, white 55%, var(--color-surface-container-high));
@@ -160,9 +159,7 @@
 .dark .online-recommendations {
   --shimmer-light: color-mix(in srgb, white 10%, var(--color-surface-container-high));
 }
-.recommendation-skeleton span,
-.online-recommendations
-  [data-shelf-cover]:has([data-cover-pending], img[data-cover-image]:not([data-cover-loaded])) {
+.recommendation-skeleton span {
   background: linear-gradient(
       100deg,
       var(--shimmer-base) 35%,
@@ -181,9 +178,53 @@
     background-position: -20% 0;
   }
 }
+/* The same sweep under a cover until its image has decoded (or turned out to have none). Covers
+   beyond the end of a shelf wait all along, so here the highlight moves on the compositor. Finding a
+   loading cover with :has() instead would restyle the whole page for every cover that loads. */
+.online-recommendations [data-shelf-cover] {
+  isolation: isolate;
+}
+.online-recommendations [data-shelf-cover] .cover-shimmer {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: block;
+  overflow: hidden;
+  visibility: hidden;
+  background: var(--shimmer-base);
+}
+.online-recommendations
+  :is([data-cover-pending], img[data-cover-image]:not([data-cover-loaded]))
+  + .cover-shimmer {
+  visibility: visible;
+  @media (prefers-reduced-motion: no-preference) {
+    &::after {
+      animation: cover-shimmer 1.6s ease-in-out infinite;
+    }
+  }
+}
+.cover-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 250%;
+  background: linear-gradient(
+    100deg,
+    var(--shimmer-base) 35%,
+    var(--shimmer-light) 50%,
+    var(--shimmer-base) 65%
+  );
+}
+@keyframes cover-shimmer {
+  from {
+    transform: translateX(-60%);
+  }
+  to {
+    transform: translateX(12%);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .recommendation-skeleton span,
-  .online-recommendations [data-shelf-cover] {
+  .recommendation-skeleton span {
     animation: none;
   }
 }

@@ -106,48 +106,60 @@ export default function CoverImage({
     };
   }, [originalPath, libraryVersion, thumbnail, retryRevision]);
 
+  // Only the recommendation pages show it while a cover loads. It stays mounted, as removing it would
+  // lay out the page again for every cover.
+  const shimmer = <span aria-hidden="true" className="cover-shimmer hidden" />;
+
   if (imageSrc) {
     return (
-      <img
-        ref={coverRef}
-        crossOrigin={
-          onImageLoad && imageSrc.startsWith('cerise-resource:') ? 'anonymous' : undefined
-        }
-        src={imageSrc}
-        className={clsx('w-full h-full object-cover', className)}
-        alt={song?.title || i18n.t('artwork.title')}
-        loading="lazy"
-        decoding="async"
-        data-cover-image
-        data-cover-loaded={loadedSrc === imageSrc ? '' : undefined}
-        onLoad={(event) => {
-          setLoadedSrc(imageSrc);
-          const identity =
-            lookedUp || !originalPath
-              ? imageIdentity
-              : { path: originalPath, version: libraryVersion };
-          if (identity?.path === originalPath && identity?.version === libraryVersion)
-            onImageLoad?.(event.currentTarget);
-          if (artworkBackgroundEnabled && identity) {
-            artworkCache?.prime(identity.path, identity.version, event.currentTarget);
+      <>
+        <img
+          ref={coverRef}
+          crossOrigin={
+            onImageLoad && imageSrc.startsWith('cerise-resource:') ? 'anonymous' : undefined
           }
-        }}
-        onError={() => {
-          if (thumbnail && originalPath)
-            void resolveMediaPath(originalPath)
-              .then((url) => {
-                if (url && url !== imageSrc)
-                  setResolvedSrc((current) => (current === imageSrc ? url : current));
-              })
-              .catch(console.error);
-        }}
-      />
+          src={imageSrc}
+          className={clsx('w-full h-full object-cover', className)}
+          alt={song?.title || i18n.t('artwork.title')}
+          loading="lazy"
+          decoding="async"
+          data-cover-image
+          data-cover-loaded={loadedSrc === imageSrc ? '' : undefined}
+          onLoad={(event) => {
+            setLoadedSrc(imageSrc);
+            const identity =
+              lookedUp || !originalPath
+                ? imageIdentity
+                : { path: originalPath, version: libraryVersion };
+            if (identity?.path === originalPath && identity?.version === libraryVersion)
+              onImageLoad?.(event.currentTarget);
+            if (artworkBackgroundEnabled && identity) {
+              artworkCache?.prime(identity.path, identity.version, event.currentTarget);
+            }
+          }}
+          onError={() => {
+            if (thumbnail && originalPath)
+              void resolveMediaPath(originalPath)
+                .then((url) => {
+                  if (url && url !== imageSrc)
+                    setResolvedSrc((current) => (current === imageSrc ? url : current));
+                })
+                .catch(console.error);
+          }}
+        />
+        {shimmer}
+      </>
     );
   }
 
   // A cover that is still being looked up stays blank instead of flashing the placeholder icon.
   if (originalPath && !lookedUp)
-    return <div ref={coverRef} data-cover-pending className={clsx('w-full h-full', className)} />;
+    return (
+      <>
+        <div ref={coverRef} data-cover-pending className={clsx('w-full h-full', className)} />
+        {shimmer}
+      </>
+    );
 
   return (
     <div
