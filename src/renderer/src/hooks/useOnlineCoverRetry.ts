@@ -37,5 +37,5 @@ export default function useOnlineCoverRetry(
       window.removeEventListener('app:retry-online-covers', retry);
     };
   }, [path, loaded, size]);
-  return { ref, revision };
+  return { ref, element, revision };
 }

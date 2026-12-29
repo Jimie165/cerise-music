@@ -3,7 +3,6 @@ import { hexFromArgb } from '@material/material-color-utilities';
 import CoverImage from '@/components/common/CoverImage';
 import { ArtworkColorCacheContext } from '@/hooks/artworkThemeContexts';
 import { useLibraryStore } from '@/store/useLibraryStore';
-import { sampleArtworkColor } from '@/utils/artworkColorCache';
 
 export default function ArtistPortrait({
   src,
@@ -15,42 +14,13 @@ export default function ArtistPortrait({
   const cache = useContext(ArtworkColorCacheContext);
   const version = useLibraryStore((state) => state.libraryVersion);
   const [sample, setSample] = useState<{ src: string; color: number | null }>();
-  const request = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    return () => {
-      if (request.current !== undefined) window.cancelIdleCallback(request.current);
-    };
-  }, [src]);
+  const unsubscribe = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => unsubscribe.current?.(), [src]);
 
   const onImageLoad = (image: HTMLImageElement) => {
-    if (!src) return;
-    const cached = cache?.read(src, version);
-    if (cached !== undefined) {
-      setSample({ src, color: cached });
-      return;
-    }
-
-    if (request.current !== undefined) window.cancelIdleCallback(request.current);
-    const imageSrc = image.currentSrc;
-    request.current = window.requestIdleCallback(
-      () => {
-        request.current = undefined;
-        if (image.currentSrc !== imageSrc) return;
-
-        // A cover may be displayable even when reading its pixels is blocked.
-        let color = cache?.read(src, version);
-        if (color === undefined) {
-          try {
-            color = sampleArtworkColor(image);
-            cache?.write(src, version, color);
-          } catch {
-            color = null;
-          }
-        }
-        setSample({ src, color });
-      },
-      { timeout: 500 },
-    );
+    if (!src || !cache) return;
+    unsubscribe.current?.();
+    unsubscribe.current = cache.prime(src, version, image, (color) => setSample({ src, color }));
   };
 
   const color = sample && sample.src === src ? sample.color : null;

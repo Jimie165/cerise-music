@@ -1,3 +1,9 @@
+/* Both scrollers need a layer for Chromium to handle vertical wheel input over a shelf
+   on the compositor without rasterizing the window on every scroll. */
+[data-scroll-viewport]:has(.online-recommendations),
+.online-recommendations .horizontal-shelf-viewport {
+  will-change: scroll-position;
+}
 .online-recommendations {
   container: content-width / inline-size;
   display: flex;
@@ -178,9 +184,7 @@
     background-position: -20% 0;
   }
 }
-/* The same sweep under a cover until its image has decoded (or turned out to have none). Covers
-   beyond the end of a shelf wait all along, so here the highlight moves on the compositor. Finding a
-   loading cover with :has() instead would restyle the whole page for every cover that loads. */
+/* Only sweep while a cover is loading. Deferred cards can stay offscreen indefinitely. */
 .online-recommendations [data-shelf-cover] {
   isolation: isolate;
 }
@@ -194,7 +198,7 @@
   background: var(--shimmer-base);
 }
 .online-recommendations
-  :is([data-cover-pending], img[data-cover-image]:not([data-cover-loaded]))
+  :is([data-cover-loading], img[data-cover-image]:not([data-cover-loaded]))
   + .cover-shimmer {
   visibility: visible;
   @media (prefers-reduced-motion: no-preference) {

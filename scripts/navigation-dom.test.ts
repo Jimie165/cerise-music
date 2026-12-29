@@ -366,6 +366,7 @@ await test('covers shown before render at once when their page reopens', async (
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import CoverImage from ${component('common/CoverImage')};
+import ${JSON.stringify(resolve('src/renderer/src/features/online-music/OnlineRecommendations.css'))};
 import PlaylistCoverCollage from ${component('common/PlaylistCoverCollage')};
 import OnlineMusicCover from ${JSON.stringify(resolve('src/renderer/src/features/online-music/OnlineMusicCover.tsx'))};
 
@@ -393,6 +394,7 @@ window.runScenario = async () => {
   check(images().length === 0, 'nothing is known on a first visit');
   await settle();
   check(images().join() === expected && sampled === 1, 'the first visit loads every cover');
+  check(document.querySelector('img[data-cover-loaded]'), 'loaded covers are ready for transitions');
   flushSync(() => root.unmount());
 
   const before = lookups;
@@ -408,12 +410,40 @@ window.runScenario = async () => {
   open();
   await settle();
   check(images()[0] === urls.a && images()[1] === urls.a, 'a changed cover replaces the known one');
+  check(document.querySelector('img[data-cover-loaded]')?.src === urls.a, 'the new cover is ready');
   flushSync(() => root.unmount());
 
   resourceUrl = () => Promise.resolve(null);
   open();
   await settle();
   check(!document.querySelector('[data-cover-image]'), 'a cover that is gone ends as the placeholder');
+  flushSync(() => root.unmount());
+
+  const requests = [];
+  resourceUrl = async path => { requests.push(path); return urls.a; };
+  // As on the page, content-visibility clips the shelf at the edge of its section.
+  const shelf = (name, count) => createElement('div', {style: {width: 400, contentVisibility: 'auto'}},
+    createElement('div', {className: 'horizontal-shelf-viewport', style: {display: 'flex', overflowX: 'auto'}},
+      Array.from({length: count}, (_, i) => createElement('div',
+        {key: i, 'data-shelf-cover': '', style: {flex: '0 0 200px', height: 100}},
+        createElement(CoverImage, {src: name + '-' + i})))));
+  root = createRoot(document.getElementById('root'));
+  flushSync(() => root.render(createElement('div', {className: 'online-recommendations',
+    style: {height: 200, overflowY: 'auto', display: 'block'}},
+    shelf('top', 12), createElement('div', {style: {height: 2000}}), shelf('bottom', 3))));
+  await settle(160);
+  check(requests.length === 12 && requests.includes('top-11'),
+    'a shelf in view loads as a whole, before it is paged: ' + requests);
+  const waiting = document.querySelectorAll('.horizontal-shelf-viewport')[1];
+  check(waiting.querySelector('[data-cover-pending]') && getComputedStyle(
+    waiting.querySelector('.cover-shimmer'), '::after').animationName === 'none', 'deferred covers stay still');
+  const pageScroller = document.querySelector('.online-recommendations');
+  pageScroller.scrollTop = pageScroller.scrollHeight;
+  await settle(160);
+  check(requests.length === 15 && requests.includes('bottom-2'), 'vertical scrolling loads the destination');
+  pageScroller.scrollTop = 0;
+  await settle(160);
+  check(requests.length === 15, 'returning reuses loaded covers');
   flushSync(() => root.unmount());
 };`,
     plugin: {
@@ -450,6 +480,77 @@ const resolveSourceAlias = (source: string): string | null => {
   return source.startsWith('@shared/') ? resolve('src/shared', source.slice(8) + '.ts') : null;
 };
 const sourceAliases: Plugin = { name: 'source-aliases', resolveId: resolveSourceAlias };
+
+await test('portraits waiting for an artwork color always receive it', async (t) => {
+  await runDomScenario(t, {
+    name: 'artwork-color',
+    source: `import { ArtworkColorCache } from '@/utils/artworkColorCache';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const idle = new Map();
+  let id = 0;
+  window.requestIdleCallback = (task) => { idle.set(++id, task); return id; };
+  window.cancelIdleCallback = (task) => idle.delete(task);
+  const flush = () => { const tasks = [...idle.values()]; idle.clear(); tasks.forEach((task) => task()); };
+  let worker;
+  window.Worker = class {
+    jobs = [];
+    constructor() { worker = this; }
+    postMessage(job) { this.jobs.push(job); }
+    terminate() {}
+    reply() { for (const {path, version} of this.jobs.splice(0)) this.onmessage({data: {path, version, color: version}}); }
+  };
+  const image = new Image();
+  image.src = document.createElement('canvas').toDataURL();
+  await image.decode();
+  const scenario = (run) => {
+    const cache = new ArtworkColorCache();
+    const received = [];
+    run(cache, (name) => (color) => received.push(name + color));
+    return received.join();
+  };
+  const finish = () => { flush(); worker.reply(); };
+
+  const shared = scenario((cache, on) => {
+    cache.prime('p', 1, image, on('a'));
+    cache.prime('p', 1, image, on('b'));
+    finish();
+  });
+  check(shared === 'a1,b1', 'portraits share one sample: ' + shared);
+  const speculative = scenario((cache, on) => {
+    cache.prime('p', 1, image, on('a'));
+    cache.prime('p', 2, image);
+    finish();
+  });
+  check(speculative === 'a1', 'speculative sampling leaves the portrait its color: ' + speculative);
+  const newer = scenario((cache, on) => {
+    cache.prime('p', 1, image, on('a'));
+    flush();
+    cache.prime('p', 2, image, on('b'));
+    finish();
+  });
+  check(newer === 'a2,b2', 'a newer library version serves both portraits: ' + newer);
+  const written = scenario((cache, on) => {
+    cache.prime('p', 1, image, on('a'));
+    cache.write('p', 2, 7);
+  });
+  check(written === 'a7', 'a color sampled elsewhere reaches the portrait: ' + written);
+  const left = scenario((cache, on) => {
+    cache.prime('p', 1, image, on('a'))();
+    finish();
+  });
+  check(left === '', 'a portrait that left is not notified: ' + left);
+};`,
+    plugin: {
+      resolveId: resolveSourceAlias,
+      transform: (code, id) =>
+        id.endsWith('artworkColorCache.ts')
+          ? code.replaceAll("new URL('./artworkColor.worker.ts', import.meta.url)", "'color'")
+          : null,
+    },
+  });
+});
 
 await test('changing pages neither measures the player title nor restyles the page', async (t) => {
   await runDomScenario(t, {

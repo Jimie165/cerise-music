@@ -33,6 +33,38 @@ const isVideo = (song?: SongMetadata | null) => {
   return VIDEO_EXTENSIONS.includes(ext);
 };
 
+// Native lazy loading only starts after the cover lookup has already crossed IPC.
+// Start it for a whole shelf as the shelf approaches: content-visibility clips the shelf at the
+// window edge, so covers beyond its end can't be observed one by one.
+const pendingCovers = new Map<Element, Set<() => void>>();
+let coverObserver: IntersectionObserver | undefined;
+function scheduleCover(shelf: Element, load: () => void) {
+  coverObserver ??= new IntersectionObserver(
+    (entries, observer) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        observer.unobserve(target);
+        const loads = pendingCovers.get(target);
+        pendingCovers.delete(target);
+        loads?.forEach((start) => start());
+      }
+    },
+    { scrollMargin: '800px 0px' },
+  );
+  const waiting = pendingCovers.get(shelf);
+  if (waiting) waiting.add(load);
+  else {
+    pendingCovers.set(shelf, new Set([load]));
+    coverObserver.observe(shelf);
+  }
+  return () => {
+    const loads = pendingCovers.get(shelf);
+    if (!loads?.delete(load) || loads.size) return;
+    pendingCovers.delete(shelf);
+    coverObserver?.unobserve(shelf);
+  };
+}
+
 interface CoverImageProps {
   song?: SongMetadata | null;
   src?: string | null; // Allow direct src
@@ -60,8 +92,6 @@ export default function CoverImage({
   );
   /** The cover path whose lookup finished, so a pending lookup is told apart from "no cover". */
   const [resolvedPath, setResolvedPath] = useState<string | null>(null);
-  /** The image source that finished decoding; until then the card underneath shows through. */
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const libraryVersion = useLibraryStore((s) => s.libraryVersion);
   const artworkCache = useContext(ArtworkColorCacheContext);
   const artworkBackgroundEnabled = useThemeStore((state) => state.artworkBackgroundEnabled);
@@ -69,8 +99,12 @@ export default function CoverImage({
   const lookedUp = resolvedPath === (originalPath ?? null);
   // A cover shown before keeps its last URL while the lookup checks it again.
   const imageSrc = lookedUp ? resolvedSrc : knownMediaPath(originalPath, thumbnail || undefined);
-  const { ref: coverRef, revision: retryRevision } = useOnlineCoverRetry(
-    originalPath,
+  const {
+    ref: coverRef,
+    element,
+    revision: retryRevision,
+  } = useOnlineCoverRetry(
+    lookedUp ? originalPath : null,
     imageSrc !== null,
     thumbnail || undefined,
   );
@@ -92,19 +126,29 @@ export default function CoverImage({
       }
     };
 
-    void loadCover().catch((error: unknown) => {
-      console.error(error);
-      // A failed lookup falls back to the placeholder icon instead of staying blank.
-      if (isMounted) {
-        setResolvedSrc(null);
-        setResolvedPath(originalPath ?? null);
-      }
-    });
+    const target = element.current;
+    const start = () => {
+      if (target?.hasAttribute('data-cover-pending')) target.setAttribute('data-cover-loading', '');
+      void loadCover().catch((error: unknown) => {
+        console.error(error);
+        // A failed lookup falls back to the placeholder icon instead of staying blank.
+        if (isMounted) {
+          setResolvedSrc(null);
+          setResolvedPath(originalPath ?? null);
+        }
+      });
+    };
 
+    let cancel: (() => void) | undefined;
+    const shelf = target?.closest('.online-recommendations .horizontal-shelf-viewport');
+    if (originalPath && shelf) cancel = scheduleCover(shelf, start);
+    else start();
     return () => {
       isMounted = false;
+      cancel?.();
+      target?.removeAttribute('data-cover-loading');
     };
-  }, [originalPath, libraryVersion, thumbnail, retryRevision]);
+  }, [element, originalPath, libraryVersion, thumbnail, retryRevision]);
 
   // Only the recommendation pages show it while a cover loads. It stays mounted, as removing it would
   // lay out the page again for every cover.
@@ -114,6 +158,7 @@ export default function CoverImage({
     return (
       <>
         <img
+          key={imageSrc}
           ref={coverRef}
           crossOrigin={
             onImageLoad && imageSrc.startsWith('cerise-resource:') ? 'anonymous' : undefined
@@ -124,9 +169,9 @@ export default function CoverImage({
           loading="lazy"
           decoding="async"
           data-cover-image
-          data-cover-loaded={loadedSrc === imageSrc ? '' : undefined}
           onLoad={(event) => {
-            setLoadedSrc(imageSrc);
+            // The keyed image owns this marker. Decoding doesn't need a React render.
+            event.currentTarget.setAttribute('data-cover-loaded', '');
             const identity =
               lookedUp || !originalPath
                 ? imageIdentity
