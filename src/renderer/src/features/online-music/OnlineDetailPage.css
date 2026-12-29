@@ -397,6 +397,7 @@
   gap: 4px;
 }
 .online-latest-title {
+  align-self: flex-start;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;

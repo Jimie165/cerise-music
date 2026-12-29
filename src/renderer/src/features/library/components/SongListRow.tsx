@@ -71,12 +71,36 @@ function SongListRowImpl({
 }) {
   const { t } = useTranslation();
   const id = getMusicItemId(song);
-  const hasOnlineArtistLinks = Boolean(song.online?.artists?.length && !isSelectionMode);
   // Songs without artist / album info have no page to open, so their names are plain text.
   const artistLinked =
     !isSelectionMode && Boolean(onOpenArtist || song.online) && canOpenSongArtist(song);
   const albumLinked =
     !isSelectionMode && Boolean(onOpenAlbum || song.online) && canOpenSongAlbum(song);
+  // Only the text links; the rest of its cell belongs to the row.
+  const linkClassName = 'max-w-full truncate align-bottom hover:text-primary';
+  const artistName =
+    song.online?.artists?.length && !isSelectionMode ? (
+      <OnlineArtistLinks
+        artists={song.online.artists}
+        provider={song.online.provider}
+        linkClassName={linkClassName}
+      />
+    ) : artistLinked ? (
+      <button
+        type="button"
+        className={clsx('cursor-pointer text-left transition-colors', linkClassName)}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (song.online) void openOnlineTrackDetail(song.online, 'artist');
+          else onOpenArtist?.(song.artist);
+        }}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        {song.artist}
+      </button>
+    ) : (
+      song.artist
+    );
 
   return (
     <div
@@ -154,96 +178,40 @@ function SongListRowImpl({
           <span className="block truncate font-medium text-on-surface">{song.title}</span>
           {showArtistUnderTitle && song.artist && (
             <div className="truncate text-[12px] leading-4 text-on-surface-variant">
-              {song.online?.artists?.length && !isSelectionMode ? (
-                <OnlineArtistLinks
-                  artists={song.online.artists}
-                  provider={song.online.provider}
-                  linkClassName="max-w-full truncate align-bottom hover:text-primary"
-                />
-              ) : artistLinked ? (
-                <button
-                  type="button"
-                  className="max-w-full truncate align-bottom cursor-pointer text-left transition-colors hover:text-primary"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    if (song.online) void openOnlineTrackDetail(song.online, 'artist');
-                    else onOpenArtist?.(song.artist);
-                  }}
-                  onDoubleClick={(event) => event.stopPropagation()}
-                >
-                  {song.artist}
-                </button>
-              ) : (
-                song.artist
-              )}
+              {artistName}
             </div>
           )}
         </div>
       </div>
 
       {!hideArtist && (
-        <div
-          role="presentation"
-          className={clsx(
-            'truncate text-on-surface transition-colors',
-            !effectiveHideAlbum && 'pe-2',
-            !hasOnlineArtistLinks && artistLinked && 'hover:text-primary cursor-pointer',
-          )}
-          onClick={(e) => {
-            if (e.detail !== 1) return;
-            if (hasOnlineArtistLinks || !artistLinked) return;
-            if (song.online && !song.online.artists?.length) {
-              e.stopPropagation();
-              void openOnlineTrackDetail(song.online, 'artist');
-            } else if (onOpenArtist && song.artist) {
-              e.stopPropagation();
-              onOpenArtist(song.artist);
-            }
-          }}
-          onDoubleClick={(e) => {
-            e.stopPropagation();
-            e.preventDefault();
-          }}
-        >
-          {song.online?.artists?.length && !isSelectionMode ? (
-            <OnlineArtistLinks
-              artists={song.online.artists}
-              provider={song.online.provider}
-              linkClassName="max-w-full truncate align-bottom hover:text-primary"
-            />
-          ) : (
-            song.artist
-          )}
+        <div className={clsx('truncate text-on-surface', !effectiveHideAlbum && 'pe-2')}>
+          {artistName}
         </div>
       )}
 
       {!effectiveHideAlbum && (
-        <div
-          role="presentation"
-          className={clsx(
-            'truncate text-on-surface transition-colors',
-            albumLinked && 'hover:text-primary cursor-pointer',
+        <div className="truncate text-on-surface">
+          {albumLinked ? (
+            <button
+              type="button"
+              className={clsx('cursor-pointer text-left transition-colors', linkClassName)}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (song.online) {
+                  const coverPreview = getLoadedCoverPreview(
+                    event.currentTarget.closest<HTMLElement>('[data-history-target]'),
+                  );
+                  void openOnlineTrackDetail(song.online, 'album', undefined, coverPreview);
+                } else onOpenAlbum?.(song.album);
+              }}
+              onDoubleClick={(event) => event.stopPropagation()}
+            >
+              {song.album}
+            </button>
+          ) : (
+            song.album
           )}
-          onClick={(e) => {
-            if (e.detail !== 1) return;
-            if (!albumLinked) return;
-            if (song.online) {
-              e.stopPropagation();
-              const coverPreview = getLoadedCoverPreview(
-                e.currentTarget.closest<HTMLElement>('[data-history-target]'),
-              );
-              void openOnlineTrackDetail(song.online, 'album', undefined, coverPreview);
-            } else if (onOpenAlbum && song.album) {
-              e.stopPropagation();
-              onOpenAlbum(song.album);
-            }
-          }}
-          onDoubleClick={(e) => {
-            e.stopPropagation();
-            e.preventDefault();
-          }}
-        >
-          {song.album}
         </div>
       )}
 
