@@ -6,10 +6,7 @@ import {
   getActiveLyricsState,
   getAnimatedLyricsRenderKey,
 } from '@/features/player/lyrics/lyricsDisplay';
-import {
-  interludeGapOpenDurationMs,
-  interludeNextLineFocusLeadMs,
-} from '@/features/player/lyrics/constants';
+import { interludeNextLineFocusLeadMs } from '@/features/player/lyrics/constants';
 
 interface AnimatedLyricsSnapshot {
   key: string;
@@ -32,12 +29,7 @@ export function createAnimatedLyricsTimeline(
   const interludeBoundaries = items
     .flatMap((item) =>
       item.type === 'interlude'
-        ? [
-            item.startMs,
-            item.startMs + interludeGapOpenDurationMs,
-            item.endMs - interludeNextLineFocusLeadMs,
-            item.endMs,
-          ]
+        ? [item.startMs, item.dotsStartMs, item.endMs - interludeNextLineFocusLeadMs, item.endMs]
         : [],
     )
     .sort((left, right) => left - right);

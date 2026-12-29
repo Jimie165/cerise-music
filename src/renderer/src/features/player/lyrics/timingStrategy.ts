@@ -1,3 +1,7 @@
+import {
+  getInterludeSpring,
+  getSpringSettleMs,
+} from '@/features/player/lyrics/animatedLyricsSpring';
 import { maxLineSlideMs, tightHandoffLeadMs } from '@/features/player/lyrics/constants';
 import { getLineLeadMs, minLineSlideMs } from '@/features/player/lyrics/performanceLyricsScroll';
 
@@ -10,6 +14,8 @@ export interface LyricsTimingStrategy {
   /** 逐字歌词行间有空隙时，下一行最早提前聚焦的时间；缺省同 nextLineFocusLeadMs。 */
   nextLineHandoffLeadMs?: number;
   enableLineLyricsEarlyFocus?: boolean;
+  /** 滚到间奏并停稳所需的时间，三点随后才淡入；缺省时三点随间奏开始。 */
+  getInterludeGapOpenMs?: (isWordSynced: boolean) => number;
 }
 
 export const performanceLyricsTimingStrategy: LyricsTimingStrategy = {
@@ -19,6 +25,7 @@ export const performanceLyricsTimingStrategy: LyricsTimingStrategy = {
   nextLineFocusLeadMs: minLineSlideMs,
   nextLineHandoffLeadMs: maxLineSlideMs,
   enableLineLyricsEarlyFocus: true,
+  getInterludeGapOpenMs: () => maxLineSlideMs,
 };
 
 export const animationLyricsTimingStrategy: LyricsTimingStrategy = {
@@ -27,4 +34,5 @@ export const animationLyricsTimingStrategy: LyricsTimingStrategy = {
   nextLineFocusLeadMs: 600,
   nextLineHandoffLeadMs: tightHandoffLeadMs,
   enableLineLyricsEarlyFocus: true,
+  getInterludeGapOpenMs: (isWordSynced) => getSpringSettleMs(getInterludeSpring(isWordSynced)),
 };

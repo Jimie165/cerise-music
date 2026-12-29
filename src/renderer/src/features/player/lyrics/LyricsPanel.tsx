@@ -599,6 +599,7 @@ export default function LyricsPanel({
                       currentMs={renderCurrentMs}
                       preciseMsRef={preciseMsRef}
                       startMs={item.startMs}
+                      dotsStartMs={item.dotsStartMs}
                       endMs={item.endMs}
                     />
                   </div>

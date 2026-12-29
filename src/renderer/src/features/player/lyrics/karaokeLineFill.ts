@@ -16,7 +16,7 @@ type WordFillPlan = {
 
 // Padding of `.karaoke-text-word-float .karaoke-word-motion`, the word-group mask box.
 const wordMaskPaddingEm = 0.5;
-const fillFeatherEm = 0.9;
+const fillFeatherEm = 0.75;
 
 type FillTimelineSegment = {
   startMs: number;

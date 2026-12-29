@@ -18,4 +18,11 @@ export type DisplayLine = LyricsLine & { visual_end_ms: number | null };
 
 export type DisplayItem =
   | { type: 'line'; line: DisplayLine; lineIndex: number }
-  | { type: 'interlude'; afterLineIndex: number; startMs: number; endMs: number };
+  | {
+      type: 'interlude';
+      afterLineIndex: number;
+      startMs: number;
+      /** 滚动停稳、三点开始淡入的时刻。 */
+      dotsStartMs: number;
+      endMs: number;
+    };

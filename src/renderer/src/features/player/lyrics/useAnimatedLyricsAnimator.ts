@@ -62,7 +62,7 @@ interface AnimatedLyricsAnimatorArgs {
   manualScrollRef?: RefObject<boolean>;
   activeDisplayIndex: number;
   activeIndices: Set<number>;
-  getDelay: (displayIndex: number) => number;
+  getDelays: (isScrollingBack: boolean) => readonly number[];
   modelIdentity: object;
   rowCount: number;
   springParams: AnimatedSpringParams;
@@ -852,7 +852,7 @@ export function useAnimatedLyricsAnimator({
   manualScrollRef,
   activeDisplayIndex,
   activeIndices,
-  getDelay,
+  getDelays,
   modelIdentity,
   rowCount,
   springParams,
@@ -878,7 +878,7 @@ export function useAnimatedLyricsAnimator({
     rowCount,
     activeDisplayIndex,
     activeIndices,
-    getDelay,
+    getDelay: () => 0,
     springParams,
     targetScrollY,
     visualShifts,
@@ -896,12 +896,18 @@ export function useAnimatedLyricsAnimator({
     const geometryChanged =
       latestTargetsRef.current.modelIdentity === modelIdentity &&
       latestTargetsRef.current.itemTops !== itemTops;
+    const currentScrollY = animator.getScrollOffset(
+      visualShifts,
+      targetScrollY,
+      getEffectiveIndex(activeDisplayIndex, parentDisplayIndexMap),
+    );
+    const delays = getDelays(currentScrollY - targetScrollY >= 1);
     latestTargetsRef.current = {
       modelIdentity,
       rowCount,
       activeDisplayIndex,
       activeIndices,
-      getDelay,
+      getDelay: (index) => delays[index] ?? 0,
       springParams,
       targetScrollY,
       visualShifts,
@@ -959,7 +965,7 @@ export function useAnimatedLyricsAnimator({
     activeIndices,
     animator,
     fallbackVisibleIndices,
-    getDelay,
+    getDelays,
     isUserScrolling,
     itemHeights,
     itemTops,

@@ -1001,7 +1001,7 @@ body {
 }
 
 .karaoke-char-long-tone {
-  text-shadow: 0 0 var(--kgb, 5px) rgba(255, 255, 255, var(--kg, 0));
+  text-shadow: 0 0 0.2em rgba(255, 255, 255, var(--kg, 0));
 }
 
 .animated-lyrics-row-shell {
@@ -1313,13 +1313,13 @@ body:has(> [data-cursor-menu-backdrop]) {
      mirrored in karaokeLineFill.ts. */
   padding: 0.5em;
   margin: -0.5em;
-  /* A 0.9em wide linear gradient centred on the fill head; `fillFeatherEm` mirrors the width. */
+  /* A 0.75em wide linear gradient centred on the fill head; `fillFeatherEm` mirrors the width. */
   --kw-head: calc(0.5em + (100% - 1em) * var(--kf, -100) / 100);
   --kw-max: var(--kw-mask-head, 1);
   mask-image: linear-gradient(
     to right,
-    rgb(0 0 0 / var(--kw-max)) calc(var(--kw-head) - 0.45em),
-    rgb(0 0 0 / var(--kw-tail)) calc(var(--kw-head) + 0.45em)
+    rgb(0 0 0 / var(--kw-max)) calc(var(--kw-head) - 0.375em),
+    rgb(0 0 0 / var(--kw-tail)) calc(var(--kw-head) + 0.375em)
   );
 }
 

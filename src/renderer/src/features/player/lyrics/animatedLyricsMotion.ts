@@ -1,4 +1,9 @@
-import type { AnimatedSpringParams } from '@/features/player/lyrics/animatedLyricsSpring';
+import {
+  getInterludeSpring,
+  getLineChangeSpring,
+  lineSyncedSpring,
+  type AnimatedSpringParams,
+} from '@/features/player/lyrics/animatedLyricsSpring';
 import type { DisplayItem } from '@/features/player/lyrics/types';
 import { getLineKaraokeEndMs } from '@/features/player/lyrics/lyricsDisplay';
 
@@ -16,6 +21,9 @@ interface AnimatedLyricsMotionDelayArgs extends AnimatedLyricsMotionArgs {
   itemHeights: readonly number[];
   visualShifts: readonly number[];
   targetScrollY: number;
+  viewportHeight: number;
+  /** 内容向下移动，回到前面的歌词。 */
+  isScrollingBack: boolean;
   parentDisplayIndexMap: ReadonlyMap<number, number>;
   backgroundHeights: Readonly<Record<number, number>>;
   activeIndices: ReadonlySet<number>;
@@ -79,9 +87,13 @@ export function getAnimatedLyricsSpringParams({
   const currentItem = displayItems[activeDisplayIndex];
   if (
     currentItem.type === 'interlude' ||
-    currentItem.line.role !== 'main' ||
-    currentItem.line.start_time_ms === null
+    displayItems[activeDisplayIndex - 1].type === 'interlude'
   ) {
+    return getInterludeSpring(
+      displayItems.some((item) => item.type === 'line' && item.line.words.length > 0),
+    );
+  }
+  if (currentItem.line.role !== 'main' || currentItem.line.start_time_ms === null) {
     return { stiffness: 90, damping: 15, mass: 1 };
   }
 
@@ -101,7 +113,7 @@ export function getAnimatedLyricsSpringParams({
       item.line.words.length === 0 &&
       (item.line.end_time_ms === null || item.line.end_time_inferred)
     ) {
-      return { stiffness: 100, damping: 18, mass: 1 };
+      return lineSyncedSpring;
     }
     const endMs = getLineKaraokeEndMs(item.line, nextMainStartMs);
     if (endMs !== null) previousGroupEndMs = Math.max(previousGroupEndMs ?? endMs, endMs);
@@ -113,17 +125,13 @@ export function getAnimatedLyricsSpringParams({
   if (!hasPreviousMain || previousGroupEndMs === null)
     return { stiffness: 90, damping: 15, mass: 1 };
 
-  const slowRatio = (clamp(currentStartMs - previousGroupEndMs, 150, 700) - 150) / 550;
-  const stiffness = 172 - 102 * slowRatio;
-  const dampingRatio = 0.9 - 0.12 * slowRatio;
-  return {
-    stiffness,
-    damping: 2 * dampingRatio * Math.sqrt(stiffness),
-    mass: 1,
-  };
+  return getLineChangeSpring((clamp(currentStartMs - previousGroupEndMs, 150, 700) - 150) / 550);
 }
 
-/** 只有目标底部进入视口的歌词组才累计牵引延迟。 */
+/**
+ * 走在前面的歌词组先动，行距只会先拉开再收回：往前滚从上往下起步，往回滚从下往上起步且间隔减半。
+ * 只有目标位置进入视口的歌词组才累计牵引延迟。
+ */
 export function getAnimatedLyricsMotionDelays({
   activeDisplayIndex,
   displayItems,
@@ -133,6 +141,8 @@ export function getAnimatedLyricsMotionDelays({
   itemHeights,
   visualShifts,
   targetScrollY,
+  viewportHeight,
+  isScrollingBack,
   parentDisplayIndexMap,
   backgroundHeights,
   activeIndices,
@@ -152,6 +162,20 @@ export function getAnimatedLyricsMotionDelays({
   });
 
   let delay = 0;
+  if (isScrollingBack) {
+    for (let index = displayItems.length - 1; index >= 0; index--) {
+      if (parentDisplayIndexMap.has(index)) continue;
+      delays[index] = delay;
+      if (displayItems[index].type === 'interlude') continue;
+      const top = itemTops[index] + (visualShifts[index] ?? 0) - targetScrollY;
+      if (top <= viewportHeight && groupBottoms[index] >= 0) delay += 0.025;
+    }
+    parentDisplayIndexMap.forEach((parentIndex, index) => {
+      delays[index] = delays[parentIndex];
+    });
+    return delays;
+  }
+
   let baseDelay = 0.05;
   displayItems.forEach((item, index) => {
     const parentIndex = parentDisplayIndexMap.get(index);

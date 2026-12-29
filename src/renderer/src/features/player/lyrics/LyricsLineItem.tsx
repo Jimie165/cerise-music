@@ -26,6 +26,11 @@ const lineFadeOut = 'opacity var(--lyric-fade-out)';
 // 动画中的字停在小数像素上，静态文字对齐整像素；趁字将要落稳时交叉淡化，避免替换时跳动。
 // 静态文字只过渡颜色：过渡 opacity 会让它成为独立图层，结束时又跳一次。
 const restReturn = `350ms linear ${lineLiftReleaseMs - 350}ms`;
+// 背景和声的弹簧，按时间等距采样：出现为刚度 30、阻尼 9，略有回弹；消失为临界阻尼、响应 0.2 秒。
+const backgroundSpringIn =
+  '1200ms linear(0, 0.045, 0.15, 0.282, 0.418, 0.545, 0.657, 0.751, 0.826, 0.884, 0.928, 0.959, 0.981, 0.995, 1.004, 1.008, 1.01, 1.011, 1.01, 1.009, 1)';
+const backgroundSpringOut =
+  '280ms linear(0, 0.131, 0.358, 0.562, 0.715, 0.821, 0.89, 0.934, 0.96, 0.977, 0.986, 0.992, 0.995, 0.997, 1)';
 
 interface LyricsLineItemProps {
   line: LyricsLine;
@@ -130,9 +135,8 @@ function LyricsLineItem({
     staticInactiveKaraoke && !isActive && !isKaraokeActive && !isSeekExiting && !retainKaraoke;
   // 背景和声的出现：性能模式等下方各行大致让开；动画模式的各行由弹簧推开，几乎同时开始。
   const backgroundEnter = animatedMotion
-    ? '650ms cubic-bezier(0.61, 1, 0.88, 1) 60ms'
+    ? backgroundSpringIn
     : `500ms ${lineChangeEasing} ${interludeShiftDurationMs * 0.3}ms`;
-  const backgroundHiddenScale = animatedMotion ? 0.89 : 0.9;
   const handleClick = () => {
     if (line.start_time_ms === null) return;
     // 点击反馈独占内层 transform，不覆盖滚动或激活缩放；快速连点重播而不叠加。
@@ -402,10 +406,10 @@ function LyricsLineItem({
       style={{
         willChange: 'transform',
         opacity: isActive ? 1 : 0,
-        transform: `scale(${isActive ? 1 : backgroundHiddenScale})`,
+        transform: `scale(${isActive ? 1 : 0.9})`,
         transition: isActive
           ? `opacity ${backgroundEnter}, transform ${backgroundEnter}`
-          : `opacity 250ms cubic-bezier(0.39, 0.575, 0.565, 1), transform 500ms ${lineChangeEasing}`,
+          : `opacity ${backgroundSpringOut}, transform ${backgroundSpringOut}`,
       }}
     >
       {content}

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   interludeExitCollapseDelayMs,
-  interludeGapOpenDurationMs,
   interludeNextLineFocusLeadMs,
 } from '@/features/player/lyrics/constants';
 import type { DisplayItem } from '@/features/player/lyrics/types';
@@ -61,7 +60,7 @@ export function useAnimatedLyricsInterlude({
   const keepCurrentInterludeForExit = useCallback(() => {
     const activeItem = displayItems[activeDisplayIndex];
     if (activeItem?.type !== 'interlude') return;
-    if (currentMs < activeItem.startMs + interludeGapOpenDurationMs) return;
+    if (currentMs < activeItem.dotsStartMs) return;
     startInterludeExit(activeDisplayIndex);
   }, [activeDisplayIndex, currentMs, displayItems, startInterludeExit]);
 
@@ -85,7 +84,7 @@ export function useAnimatedLyricsInterlude({
     const previousInterludeIndex = displayItems.findIndex(
       (item) =>
         item.type === 'interlude' &&
-        previousMs >= item.startMs + interludeGapOpenDurationMs &&
+        previousMs >= item.dotsStartMs &&
         previousMs < item.endMs - interludeNextLineFocusLeadMs,
     );
 

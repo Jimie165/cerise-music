@@ -113,7 +113,7 @@ function KaraokeTextBase({
         {group.map(({ item: charItem, flatIndex }) => {
           const runtime = charRuntimes[flatIndex];
           if (!runtime) return null;
-          const { isLongTone, glowToneAmount } = runtime.word;
+          const { isLongTone } = runtime.word;
 
           return (
             <span
@@ -127,11 +127,6 @@ function KaraokeTextBase({
                 .filter(Boolean)
                 .join(' ')}
               data-c={charItem.char}
-              style={
-                {
-                  '--kgb': `${Math.min(0.3, glowToneAmount * 0.55)}em`,
-                } as React.CSSProperties
-              }
             >
               {charItem.char}
             </span>

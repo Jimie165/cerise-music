@@ -26,7 +26,6 @@ import { useAnimatedLyricsAnimator } from '@/features/player/lyrics/useAnimatedL
 import { usePrecisePlaybackTime } from '@/features/player/lyrics/usePrecisePlaybackTime';
 import {
   interludeFocusOffsetRatio,
-  interludeGapOpenDurationMs,
   interludeNextLineFocusLeadMs,
   lineFadeOutMs,
   lineSeekSyncToleranceMs,
@@ -35,6 +34,7 @@ import {
   getAnimatedLyricsMotionDelays,
   getAnimatedLyricsSpringParams,
 } from '@/features/player/lyrics/animatedLyricsMotion';
+import { lineSeekSpring } from '@/features/player/lyrics/animatedLyricsSpring';
 import {
   buildDisplayItems,
   getLineCompressionHandoffStartMs,
@@ -99,6 +99,7 @@ function AnimatedLyricsPanel({
     targetMs: number;
   } | null>(null);
   const seekExitFallbackRef = useRef<number | null>(null);
+  const [lineSeekIndex, setLineSeekIndex] = useState<number | null>(null);
   const [seekExit, setSeekExit] = useState<{
     items: object;
     indices: number[];
@@ -325,17 +326,25 @@ function AnimatedLyricsPanel({
     return () => cancelAnimationFrame(frame);
   }, [isPlaying]);
 
-  useEffect(
-    () =>
-      usePlayerStore.subscribe((state, previous) => {
-        if (!state.isSeeking || previous.isSeeking) return;
+  useEffect(() => {
+    let frame: number | null = null;
+    const unsubscribe = usePlayerStore.subscribe((state, previous) => {
+      if (!state.isSeeking || previous.isSeeking) return;
+      if (frame !== null) cancelAnimationFrame(frame);
+      // 歌词时钟在下一帧才同步到新位置；同一帧恢复跟随，避免各行先朝旧歌词行移动。
+      frame = requestAnimationFrame(() => {
+        frame = null;
         pausedScrollRef.current = false;
         manualScrollActiveRef.current = false;
         setPausedScroll(false);
         setIsUserScrolling(false);
-      }),
-    [],
-  );
+      });
+    });
+    return () => {
+      unsubscribe();
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, []);
 
   const animatorTargetScrollY = shouldAutoFollow ? activeTargetScrollY : targetScrollY;
 
@@ -371,7 +380,8 @@ function AnimatedLyricsPanel({
     const context = seekContextRef.current;
     const targetMs = time * 1000;
     // 目标时刻仍在演唱的行（如与点击行重叠的上一句）不能进入退出态，否则要等退出结束才重新亮起。
-    const targetActiveIndices = context.timeline.getSnapshot(targetMs).karaokeActiveIndices;
+    const { focusIndex, karaokeActiveIndices: targetActiveIndices } =
+      context.timeline.getSnapshot(targetMs);
     const indices = [...context.activeIndices].filter((index) => {
       const item = context.displayItems[index];
       return item?.type === 'line' && item.line.words.length > 0 && !targetActiveIndices.has(index);
@@ -386,7 +396,10 @@ function AnimatedLyricsPanel({
           startedAt: performance.now(),
         }
       : null;
-    flushSync(() => setSeekExit(exit));
+    flushSync(() => {
+      setSeekExit(exit);
+      setLineSeekIndex(focusIndex);
+    });
     if (seekExitFallbackRef.current !== null) window.clearTimeout(seekExitFallbackRef.current);
     seekExitFallbackRef.current = exit
       ? window.setTimeout(() => {
@@ -417,18 +430,26 @@ function AnimatedLyricsPanel({
     });
     return () => cancelAnimationFrame(frame);
   }, [renderCurrentMs, syncRevision]);
+  // 离开点击跳转到的行后，恢复普通换行弹簧。
+  useEffect(() => {
+    if (lineSeekIndex === null || activeDisplayIndex !== lineSeekIndex) return;
+    return () => setLineSeekIndex((current) => (current === lineSeekIndex ? null : current));
+  }, [activeDisplayIndex, lineSeekIndex]);
+  const isLineSeekTarget = activeDisplayIndex === lineSeekIndex && !isUserScrolling;
   const dynamicSpringParams = useMemo(
     () =>
-      getAnimatedLyricsSpringParams({
-        activeDisplayIndex,
-        displayItems,
-        isPlaying,
-        isUserScrolling,
-      }),
-    [activeDisplayIndex, displayItems, isPlaying, isUserScrolling],
+      isLineSeekTarget
+        ? lineSeekSpring
+        : getAnimatedLyricsSpringParams({
+            activeDisplayIndex,
+            displayItems,
+            isPlaying,
+            isUserScrolling,
+          }),
+    [activeDisplayIndex, displayItems, isLineSeekTarget, isPlaying, isUserScrolling],
   );
-  const motionDelays = useMemo(
-    () =>
+  const getMotionDelays = useCallback(
+    (isScrollingBack: boolean) =>
       getAnimatedLyricsMotionDelays({
         activeDisplayIndex,
         displayItems,
@@ -438,6 +459,8 @@ function AnimatedLyricsPanel({
         itemHeights,
         visualShifts: visualInterludeShifts,
         targetScrollY: animatorTargetScrollY,
+        viewportHeight,
+        isScrollingBack,
         parentDisplayIndexMap,
         backgroundHeights,
         activeIndices,
@@ -451,14 +474,11 @@ function AnimatedLyricsPanel({
       itemHeights,
       visualInterludeShifts,
       animatorTargetScrollY,
+      viewportHeight,
       parentDisplayIndexMap,
       backgroundHeights,
       activeIndices,
     ],
-  );
-  const getMotionDelay = useCallback(
-    (displayIndex: number) => motionDelays[displayIndex] ?? 0,
-    [motionDelays],
   );
   const {
     registerAnimatedRow,
@@ -474,7 +494,7 @@ function AnimatedLyricsPanel({
     manualScrollRef: manualScrollActiveRef,
     activeDisplayIndex,
     activeIndices,
-    getDelay: getMotionDelay,
+    getDelays: getMotionDelays,
     modelIdentity: displayItems,
     rowCount: displayItems.length,
     springParams: dynamicSpringParams,
@@ -693,7 +713,9 @@ function AnimatedLyricsPanel({
                             currentMs={renderCurrentMs}
                             preciseMsRef={preciseMsRef}
                             isPlaying={isPlaying}
+                            animatedMotion
                             startMs={item.startMs}
+                            dotsStartMs={item.dotsStartMs}
                             endMs={item.endMs}
                           />
                         </div>
@@ -707,7 +729,7 @@ function AnimatedLyricsPanel({
                             seekExit.indices.includes(displayIndex)
                           }
                           interludeShift={interludeShift}
-                          interludeShiftDurationMs={interludeGapOpenDurationMs}
+                          interludeShiftDurationMs={0}
                           lineEndMs={getLineKaraokeEndMs(
                             item.line,
                             getLineEndMsByIndex(lines, item.lineIndex),

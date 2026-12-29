@@ -1,7 +1,6 @@
 import type { LyricsLine } from '@/types';
 import { getTightHandoffVisualEndMs } from '@/features/player/lyrics/lyricCharSplitting';
 import {
-  interludeGapOpenDurationMs,
   interludeNextLineFocusLeadMs,
   interludeThresholdMs,
   nonInterludeNextLineFocusLeadMs,
@@ -569,7 +568,7 @@ export function buildAnimatedLyricsRenderBoundaries(
   displayItems.forEach((item, displayIndex) => {
     if (item.type === 'interlude') {
       addBoundary(item.startMs);
-      addBoundary(item.startMs + interludeGapOpenDurationMs);
+      addBoundary(item.dotsStartMs);
       addBoundary(item.endMs - interludeNextLineFocusLeadMs);
       addBoundary(item.endMs);
       return;
@@ -671,6 +670,8 @@ export function buildDisplayItems(
 ): DisplayItem[] {
   const items: DisplayItem[] = [];
   const enableTightHandoffTailCompression = timingStrategy?.compressTightHandoffTail ?? false;
+  const interludeGapOpenMs =
+    timingStrategy?.getInterludeGapOpenMs?.(lines.some((line) => line.words.length > 0)) ?? 0;
   let lastLyricLineIndex = -1;
   let pendingEndMs: number | null = null;
   const displayLines = lines.map((line, index) => {
@@ -759,6 +760,7 @@ export function buildDisplayItems(
         type: 'interlude',
         afterLineIndex: -1,
         startMs: 0,
+        dotsStartMs: interludeGapOpenMs,
         endMs: line.start_time_ms,
       });
     }
@@ -778,6 +780,7 @@ export function buildDisplayItems(
           type: 'interlude',
           afterLineIndex: lastLyricLineIndex,
           startMs: pendingEndMs,
+          dotsStartMs: pendingEndMs + interludeGapOpenMs,
           endMs: line.start_time_ms,
         });
       }

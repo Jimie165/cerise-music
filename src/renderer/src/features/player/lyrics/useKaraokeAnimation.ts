@@ -29,7 +29,6 @@ import {
 import type {
   KaraokeCharStyle,
   KaraokeCharRuntime,
-  LyricFloatLift,
   WordMotionWindow,
 } from '@/features/player/lyrics/karaokeMotion';
 
@@ -49,7 +48,7 @@ interface KaraokeAnimationOptions {
   /** Every glyph floats on its own instead of with its word. */
   charLift: boolean;
   singleLayer: boolean;
-  lift: LyricFloatLift;
+  lift: string;
   kerningEnabled: boolean;
   showWordRomanization: boolean;
 }
@@ -191,13 +190,15 @@ export function useKaraokeAnimation({
   // All values that only depend on the parsed lyric item are prepared once
   // per line. The frame callback then evaluates only the time-dependent
   // progress, avoiding repeated trigonometry setup and short-lived objects.
-  const wordMotions = useMemo(
-    () =>
-      wordGroups.map((group, wordIndex) =>
-        prepareWordMotion(group, wordIndex === wordGroups.length - 1, charLift),
-      ),
-    [wordGroups, charLift],
-  );
+  const wordMotions = useMemo(() => {
+    // Punctuation timed on its own does not end the line.
+    const lastWordIndex = wordGroups.findLastIndex((group) =>
+      group?.some(({ item }) => /[\p{L}\p{N}]/u.test(item.char)),
+    );
+    return wordGroups.map((group, wordIndex) =>
+      prepareWordMotion(group, wordIndex === lastWordIndex, charLift),
+    );
+  }, [wordGroups, charLift]);
   const charRuntimes = useMemo(() => {
     const runtimes: Array<KaraokeCharRuntime | undefined> = [];
     wordGroups.forEach((group, wordIndex) => {
@@ -219,7 +220,7 @@ export function useKaraokeAnimation({
   );
   // Words whose glyphs carry their own transform; the rest only move with their container.
   const wordCharTransform = useMemo(
-    () => wordMotions.map((motion) => motion.charTransform),
+    () => wordMotions.map((motion) => motion.charOwnsLift),
     [wordMotions],
   );
 
@@ -393,7 +394,7 @@ export function useKaraokeAnimation({
         const motion = wordMotions[wordIndex];
         const style = runtimeState.scratchStyle;
         const currentLift = liftRef.current;
-        style.transform = getWordTransform(motion, timeMs, currentLift.base);
+        style.transform = getWordTransform(motion, timeMs, currentLift);
         updateCharStyles(group[0].flatIndex, style, true);
         if (!wordCharTransform[wordIndex]) return;
         group.forEach(({ flatIndex }) => {

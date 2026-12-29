@@ -6,6 +6,37 @@ export interface AnimatedSpringParams {
   restSpeed?: number;
 }
 
+/** 换行弹簧，慢速比例从 0（最快档）到 1。 */
+export function getLineChangeSpring(slowRatio: number): AnimatedSpringParams {
+  const stiffness = 172 - 102 * slowRatio;
+  const dampingRatio = 0.9 - 0.12 * slowRatio;
+  return {
+    stiffness,
+    damping: 2 * dampingRatio * Math.sqrt(stiffness),
+    mass: 1,
+  };
+}
+
+/** 逐行歌词不按行间空隙分档的固定弹簧。 */
+export const lineSyncedSpring: AnimatedSpringParams = { stiffness: 100, damping: 18, mass: 1 };
+
+/** 点击歌词行跳转的弹簧：逐行、逐字歌词相同，不过冲。 */
+export const lineSeekSpring: AnimatedSpringParams = { stiffness: 260, damping: 50, mass: 2 };
+
+/** 进出间奏的弹簧：逐字歌词用换行的最快档，逐行歌词用固定弹簧。 */
+export const getInterludeSpring = (isWordSynced: boolean) =>
+  isWordSynced ? getLineChangeSpring(0) : lineSyncedSpring;
+
+const settledRatio = 0.0015;
+
+/** 欠阻尼弹簧从静止到停稳的时间，以剩余位移的包络低于总位移的 0.15% 为准。 */
+export function getSpringSettleMs({ stiffness, damping, mass }: AnimatedSpringParams) {
+  const decayRate = damping / (2 * mass);
+  const dampingRatio = damping / (2 * Math.sqrt(stiffness * mass));
+  const envelope = settledRatio * Math.sqrt(1 - dampingRatio * dampingRatio);
+  return Math.round((-Math.log(envelope) / decayRate) * 1000);
+}
+
 interface PendingTarget {
   delay: number;
   params: AnimatedSpringParams;

@@ -3,7 +3,6 @@ export const sideLyricsFocusAlpha = 0.4;
 export const manualResumeFollowDelayMs = 2000;
 export const lineSeekSyncToleranceMs = 1000;
 export const interludeThresholdMs = 7000;
-export const interludeGapOpenDurationMs = 420;
 export const interludeGapEase = [0.25, 1, 0.5, 1] as const;
 export const interludeNextLineFocusLeadMs = 600;
 export const interludeExitCollapseDelayMs = 250;

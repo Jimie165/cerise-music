@@ -255,7 +255,10 @@ function paintRowText(
       return Number(getComputedStyle(scaleElement.parentElement!).opacity);
     const cached = opacities.get(element);
     if (cached !== undefined) return cached;
-    const own = Number(getComputedStyle(element).opacity);
+    const style = getComputedStyle(element);
+    let own = Number(style.opacity);
+    // A word left partly sung keeps its fill mask, which is evenly at the resting level by now.
+    if (style.maskImage !== 'none') own *= Number(style.getPropertyValue('--kw-tail'));
     const value = own * (element.parentElement ? opacityOf(element.parentElement) : 1);
     opacities.set(element, value);
     return value;
@@ -723,8 +726,8 @@ export class LyricsGpuRenderer {
         row.drawn = drawn;
         element.toggleAttribute(ROW_ATTRIBUTE, drawn);
       }
-      // A released row keeps fading out on the canvas while its DOM fades back in.
-      if (current) this.draw(resources, row, mounted, now);
+      // A released or outdated row keeps fading out on the canvas while its DOM fades back in.
+      this.draw(resources, row, mounted, now);
       // A live row is drawn by its DOM; only its pending release needs further frames.
       if (
         row.blur.running(now) ||
