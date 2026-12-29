@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Virtuoso } from 'react-virtuoso';
-import { IoPerson, IoRadio, IoStar } from 'react-icons/io5';
+import { IoMicOutline, IoRadio, IoStar } from 'react-icons/io5';
 import { toast } from 'react-hot-toast';
 import clsx from 'clsx';
 import OverlayScrollbar from '@/components/common/OverlayScrollbar';
@@ -308,7 +308,7 @@ export default function ArtistSplitView({
               {
                 id: 'artist',
                 label: t('menu.goToArtist'),
-                icon: IoPerson,
+                icon: IoMicOutline,
                 onClick: () => openArtist(contextMenu.artist),
               },
             ],

@@ -13,8 +13,8 @@ import {
   IoPencil,
   IoEllipseOutline,
   IoCheckmarkCircle,
-  IoDisc,
-  IoPerson,
+  IoAlbumsOutline,
+  IoMicOutline,
   IoRemoveCircleOutline,
 } from 'react-icons/io5';
 import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
@@ -237,7 +237,7 @@ export function buildSongMenuGroups({
         navigation.push({
           id: 'album',
           label: t('menu.goToAlbum'),
-          icon: IoDisc,
+          icon: IoAlbumsOutline,
           onClick: handleShowAlbum,
         });
       }
@@ -253,7 +253,7 @@ export function buildSongMenuGroups({
         navigation.push({
           id: 'artist',
           label: t('menu.goToArtist'),
-          icon: IoPerson,
+          icon: IoMicOutline,
           onClick: handleShowArtist,
         });
       }

@@ -109,7 +109,8 @@ export function MenuEntries({
                 item.icon && (
                   <item.icon
                     aria-hidden="true"
-                    className={`shrink-0 text-base ${apple ? '' : 'opacity-70'}`}
+                    // Outline icons are drawn thinner than the others, which makes them look paler.
+                    className={`shrink-0 text-base [&_[stroke-width='32']]:stroke-44 ${apple ? '' : 'opacity-70'}`}
                   />
                 )
               )}

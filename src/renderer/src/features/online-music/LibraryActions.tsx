@@ -3,10 +3,10 @@ import { useTranslation } from 'react-i18next';
 import {
   IoAdd,
   IoCheckmark,
-  IoDisc,
+  IoAlbumsOutline,
   IoEllipseOutline,
   IoPencil,
-  IoPerson,
+  IoMicOutline,
   IoPlay,
   IoRefresh,
   IoTrashOutline,
@@ -167,14 +167,14 @@ export function CollectionGroups({
     navigation.push({
       id: 'album',
       label: t('menu.goToAlbum'),
-      icon: IoDisc,
+      icon: IoAlbumsOutline,
       onClick: onShowAlbum,
     });
   if (onShowArtist)
     navigation.push({
       id: 'artist',
       label: t('menu.goToArtist'),
-      icon: IoPerson,
+      icon: IoMicOutline,
       onClick: onShowArtist,
     });
   if (navigation.length) groups.push(navigation);
