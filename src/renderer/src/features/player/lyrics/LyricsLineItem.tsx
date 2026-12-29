@@ -133,9 +133,9 @@ function LyricsLineItem({
   // fade-out ends: after overlapping lines, focus can jump past the neighbours in one step.
   const staticKaraoke =
     staticInactiveKaraoke && !isActive && !isKaraokeActive && !isSeekExiting && !retainKaraoke;
-  // 背景和声的出现：性能模式等下方各行大致让开；动画模式的各行由弹簧推开，几乎同时开始。
+  // 背景和声的出现：性能模式等下方各行大致让开；动画模式跟主行同时起步，下一行随后被推开。
   const backgroundEnter = animatedMotion
-    ? backgroundSpringIn
+    ? `${backgroundSpringIn} var(--lyrics-row-delay, 0s)`
     : `500ms ${lineChangeEasing} ${interludeShiftDurationMs * 0.3}ms`;
   const handleClick = () => {
     if (line.start_time_ms === null) return;

@@ -573,6 +573,10 @@ export class AnimatedLyricsAnimator {
         delay,
         true,
       );
+      // 和声等父行起步再淡入。须早于布局读取写入，否则过渡会按旧延迟开始。
+      if (state.parent && activeIndices.has(index)) {
+        state.element?.style.setProperty('--lyrics-row-delay', `${this.manualScroll ? 0 : delay}s`);
+      }
       // New mounts receive their visual from register(); hidden models
       // need no retained style objects or per-frame DOM work.
       if (state.element) state.pendingVisual = getRowVisual(index, delay);
