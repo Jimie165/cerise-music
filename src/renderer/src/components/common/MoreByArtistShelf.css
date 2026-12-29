@@ -23,8 +23,8 @@
   content: '';
   position: absolute;
   z-index: -1;
-  /* 96px covers the scroll content's bottom padding above the floating player. */
-  inset: 0 -100vw -96px;
+  /* Down to the end of the page, which clips it, also when the page is shorter than the window. */
+  inset: 0 -100vw -100vh;
   background: color-mix(in srgb, var(--color-on-surface) 4%, transparent);
   pointer-events: none;
 }
