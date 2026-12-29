@@ -44,24 +44,15 @@ export default function DetailHeader({
   disabled?: boolean;
   onPlay: () => void;
   onShuffle: () => void;
-  /** Round buttons after play. Shuffle becomes one of them, leaving play the only labelled one. */
+  /**
+   * Round buttons after play. With them, or in a narrow header, shuffle is round as well and
+   * comes before play, the only labelled button.
+   */
   actions?: ReactNode;
   /** Button at the far end of the row. */
   menu?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const playButton = (
-    <button
-      type="button"
-      disabled={disabled || playing}
-      aria-busy={playing}
-      onClick={onPlay}
-      className={clsx(playButtonClassName, 'px-5', actions ? 'min-w-32.5' : 'min-w-29')}
-    >
-      {playing ? <LoadingRing className="size-4.5" /> : <IoPlay className="text-[18px]" />}
-      {t('common.play')}
-    </button>
-  );
   return (
     <div ref={ref} className="@container">
       <header
@@ -95,38 +86,48 @@ export default function DetailHeader({
           <div
             className={clsx(
               'flex flex-wrap items-center justify-center @min-[720px]:justify-start @min-[720px]:pt-4 w-full [&>.ml-auto]:ml-0 @min-[720px]:[&>.ml-auto]:ml-auto',
-              actions ? 'gap-3' : 'gap-2.5',
+              'gap-3',
+              !actions && '@min-[720px]:gap-2.5',
             )}
           >
-            {actions ? (
-              <>
-                <CustomTooltip text={t('common.shuffle')}>
-                  <button
-                    type="button"
-                    aria-label={t('common.shuffle')}
-                    disabled={disabled || playing}
-                    onClick={onShuffle}
-                    className={detailActionButtonClassName}
-                  >
-                    <ShuffleIcon className="text-[18px]" />
-                  </button>
-                </CustomTooltip>
-                {playButton}
-                {actions}
-              </>
-            ) : (
-              <>
-                {playButton}
-                <button
-                  type="button"
-                  disabled={disabled || playing}
-                  onClick={onShuffle}
-                  className={clsx(playButtonClassName, 'min-w-29 px-4')}
-                >
-                  <ShuffleIcon className="text-[16px]" />
-                  {t('common.shuffle')}
-                </button>
-              </>
+            <CustomTooltip
+              text={t('common.shuffle')}
+              className={actions ? undefined : '@min-[720px]:hidden'}
+            >
+              <button
+                type="button"
+                aria-label={t('common.shuffle')}
+                disabled={disabled || playing}
+                onClick={onShuffle}
+                className={detailActionButtonClassName}
+              >
+                <ShuffleIcon className="text-[18px]" />
+              </button>
+            </CustomTooltip>
+            <button
+              type="button"
+              disabled={disabled || playing}
+              aria-busy={playing}
+              onClick={onPlay}
+              className={clsx(
+                playButtonClassName,
+                'min-w-32.5 px-5',
+                !actions && '@min-[720px]:min-w-29',
+              )}
+            >
+              {playing ? <LoadingRing className="size-4.5" /> : <IoPlay className="text-[18px]" />}
+              {t('common.play')}
+            </button>
+            {actions ?? (
+              <button
+                type="button"
+                disabled={disabled || playing}
+                onClick={onShuffle}
+                className={clsx(playButtonClassName, 'min-w-29 px-4 @max-[720px]:hidden')}
+              >
+                <ShuffleIcon className="text-[16px]" />
+                {t('common.shuffle')}
+              </button>
             )}
             {menu}
           </div>
@@ -136,5 +137,16 @@ export default function DetailHeader({
   );
 }
 
-/** Room above the centered cover of a narrow header for a toolbar in the page's top corner. */
+/** Buttons in the page's top corner. It shares the header's width, so both turn narrow together. */
+export function DetailToolbar({ children }: { children: ReactNode }) {
+  return (
+    <div className="page-content-inset pointer-events-none absolute inset-x-0 top-12 z-50">
+      <div className="@container">
+        <div className="flex items-center justify-end *:pointer-events-auto">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Room above the centered cover of a narrow header for the toolbar. */
 export const detailToolbarClearance = '@max-[720px]:pt-14';

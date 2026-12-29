@@ -8,6 +8,7 @@ import {
   IoPencil,
   IoPerson,
   IoPlay,
+  IoRefresh,
   IoTrashOutline,
 } from 'react-icons/io5';
 import CustomTooltip from '@/components/common/CustomTooltip';
@@ -66,6 +67,8 @@ interface CollectionOptions {
   onShuffle: () => void;
   onEdit?: () => void;
   onDeleted?: () => void;
+  /** Loads the songs, or what is missing of them, again. Only on the detail page. */
+  refresh?: Pick<MenuItemData, 'label' | 'disabled' | 'onClick'>;
   /** Left out on the album's own page. */
   onShowAlbum?: () => void;
   /** Left out on the artist's own page. */
@@ -84,6 +87,7 @@ export function CollectionGroups({
   onShuffle,
   onEdit,
   onDeleted,
+  refresh,
   onShowAlbum,
   onShowArtist,
   onSelect,
@@ -174,6 +178,7 @@ export function CollectionGroups({
       onClick: onShowArtist,
     });
   if (navigation.length) groups.push(navigation);
+  if (refresh) groups.push([{ id: 'refresh', icon: IoRefresh, ...refresh }]);
   if (onSelect)
     groups.push([
       { id: 'select', label: t('common.select'), icon: IoEllipseOutline, onClick: onSelect },

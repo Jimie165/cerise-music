@@ -12,7 +12,10 @@ interface PlaylistSearchControlProps {
   setSearchQuery: (value: string) => void;
   suppressTooltip: boolean;
   setSuppressTooltip: (value: boolean) => void;
+  /** In a detail page's toolbar: a tinted circle that opens across the whole row when narrow. */
   circle?: boolean;
+  /** How many songs match, shown in the field. */
+  resultCount?: number;
   placeholder?: string;
 }
 
@@ -24,6 +27,7 @@ export default function PlaylistSearchControl({
   suppressTooltip,
   setSuppressTooltip,
   circle = false,
+  resultCount,
   placeholder,
 }: PlaylistSearchControlProps) {
   const { t } = useTranslation();
@@ -34,6 +38,10 @@ export default function PlaylistSearchControl({
       placement="bottom"
       show={suppressTooltip ? false : undefined}
       disabled={isSearchOpen || disabled}
+      className={clsx(
+        'min-w-0 transition-all duration-300 ease-[cubic-bezier(0.2,0,0,1)]',
+        !isSearchOpen ? 'w-8' : circle ? 'w-64 @max-[720px]:w-full' : 'mr-1 w-56',
+      )}
     >
       <div
         role="presentation"
@@ -41,19 +49,16 @@ export default function PlaylistSearchControl({
         onMouseLeave={() => setSuppressTooltip(false)}
         className={clsx(
           disabled && 'opacity-40 pointer-events-none',
-          'flex h-8 items-center transition-all duration-300 ease-[cubic-bezier(0.2,0,0,1)] overflow-hidden rounded-full',
+          'flex h-8 w-full items-center transition-all duration-300 ease-[cubic-bezier(0.2,0,0,1)] overflow-hidden rounded-full',
           isSearchOpen
-            ? 'w-56 mr-1 bg-on-surface/[0.06] focus-within:bg-on-surface/[0.09]'
-            : [
-                'w-8',
-                circle
-                  ? circleButtonSurface
-                  : 'text-on-surface-variant hover:bg-menu-hover hover:text-on-surface',
-              ],
+            ? 'bg-on-surface/6 focus-within:bg-on-surface/9'
+            : circle
+              ? circleButtonSurface
+              : 'text-on-surface-variant hover:bg-menu-hover hover:text-on-surface',
         )}
         onClick={() => !disabled && !isSearchOpen && setIsSearchOpen(true)}
       >
-        <div className="flex items-center w-full px-[7px] h-full">
+        <div className="flex items-center w-full px-1.75 h-full">
           <IoSearch
             className={clsx(
               'text-[18px] shrink-0 transition-colors',
@@ -77,6 +82,14 @@ export default function PlaylistSearchControl({
               }
             }}
           />
+          {isSearchOpen && resultCount !== undefined && (
+            <span
+              aria-live="polite"
+              className="mx-1.5 shrink-0 whitespace-nowrap text-xs tabular-nums text-on-surface-variant"
+            >
+              {searchQuery && t('common.songCount', { count: resultCount })}
+            </span>
+          )}
           {isSearchOpen && (
             <button
               disabled={disabled}

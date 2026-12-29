@@ -12,6 +12,7 @@ import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import { ContentBackground } from '@/components/layout/ContentSurface';
 import { useThemeStore } from '@/store/useThemeStore';
 import DetailHeader, {
+  DetailToolbar,
   detailCoverClassName,
   detailToolbarClearance,
 } from '@/components/common/DetailHeader';
@@ -43,7 +44,6 @@ import { useSelectionStore } from '@/store/useSelectionStore';
 import type { RecentItem, SongMetadata } from '@/types';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
-import RefreshButton from '@/components/common/RefreshButton';
 import { errorMessage } from '@/utils/errorMessage';
 import { formatTotalDuration } from '@/utils/time';
 
@@ -238,11 +238,12 @@ export default function PlaylistDetail({
     if (!online || id === 'favorites' || refreshing) return;
     setRefreshing(true);
     refreshFailedOnlineCovers();
+    const notification = toast.loading(t('playlists.syncing'));
     try {
       const entry = loadOnlinePlaylistTracks(online.provider, { id: online.id, count: 0 }, true);
       const tracks = await entry.all;
       if (!tracks.length) {
-        toast.error(t('playlists.emptySync'));
+        toast.error(t('playlists.emptySync'), { id: notification });
         return;
       }
       const details = await resolvePlaylistDetails(
@@ -269,9 +270,9 @@ export default function PlaylistDetail({
       if (getCurrentPlaylistDetail(useNavigationStore.getState())?.id === id)
         useSelectionStore.getState().clearSelection();
       triggerPlaylistUpdate();
-      toast.success(t('playlists.synced'));
+      toast.success(t('playlists.synced'), { id: notification });
     } catch (error) {
-      toast.error(errorMessage(error, 'loadPlaylist'));
+      toast.error(errorMessage(error, 'loadPlaylist'), { id: notification });
     } finally {
       setRefreshing(false);
     }
@@ -503,24 +504,7 @@ export default function PlaylistDetail({
       )}
 
       {/* Header Section */}
-      <div className="absolute top-12 right-10 z-50 flex items-center gap-1">
-        {(online ? onlineEnabled : incompleteOnlineSongs.length > 0) && (
-          <RefreshButton
-            circle
-            label={t(online ? 'playlists.sync' : 'playlists.completeInfo')}
-            refreshing={refreshing}
-            disabled={loading}
-            onClick={() => void (online ? syncPlaylist() : handleRefreshOnlineSongs())}
-          />
-        )}
-        {isSearchOpen && (
-          <span
-            className="mr-2 whitespace-nowrap text-sm tabular-nums text-on-surface-variant"
-            aria-live="polite"
-          >
-            {t('common.songCount', { count: filteredSongs.length })}
-          </span>
-        )}
+      <DetailToolbar>
         <PlaylistSearchControl
           circle
           isSearchOpen={isSearchOpen}
@@ -529,22 +513,31 @@ export default function PlaylistDetail({
           setSearchQuery={setSearchQuery}
           suppressTooltip={suppressTooltip}
           setSuppressTooltip={setSuppressTooltip}
+          resultCount={filteredSongs.length}
         />
-
-        <SortMenu
-          circleSize="size-8"
-          value={sortKey}
-          onChange={updateSortKey}
-          order={{ value: sortOrder, onChange: updateSortOrder }}
-          options={[
-            { value: 'manual', label: t('playlists.playlistOrder') },
-            { value: 'title', label: t('properties.title') },
-            { value: 'album', label: t('properties.album') },
-            { value: 'artist', label: t('properties.artist') },
-            { value: 'duration', label: t('properties.duration') },
-          ]}
-        />
-      </div>
+        {/* An open search takes the whole row of a narrow page. */}
+        <div
+          className={clsx(
+            'ml-1 w-8 shrink-0 transition-all duration-300 ease-[cubic-bezier(0.2,0,0,1)]',
+            isSearchOpen &&
+              '@max-[720px]:invisible @max-[720px]:ml-0 @max-[720px]:w-0 @max-[720px]:opacity-0',
+          )}
+        >
+          <SortMenu
+            circleSize="size-8"
+            value={sortKey}
+            onChange={updateSortKey}
+            order={{ value: sortOrder, onChange: updateSortOrder }}
+            options={[
+              { value: 'manual', label: t('playlists.playlistOrder') },
+              { value: 'title', label: t('properties.title') },
+              { value: 'album', label: t('properties.album') },
+              { value: 'artist', label: t('properties.artist') },
+              { value: 'duration', label: t('properties.duration') },
+            ]}
+          />
+        </div>
+      </DetailToolbar>
 
       <div className="page-content-inset relative z-20">
         <DetailHeader
@@ -592,6 +585,15 @@ export default function PlaylistDetail({
                 context={{ type: 'playlist_detail', name: displayName, id: String(id) }}
                 savedPlaylist={playlistInfo}
                 onEdit={editable ? () => setIsEditOpen(true) : undefined}
+                refresh={
+                  (online ? onlineEnabled : incompleteOnlineSongs.length > 0)
+                    ? {
+                        label: t(online ? 'playlists.sync' : 'playlists.completeInfo'),
+                        disabled: loading || refreshing,
+                        onClick: () => void (online ? syncPlaylist() : handleRefreshOnlineSongs()),
+                      }
+                    : undefined
+                }
                 onPlay={() => void handlePlayAll().catch(console.error)}
                 onShuffle={() => void handleShuffle().catch(console.error)}
                 onDeleted={() => {

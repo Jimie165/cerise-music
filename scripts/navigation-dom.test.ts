@@ -2148,7 +2148,7 @@ window.runScenario = async () => {
       document.querySelector('.main-content-query').style.width = width + 'px';
       await settle();
       const box = element => { const {left, top, width, height} = element.getBoundingClientRect(); return [left, top, width, height].map(Math.round); };
-      const button = text => [...document.querySelectorAll('header button')].find(item => (item.ariaLabel ?? item.textContent) === text);
+      const button = text => [...document.querySelectorAll('header button')].find(item => item.checkVisibility() && (item.ariaLabel ?? item.textContent) === text);
       const cover = box(document.querySelector('header .rounded-cover-lg'));
       const play = box(button('播放')), shuffle = box(button('随机播放'));
       const row = box(document.querySelector('[data-history-position]'));
@@ -2162,7 +2162,13 @@ window.runScenario = async () => {
         button('更多').click();
         await settle(200);
       }
-      if (!button('随机播放').textContent !== round) throw Error('shuffle of ' + name + ' is labelled: ' + !round);
+      const roundShuffle = round || width === 700;
+      if (!button('随机播放').textContent !== roundShuffle) throw Error('shuffle of ' + name + ' at ' + width + ' is labelled: ' + !roundShuffle);
+      if (width === 700) {
+        const more = box(button('更多'));
+        if (!(shuffle[0] < play[0] && play[0] < more[0] && shuffle[2] === 36 && shuffle[1] === play[1] && more[1] === play[1]))
+          throw Error('narrow buttons surround play: ' + JSON.stringify({name, shuffle, play, more}));
+      }
       if (round) {
         const add = box(button('添加到资料库'));
         if (!(shuffle[0] < play[0] && play[0] < add[0] && shuffle[2] === 36 && add[2] === 36))
@@ -2297,16 +2303,43 @@ window.runScenario = async () => {
   flushSync(() => root.render(createElement('div', {className: 'main-content-query relative h-screen', 'data-main-content-query': ''},
     createElement(ScrollArea, {className: 'h-full'}, createElement(PlaylistDetail, {...saved, isVisible: true})))));
   await settle();
-  const syncButton = () => document.querySelector('button[aria-label="同步在线歌单"]');
-  if (!syncButton() || !document.querySelector('header').textContent.includes('只读')) throw Error('missing sync');
-  syncButton().click();
+  if (!document.querySelector('header').textContent.includes('只读')) throw Error('missing read-only label');
+  const sync = async () => {
+    document.querySelector('header button[aria-label="更多"]').click();
+    await settle(180);
+    [...document.querySelectorAll('.menu-dropdown button')].find(button => button.textContent === '同步在线歌单').click();
+  };
+  await sync();
   await settle();
   const recent = useLibraryStore.getState().recentHistory[0];
   if (document.querySelector('header h1').textContent !== 'New title' || recent.title !== 'New title' || recent.cover_path !== cover) throw Error('stale playlist details');
   if (ordered.join() !== '3,1' || !document.body.textContent.includes('t2')) throw Error('refresh did not replace tracks');
-  syncButton().click();
+  await sync();
   await settle();
   if (requests !== 2 || ordered.join() !== '3,1') throw Error('empty response replaced saved songs');
+  const host = document.querySelector('.main-content-query');
+  const input = document.querySelector('input[placeholder="搜索播放列表内..."]');
+  const field = input.closest('.rounded-full'), sort = document.querySelector('button[aria-label="排序方式"]');
+  if (!sort) throw Error('missing sort button');
+  const edges = element => { const {left, right} = element.getBoundingClientRect(); return [left, right].map(Math.round); };
+  for (const width of [500, 1000]) {
+    host.style.width = width + 'px';
+    await settle(400);
+    const page = edges(document.querySelector('header'));
+    if (!sort.checkVisibility({visibilityProperty: true}) || edges(sort)[1] !== page[1] || edges(field)[1] !== page[1] - 36) throw Error('closed search: ' + [width, page, edges(field), edges(sort)]);
+    field.click();
+    await settle(400);
+    const open = edges(field);
+    if (width === 500 ? open.join() !== page.join() || sort.checkVisibility({visibilityProperty: true}) : open[1] - open[0] !== 256 || edges(sort)[1] !== page[1])
+      throw Error('open search: ' + [width, page, open, edges(sort)]);
+    if (field.textContent) throw Error('a count before searching: ' + field.textContent);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 't2');
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+    await settle(100);
+    if (field.textContent !== '1 首歌曲') throw Error('search count: ' + field.textContent);
+    field.querySelector('button').click();
+    await settle(400);
+  }
   document.querySelector('header button[aria-label="更多"]').click();
   await settle(180);
   const remove = [...document.querySelectorAll('.menu-dropdown button')].find(button => button.textContent === '从资料库删除');

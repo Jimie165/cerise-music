@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import DetailHeader, {
+  DetailToolbar,
   detailCoverClassName,
   detailToolbarClearance,
 } from '@/components/common/DetailHeader';
@@ -34,7 +35,6 @@ import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import type { SongMetadata } from '@/types';
 import { recommendationKey, sourceTitle, type Recommendation } from '@/utils/recommendation';
 import { savedCoverArt } from '@/features/home/personalCoverArt';
-import RefreshButton from '@/components/common/RefreshButton';
 import { errorMessage } from '@/utils/errorMessage';
 
 /** A generated collection already carries its songs; a platform playlist is fetched. */
@@ -231,15 +231,7 @@ export default function OnlinePlaylistDetail({
   return (
     <div className="relative min-h-full w-full">
       <DetailScrollHeader />
-      <div className="absolute top-12 right-10 z-50 flex items-center gap-1">
-        {searchOpen && (
-          <span
-            className="mr-2 whitespace-nowrap text-sm tabular-nums text-on-surface-variant"
-            aria-live="polite"
-          >
-            {t('common.songCount', { count: songs.length })}
-          </span>
-        )}
+      <DetailToolbar>
         <PlaylistSearchControl
           circle
           isSearchOpen={searchOpen}
@@ -252,16 +244,9 @@ export default function OnlinePlaylistDetail({
           suppressTooltip={suppressTooltip}
           setSuppressTooltip={setSuppressTooltip}
           placeholder={t('online.searchIn')}
+          resultCount={songs.length}
         />
-        {!snapshot && (
-          <RefreshButton
-            circle
-            label={t('online.refreshPlaylist')}
-            refreshing={loading || prefetching}
-            onClick={refresh}
-          />
-        )}
-      </div>
+      </DetailToolbar>
 
       <section className="page-content-inset">
         <DetailHeader
@@ -310,6 +295,15 @@ export default function OnlinePlaylistDetail({
               type="playlist"
               savedPlaylist={savedPlaylist}
               libraryAction={libraryAction}
+              refresh={
+                snapshot
+                  ? undefined
+                  : {
+                      label: t('online.refreshPlaylist'),
+                      disabled: loading || prefetching,
+                      onClick: refresh,
+                    }
+              }
               onPlay={() => void play('play')}
               onShuffle={() => void play('shuffle')}
             />

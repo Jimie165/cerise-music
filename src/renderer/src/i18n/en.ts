@@ -356,6 +356,7 @@ export default {
   },
   playlists: {
     sync: 'Sync Online Playlist',
+    syncing: 'Syncing playlist…',
     synced: 'Playlist synced',
     readOnly: 'Read-only',
     emptySync: 'The service returned no songs. Your playlist is unchanged.',

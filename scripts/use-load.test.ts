@@ -227,7 +227,7 @@ window.runScenario = async () => {
           if (name === 'errorMessage') return 'export const errorMessage = () => "";';
           if (name === 'time') return 'export const formatTotalDuration = () => "";';
           if (name === 'DetailHeader')
-            return `import {createElement} from 'react'; export const detailCoverClassName = ''; export const detailToolbarClearance = ''; export default ({menu}) => createElement('div', {'data-component':'DetailHeader'}, menu);`;
+            return `import {createElement} from 'react'; export const detailCoverClassName = ''; export const detailToolbarClearance = ''; export const DetailToolbar = ({children}) => createElement('div', null, children); export default ({menu}) => createElement('div', {'data-component':'DetailHeader'}, menu);`;
           if (name === 'NowPlayingToggleIcon') return 'export const ShuffleIcon = () => null;';
           if (name === 'circleButton') return `export const playButtonColors = '';`;
           if (name === 'SortMenu')

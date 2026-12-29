@@ -336,6 +336,7 @@ export default {
   },
   playlists: {
     sync: '同步在线歌单',
+    syncing: '正在同步歌单…',
     synced: '歌单已同步',
     readOnly: '只读',
     emptySync: '平台未返回歌曲，已保留原歌单',
