@@ -58,9 +58,11 @@ const swellStagger = 0.4;
 const swellMaxGlyphMs = 1000;
 /**
  * Longest wait before a glyph falls back, as a share of its word, so short words let go before the
- * next one. The last word of a line has none to make way for and holds on.
+ * next one. The last word of a line has none to make way for and holds on, but a single glyph,
+ * which would wait for twice its length, lets go about when it has been sung.
  */
 const swellMaxHold = 0.5;
+const swellLastGlyphHold = 0.8;
 const swellScale = 0.14;
 /** Extra rise of a glyph's centre, most of it from growing upwards from the glyph's foot. */
 const swellLiftEm = 0.126;
@@ -98,6 +100,7 @@ export function prepareWordMotion(
     Math.max(...group.map(({ item }) => item.nextStart)) - first.time_ms,
   );
   const charCount = Math.max(1, first.activeCharCountInWord);
+  const lastWordHold = charCount === 1 ? swellLastGlyphHold : Infinity;
   const isLongTone =
     durationMs > longToneThresholdMs &&
     (charCount <= swellShortWordGlyphs || durationMs / charCount >= swellMinLongWordGlyphMs);
@@ -112,7 +115,8 @@ export function prepareWordMotion(
         (swellFullStrengthMs - longToneThresholdMs)
       : 0,
     swellSpringPerMs: (2 * Math.PI) / Math.min(durationMs, swellMaxSpringMs),
-    swellFallDelayMs: durationMs * Math.min(2 / charCount, isLastWord ? Infinity : swellMaxHold),
+    swellFallDelayMs:
+      durationMs * Math.min(2 / charCount, isLastWord ? lastWordHold : swellMaxHold),
   };
 }
 
