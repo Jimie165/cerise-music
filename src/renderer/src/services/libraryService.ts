@@ -172,6 +172,19 @@ export const libraryService = {
         addToLibrary: useOnlineMusicSettings.getState().addPlaylistSongsToLibrary,
       }),
     }),
+  savePlaylist: (
+    name: string,
+    source: string,
+    cover: string | null,
+    songIds: number[],
+  ): Promise<Playlist> =>
+    invokeLocal('library.createPlaylist', { name, source, cover, songIds, addToLibrary: false }),
+  syncPlaylist: (
+    id: number,
+    source: string,
+    songIds: number[],
+    details: { name?: string; cover?: string },
+  ): Promise<void> => invokeLocal('library.syncPlaylist', { id, source, songIds, ...details }),
   deletePlaylist: (id: number): Promise<void> => invokeLocal('library.deletePlaylist', { id }),
   renamePlaylist: (id: number, name: string): Promise<void> =>
     invokeLocal('library.renamePlaylist', { id, name }),

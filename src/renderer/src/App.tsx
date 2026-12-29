@@ -128,6 +128,10 @@ function App() {
   useHistoryCollection();
   usePersonalGenreSync();
   const libraryVersion = useLibraryStore((s) => s.libraryVersion);
+  const playlistVersion = useLibraryStore((s) => s.playlistVersion);
+  useLoad(libraryVersion + ':' + playlistVersion, libraryService.getPlaylists, (lists) => {
+    useLibraryStore.setState({ userPlaylists: new Map(lists.map((list) => [list.id, list])) });
+  });
   useLoad(libraryVersion, libraryService.getOnlineLibraryEntries, (entries) => {
     useLibraryStore.setState({
       onlineLibraryIds: new Map(entries.map(({ path, id }) => [path, id])),

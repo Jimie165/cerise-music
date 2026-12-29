@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import toast from 'react-hot-toast';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import type { FavoriteArtist, RecentItem, SongMetadata } from '@/types/index';
+import type { FavoriteArtist, Playlist, RecentItem, SongMetadata } from '@/types/index';
 import {
   addMultipleToNextFn,
   advanceQueueIndexFn,
@@ -66,7 +66,11 @@ interface LibraryState {
   addToRecent: (item: RecentItem) => void;
   removeFromRecent: (id: string) => void;
   updateRecentItemCover: (id: string, newCoverPath: string | null) => void;
-  updateRecentItemSongCount: (id: string, songCount: number) => void;
+  updateRecentItemSongCount: (
+    id: string,
+    songCount: number,
+    details?: { name?: string; cover?: string },
+  ) => void;
   setPlaylist: (songs: SongMetadata[], context: QueueContext | null) => void;
   updateSongInQueues: (song: SongMetadata) => void;
   setCurrentSongIndex: (index: number, direction?: QueueAdvanceDirection) => void;
@@ -96,6 +100,7 @@ interface LibraryState {
   libraryVersion: number;
   triggerLibraryUpdate: () => void;
 
+  userPlaylists: Map<number, Playlist> | null;
   playlistVersion: number;
   triggerPlaylistUpdate: () => void;
 
@@ -456,13 +461,24 @@ export const useLibraryStore = create<LibraryState>()(
           ),
         })),
 
-      updateRecentItemSongCount: (id, songCount) =>
+      updateRecentItemSongCount: (id, songCount, details) =>
         set((state) => {
-          if (!state.recentHistory.some((item) => item.id === id && item.songCount !== songCount))
+          if (
+            !state.recentHistory.some(
+              (item) => item.id === id && (item.songCount !== songCount || details),
+            )
+          )
             return state;
           return {
             recentHistory: state.recentHistory.map((item) =>
-              item.id === id ? { ...item, songCount } : item,
+              item.id === id
+                ? {
+                    ...item,
+                    songCount,
+                    title: details?.name ?? item.title,
+                    cover_path: details?.cover ?? item.cover_path,
+                  }
+                : item,
             ),
           };
         }),
@@ -593,6 +609,7 @@ export const useLibraryStore = create<LibraryState>()(
       libraryVersion: 0,
       triggerLibraryUpdate: () => set((state) => ({ libraryVersion: state.libraryVersion + 1 })),
 
+      userPlaylists: null,
       playlistVersion: 0,
       triggerPlaylistUpdate: () => set((state) => ({ playlistVersion: state.playlistVersion + 1 })),
 

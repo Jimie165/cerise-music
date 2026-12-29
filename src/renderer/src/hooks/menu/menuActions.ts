@@ -103,6 +103,7 @@ interface DeleteOrRemoveParams {
   context: string;
   playlistId?: number;
   onDelete?: () => void;
+  onDeleted?: () => void;
   clearSelection: () => void;
   openDeleteConfirm: (
     items: MusicItem[],
@@ -123,6 +124,7 @@ export function handleDeleteOrRemoveAction({
   context,
   playlistId,
   onDelete,
+  onDeleted,
   clearSelection,
   openDeleteConfirm,
   triggerLibraryUpdate,
@@ -157,6 +159,7 @@ export function handleDeleteOrRemoveAction({
         }
         triggerLibraryUpdate();
         triggerPlaylistUpdate();
+        onDeleted?.();
       },
       i18n.t('dialogs.deletePlaylists', { count }),
       i18n.t('menu.deletePlaylist'),

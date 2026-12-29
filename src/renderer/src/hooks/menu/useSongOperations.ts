@@ -2,7 +2,8 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'react-hot-toast';
 import { useMemo, useCallback } from 'react';
 import type { ElementType, ReactNode } from 'react';
-import { libraryService } from '@/services/libraryService';
+import { addSongsToLibrary } from '@/features/online-music/addSongsToLibrary';
+import { onlinePlaylistSource } from '@/features/playlists/playlistSorting';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
@@ -250,23 +251,14 @@ export function useSongOperations(options: UseSongOperationsOptions) {
   const handleAddToLibrary = useCallback(async () => {
     try {
       const songs = await resolveSongsFromItems(items);
-      const { onlineLibraryIds } = useLibraryStore.getState();
-      const ids = new Set<number>();
-      for (const song of songs) {
-        if (!song.online || onlineLibraryIds.has(song.path!)) continue;
-        const saved = await libraryService.ensureSong(song);
-        ids.add(saved.id!);
-      }
-      if (!ids.size) return;
-      await libraryService.addOnlineSongs([...ids]);
-      triggerLibraryUpdate();
+      if (!(await addSongsToLibrary(songs))) return;
       clearSelection();
       toast.success(t('menu.addedToLibrary'));
     } catch (error) {
       console.error(error);
       toast.error(t('errors.addToLibrary'));
     }
-  }, [items, triggerLibraryUpdate, clearSelection, t]);
+  }, [items, clearSelection, t]);
 
   const handleFavorite = useCallback(async () => {
     if (favoriteArtistName !== undefined) {
@@ -327,6 +319,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       context,
       playlistId,
       onDelete,
+      onDeleted,
       clearSelection,
       openDeleteConfirm,
       triggerLibraryUpdate,
@@ -340,6 +333,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     context,
     playlistId,
     onDelete,
+    onDeleted,
     clearSelection,
     openDeleteConfirm,
     triggerLibraryUpdate,
@@ -391,6 +385,12 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     if (song) openEditSong(song);
   }, [firstItem, isSingle, onEdit, openEditSong]);
 
+  const readOnly = useLibraryStore(
+    (state) =>
+      context === 'playlist' &&
+      playlistId !== undefined &&
+      !!onlinePlaylistSource(state.userPlaylists?.get(playlistId)?.source),
+  );
   const menuItems = useMemo(() => {
     const editType = firstItem ? getMusicItemType(firstItem) : '';
     const canDefaultEdit =
@@ -460,8 +460,23 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       handleDeleteFromLibrary,
     });
 
-    return filterMenuGroupsByContext(groups, context, items);
+    const savedPlaylist =
+      context === 'playlist_list' &&
+      firstItem &&
+      'source' in firstItem &&
+      onlinePlaylistSource(firstItem.source);
+    const visible = filterMenuGroupsByContext(groups, context, items);
+    if (!readOnly && !savedPlaylist) return visible;
+    return visible
+      .map((group) =>
+        group.filter(
+          (item) =>
+            item.id !== 'edit' && (!readOnly || (item.id !== 'remove' && item.id !== 'delete')),
+        ),
+      )
+      .filter((group) => group.length);
   }, [
+    readOnly,
     handlePlay,
     handleShufflePlay,
     handleAddToQueue,

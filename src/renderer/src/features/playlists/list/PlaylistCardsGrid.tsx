@@ -5,6 +5,7 @@ import { getCoverTransitionSource } from '@/utils/viewTransition';
 import { IoCheckmark } from 'react-icons/io5';
 import favoritesCover from '@/assets/favorites-cover.svg';
 import clsx from 'clsx';
+import { onlinePlaylistSource } from '@/features/playlists/playlistSorting';
 import type { Playlist } from '@/types';
 import type { PlaylistDetailState } from '@/store/useNavigationStore';
 import { getMusicItemId } from '@/utils/musicItemUtils';
@@ -169,6 +170,7 @@ export default function PlaylistCardsGrid({
         }
 
         const playlist = pl as Playlist;
+        const online = onlinePlaylistSource(playlist.source);
         const id = getMusicItemId(playlist);
         const isSelected = selectedIds.has(id);
         return (
@@ -176,6 +178,7 @@ export default function PlaylistCardsGrid({
             key={playlist.id}
             historyTarget={`playlist:${playlist.id}`}
             name={playlist.name}
+            provider={online && t(`providers.${online.provider}`)}
             count={playlist.song_count || 0}
             coverId={`playlist-cover-${playlist.id}`}
             selecting={isSelectionMode}
@@ -189,11 +192,15 @@ export default function PlaylistCardsGrid({
                   transitionSource: getCoverTransitionSource(element),
                 });
             }}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              setFavoritesContextMenu(null);
-              setContextMenu({ x: event.clientX, y: event.clientY, playlist });
-            }}
+            onContextMenu={
+              online
+                ? undefined
+                : (event) => {
+                    event.preventDefault();
+                    setFavoritesContextMenu(null);
+                    setContextMenu({ x: event.clientX, y: event.clientY, playlist });
+                  }
+            }
             cover={
               playlist.cover_path ? (
                 <CoverImage src={playlist.cover_path} className="w-full h-full object-cover" />

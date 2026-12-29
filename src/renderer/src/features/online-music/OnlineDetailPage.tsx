@@ -8,6 +8,8 @@ import '@/features/online-music/OnlineDetailPage.css';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import LoadingRing from '@/components/common/LoadingRing';
+import { CollectionMenu, LibraryButton } from '@/features/online-music/LibraryActions';
+import { useSongLibraryAction } from '@/features/online-music/addSongsToLibrary';
 import SongListView from '@/features/library/components/SongListView';
 import { refreshOnlineAlbumSize } from '@/features/library/onlineAlbumSizes';
 import AlbumDetailHeader from '@/features/library/components/AlbumDetailHeader';
@@ -123,6 +125,7 @@ export default function OnlineDetailPage({
         : (artist?.songs ?? []).map(onlineTrackMetadata),
     [album, artist],
   );
+  const libraryAction = useSongLibraryAction(album ? metadata : []);
   const cover = album?.album.cover || target.cover;
   const [videoColor, setVideoColor] = useState<number | null>(null);
   // The page palette follows the header photo, or the bottom of a full-bleed motion cover.
@@ -453,6 +456,17 @@ export default function OnlineDetailPage({
             disabled={!metadata.length}
             onPlay={() => playAlbum()}
             onShuffle={() => playAlbum(true)}
+            actions={<LibraryButton {...libraryAction} />}
+            menu={
+              <CollectionMenu
+                songs={metadata}
+                context={context}
+                type="album"
+                libraryAction={libraryAction}
+                onPlay={() => playAlbum()}
+                onShuffle={() => playAlbum(true)}
+              />
+            }
           />
         )}
         {loading && (

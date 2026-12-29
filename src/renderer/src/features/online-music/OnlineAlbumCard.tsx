@@ -5,10 +5,9 @@ import { toast } from 'react-hot-toast';
 import CoverImage from '@/components/common/CoverImage';
 import SharedCover from '@/components/common/SharedCover';
 import CardPlayButton from '@/components/common/CardPlayButton';
+import OnlineCardMenu from '@/features/online-music/OnlineCardMenu';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
-import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
-import { useLibraryStore } from '@/store/useLibraryStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { sortAlbumSongs } from '@/utils/songSort';
 import {
@@ -31,15 +30,14 @@ export function OnlineAlbumCover({
   compact?: boolean;
   onInteract?: () => void;
 }) {
-  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
 
-  const { playList, shufflePlay } = usePlaybackActions();
+  const { playList } = usePlaybackActions();
   const open = (element?: HTMLElement) => {
     onInteract?.();
     openOnlineAlbum(provider, album, element);
   };
-  const play = async (action: 'play' | 'shuffle' | 'queue' | 'add' = 'play') => {
+  const play = async () => {
     if (busy) return;
     onInteract?.();
     setBusy(true);
@@ -50,32 +48,34 @@ export function OnlineAlbumCover({
       const songs = sortAlbumSongs(detail.tracks.map(onlineTrackMetadata));
       if (!songs.length) throw new Error('NO_SONGS: 专辑暂无可用曲目');
       const context = { type: 'online_album', name: album.name, id: `${provider}/${album.id}` };
-      if (action === 'add') {
-        useAddToPlaylistStore.getState().open(songs, { fromPlaylist: true });
-      } else if (action === 'queue') {
-        useLibraryStore.getState().addMultipleToNext(songs, true, context);
-        toast.success(t('menu.addedToQueue'));
-      } else if (action === 'shuffle') {
-        await shufflePlay({ songs, context });
-      } else {
-        await playList({ songs, context });
-      }
+      await playList({ songs, context });
     } catch (error) {
       toast.error(errorMessage(error, 'load'));
     } finally {
       setBusy(false);
     }
   };
-  return <AlbumCover album={album} openAlbum={open} play={play} busy={busy} compact={compact} />;
+  return (
+    <AlbumCover
+      online={{ provider, id: album.id, name: album.name, onInteract }}
+      album={album}
+      openAlbum={open}
+      play={play}
+      busy={busy}
+      compact={compact}
+    />
+  );
 }
 export function AlbumCover({
   album,
+  online,
   openAlbum,
   play,
   busy,
   compact = false,
 }: {
   album: Pick<OnlineAlbum, 'name' | 'cover'>;
+  online?: { provider: MusicProvider; id: string; name: string; onInteract?: () => void };
   openAlbum: (element?: HTMLElement) => void;
   play: (mode?: 'play' | 'shuffle' | 'queue' | 'add') => Promise<void>;
   busy: boolean;
@@ -118,26 +118,33 @@ export function AlbumCover({
               className="bottom-(--cover-button-inset,0.75rem) left-(--cover-button-inset,0.75rem)"
               onClick={() => void play()}
             />
-            <MusicContextMenu
-              className="absolute bottom-(--cover-button-inset,0.75rem) right-(--cover-button-inset,0.75rem)"
-              variant="cover"
-              tooltipText={t('player.more')}
-              type="album"
-              hideSelect
-              onPlay={() => {
-                void play();
-              }}
-              onShuffle={() => {
-                void play('shuffle');
-              }}
-              onAddToQueue={() => {
-                void play('queue');
-              }}
-              onAddToPlaylist={() => {
-                void play('add');
-              }}
-              onShowAlbum={open}
-            />
+            {online ? (
+              <OnlineCardMenu
+                target={online}
+                className="absolute bottom-(--cover-button-inset,0.75rem) right-(--cover-button-inset,0.75rem)"
+              />
+            ) : (
+              <MusicContextMenu
+                className="absolute bottom-(--cover-button-inset,0.75rem) right-(--cover-button-inset,0.75rem)"
+                variant="cover"
+                tooltipText={t('player.more')}
+                type="album"
+                hideSelect
+                onPlay={() => {
+                  void play();
+                }}
+                onShuffle={() => {
+                  void play('shuffle');
+                }}
+                onAddToQueue={() => {
+                  void play('queue');
+                }}
+                onAddToPlaylist={() => {
+                  void play('add');
+                }}
+                onShowAlbum={open}
+              />
+            )}
           </div>
         </>
       )}

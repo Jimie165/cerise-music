@@ -102,7 +102,7 @@ export function MenuEntries({
             }}
             className={`group flex w-full items-center gap-3 rounded-lg py-1.5 pe-3 text-left transition-colors enabled:hover:bg-menu-hover data-focus:bg-menu-hover disabled:opacity-30 disabled:cursor-default ${checkable ? 'ps-1.5' : 'ps-3'} ${apple ? 'font-medium' : ''} ${item.variant === 'danger' ? (apple ? 'text-red-400' : 'text-red-600 dark:text-red-400') : ''}`}
           >
-            <div className={`flex flex-1 items-center ${checkable ? 'gap-1' : 'gap-2.5'}`}>
+            <div className={`flex min-w-0 flex-1 items-center ${checkable ? 'gap-1' : 'gap-2.5'}`}>
               {checkable ? (
                 <MenuCheckmark checked={item.checked === true} icon={item.icon} />
               ) : (
@@ -113,7 +113,7 @@ export function MenuEntries({
                   />
                 )
               )}
-              <span>{item.label}</span>
+              <span className="truncate">{item.label}</span>
             </div>
             {!apple && item.suffix}
           </button>

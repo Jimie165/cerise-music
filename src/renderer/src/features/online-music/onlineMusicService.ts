@@ -175,6 +175,29 @@ export async function findOnlinePlaylist(
   return null;
 }
 
+/** Some platform track pages omit artwork or the title available in the account's playlist list. */
+export async function resolvePlaylistDetails(
+  provider: MusicProvider,
+  id: string,
+  playlist?: Pick<OnlinePlaylist, 'name' | 'cover'>,
+) {
+  let name = playlist?.name.trim();
+  let cover = playlist?.cover.trim();
+  if (!name || !cover) {
+    try {
+      const accounts = await onlineMusicService.accounts();
+      if (accounts.some((account) => account.provider === provider && account.connected)) {
+        const match = await findOnlinePlaylist(provider, id, () => true);
+        name ||= match?.name.trim();
+        cover ||= match?.cover.trim();
+      }
+    } catch (error) {
+      console.warn('Could not load supplementary playlist details', error);
+    }
+  }
+  return { name: name || undefined, cover: cover || undefined };
+}
+
 export async function fetchAllPlaylistTracks(
   provider: MusicProvider,
   id: string,

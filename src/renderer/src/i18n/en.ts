@@ -357,6 +357,10 @@ export default {
     info: 'Changes take effect right away and are saved automatically. The actual quality depends on the service and your account. If a quality is not available, another one is used.',
   },
   playlists: {
+    sync: 'Sync Online Playlist',
+    synced: 'Playlist synced',
+    readOnly: 'Read-only',
+    emptySync: 'The service returned no songs. Your playlist is unchanged.',
     count_one: '{{count}} playlist',
     count_other: '{{count}} playlists',
     new: 'New Playlist',
@@ -475,7 +479,6 @@ export default {
     songsAdded_other: '{{count}} songs added to queue',
     searchIn: 'Search in Playlist',
     refreshPlaylist: 'Refresh Playlist',
-    readingPlaylist: 'Loading playlist…',
     myPlaylist: 'My Playlist',
     subscribedPlaylist: 'Subscribed Playlist',
     onlinePlaylist: 'Online Playlist',
@@ -859,7 +862,7 @@ export default {
   },
   errors: {
     deleteSong: 'Unable to delete the song. Try again.',
-    addToLibrary: 'Unable to add the songs to your library.',
+    addToLibrary: 'Unable to add to your library.',
     favoriteNotInLibrary: 'Add this song to your library before you favorite it.',
     updateFavorite: 'Unable to update your favorites. Try again.',
     loadSource: 'Unable to load the source information. Try again later.',

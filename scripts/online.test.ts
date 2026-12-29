@@ -6,6 +6,7 @@ import type * as AudioModule from '@main/online/audio.js';
 import type { Json } from '@main/online/http.js';
 import type * as CatalogModule from '@main/online/catalog.js';
 import type {
+  CatalogResults,
   MusicProvider,
   OnlinePage,
   OnlineTrack,
@@ -2723,6 +2724,43 @@ await test('catalog rejects failed responses instead of returning successful emp
     /请先连接账号/,
   );
 });
+await test('NetEase and Kugou track pages carry the playlist title and cover', async (t) => {
+  const c = { cookie: '', user_id: '123', nickname: '', device_id: 'device' };
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const endpoint = input instanceof Request ? input.url : String(input);
+    if (endpoint.includes('kugou.com'))
+      return reply({
+        status: 1,
+        error_code: 0,
+        data: { listname: 'Mix', pic: 'https://img.kugou.com/{size}/a.jpg', info: [] },
+      });
+    return reply({
+      code: 200,
+      playlist: {
+        name: 'Daily',
+        coverImgUrl: 'https://p1.music.126.net/a.jpg',
+        trackIds: [{ id: 1 }],
+        tracks: [{ id: 1, name: 'Song' }],
+      },
+    });
+  });
+  const ne = (await catalogModule.catalog(
+    'tracks',
+    'netease',
+    '123',
+    1,
+    c,
+  )) as CatalogResults['tracks'];
+  const kg = (await catalogModule.catalog(
+    'tracks',
+    'kugou',
+    '123',
+    1,
+    c,
+  )) as CatalogResults['tracks'];
+  assert.deepEqual(ne.playlist, { name: 'Daily', cover: 'https://p1.music.126.net/a.jpg' });
+  assert.deepEqual(kg.playlist, { name: 'Mix', cover: 'https://img.kugou.com/600/a.jpg' });
+});
 await test('QQ playlist details send numeric IDs and preserve pagination', async (t) => {
   const c = { cookie: 'qm_keyst=private', user_id: '123', nickname: 'name', device_id: 'device' };
   const params: Json[] = [];
@@ -2735,7 +2773,11 @@ await test('QQ playlist details send numeric IDs and preserve pagination', async
       code: 0,
       req_0: {
         code: 0,
-        data: { songlist: [{ mid: 'song', title: 'Song', interval: 1 }], total_song_num: 101 },
+        data: {
+          dirinfo: { title: 'Updated', picurl: '//y.gtimg.cn/new.jpg' },
+          songlist: [{ mid: 'song', title: 'Song', interval: 1 }],
+          total_song_num: 101,
+        },
       },
     });
   });
@@ -2752,7 +2794,8 @@ await test('QQ playlist details send numeric IDs and preserve pagination', async
     'dir:201',
     1,
     c,
-  )) as OnlinePage<OnlineTrack>;
+  )) as CatalogResults['tracks'];
+  assert.deepEqual(liked.playlist, { name: 'Updated', cover: 'https://y.gtimg.cn/new.jpg' });
   assert.equal(http.field(params[0]!, 'disstid'), 9209322001);
   assert.equal(http.field(params[0]!, 'dirid'), 0);
   assert.equal(http.field(params[0]!, 'song_begin'), 50);

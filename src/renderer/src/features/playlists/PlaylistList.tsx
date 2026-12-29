@@ -26,7 +26,8 @@ import { sortSongs, type SortOrder } from '@/utils/songSort';
 
 export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
   const { t } = useTranslation();
-  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const userPlaylists = useLibraryStore((state) => state.userPlaylists);
+  const playlists = useMemo(() => [...(userPlaylists?.values() ?? [])], [userPlaylists]);
   const [playlistCoverPaths, setPlaylistCoverPaths] = useState<Record<number, string[]>>({});
   const [loadedFavoritesCount, setFavoritesCount] = useState(0);
   const [favoritesDates, setFavoritesDates] = useState<FavoritesDates | null>(null);
@@ -117,7 +118,6 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
   const dataVersion = `${libraryVersion}:${playlistVersion}:${favoritesVersion}:${favoritesLastPlayed}`;
   // Each part loads on its own, so one failing leaves the others shown and is retried alone.
   const dataKey = isVisible ? dataVersion : null;
-  useLoad(dataKey, () => libraryService.getPlaylists(), setPlaylists, { defer: true });
   useLoad(
     dataKey,
     () => libraryService.getFavorites(),

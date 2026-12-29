@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { usePageAppearance } from '@/hooks/usePageAppearance';
 import { pageGlassTone } from '@/utils/liquidGlass';
 import type { ReactNode } from 'react';
@@ -22,9 +22,7 @@ import {
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
-import { libraryService } from '@/services/libraryService';
-import type { Playlist } from '@/types';
-import { comparePlaylistNames } from '@/features/playlists/playlistSorting';
+import { onlinePlaylistSource, sortPlaylists } from '@/features/playlists/playlistSorting';
 
 const SIDEBAR_TRANSITION_MS = 250;
 
@@ -146,22 +144,11 @@ export default function Sidebar({
   const activePlaylistDetail = useNavigationStore((state) => state.activePlaylistDetail);
   const openPlaylistDetail = useNavigationStore((state) => state.openPlaylistDetail);
   const restoreOverlays = useNavigationStore((state) => state.restoreOverlays);
-  const playlistVersion = useLibraryStore((state) => state.playlistVersion);
-
-  const [userPlaylists, setUserPlaylists] = useState<Playlist[]>([]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void libraryService
-      .getPlaylists()
-      .then((list) => {
-        if (!cancelled) setUserPlaylists([...list].sort(comparePlaylistNames));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [playlistVersion]);
+  const playlists = useLibraryStore((state) => state.userPlaylists);
+  const userPlaylists = useMemo(
+    () => sortPlaylists([...(playlists?.values() ?? [])], 'type', 'asc'),
+    [playlists],
+  );
 
   const handleNavigate = (id: string, tab?: string): void => {
     onNavigate(id, tab);
@@ -366,7 +353,9 @@ export default function Sidebar({
                 {userPlaylists.map((playlist) => (
                   <SidebarEntry
                     key={playlist.id}
-                    icon={<IoListOutline />}
+                    icon={
+                      onlinePlaylistSource(playlist.source) ? <IoCloudOutline /> : <IoListOutline />
+                    }
                     label={playlist.name}
                     isActive={activeId === 'playlists' && activePlaylistDetail?.id === playlist.id}
                     collapsed={collapsedTarget}

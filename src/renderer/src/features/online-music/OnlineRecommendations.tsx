@@ -12,6 +12,7 @@ import SongShelf from '@/components/common/SongShelf';
 import CoverImage from '@/components/common/CoverImage';
 import SharedCover from '@/components/common/SharedCover';
 import CardPlayButton from '@/components/common/CardPlayButton';
+import OnlineCardMenu, { type OnlineCardTarget } from '@/features/online-music/OnlineCardMenu';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import {
@@ -122,6 +123,7 @@ export type PlayMode = 'play' | 'shuffle' | 'queue' | 'add';
 const revealClass =
   'cover-reveal recommendation-cover-actions group-hover:reveal-cover-actions group-focus-within:reveal-cover-actions';
 export function CollectionCard({
+  target,
   historyTarget,
   name,
   cover,
@@ -129,6 +131,7 @@ export function CollectionCard({
   onPlay,
   subtitle,
 }: {
+  target?: OnlineCardTarget;
   historyTarget?: string;
   name: string;
   cover: string | undefined;
@@ -154,17 +157,21 @@ export function CollectionCard({
         </button>
         <div className={revealClass}>
           <CardPlayButton variant="cover" onClick={() => onPlay('play')} />
-          <MusicContextMenu
-            className="absolute bottom-3 right-3"
-            variant="cover"
-            tooltipText={t('player.more')}
-            type="playlist"
-            hideSelect
-            onPlay={() => onPlay('play')}
-            onShuffle={() => onPlay('shuffle')}
-            onAddToQueue={() => onPlay('queue')}
-            onAddToPlaylist={() => onPlay('add')}
-          />
+          {target ? (
+            <OnlineCardMenu className="absolute bottom-3 right-3" target={target} />
+          ) : (
+            <MusicContextMenu
+              className="absolute bottom-3 right-3"
+              variant="cover"
+              tooltipText={t('player.more')}
+              type="playlist"
+              hideSelect
+              onPlay={() => onPlay('play')}
+              onShuffle={() => onPlay('shuffle')}
+              onAddToQueue={() => onPlay('queue')}
+              onAddToPlaylist={() => onPlay('add')}
+            />
+          )}
         </div>
       </SharedCover>
       <button
@@ -179,6 +186,7 @@ export function CollectionCard({
 }
 /** One card of the highlights row: the best item of some shelf below, with why it was picked. */
 export interface Highlight {
+  target?: OnlineCardTarget;
   key: string;
   reason: string;
   title: string;
@@ -212,10 +220,14 @@ export function HighlightCard({
         data-shelf-cover
         role="presentation"
         className={`recommendation-feature-cover ${!item.portraits && typeof item.cover === 'number' ? `station-art-${item.cover}` : ''}`}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          onMenu(item, event.clientX, event.clientY);
-        }}
+        onContextMenu={
+          item.target
+            ? undefined
+            : (event) => {
+                event.preventDefault();
+                onMenu(item, event.clientX, event.clientY);
+              }
+        }
       >
         {typeof item.cover === 'string' && (
           <CoverImage src={item.cover} thumbnail={768} className="size-full object-cover" />
@@ -228,6 +240,9 @@ export function HighlightCard({
         {item.portraits && <StationArtwork covers={item.portraits} />}
         <div className="recommendation-feature-shade" />
         <div className={revealClass}>
+          {item.target && (
+            <OnlineCardMenu target={item.target} className="absolute top-3 right-3" />
+          )}
           <div className="recommendation-feature-text">
             <CardPlayButton
               variant="cover"
@@ -519,47 +534,37 @@ export default function OnlineRecommendations({
     const songs = tracks.map(onlineTrackMetadata);
     playCollection(songs, context, mode);
   };
-  /** Song collections open in the playlist page too, carrying their songs with them. */
-  const open = (collection: OnlineRecommendationCollection, element: HTMLElement) => {
-    if (collection.kind === 'playlist') onOpenPlaylist(collection.playlist, element);
-    else
-      onOpenPlaylist(
-        {
-          id: `card-${collection.id}`,
-          name: collection.name,
-          cover: collection.tracks[0]?.cover ?? '',
-          count: collection.tracks.length,
-          owned: false,
-        },
-        element,
-        collection.tracks,
-      );
+  const collectionHighlight = (collection: OnlineRecommendationCollection): Highlight => {
+    const playlist =
+      collection.kind === 'playlist'
+        ? collection.playlist
+        : {
+            id: 'card-' + collection.id,
+            name: collection.name,
+            cover: collection.tracks[0]?.cover ?? '',
+            count: collection.tracks.length,
+            owned: false,
+          };
+    const tracks = collection.kind === 'songs' ? collection.tracks : undefined;
+    const playCard = (mode: PlayMode) =>
+      collection.kind === 'playlist'
+        ? onPlayPlaylist(playlist, mode)
+        : play(
+            collection.tracks,
+            recommendationContext(collection.id, { name: playlist.name }),
+            mode,
+          );
+    return {
+      target: { provider, playlist, tracks, play: playCard },
+      key: collection.kind === 'playlist' ? 'playlist:' + playlist.id : 'songs:' + collection.id,
+      reason: t('online.madeForYou'),
+      title: playlist.name,
+      subtitle: tracks ? artistsOf(tracks) : (playlistArtists[playlist.id] ?? ''),
+      cover: playlist.cover,
+      open: (element) => onOpenPlaylist(playlist, element, tracks),
+      play: playCard,
+    };
   };
-  const collectionHighlight = (collection: OnlineRecommendationCollection): Highlight =>
-    collection.kind === 'playlist'
-      ? {
-          key: `playlist:${collection.playlist.id}`,
-          reason: t('online.madeForYou'),
-          title: collection.playlist.name,
-          subtitle: playlistArtists[collection.playlist.id] ?? '',
-          cover: collection.playlist.cover,
-          open: (element) => onOpenPlaylist(collection.playlist, element),
-          play: (mode) => onPlayPlaylist(collection.playlist, mode),
-        }
-      : {
-          key: `songs:${collection.id}`,
-          reason: t('online.madeForYou'),
-          title: collection.name,
-          subtitle: artistsOf(collection.tracks),
-          cover: collection.tracks[0]?.cover ?? '',
-          open: (element) => open(collection, element),
-          play: (mode) =>
-            play(
-              collection.tracks,
-              recommendationContext(collection.id, { name: collection.name }),
-              mode,
-            ),
-        };
   const stationHighlight = (station: { id: string; name: string }, art: number): Highlight => ({
     key: `station:${station.id}`,
     reason: t('online.stations'),
@@ -571,6 +576,7 @@ export default function OnlineRecommendations({
     station: true,
   });
   const albumHighlight = (album: OnlineAlbum): Highlight => ({
+    target: { provider, id: album.id, name: album.name },
     key: `album:${album.id}`,
     reason: t('online.newRelease'),
     title: album.name,
@@ -597,13 +603,15 @@ export default function OnlineRecommendations({
     };
     if (daily.items.length)
       add({
+        ...collectionHighlight({
+          kind: 'songs',
+          id: 'daily',
+          name: dailySongs.name,
+          tracks: daily.items,
+        }),
         key: 'daily',
         reason: dailySongs.name,
         title: t('online.todaysPlaylist'),
-        subtitle: artistsOf(daily.items),
-        cover: daily.items[0]?.cover ?? '',
-        open: (element) =>
-          open({ kind: 'songs', id: 'daily', name: dailySongs.name, tracks: daily.items }, element),
         play: (mode) => play(daily.items, recommendationContext('daily', dailySongs), mode),
       });
     // New releases already come from the artists in the user's playlists.
@@ -720,6 +728,11 @@ export default function OnlineRecommendations({
                     ) : (
                       <CollectionCard
                         key={`playlist:${item.playlist.id}`}
+                        target={{
+                          provider,
+                          playlist: item.playlist,
+                          play: (mode) => onPlayPlaylist(item.playlist, mode),
+                        }}
                         name={item.playlist.name}
                         cover={item.playlist.cover}
                         onOpen={(element) => onOpenPlaylist(item.playlist, element)}
@@ -799,28 +812,15 @@ export default function OnlineRecommendations({
                 alignToCover
               >
                 {collections.items.map((collection) => {
-                  const playlist = collection.kind === 'playlist' ? collection.playlist : null;
-                  const name =
-                    playlist?.name ?? (collection.kind === 'songs' ? collection.name : '');
-                  const id = playlist?.id ?? (collection.kind === 'songs' ? collection.id : '');
-                  const cover =
-                    playlist?.cover ??
-                    (collection.kind === 'songs' ? collection.tracks[0]?.cover : '');
+                  const item = collectionHighlight(collection);
                   return (
                     <CollectionCard
-                      key={id}
-                      name={name}
-                      cover={cover}
-                      onOpen={(element) => open(collection, element)}
-                      onPlay={(mode) => {
-                        if (playlist) onPlayPlaylist(playlist, mode);
-                        else if (collection.kind === 'songs')
-                          play(
-                            collection.tracks,
-                            recommendationContext(collection.id, { name }),
-                            mode,
-                          );
-                      }}
+                      key={item.key}
+                      target={item.target}
+                      name={item.title}
+                      cover={String(item.cover)}
+                      onOpen={item.open}
+                      onPlay={item.play}
                     />
                   );
                 })}

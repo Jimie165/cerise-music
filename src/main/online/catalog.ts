@@ -797,6 +797,10 @@ export async function catalog(
       const ids = all.slice((page - 1) * 50, page * 50).map(str_id);
       if (!ids.length) return { items: [], has_more: false };
       return {
+        playlist: {
+          name: str(f(v, 'playlist', 'name')),
+          cover: str(f(v, 'playlist', 'coverImgUrl')),
+        },
         items: await neteaseTracksInOrder(c, ids, list(f(v, 'playlist', 'tracks'))),
         has_more: page * 50 < all.length,
       };
@@ -820,7 +824,16 @@ export async function catalog(
         onlysonglist: 0,
       });
       if (!Array.isArray(f(v, 'songlist'))) throw new Error('QQ 歌单曲目返回结构异常');
-      return { items: tracks(f(v, 'songlist')), has_more: page * 50 < num(v, 'total_song_num') };
+      const info = f(v, 'dirinfo') ?? f(v, 'dissinfo') ?? v;
+      const cover = first(info, 'large_pic', 'picurl', 'picUrl', 'logo', 'pic_url', 'cover');
+      return {
+        playlist: {
+          name: first(info, 'title', 'dissname', 'diss_name', 'name', 'dir_name'),
+          cover: cover.startsWith('//') ? 'https:' + cover : cover,
+        },
+        items: tracks(f(v, 'songlist')),
+        has_more: page * 50 < num(v, 'total_song_num'),
+      };
     }
     const v = await kg(
       '/v4/get_list_all_file_v3',
@@ -839,7 +852,12 @@ export async function catalog(
       },
     );
     const values = f(v, 'data', 'info') ?? f(v, 'data', 'list');
+    const info = f(v, 'data', 'listinfo') ?? f(v, 'data');
     return {
+      playlist: {
+        name: first(info, 'listname', 'name', 'specialname'),
+        cover: first(info, 'pic', 'imgurl', 'cover', 'cover_url').replace('{size}', '600'),
+      },
       items: tracks(values),
       has_more: num(f(v, 'data'), 'count', 'total', 'total_count')
         ? page * 50 < num(f(v, 'data'), 'count', 'total', 'total_count')

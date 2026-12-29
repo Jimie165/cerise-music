@@ -4,7 +4,7 @@ import {
 } from '@/features/online-music/onlineMusicService';
 import type {
   MusicProvider,
-  OnlinePage,
+  CatalogResults,
   OnlinePlaylist,
   OnlineTrack,
 } from '@/features/online-music/types';
@@ -13,7 +13,7 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 export type OnlinePlaylistTracks = {
   tracks: OnlineTrack[];
   complete: boolean;
-  first: Promise<OnlinePage<OnlineTrack>>;
+  first: Promise<CatalogResults['tracks']>;
   all: Promise<OnlineTrack[]>;
 };
 

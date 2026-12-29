@@ -128,7 +128,7 @@ export interface CatalogResults {
   searchAlbums: OnlinePage<OnlineAlbum>;
   searchPlaylists: OnlinePage<OnlinePlaylist>;
   playlists: OnlinePage<OnlinePlaylist>;
-  tracks: OnlinePage<OnlineTrack>;
+  tracks: OnlinePage<OnlineTrack> & { playlist?: Pick<OnlinePlaylist, 'name' | 'cover'> };
   album: OnlineAlbumDetail;
   artist: OnlineArtistDetail;
   artistSongs: OnlinePage<OnlineTrack>;

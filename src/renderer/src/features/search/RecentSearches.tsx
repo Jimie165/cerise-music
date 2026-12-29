@@ -6,6 +6,8 @@ import CoverImage from '@/components/common/CoverImage';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
+import OnlineCardMenu from '@/features/online-music/OnlineCardMenu';
+import { IoTrashOutline } from 'react-icons/io5';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
 import {
   searchHistoryKey,
@@ -303,6 +305,25 @@ export default function RecentSearches() {
                   onPlay={() => void act(item, 'play')}
                   onDelete={remove}
                   tooltipText={t('common.more')}
+                />
+              ) : item.kind === 'album' && item.source !== 'local' ? (
+                <OnlineCardMenu
+                  target={{
+                    provider: item.source,
+                    id: item.id,
+                    name: item.name,
+                    onInteract: () => useSearchHistory.getState().remember(item),
+                  }}
+                  className="search-top-menu"
+                  variant="clean"
+                  buttonClassName={menuButtonClass}
+                  extra={{
+                    id: 'remove-recent',
+                    icon: IoTrashOutline,
+                    onClick: remove,
+                    label: t('search.removeRecent'),
+                    variant: 'danger',
+                  }}
                 />
               ) : (
                 <MusicContextMenu

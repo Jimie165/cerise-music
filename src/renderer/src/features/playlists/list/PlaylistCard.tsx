@@ -7,6 +7,7 @@ interface PlaylistCardProps {
   name: string;
   historyTarget: string;
   count: number;
+  provider?: string;
   coverId: string;
   cover: ReactNode;
   /** The grid is in selection mode, so a click selects instead of opening. */
@@ -21,6 +22,7 @@ export default function PlaylistCard({
   name,
   historyTarget,
   count,
+  provider,
   coverId,
   cover,
   selecting = false,
@@ -33,6 +35,7 @@ export default function PlaylistCard({
   return (
     <div
       data-history-target={historyTarget}
+      data-music-context-target={provider ? true : undefined}
       role="presentation"
       onClick={(event) => onOpen(event.currentTarget)}
       onKeyDown={(event) => {
@@ -65,7 +68,10 @@ export default function PlaylistCard({
           {name}
         </h3>
         <div className="mt-px flex items-center gap-2 text-[13px] leading-[1.35] text-on-surface-variant">
-          <span>{t('common.songCount', { count })}</span>
+          <span className="truncate">
+            {provider && provider + ' · '}
+            {t('common.songCount', { count })}
+          </span>
         </div>
       </div>
     </div>

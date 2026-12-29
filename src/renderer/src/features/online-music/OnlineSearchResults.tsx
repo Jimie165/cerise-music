@@ -8,6 +8,7 @@ import LoadingRing from '@/components/common/LoadingRing';
 import SectionTitleButton from '@/components/common/SectionTitleButton';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
+import OnlineCardMenu from '@/features/online-music/OnlineCardMenu';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
 import OnlineSongCollection, {
   OnlineCollectionHeader,
@@ -277,6 +278,18 @@ export default function OnlineSearchResults({
             onPlay={open}
             tooltipText={t('common.more')}
           />
+        ) : result.kind === 'album' ? (
+          <OnlineCardMenu
+            target={{
+              provider,
+              id: result.item.id,
+              name: result.item.name,
+              onInteract: () => rememberEntity('album', result.item),
+            }}
+            variant="clean"
+            className="search-top-menu"
+            buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
+          />
         ) : (
           <MusicContextMenu
             className="search-top-menu"
@@ -284,8 +297,7 @@ export default function OnlineSearchResults({
             hideSelect
             variant="clean"
             buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
-            onShowArtist={result.kind === 'artist' ? open : undefined}
-            onShowAlbum={result.kind === 'album' ? open : undefined}
+            onShowArtist={open}
             tooltipText={t('common.more')}
           />
         )}

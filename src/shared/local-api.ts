@@ -88,6 +88,7 @@ export const LOCAL_METHODS = [
   'library.setArtistFavorite',
   'library.getPlaylists',
   'library.createPlaylist',
+  'library.syncPlaylist',
   'library.deletePlaylist',
   'library.renamePlaylist',
   'library.addToPlaylist',

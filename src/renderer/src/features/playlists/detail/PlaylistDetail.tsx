@@ -30,7 +30,17 @@ import { useLoad } from '@/hooks/useLoad';
 
 import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
-import type { RecentItem, SongMetadata, Playlist } from '@/types';
+import { onlinePlaylistSource } from '@/features/playlists/playlistSorting';
+import { CollectionMenu } from '@/features/online-music/LibraryActions';
+import { loadOnlinePlaylistTracks } from '@/features/online-music/onlinePlaylistCache';
+import {
+  onlineTrackMetadata,
+  resolvePlaylistDetails,
+} from '@/features/online-music/onlineMusicService';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import { getCurrentPlaylistDetail, useNavigationStore } from '@/store/useNavigationStore';
+import { useSelectionStore } from '@/store/useSelectionStore';
+import type { RecentItem, SongMetadata } from '@/types';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import RefreshButton from '@/components/common/RefreshButton';
@@ -89,8 +99,6 @@ function playlistRecentItem(
  * its restored scroll position is not first shown at the top of an empty list.
  */
 const songsCache = new Map<number | 'favorites', SongMetadata[]>();
-/** Likewise for its name and cover, which would otherwise be blank until they load again. */
-const playlistInfoCache = new Map<number | 'favorites', Playlist | null>();
 
 export default function PlaylistDetail({
   id,
@@ -111,16 +119,14 @@ export default function PlaylistDetail({
   const [songs, setSongs] = useState<SongMetadata[]>(() => songsCache.get(id) ?? []);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [playlistInfoResult, setPlaylistInfoResult] = useState<{
-    id: number | 'favorites';
-    info: Playlist | null;
-  } | null>(null);
-  const loadedPlaylistInfo =
-    playlistInfoResult?.id === id ? playlistInfoResult.info : playlistInfoCache.get(id);
-  const playlistInfo = loadedPlaylistInfo ?? null;
+  const playlistInfo = useLibraryStore((state) =>
+    id === 'favorites' ? undefined : state.userPlaylists?.get(id),
+  );
+  const online = onlinePlaylistSource(playlistInfo?.source);
+  const onlineEnabled = useOnlineMusicSettings((state) => state.enabled);
+  const editable = !!playlistInfo && !online;
   const [favoritesUpdatedAt, setFavoritesUpdatedAt] = useState<string | null>(null);
   const [isEditOpen, setIsEditOpen] = useState(false);
-  const [dataRefreshVersion, setDataRefreshVersion] = useState(0);
   const initialLoadRef = useRef(!songsCache.has(id));
 
   // Sort State - Load initial state from store if available, else default
@@ -185,7 +191,7 @@ export default function PlaylistDetail({
     setLoading(false);
     initialLoadRef.current = false;
   };
-  const metadataVersion = `${id}:${playlistVersion}:${id === 'favorites' ? `${favoritesLibraryVersion}:${favoritesVersion}` : ''}:${dataRefreshVersion}`;
+  const metadataVersion = `${id}:${playlistVersion}:${id === 'favorites' ? `${favoritesLibraryVersion}:${favoritesVersion}` : ''}`;
   const metadataKey = isVisible ? metadataVersion : null;
   const dataVersion = `${metadataVersion}:${sortKey}:${sortOrder}`;
   const dataKey = isVisible ? dataVersion : null;
@@ -210,18 +216,6 @@ export default function PlaylistDetail({
     () => libraryService.getFavoritesDates(),
     (dates) => setFavoritesUpdatedAt(dates.updated_at),
   );
-  useLoad(
-    id !== 'favorites' ? metadataKey : null,
-    () => libraryService.getPlaylists(),
-    (playlists) => {
-      const info = playlists.find((playlist) => playlist.id === id) ?? null;
-      playlistInfoCache.set(id, info);
-      setPlaylistInfoResult({ id, info });
-    },
-    {
-      onError: () => setPlaylistInfoResult({ id, info: playlistInfoCache.get(id) ?? null }),
-    },
-  );
 
   const incompleteOnlineSongs = useMemo(
     () => [
@@ -243,6 +237,49 @@ export default function PlaylistDetail({
   );
 
   // Actions
+  const syncPlaylist = async () => {
+    if (!online || id === 'favorites' || refreshing) return;
+    setRefreshing(true);
+    refreshFailedOnlineCovers();
+    try {
+      const entry = loadOnlinePlaylistTracks(online.provider, { id: online.id, count: 0 }, true);
+      const tracks = await entry.all;
+      if (!tracks.length) {
+        toast.error(t('playlists.emptySync'));
+        return;
+      }
+      const details = await resolvePlaylistDetails(
+        online.provider,
+        online.id,
+        (await entry.first).playlist,
+      );
+      const registered = await Promise.all(
+        tracks.map((track) => libraryService.ensureSong(onlineTrackMetadata(track))),
+      );
+      await libraryService.syncPlaylist(
+        id,
+        online.source,
+        registered.map((song) => song.id!),
+        details,
+      );
+      const library = useLibraryStore.getState();
+      library.updateRecentItemSongCount('playlist:' + id, tracks.length, details);
+      library.updateRecentItemSongCount(
+        `online-playlist://${online.provider}/${encodeURIComponent(online.id)}`,
+        tracks.length,
+        details,
+      );
+      if (getCurrentPlaylistDetail(useNavigationStore.getState())?.id === id)
+        useSelectionStore.getState().clearSelection();
+      triggerPlaylistUpdate();
+      toast.success(t('playlists.synced'));
+    } catch (error) {
+      toast.error(errorMessage(error, 'loadPlaylist'));
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const handleRefreshOnlineSongs = async () => {
     if (refreshing) return;
     const tracks = incompleteOnlineSongs;
@@ -322,7 +359,7 @@ export default function PlaylistDetail({
         updateRecentItemCover(`playlist:${id}`, coverPath || null);
       }
       triggerLibraryUpdate();
-      setDataRefreshVersion((version) => version + 1);
+      triggerPlaylistUpdate();
     }
   };
 
@@ -434,7 +471,7 @@ export default function PlaylistDetail({
       }
     }
   };
-  const playlistInfoReady = loadedPlaylistInfo !== undefined;
+  const playlistInfoReady = !!playlistInfo;
   useContentArtworkTheme(sortedSongs[0]?.cover_path, isActive);
 
   return (
@@ -479,13 +516,13 @@ export default function PlaylistDetail({
 
       {/* Header Section */}
       <div className="absolute top-12 right-10 z-50 flex items-center gap-1">
-        {incompleteOnlineSongs.length > 0 && (
+        {(online ? onlineEnabled : incompleteOnlineSongs.length > 0) && (
           <RefreshButton
             circle
-            label={t('playlists.completeInfo')}
+            label={t(online ? 'playlists.sync' : 'playlists.completeInfo')}
             refreshing={refreshing}
             disabled={loading}
-            onClick={() => void handleRefreshOnlineSongs()}
+            onClick={() => void (online ? syncPlaylist() : handleRefreshOnlineSongs())}
           />
         )}
         {isSearchOpen && (
@@ -543,7 +580,7 @@ export default function PlaylistDetail({
               </SharedCover>
 
               {/* Edit Button Overlay */}
-              {!isFavorites && entered && isActive && (
+              {editable && entered && isActive && (
                 <div className="cover-reveal absolute inset-0 flex items-center justify-center rounded-cover-lg [--cover-reveal-dim:rgb(51_51_51/0.35)] group-hover:reveal-cover-actions">
                   <CustomTooltip text={t('menu.editInfo')} placement="top">
                     <button
@@ -559,13 +596,41 @@ export default function PlaylistDetail({
           }
           title={displayName}
           metadata={
-            updatedAt && updatedLabel ? (
-              <CustomTooltip text={new Date(updatedAt).toLocaleString(i18n.language)}>
-                <time dateTime={updatedAt}>{updatedLabel}</time>
-              </CustomTooltip>
-            ) : null
+            (online || updatedLabel) && (
+              <>
+                {online && (
+                  <span>
+                    {t(`providers.${online.provider}`)} · {t('playlists.readOnly')}
+                  </span>
+                )}
+                {updatedAt && updatedLabel ? (
+                  <CustomTooltip text={new Date(updatedAt).toLocaleString(i18n.language)}>
+                    <time dateTime={updatedAt}>{updatedLabel}</time>
+                  </CustomTooltip>
+                ) : null}
+              </>
+            )
           }
           description={displayDesc}
+          menu={
+            online &&
+            playlistInfo && (
+              <CollectionMenu
+                type="playlist"
+                songs={sortedSongs}
+                context={{ type: 'playlist_detail', name: displayName, id: String(id) }}
+                savedPlaylist={playlistInfo}
+                onPlay={() => void handlePlayAll().catch(console.error)}
+                onShuffle={() => void handleShuffle().catch(console.error)}
+                onDeleted={() => {
+                  const navigation = useNavigationStore.getState();
+                  if (getCurrentPlaylistDetail(navigation)?.id !== id) return;
+                  if (navigation.activeOverlay?.type === 'playlist_detail') navigation.pop();
+                  else navigation.closePlaylistDetail();
+                }}
+              />
+            )
+          }
           onPlay={() => {
             void handlePlayAll().catch(console.error);
           }}
@@ -591,7 +656,7 @@ export default function PlaylistDetail({
             onReorder={(newOrder) => {
               void handleReorder(newOrder).catch(console.error);
             }}
-            disableReorder={id === 'favorites' || !!searchQuery}
+            disableReorder={!editable || !!searchQuery}
             sortKey={sortKey}
             sortOrder={sortOrder}
             playlistId={typeof id === 'number' ? id : undefined}

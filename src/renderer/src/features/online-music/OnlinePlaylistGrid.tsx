@@ -4,7 +4,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { IoCheckmarkCircle, IoEllipseOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 import CardPlayButton from '@/components/common/CardPlayButton';
-import MusicContextMenu from '@/components/common/MusicContextMenu';
+import OnlineCardMenu from '@/features/online-music/OnlineCardMenu';
 import VirtualizedGrid from '@/components/common/VirtualizedGrid';
 import SharedCover from '@/components/common/SharedCover';
 import OnlineMusicCover from '@/features/online-music/OnlineMusicCover';
@@ -53,20 +53,9 @@ function OnlinePlaylistCard({
     if (isSelectionMode) toggleSelection(item.id, 'playlist', item);
     else toggleSelectionMode({ id: item.id, type: 'playlist', data: item });
   };
-  const { menuItems } = useSongOperations({
+  const { handleAddToPlaylist } = useSongOperations({
     items: [item],
     context: 'playlist_list',
-    isSelected: selected,
-    onSelect: select,
-    onPlay: () => {
-      if (!busy) onPlay(playlist);
-    },
-    onShuffle: () => {
-      if (!busy) onPlay(playlist, true);
-    },
-    onAddToQueue: () => {
-      if (!busy) onAddToQueue(playlist);
-    },
   });
   const coverId = `online-playlist-cover-${provider}-${playlist.id}`;
   const open = (card: HTMLElement) => {
@@ -118,11 +107,17 @@ function OnlinePlaylistCard({
           <div className="cover-reveal absolute inset-0 [--cover-reveal-dim:linear-gradient(to_top,rgb(0_0_0/0.4),transparent)] group-hover:reveal-cover-actions group-focus-within:reveal-cover-actions">
             {!busy && <CardPlayButton variant="cover" onClick={() => onPlay(playlist)} />}
             {!busy && (
-              <MusicContextMenu
+              <OnlineCardMenu
                 className="absolute bottom-3 right-3"
-                variant="cover"
-                tooltipText={t('player.more')}
-                groups={menuItems}
+                target={{
+                  provider,
+                  playlist,
+                  play: (mode) => {
+                    if (mode === 'add') void handleAddToPlaylist();
+                    else if (mode === 'queue') onAddToQueue(playlist);
+                    else onPlay(playlist, mode === 'shuffle');
+                  },
+                }}
               />
             )}
           </div>

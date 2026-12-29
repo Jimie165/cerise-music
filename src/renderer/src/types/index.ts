@@ -115,6 +115,7 @@ export interface LibraryFolder {
 }
 
 export interface Playlist {
+  source?: string | null;
   id: number;
   name: string;
   cover_path?: string | null;

@@ -392,6 +392,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
     provider + ':album:' + album.id;
   const preview = rankExposedCards(releasePreview(releases, SHELF_LIMIT), ignored, releaseKey);
   const releaseCard = ({ album, provider }: Release): Highlight => ({
+    target: { provider, id: album.id, name: album.name },
     key: releaseKey({ provider, album }),
     title: album.name,
     reason: t('online.newRelease'),

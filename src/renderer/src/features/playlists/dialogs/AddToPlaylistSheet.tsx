@@ -11,6 +11,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
+import { onlinePlaylistSource } from '@/features/playlists/playlistSorting';
 import { libraryService } from '@/services/libraryService';
 import { useLoad } from '@/hooks/useLoad';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
@@ -108,7 +109,11 @@ export default function AddToPlaylistSheet() {
   useLoad(
     isOpen ? dataKey : null,
     () => libraryService.getPlaylists(),
-    (items) => setPlaylistResult({ key: dataKey, items }),
+    (items) =>
+      setPlaylistResult({
+        key: dataKey,
+        items: items.filter((item) => !onlinePlaylistSource(item.source)),
+      }),
     { defer: true, onError: () => setPlaylistResult({ key: dataKey, items: null }) },
   );
 

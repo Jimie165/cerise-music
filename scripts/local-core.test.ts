@@ -1538,6 +1538,59 @@ await test('online favorites and playlist membership survive scans and registrat
   assert.equal('queue_context' in saved, false);
   assert.equal((await invoke<Song[]>('library.getLibrarySongs')).length, 0);
   assert.equal((await invoke<Song[]>('library.search', { query: 'Online Song' })).length, 0);
+  const options = {
+    name: 'Mixed',
+    source: 'qq/list',
+    cover: 'https://y.gtimg.cn/list.jpg',
+    songIds: [saved.id],
+  };
+  const copy = await invoke<{ id: number }>('library.createPlaylist', options);
+  await assert.rejects(invoke('library.createPlaylist', options));
+  const copies = await invoke<{ source: string; cover_path: string }[]>('library.getPlaylists');
+  assert.equal(copies.length, 1);
+  assert.equal(copies[0]?.source, options.source);
+  assert.equal(copies[0]?.cover_path, options.cover);
+  assert.equal((await invoke<Song[]>('library.getLibrarySongs')).length, 0);
+  const sync = { id: copy.id, source: options.source, songIds: [saved.id, saved.id] };
+  const details = { name: 'Renamed online', cover: 'https://y.gtimg.cn/changed.jpg' };
+  await invoke('library.syncPlaylist', { ...sync, ...details });
+  await invoke('library.syncPlaylist', { ...sync, name: ' ', cover: '' });
+  for (const [method, params] of [
+    ['library.updatePlaylistInfo', { id: copy.id, name: 'Renamed' }],
+    ['library.updatePlaylistCover', { id: copy.id, coverPath: '' }],
+    ['library.addToPlaylist', { playlistId: copy.id, songId: saved.id }],
+    ['library.removeFromPlaylist', { playlistId: copy.id, songId: saved.id }],
+    ['library.reorderPlaylistSongs', { playlistId: copy.id, songIds: [] }],
+  ] as const)
+    await assert.rejects(invoke(method, params), /read-only/);
+  await assert.rejects(invoke('library.syncPlaylist', { ...sync, source: 'qq/other' }));
+  await assert.rejects(
+    invoke('library.syncPlaylist', {
+      ...sync,
+      name: 'Failed',
+      cover: options.cover,
+      songIds: [saved.id, -1],
+    }),
+  );
+  const [updatedList] =
+    await invoke<{ name: string; cover_path: string }[]>('library.getPlaylists');
+  assert.equal(updatedList?.name, details.name);
+  assert.equal(updatedList?.cover_path, details.cover);
+  const unchanged = await invoke<Song[]>('library.getPlaylistSongs', { id: copy.id });
+  assert.deepEqual(
+    unchanged.map((item) => item.id),
+    sync.songIds,
+  );
+  await invoke('library.deletePlaylist', { id: copy.id });
+  const replacement = await invoke<{ id: number }>('library.createPlaylist', options);
+  await invoke('library.deletePlaylist', { id: replacement.id });
+  const mix = await invoke<{ id: number }>('library.createPlaylist', {
+    ...options,
+    source: '[null,"mix",[1]]',
+  });
+  await invoke('library.renamePlaylist', { id: mix.id, name: 'Local Mix' });
+  await invoke('library.addToPlaylist', { playlistId: mix.id, songId: saved.id });
+  await invoke('library.deletePlaylist', { id: mix.id });
   await invoke('library.toggleFavorite', { id: saved.id });
   const playlist = await invoke<{ id: number }>('library.createPlaylist', { name: 'Mixed' });
   await invoke('library.addToPlaylist', { playlistId: playlist.id, songId: saved.id });

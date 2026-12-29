@@ -1,15 +1,16 @@
 import { useTranslation } from 'react-i18next';
-import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
+import { CollectionMenu, LibraryButton } from '@/features/online-music/LibraryActions';
+import {
+  playlistLibrarySource,
+  usePlaylistLibraryAction,
+} from '@/features/online-music/addSongsToLibrary';
 import { useEffect, useMemo, useState } from 'react';
-import { IoAdd } from 'react-icons/io5';
 import { toast } from 'react-hot-toast';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import DetailHeader, {
-  detailActionButtonClassName,
   detailCoverClassName,
   detailToolbarClearance,
 } from '@/components/common/DetailHeader';
-import CustomTooltip from '@/components/common/CustomTooltip';
 import LoadingRing from '@/components/common/LoadingRing';
 import CoverImage from '@/components/common/CoverImage';
 import SharedCover from '@/components/common/SharedCover';
@@ -91,25 +92,6 @@ export default function OnlinePlaylistDetail({
   const [searchOpen, setSearchOpen] = useState(false);
   const [suppressTooltip, setSuppressTooltip] = useState(false);
   const [query, setQuery] = useState('');
-  const [adding, setAdding] = useState(false);
-  const addToLocal = async () => {
-    if (!playlist || adding) return;
-    setAdding(true);
-    try {
-      const all = provider
-        ? (await playlistTracks(provider, playlist, onlineTracks).all).map(onlineTrackMetadata)
-        : target.songs;
-      if (!all.length) {
-        toast.error(t('online.noPlaylistSongs'));
-        return;
-      }
-      useAddToPlaylistStore.getState().open(all, { fromPlaylist: true });
-    } catch (error) {
-      toast.error(errorMessage(error));
-    } finally {
-      setAdding(false);
-    }
-  };
   const { playSong, playList, shufflePlay } = usePlaybackActions();
   const cover = savedCoverArt(playlist?.cover, recommendation);
   useContentArtworkTheme(cover, active);
@@ -182,6 +164,18 @@ export default function OnlinePlaylistDetail({
     id: provider ? `${provider}/${target.id}` : target.id,
     ...(personal && cover && { cover }),
   };
+  const source = useMemo(
+    () => playlistLibrarySource(provider, target.id, snapshot ? available : undefined),
+    [snapshot, provider, target.id, available],
+  );
+  const complete = !loading && !error && !prefetching && available.length > 0;
+  const { savedPlaylist, libraryAction } = usePlaylistLibraryAction(
+    name,
+    cover,
+    source,
+    () => Promise.resolve(available),
+    !complete,
+  );
   const playTrack = async (
     index: number,
     queue: SongMetadata[],
@@ -306,19 +300,19 @@ export default function OnlinePlaylistDetail({
           disabled={!available.length || loading}
           onPlay={() => void play('play')}
           onShuffle={() => void play('shuffle')}
-          actions={
-            <CustomTooltip text={adding ? t('online.readingPlaylist') : t('playlists.addTo')}>
-              <button
-                type="button"
-                aria-label={t('playlists.addTo')}
-                aria-busy={adding}
-                disabled={!playlist || adding || loading}
-                onClick={() => void addToLocal()}
-                className={detailActionButtonClassName}
-              >
-                <IoAdd className="text-xl [&_path]:stroke-44" aria-hidden="true" />
-              </button>
-            </CustomTooltip>
+          actions={<LibraryButton {...libraryAction} />}
+          menu={
+            complete && (
+              <CollectionMenu
+                songs={available}
+                context={context}
+                type="playlist"
+                savedPlaylist={savedPlaylist}
+                libraryAction={libraryAction}
+                onPlay={() => void play('play')}
+                onShuffle={() => void play('shuffle')}
+              />
+            )
           }
         />
 

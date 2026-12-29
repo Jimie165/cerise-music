@@ -157,6 +157,8 @@ Library::Library(const fs::path& data, Emit emit) : media_(data), emit_(std::mov
     query("CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT "
           "NULL,description TEXT,cover_path TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT "
           "NULL,last_played_at TEXT)");
+    query("CREATE TABLE IF NOT EXISTS playlist_sources(playlist_id INTEGER PRIMARY KEY REFERENCES "
+          "playlists(id) ON DELETE CASCADE,source TEXT NOT NULL UNIQUE)");
     query("CREATE TABLE IF NOT EXISTS playlist_items(id INTEGER PRIMARY KEY "
           "AUTOINCREMENT,playlist_id INTEGER "
           "NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,song_id INTEGER NOT NULL REFERENCES "
@@ -562,9 +564,14 @@ void Library::forgetArtists(const std::set<std::string>& names) {
     for (const auto& [key, name] : lost)
         query("DELETE FROM favorite_artists WHERE name=?", {name});
 }
-void Library::validPlaylist(std::int64_t id) {
+void Library::validPlaylist(std::int64_t id, bool requireEditable) {
     if (query("SELECT id FROM playlists WHERE id=?", {id}).empty())
         throw Error("NOT_FOUND", "Playlist does not exist");
+    // Generated mixes use JSON array keys and remain editable local copies.
+    if (requireEditable &&
+        !query("SELECT 1 FROM playlist_sources WHERE playlist_id=? AND source NOT LIKE '[%'", {id})
+             .empty())
+        throw Error("INVALID_INPUT", "Online playlist is read-only");
 }
 std::uint64_t Library::historyRevision() { return historyRevisionCounter().load(); }
 bool Library::historyEnabled() { return settings("history_enabled", true).get<bool>(); }
@@ -1014,10 +1021,12 @@ Json Library::playlists(bool includeOnline) {
     return query(
         "SELECT p.*, (SELECT count(*) FROM playlist_items i JOIN songs s ON s.id=i.song_id WHERE "
         "i.playlist_id=p.id AND s.status='active' AND (? OR s.path NOT LIKE 'online://%')) "
-        "AS song_count FROM playlists p ORDER BY p.id",
+        "AS song_count,src.source FROM playlists p LEFT JOIN playlist_sources src ON "
+        "src.playlist_id=p.id ORDER BY p.id",
         {includeOnline});
 }
-std::size_t Library::addPlaylistSongs(std::int64_t playlist, const Json& ids, bool addToLibrary) {
+std::size_t Library::addPlaylistSongs(std::int64_t playlist, const Json& ids, bool addToLibrary,
+                                      bool syncing) {
     std::size_t added = 0;
     const auto ref = std::format("playlist:{}", playlist);
     for (const auto& songId : ids) {
@@ -1029,7 +1038,8 @@ std::size_t Library::addPlaylistSongs(std::int64_t playlist, const Json& ids, bo
               {playlist, songId, nowMs(), playlist});
         if (addToLibrary && item.contains("online"))
             query("INSERT OR IGNORE INTO online_library VALUES(?)", {songId});
-        feedback(item.at("path"), "playlist_add", ref);
+        if (!syncing)
+            feedback(item.at("path"), "playlist_add", ref);
         ++added;
     }
 
@@ -1663,9 +1673,12 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         if (name.empty())
             throw Error("INVALID_INPUT", "Playlist name cannot be empty");
         return transaction([&] {
-            query("INSERT INTO playlists(name,created_at,updated_at) VALUES(?,?,?)",
-                  {name, now(), now()});
+            query("INSERT INTO playlists(name,cover_path,created_at,updated_at) VALUES(?,?,?,?)",
+                  {name, a.value("cover", Json{}), now(), now()});
             const auto created = sqlite3_last_insert_rowid(db_.get());
+            if (a.contains("source"))
+                query("INSERT INTO playlist_sources(playlist_id,source) VALUES(?,?)",
+                      {created, a.at("source")});
             if (a.contains("songIds"))
                 addPlaylistSongs(created, a.at("songIds"), a.value("addToLibrary", false));
             return query("SELECT p.*, (SELECT count(*) FROM playlist_items WHERE playlist_id=p.id) "
@@ -1674,13 +1687,31 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
                 .at(0);
         });
     }
+    if (method == "library.syncPlaylist")
+        return transaction([&] {
+            const auto playlist = id();
+            const auto source = a.at("source").get<std::string>();
+            if (source.starts_with('[') ||
+                query("SELECT 1 FROM playlist_sources WHERE playlist_id=? AND source=?",
+                      {playlist, source})
+                    .empty())
+                throw Error("INVALID_INPUT", "Playlist source changed");
+            const auto& ids = a.at("songIds");
+            query("DELETE FROM playlist_items WHERE playlist_id=?", {playlist});
+            if (addPlaylistSongs(playlist, ids, false, true) != ids.size())
+                throw Error("NOT_FOUND", "Incomplete online playlist");
+            query("UPDATE playlists SET name=coalesce(nullif(trim(?),''),name),"
+                  "cover_path=coalesce(nullif(trim(?),''),cover_path),updated_at=? WHERE id=?",
+                  {a.value("name", Json{}), a.value("cover", Json{}), now(), playlist});
+            return Json{};
+        });
     if (method == "library.deletePlaylist") {
         validPlaylist(id());
         query("DELETE FROM playlists WHERE id=?", {id()});
         return nullptr;
     }
     if (method == "library.renamePlaylist" || method == "library.updatePlaylistInfo") {
-        validPlaylist(id());
+        validPlaylist(id(), true);
         if (a.at("name").get<std::string>().empty())
             throw Error("INVALID_INPUT", "Playlist name cannot be empty");
         query("UPDATE playlists SET name=?,description=coalesce(?,description),updated_at=? WHERE "
@@ -1689,7 +1720,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         return nullptr;
     }
     if (method == "library.updatePlaylistCover") {
-        validPlaylist(id());
+        validPlaylist(id(), true);
         const auto source = path(a.at("coverPath"));
         auto cover = Json{};
         if (!source.empty())
@@ -1738,7 +1769,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
     if (method == "library.addToPlaylist" || method == "library.batchAddToPlaylist")
         return transaction([&] {
             const auto playlist = a.at("playlistId").get<std::int64_t>();
-            validPlaylist(playlist);
+            validPlaylist(playlist, true);
             const auto ids =
                 method == "library.addToPlaylist" ? Json::array({a.at("songId")}) : a.at("songIds");
             const auto added = addPlaylistSongs(playlist, ids, a.value("addToLibrary", false));
@@ -1749,7 +1780,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
         method == "library.batchRemovePlaylistItems")
         return transaction([&] {
             const auto playlist = a.at("playlistId").get<std::int64_t>();
-            validPlaylist(playlist);
+            validPlaylist(playlist, true);
             const auto ref = std::format("playlist:{}", playlist);
             const auto removed = [&](const Json& rows) {
                 for (const auto& row : rows)
@@ -1781,7 +1812,7 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
     if (method == "library.reorderPlaylistSongs")
         return transaction([&] {
             const auto playlist = a.at("playlistId").get<std::int64_t>();
-            validPlaylist(playlist);
+            validPlaylist(playlist, true);
             const auto current =
                 query("SELECT id FROM playlist_items WHERE playlist_id=? ORDER BY position,id",
                       {playlist});

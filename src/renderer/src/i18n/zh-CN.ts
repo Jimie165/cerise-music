@@ -337,6 +337,10 @@ export default {
     info: '选择后立即生效并自动保存。实际音质取决于平台音源和账号权限，无法提供时会自动选择可用音质。',
   },
   playlists: {
+    sync: '同步在线歌单',
+    synced: '歌单已同步',
+    readOnly: '只读',
+    emptySync: '平台未返回歌曲，已保留原歌单',
     count_other: '{{count}} 个播放列表',
     new: '新建播放列表',
     edit: '编辑播放列表',
@@ -444,7 +448,6 @@ export default {
     songsAdded_other: '已加入 {{count}} 首歌曲',
     searchIn: '搜索歌单内...',
     refreshPlaylist: '刷新歌单',
-    readingPlaylist: '正在读取歌单…',
     myPlaylist: '自建歌单',
     subscribedPlaylist: '收藏歌单',
     onlinePlaylist: '在线歌单',
