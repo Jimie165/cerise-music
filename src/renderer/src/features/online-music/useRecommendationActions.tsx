@@ -92,6 +92,18 @@ export function useHighlightMenu(options?: {
                 onClick: () => highlightMenu.item.play('add'),
               },
             ],
+        ...(options?.onSelect
+          ? [
+              [
+                {
+                  id: 'select',
+                  label: options.isSelected ? t('menu.deselect') : t('common.select'),
+                  icon: options.isSelected ? IoCheckmarkCircle : IoEllipseOutline,
+                  onClick: options.onSelect,
+                },
+              ],
+            ]
+          : []),
         ...(options?.onRemove
           ? [
               [
@@ -101,18 +113,6 @@ export function useHighlightMenu(options?: {
                   icon: IoTrashOutline,
                   variant: 'danger' as const,
                   onClick: options.onRemove,
-                },
-              ],
-            ]
-          : []),
-        ...(options?.onSelect
-          ? [
-              [
-                {
-                  id: 'select',
-                  label: options.isSelected ? t('menu.deselect') : t('common.select'),
-                  icon: options.isSelected ? IoCheckmarkCircle : IoEllipseOutline,
-                  onClick: options.onSelect,
                 },
               ],
             ]

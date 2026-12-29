@@ -11,10 +11,15 @@ import { useDialogStore } from '@/store/useDialogStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { getCurrentPlaylistDetail, useNavigationStore } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
-import { resolveSongsFromItems, getMusicItemType } from '@/utils/musicItemUtils';
+import {
+  resolveSongsFromItems,
+  getMusicItemType,
+  isOnlineArtistItem,
+} from '@/utils/musicItemUtils';
 import type { MusicItem } from '@/utils/musicItemUtils';
-import { artistNameKey, type ArtistData } from '@/features/library/utils/grouping';
-import type { SongMetadata } from '@/types';
+import { getRecentOnlineArtist } from '@/utils/recentCollections';
+import { artistNameKey } from '@/features/library/utils/grouping';
+import type { FavoriteArtist, RecentItem, SongMetadata } from '@/types';
 import type { QueueContext } from '@/utils/historyContext';
 import {
   handleDeleteFromLibraryAction,
@@ -56,6 +61,24 @@ export interface MenuItemData {
 function hasLibraryIdentity(item: MusicItem) {
   const record = item as unknown as Record<string, unknown>;
   return typeof record.id === 'number' || record.isLibraryItem === true;
+}
+
+/** Whether deleting the item takes anything out of the library, once its songs are all saved. */
+function isDeletable(item: MusicItem) {
+  if (isOnlineArtistItem(item)) return false;
+  if (!['song', 'file'].includes(getMusicItemType(item))) return true;
+  return hasLibraryIdentity(item) || ('online' in item && Boolean(item.online));
+}
+
+function toFavoriteArtist(item: MusicItem): FavoriteArtist {
+  const online = isOnlineArtistItem(item) && getRecentOnlineArtist(item as RecentItem);
+  if (online) return { ...online, cover: (item as RecentItem).cover_path ?? null };
+  return {
+    name: 'title' in item ? item.title : item.name,
+    provider: null,
+    id: null,
+    cover: null,
+  };
 }
 
 interface UseSongOperationsOptions {
@@ -134,9 +157,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       ? firstItem
       : undefined;
   const recentOnlineArtist =
-    recentCollection?.type === 'artist' && recentCollection.id.startsWith('online-artist://')
-      ? recentCollection
-      : undefined;
+    recentCollection && isOnlineArtistItem(recentCollection) ? recentCollection : undefined;
 
   const isAllDisliked = useLibraryStore((state) => {
     // Library songs (including recent-playback entries) and online tracks can be marked; a loose
@@ -148,9 +169,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     return items.every((item) => state.dislikedPaths.has(pathOf(item) as string));
   });
   const favoriteArtistName =
-    isSingle && context === 'library' && firstType === 'artist'
-      ? (firstItem as ArtistData).name
-      : undefined;
+    isSingle && firstType === 'artist' ? toFavoriteArtist(firstItem).name : undefined;
   const isAllFavorited = useLibraryStore((state) =>
     favoriteArtistName !== undefined
       ? state.favoriteArtists.has(artistNameKey(favoriteArtistName))
@@ -225,11 +244,15 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       onAddToQueue();
       return;
     }
-    const songs = await resolveSongsFromItems(items);
-    if (songs.length === 0) return;
+    try {
+      const songs = await resolveSongsFromItems(items);
+      if (songs.length === 0) return;
 
-    useLibraryStore.getState().addMultipleToNext(songs, true, playlistSource());
-    clearSelection();
+      useLibraryStore.getState().addMultipleToNext(songs, true, playlistSource());
+      clearSelection();
+    } catch (error) {
+      toast.error(errorMessage(error, 'loadSongs'));
+    }
   }, [items, onAddToQueue, clearSelection, playlistSource]);
 
   const handleAddToPlaylist = useCallback(async () => {
@@ -262,9 +285,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
 
   const handleFavorite = useCallback(async () => {
     if (favoriteArtistName !== undefined) {
-      await useLibraryStore
-        .getState()
-        .toggleFavoriteArtist({ name: favoriteArtistName, provider: null, id: null, cover: null });
+      await useLibraryStore.getState().toggleFavoriteArtist(toFavoriteArtist(firstItem));
       return;
     }
     const songs = await resolveSongsFromItems(items);
@@ -279,7 +300,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
         await toggleFavorite(s);
       }
     }
-  }, [items, favoriteArtistName, isFavorite, toggleFavorite]);
+  }, [items, firstItem, favoriteArtistName, isFavorite, toggleFavorite]);
 
   const handleDislike = useCallback(async () => {
     // Recent-playback entries resolve to their library or online song first.
@@ -409,6 +430,12 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       );
     });
 
+    const isSavedOnlinePlaylist =
+      isSingle &&
+      context === 'playlist_list' &&
+      'source' in firstItem &&
+      !!onlinePlaylistSource(firstItem.source);
+
     const groups = buildSongMenuGroups({
       t,
       items,
@@ -420,9 +447,18 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       selectText,
       isSelected,
       onSelect,
-      onEdit: onEdit ?? (canDefaultEdit ? handleEdit : undefined),
+      onEdit: isSavedOnlinePlaylist
+        ? undefined
+        : (onEdit ?? (canDefaultEdit ? handleEdit : undefined)),
       onShowProperties,
       canAddToPlaylist,
+      canRemoveFromPlaylist: !readOnly,
+      canDeleteFromLibrary:
+        !canAddToLibrary &&
+        items.every(isDeletable) &&
+        // Recently played collections offer this where their library songs are looked up.
+        (context !== 'recent' || (isSingle && ['song', 'file'].includes(editType))),
+      isSavedOnlinePlaylist,
       handleAddToLibrary: canAddToLibrary
         ? () => {
             void handleAddToLibrary();
@@ -460,21 +496,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       handleDeleteFromLibrary,
     });
 
-    const savedPlaylist =
-      context === 'playlist_list' &&
-      firstItem &&
-      'source' in firstItem &&
-      onlinePlaylistSource(firstItem.source);
-    const visible = filterMenuGroupsByContext(groups, context, items);
-    if (!readOnly && !savedPlaylist) return visible;
-    return visible
-      .map((group) =>
-        group.filter(
-          (item) =>
-            item.id !== 'edit' && (!readOnly || (item.id !== 'remove' && item.id !== 'delete')),
-        ),
-      )
-      .filter((group) => group.length);
+    return filterMenuGroupsByContext(groups, context, items);
   }, [
     readOnly,
     handlePlay,

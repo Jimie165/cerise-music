@@ -3,10 +3,12 @@ import { libraryService } from '@/services/libraryService';
 import { fileService } from '@/services/fileService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { sortSongs } from '@/utils/songSort';
+import { getRecentOnlineArtist } from '@/utils/recentCollections';
 import type { ArtistData } from '@/features/library/utils/grouping';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 import { songMatchesAlbum } from '@/features/library/utils/grouping';
 import {
+  fetchAllArtistSongs,
   fetchAllPlaylistTracks,
   onlineTrackMetadata,
 } from '@/features/online-music/onlineMusicService';
@@ -111,6 +113,10 @@ export function getMusicItemType(rawItem: unknown): string {
   return 'song';
 }
 
+/** An artist of a platform, as recorded by `artistRecentItem`. */
+export const isOnlineArtistItem = (item: unknown): boolean =>
+  asString(asFlexibleMusicItem(item)?.id).startsWith('online-artist://');
+
 export async function resolveSongsFromItems(items: unknown[]): Promise<SongMetadata[]> {
   const songs: SongMetadata[] = [];
 
@@ -171,6 +177,12 @@ export async function resolveSongsFromItems(items: unknown[]): Promise<SongMetad
       } else if (type === 'artist') {
         if (item.songs && Array.isArray(item.songs) && item.songs.length > 0) {
           songs.push(...(item.songs as SongMetadata[]));
+        } else if (isOnlineArtistItem(item)) {
+          const artist = getRecentOnlineArtist(item as RecentItem);
+          if (artist)
+            songs.push(
+              ...(await fetchAllArtistSongs(artist.provider, artist.id)).map(onlineTrackMetadata),
+            );
         } else {
           const all = await libraryService.getLibrarySongs();
           const artistSongs = all.filter((s) => s.artist === asString(item.title));
@@ -214,7 +226,8 @@ export async function resolveSongsFromItems(items: unknown[]): Promise<SongMetad
         }
       }
     } catch (error) {
-      if (asString(item.id).startsWith('online-playlist://')) throw error;
+      if (asString(item.id).startsWith('online-playlist://') || isOnlineArtistItem(item))
+        throw error;
       console.error(
         `Failed to resolve songs for item ${asString(item.title) || asString(item.id)}`,
         error,

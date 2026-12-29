@@ -109,6 +109,7 @@ function OnlinePlaylistCard({
             {!busy && (
               <OnlineCardMenu
                 className="absolute bottom-3 right-3"
+                onSelect={select}
                 target={{
                   provider,
                   playlist,

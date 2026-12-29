@@ -1,3 +1,6 @@
+import LocalAlbumCardMenu, {
+  LocalArtistCardMenu,
+} from '@/features/library/components/LocalAlbumCardMenu';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-hot-toast';
 import { useEffect, useRef, useState } from 'react';
@@ -8,7 +11,6 @@ import CardPlayButton from '@/components/common/CardPlayButton';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import OnlineCardMenu from '@/features/online-music/OnlineCardMenu';
 import { IoTrashOutline } from 'react-icons/io5';
-import MusicContextMenu from '@/components/common/MusicContextMenu';
 import {
   searchHistoryKey,
   searchHistorySource,
@@ -29,14 +31,14 @@ import {
   onlineTrackMetadata,
 } from '@/features/online-music/onlineMusicService';
 import { useLibraryStore } from '@/store/useLibraryStore';
-import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { sortAlbumSongs } from '@/utils/songSort';
 import type { SongMetadata } from '@/types';
 import { albumRecentItem } from '@/utils/musicItemUtils';
+import { artistRecentItem } from '@/utils/recentCollections';
 import type { QueueContext } from '@/utils/historyContext';
 import { errorMessage } from '@/utils/errorMessage';
 
-type Action = 'play' | 'shuffle' | 'queue' | 'add';
+type Action = 'play' | 'shuffle';
 const menuButtonClass =
   'w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!';
 
@@ -128,12 +130,7 @@ export default function RecentSearches() {
           : item.source === 'local'
             ? { type: `${item.kind}_detail`, name: item.name, id: item.name }
             : { type: `online_${item.kind}`, name: item.name, id: `${item.source}/${item.id}` };
-      if (action === 'queue') {
-        useLibraryStore.getState().addMultipleToNext(songs, true, context);
-        toast.success(t('menu.addedToQueue'));
-      } else if (action === 'add') {
-        useAddToPlaylistStore.getState().open(songs);
-      } else if (item.kind === 'song') {
+      if (item.kind === 'song') {
         await playSong({
           song: songs[0],
           index: 0,
@@ -294,10 +291,10 @@ export default function RecentSearches() {
                   {source === 'local' ? t('search.fromLibrary') : t(`providers.${source}`)}
                 </span>
               </span>
-              {song ? (
+              {item.kind === 'song' ? (
                 <SmartMusicContextMenu
                   className="search-top-menu"
-                  items={song}
+                  items={item.song}
                   context="recent"
                   hideSelect
                   variant="clean"
@@ -325,22 +322,53 @@ export default function RecentSearches() {
                     variant: 'danger',
                   }}
                 />
-              ) : (
-                <MusicContextMenu
+              ) : item.kind === 'album' ? (
+                <LocalAlbumCardMenu
+                  name={item.name}
+                  artist={item.artist}
                   className="search-top-menu"
-                  type={item.kind}
+                  variant="clean"
+                  buttonClassName={menuButtonClass}
+                  onPlay={() => void act(item, 'play')}
+                  onShuffle={() => void act(item, 'shuffle')}
+                  extra={{
+                    id: 'remove-recent',
+                    icon: IoTrashOutline,
+                    onClick: remove,
+                    label: t('search.removeRecent'),
+                    variant: 'danger',
+                  }}
+                />
+              ) : item.source === 'local' ? (
+                <LocalArtistCardMenu
+                  name={item.name}
+                  className="search-top-menu"
+                  variant="clean"
+                  buttonClassName={menuButtonClass}
+                  onPlay={() => void act(item, 'play')}
+                  onShuffle={() => void act(item, 'shuffle')}
+                  extra={{
+                    id: 'remove-recent',
+                    icon: IoTrashOutline,
+                    onClick: remove,
+                    label: t('search.removeRecent'),
+                    variant: 'danger',
+                  }}
+                />
+              ) : (
+                <SmartMusicContextMenu
+                  className="search-top-menu"
+                  items={artistRecentItem(item.name, [], item.cover, {
+                    provider: item.source,
+                    id: item.id,
+                  })}
+                  context="recent"
                   hideSelect
                   variant="clean"
                   buttonClassName={menuButtonClass}
-                  tooltipText={t('common.more')}
-                  onPlay={item.kind === 'album' ? () => void act(item, 'play') : undefined}
-                  onShuffle={item.kind === 'album' ? () => void act(item, 'shuffle') : undefined}
-                  onAddToQueue={item.kind === 'album' ? () => void act(item, 'queue') : undefined}
-                  onAddToPlaylist={item.kind === 'album' ? () => void act(item, 'add') : undefined}
-                  onShowAlbum={item.kind === 'album' ? () => void open(item) : undefined}
-                  onShowArtist={item.kind === 'artist' ? () => void open(item) : undefined}
+                  onNavigate={() => useSearchHistory.getState().remember(item)}
                   onDelete={remove}
-                  deleteText={t('search.removeRecent')}
+                  tooltipText={t('common.more')}
                 />
               )}
             </article>

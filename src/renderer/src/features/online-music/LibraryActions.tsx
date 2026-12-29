@@ -1,6 +1,15 @@
 import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { IoAdd, IoCheckmark, IoPlay, IoTrashOutline } from 'react-icons/io5';
+import {
+  IoAdd,
+  IoCheckmark,
+  IoDisc,
+  IoEllipseOutline,
+  IoPencil,
+  IoPerson,
+  IoPlay,
+  IoTrashOutline,
+} from 'react-icons/io5';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import { detailActionButtonClassName } from '@/components/common/DetailHeader';
 import LoadingRing from '@/components/common/LoadingRing';
@@ -51,20 +60,33 @@ interface CollectionOptions {
   songs: SongMetadata[];
   type: 'album' | 'playlist';
   savedPlaylist?: Playlist;
+  disabled?: boolean;
   libraryAction?: LibraryAction;
   onPlay: () => void;
   onShuffle: () => void;
+  onEdit?: () => void;
   onDeleted?: () => void;
+  /** Left out on the album's own page. */
+  onShowAlbum?: () => void;
+  /** Left out on the artist's own page. */
+  onShowArtist?: () => void;
+  /** Only cards can be selected, so detail pages leave it out. */
+  onSelect?: () => void;
 }
 
 export function CollectionGroups({
   songs,
   type,
   savedPlaylist,
+  disabled,
   libraryAction,
   onPlay,
   onShuffle,
+  onEdit,
   onDeleted,
+  onShowAlbum,
+  onShowArtist,
+  onSelect,
   name,
   onAddToPlaylist,
   onQueue,
@@ -99,21 +121,24 @@ export function CollectionGroups({
     [
       {
         id: 'add-to',
+        disabled,
         label: t('menu.addToPlaylist'),
         icon: AddToPlaylistIcon,
         onClick: onAddToPlaylist ?? (() => void handleAddToPlaylist()),
       },
     ],
     [
-      { id: 'play', label: t('common.play'), icon: IoPlay, onClick: onPlay },
+      { id: 'play', disabled, label: t('common.play'), icon: IoPlay, onClick: onPlay },
       {
         id: 'shuffle',
+        disabled,
         label: t('common.shuffle'),
         icon: ShuffleIcon,
         onClick: onShuffle,
       },
       {
         id: 'queue',
+        disabled,
         label: t('menu.addToQueue'),
         icon: AddToQueueIcon,
         onClick: onQueue,
@@ -129,11 +154,35 @@ export function CollectionGroups({
       onClick: libraryAction.onClick,
     });
   }
+  if (onEdit) {
+    if (!(savedPlaylist?.song_count ?? songs.length)) groups.length = 0;
+    groups.unshift([{ id: 'edit', label: t('menu.editInfo'), icon: IoPencil, onClick: onEdit }]);
+  }
+  const navigation: MenuItemData[] = [];
+  if (onShowAlbum)
+    navigation.push({
+      id: 'album',
+      label: t('menu.goToAlbum'),
+      icon: IoDisc,
+      onClick: onShowAlbum,
+    });
+  if (onShowArtist)
+    navigation.push({
+      id: 'artist',
+      label: t('menu.goToArtist'),
+      icon: IoPerson,
+      onClick: onShowArtist,
+    });
+  if (navigation.length) groups.push(navigation);
+  if (onSelect)
+    groups.push([
+      { id: 'select', label: t('common.select'), icon: IoEllipseOutline, onClick: onSelect },
+    ]);
   if (savedPlaylist || savedSongs.length)
     groups.push([
       {
         id: 'delete',
-        label: t('menu.deleteFromLibrary'),
+        label: onEdit ? t('menu.deletePlaylist') : t('menu.deleteFromLibrary'),
         icon: IoTrashOutline,
         variant: 'danger',
         onClick: handleDeleteOrRemove,
@@ -148,7 +197,6 @@ export function CollectionMenu({
 }: CollectionOptions & { context: QueueContext }) {
   const { t } = useTranslation();
   const act = useCollectionActions();
-  if (!options.songs.length) return null;
   return (
     <MusicContextMenu
       className="ml-auto"
@@ -158,6 +206,7 @@ export function CollectionMenu({
       renderGroups={(render) => (
         <CollectionGroups
           {...options}
+          disabled={options.disabled || !options.songs.length}
           name={context.name}
           onAddToPlaylist={() => act(options.songs, context, 'add')}
           onQueue={() => act(options.songs, context, 'queue')}

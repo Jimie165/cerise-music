@@ -1,21 +1,7 @@
-import { useTranslation } from 'react-i18next';
-import { AddToQueueIcon, AddToPlaylistIcon } from '@/components/common/PlaylistActionIcons';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Menu, MenuButton, MenuItems, Portal, Transition } from '@headlessui/react';
-import {
-  IoEllipsisHorizontal,
-  IoPlay,
-  IoStar,
-  IoStarOutline,
-  IoTrashOutline,
-  IoInformationCircleOutline,
-  IoEllipseOutline,
-  IoPerson,
-  IoDisc,
-  IoPencil,
-} from 'react-icons/io5';
-import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
+import { IoEllipsisHorizontal } from 'react-icons/io5';
 import { MenuSurface, MenuEntries } from '@/components/common/MenuSurface';
 import { snapToDevicePixel } from '@/hooks/menu/menuPosition';
 import MoreIcon from '@/components/common/MoreIcon';
@@ -24,41 +10,9 @@ import type { MenuItemData } from '@/hooks/menu/useSongOperations';
 import { useMenuDismiss, useMenuScrollLock } from '@/hooks/menu/useMenuDismiss';
 import CursorContextMenu from '@/components/common/CursorContextMenu';
 import { shelfContextMenus } from '@/hooks/menu/shelfContextMenus';
-import type { TFunction } from 'i18next';
 import '@/components/common/MusicContextMenu.css';
 
-export type MusicMenuType =
-  | 'song'
-  | 'playlist'
-  | 'album'
-  | 'artist'
-  | 'folder'
-  | 'file'
-  | 'recent'
-  | 'other';
-
-export interface MusicMenuOptions {
-  type: MusicMenuType;
-  onPlay?: () => void;
-  onShuffle?: () => void;
-  onAddToQueue?: () => void;
-  onAddToPlaylist?: () => void;
-  onShowProperties?: () => void;
-  onShowAlbum?: () => void;
-  onShowArtist?: () => void;
-  onEdit?: () => void;
-  onDelete?: () => void;
-  deleteText?: string;
-  deleteIcon?: React.ElementType;
-  deleteVariant?: 'default' | 'danger';
-  onFavorite?: () => void;
-  isFavorite?: boolean;
-  onSelect?: () => void;
-  hideSelect?: boolean;
-  selectText?: string;
-}
-
-export interface MusicContextMenuProps extends Partial<MusicMenuOptions> {
+export interface MusicContextMenuProps {
   groups?: MenuItemData[][];
   renderGroups?: (render: (groups: MenuItemData[][]) => React.ReactNode) => React.ReactNode;
   className?: string; // Wrapper class configuration
@@ -68,108 +22,6 @@ export interface MusicContextMenuProps extends Partial<MusicMenuOptions> {
   suppressCloseEvent?: boolean; // Prevent dispatching global close event on open
   tooltipText?: string; // Optional trigger tooltip
   children?: React.ReactNode; // Custom trigger content
-}
-
-function getMusicMenuGroups(options: MusicMenuOptions, t: TFunction): MenuItemData[][] {
-  const {
-    onPlay,
-    onShuffle,
-    onAddToQueue,
-    onAddToPlaylist,
-    onShowProperties,
-    onShowAlbum,
-    onShowArtist,
-    onEdit,
-    onDelete,
-    deleteText,
-    deleteIcon,
-    deleteVariant,
-    onFavorite,
-    isFavorite,
-    onSelect,
-    hideSelect,
-    selectText,
-  } = options;
-
-  const groups: MenuItemData[][] = [];
-
-  const group1: MenuItemData[] = [];
-  if (onPlay) group1.push({ id: 'play', label: t('common.play'), icon: IoPlay, onClick: onPlay });
-  if (onShuffle)
-    group1.push({
-      id: 'shuffle',
-      label: t('common.shuffle'),
-      icon: ShuffleIcon,
-      onClick: onShuffle,
-    });
-  if (onAddToQueue)
-    group1.push({
-      id: 'queue',
-      label: t('menu.addToQueue'),
-      icon: AddToQueueIcon,
-      onClick: onAddToQueue,
-    });
-  if (onAddToPlaylist)
-    group1.push({
-      id: 'add-to',
-      label: t('menu.addToPlaylist'),
-      icon: AddToPlaylistIcon,
-      onClick: onAddToPlaylist,
-    });
-  if (onFavorite) {
-    group1.push({
-      id: 'favorite',
-      label: isFavorite ? t('common.undoFavorite') : t('common.favorite'),
-      icon: isFavorite ? IoStar : IoStarOutline,
-      onClick: onFavorite,
-    });
-  }
-  if (group1.length > 0) groups.push(group1);
-
-  const group2: MenuItemData[] = [];
-  if (onShowProperties)
-    group2.push({
-      id: 'properties',
-      label: t('menu.properties'),
-      icon: IoInformationCircleOutline,
-      onClick: onShowProperties,
-    });
-  if (onShowAlbum)
-    group2.push({ id: 'album', label: t('menu.showAlbum'), icon: IoDisc, onClick: onShowAlbum });
-  if (onShowArtist)
-    group2.push({
-      id: 'artist',
-      label: t('menu.showArtist'),
-      icon: IoPerson,
-      onClick: onShowArtist,
-    });
-  if (onEdit) group2.push({ id: 'edit', label: t('common.edit'), icon: IoPencil, onClick: onEdit });
-  if (group2.length > 0) groups.push(group2);
-
-  if (onDelete) {
-    groups.push([
-      {
-        id: 'delete',
-        label: deleteText || t('common.delete'),
-        icon: deleteIcon || IoTrashOutline,
-        onClick: onDelete,
-        variant: deleteVariant || 'danger',
-      },
-    ]);
-  }
-
-  if (!hideSelect && onSelect) {
-    groups.push([
-      {
-        id: 'select',
-        label: selectText || t('common.select'),
-        icon: IoEllipseOutline,
-        onClick: onSelect,
-      },
-    ]);
-  }
-
-  return groups;
 }
 
 /**
@@ -307,9 +159,8 @@ function MenuLifecycleEffects({
 }
 
 export default function MusicContextMenu(props: MusicContextMenuProps) {
-  const { t } = useTranslation();
   const {
-    groups,
+    groups = [],
     renderGroups,
     className,
     buttonClassName,
@@ -318,8 +169,6 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
     suppressCloseEvent,
     tooltipText,
   } = props;
-  const resolvedGroups =
-    groups ?? (props.type ? getMusicMenuGroups(props as MusicMenuOptions, t) : []);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -328,9 +177,9 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
   // Every card and row has this menu, so until it is about to be used only its button exists.
   const [armed, setArmed] = useState(false);
   const arm = () => flushSync(() => setArmed(true));
-  const hasItems = !!renderGroups || resolvedGroups.some((group) => group.length > 0);
+  const hasItems = !!renderGroups || groups.some((group) => group.length > 0);
   const withGroups = (render: (groups: MenuItemData[][]) => React.ReactNode) =>
-    renderGroups ? renderGroups(render) : render(resolvedGroups);
+    renderGroups ? renderGroups(render) : render(groups);
   const openCursor = useCallback(
     (event: {
       preventDefault: () => void;

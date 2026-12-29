@@ -32,7 +32,7 @@ import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import type { SongMetadata } from '@/types';
-import { sourceTitle, type Recommendation } from '@/utils/recommendation';
+import { recommendationKey, sourceTitle, type Recommendation } from '@/utils/recommendation';
 import { savedCoverArt } from '@/features/home/personalCoverArt';
 import RefreshButton from '@/components/common/RefreshButton';
 import { errorMessage } from '@/utils/errorMessage';
@@ -164,9 +164,10 @@ export default function OnlinePlaylistDetail({
     id: provider ? `${provider}/${target.id}` : target.id,
     ...(personal && cover && { cover }),
   };
+  const libraryId = personal && recommendation ? recommendationKey(recommendation) : target.id;
   const source = useMemo(
-    () => playlistLibrarySource(provider, target.id, snapshot ? available : undefined),
-    [snapshot, provider, target.id, available],
+    () => playlistLibrarySource(provider, libraryId, snapshot ? available : undefined),
+    [snapshot, provider, libraryId, available],
   );
   const complete = !loading && !error && !prefetching && available.length > 0;
   const { savedPlaylist, libraryAction } = usePlaylistLibraryAction(
@@ -302,17 +303,16 @@ export default function OnlinePlaylistDetail({
           onShuffle={() => void play('shuffle')}
           actions={<LibraryButton {...libraryAction} />}
           menu={
-            complete && (
-              <CollectionMenu
-                songs={available}
-                context={context}
-                type="playlist"
-                savedPlaylist={savedPlaylist}
-                libraryAction={libraryAction}
-                onPlay={() => void play('play')}
-                onShuffle={() => void play('shuffle')}
-              />
-            )
+            <CollectionMenu
+              songs={available}
+              disabled={!complete}
+              context={context}
+              type="playlist"
+              savedPlaylist={savedPlaylist}
+              libraryAction={libraryAction}
+              onPlay={() => void play('play')}
+              onShuffle={() => void play('shuffle')}
+            />
           }
         />
 

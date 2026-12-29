@@ -6,7 +6,7 @@ import CoverImage from '@/components/common/CoverImage';
 import SharedCover from '@/components/common/SharedCover';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import OnlineCardMenu from '@/features/online-music/OnlineCardMenu';
-import MusicContextMenu from '@/components/common/MusicContextMenu';
+import LocalAlbumCardMenu from '@/features/library/components/LocalAlbumCardMenu';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { sortAlbumSongs } from '@/utils/songSort';
@@ -68,6 +68,7 @@ export function OnlineAlbumCover({
 }
 export function AlbumCover({
   album,
+  artist,
   online,
   openAlbum,
   play,
@@ -75,6 +76,7 @@ export function AlbumCover({
   compact = false,
 }: {
   album: Pick<OnlineAlbum, 'name' | 'cover'>;
+  artist?: string;
   online?: { provider: MusicProvider; id: string; name: string; onInteract?: () => void };
   openAlbum: (element?: HTMLElement) => void;
   play: (mode?: 'play' | 'shuffle' | 'queue' | 'add') => Promise<void>;
@@ -124,25 +126,12 @@ export function AlbumCover({
                 className="absolute bottom-(--cover-button-inset,0.75rem) right-(--cover-button-inset,0.75rem)"
               />
             ) : (
-              <MusicContextMenu
+              <LocalAlbumCardMenu
                 className="absolute bottom-(--cover-button-inset,0.75rem) right-(--cover-button-inset,0.75rem)"
-                variant="cover"
-                tooltipText={t('player.more')}
-                type="album"
-                hideSelect
-                onPlay={() => {
-                  void play();
-                }}
-                onShuffle={() => {
-                  void play('shuffle');
-                }}
-                onAddToQueue={() => {
-                  void play('queue');
-                }}
-                onAddToPlaylist={() => {
-                  void play('add');
-                }}
-                onShowAlbum={open}
+                name={album.name}
+                artist={artist}
+                onPlay={() => void play()}
+                onShuffle={() => void play('shuffle')}
               />
             )}
           </div>

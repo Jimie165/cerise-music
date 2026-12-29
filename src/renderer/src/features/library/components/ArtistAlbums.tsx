@@ -94,7 +94,7 @@ export default function ArtistAlbums({
         buttonClassName={clsx(actionButtonClassName, 'text-primary! [&_svg]:size-4')}
         tooltipText={t('player.more')}
         items={artist}
-        context="library"
+        context={standalone ? 'artist_detail' : 'library'}
         onPlay={onPlay}
         onShuffle={onShuffle}
         hideSelect

@@ -301,7 +301,6 @@ function GlobalDetailStack({
                             {...(activeView.data as PlaylistDetailTarget)}
                             transitionSource={activeView.transitionSource}
                             isVisible={isTopOverlay}
-                            entered={canLoadLocalDetails}
                           />
                         );
                       case 'online_playlist_detail':

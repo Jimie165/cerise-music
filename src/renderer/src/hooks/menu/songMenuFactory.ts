@@ -21,7 +21,12 @@ import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingTo
 import type { IconType } from 'react-icons';
 import type { TFunction } from 'i18next';
 import { findOnlineArtistTrack } from '@/features/library/utils/grouping';
-import { canOpenSongAlbum, canOpenSongArtist, getMusicItemType } from '@/utils/musicItemUtils';
+import {
+  canOpenSongAlbum,
+  canOpenSongArtist,
+  getMusicItemType,
+  isOnlineArtistItem,
+} from '@/utils/musicItemUtils';
 import type { MusicItem } from '@/utils/musicItemUtils';
 import type { SongMetadata } from '@/types';
 
@@ -47,7 +52,11 @@ interface BuildSongMenuGroupsParams {
   onEdit?: () => void;
   onShowProperties?: () => void;
   canAddToPlaylist: boolean;
-  /** The menu of one library artist, whose love is the artist's own and not its songs'. */
+  canRemoveFromPlaylist: boolean;
+  canDeleteFromLibrary: boolean;
+  /** A playlist saved from a platform, which is only taken out of the library. */
+  isSavedOnlinePlaylist: boolean;
+  /** The menu of one artist, whose love is the artist's own and not its songs'. */
   isFavoriteArtistMenu: boolean;
   isAllFavorited: boolean;
   /** Undefined when some selected song is not in the library and cannot be marked. */
@@ -80,6 +89,9 @@ export function buildSongMenuGroups({
   onEdit,
   onShowProperties,
   canAddToPlaylist,
+  canRemoveFromPlaylist,
+  canDeleteFromLibrary,
+  isSavedOnlinePlaylist,
   isFavoriteArtistMenu,
   isAllFavorited,
   isAllDisliked,
@@ -117,8 +129,9 @@ export function buildSongMenuGroups({
     onClick: handleAddToQueue,
   });
 
+  const additions: MenuItemDataLike[] = [];
   if (handleAddToLibrary) {
-    group1.push({
+    additions.push({
       id: 'add-library',
       label: t('menu.addToLibrary'),
       icon: AddToLibraryIcon,
@@ -127,7 +140,7 @@ export function buildSongMenuGroups({
   }
 
   if (context !== 'folder' && canAddToPlaylist) {
-    group1.push({
+    additions.push({
       id: 'add-to',
       label: t('menu.addToPlaylist'),
       icon: AddToPlaylistIcon,
@@ -135,6 +148,11 @@ export function buildSongMenuGroups({
     });
   }
 
+  if (additions.length) groups.push(additions);
+  groups.push(group1);
+
+  const group2: MenuItemDataLike[] = [];
+  const navigation: MenuItemDataLike[] = [];
   const canFavorite =
     isFavoriteArtistMenu ||
     (items.length > 0 &&
@@ -145,7 +163,7 @@ export function buildSongMenuGroups({
 
   if (canFavorite && canAddToPlaylist) {
     const isFav = isAllFavorited;
-    group1.push({
+    group2.push({
       id: 'favorite',
       label: isFav ? t('common.undoFavorite') : t('common.favorite'),
       icon: isFav ? IoStar : IoStarOutline,
@@ -154,16 +172,13 @@ export function buildSongMenuGroups({
   }
   // Loved songs are never suggested less; the two marks exclude each other.
   if (canFavorite && isAllDisliked !== undefined && !isAllFavorited) {
-    group1.push({
+    group2.push({
       id: 'dislike',
       label: isAllDisliked ? t('common.undoSuggestLess') : t('common.suggestLess'),
       icon: isAllDisliked ? FilledSuggestLessIcon : SuggestLessIcon,
       onClick: handleDislike,
     });
   }
-  groups.push(group1);
-
-  const group2: MenuItemDataLike[] = [];
   if (isSingle) {
     const type = firstType;
     const item = firstItem as Record<string, unknown> | undefined;
@@ -183,7 +198,9 @@ export function buildSongMenuGroups({
     }
 
     if (onEdit) {
-      group2.push({ id: 'edit', label: t('menu.editInfo'), icon: IoPencil, onClick: onEdit });
+      const edit = { id: 'edit', label: t('menu.editInfo'), icon: IoPencil, onClick: onEdit };
+      if (type === 'playlist') groups.unshift([edit]);
+      else group2.push(edit);
     }
 
     const showAlbum = context !== 'album_detail';
@@ -191,13 +208,14 @@ export function buildSongMenuGroups({
     const showArtist =
       context !== 'artist_detail' &&
       (type !== 'artist' ||
+        isOnlineArtistItem(item) ||
         (Array.isArray(item?.songs) &&
           Boolean(findOnlineArtistTrack(item.songs as SongMetadata[], String(item.name)))));
 
     const albumValue = item?.album || (type === 'album' ? item?.name || item?.title : undefined);
     const artistValue =
       item?.artist ||
-      (type === 'artist' ? item?.name : undefined) ||
+      (type === 'artist' ? item?.name || item?.title : undefined) ||
       (type === 'album' ? item?.artist : undefined);
 
     const isSongFile = type === 'song' || type === 'file';
@@ -216,7 +234,7 @@ export function buildSongMenuGroups({
         type === 'album' ||
         type === 'artist'
       ) {
-        group2.push({
+        navigation.push({
           id: 'album',
           label: t('menu.goToAlbum'),
           icon: IoDisc,
@@ -232,7 +250,7 @@ export function buildSongMenuGroups({
         type === 'album' ||
         type === 'artist'
       ) {
-        group2.push({
+        navigation.push({
           id: 'artist',
           label: t('menu.goToArtist'),
           icon: IoPerson,
@@ -247,9 +265,10 @@ export function buildSongMenuGroups({
   }
 
   if (group2.length > 0) groups.push(group2);
+  if (navigation.length > 0) groups.push(navigation);
 
   const group3: MenuItemDataLike[] = [];
-  if (context === 'playlist') {
+  if (context === 'playlist' && canRemoveFromPlaylist) {
     const label =
       count > 1 ? t('menu.removeFromPlaylistCount', { count }) : t('menu.removeFromPlaylist');
     group3.push({
@@ -269,12 +288,10 @@ export function buildSongMenuGroups({
       variant: 'default',
     });
   }
-  if (context !== 'queue' && (!handleAddToLibrary || context === 'recent')) {
+  if (canDeleteFromLibrary) {
     let label: string =
       count > 1 ? t('menu.deleteFromLibraryCount', { count }) : t('menu.deleteFromLibrary');
-    if (context === 'recent') {
-      label = count > 1 ? t('menu.deleteRecordCount', { count }) : t('menu.deleteRecord');
-    } else if (context === 'playlist_list') {
+    if (context === 'playlist_list' && !isSavedOnlinePlaylist) {
       label = count > 1 ? t('menu.deletePlaylistCount', { count }) : t('menu.deletePlaylist');
     }
 
@@ -282,11 +299,13 @@ export function buildSongMenuGroups({
       id: 'delete',
       label,
       icon: IoTrashOutline,
-      onClick: context === 'playlist' ? handleDeleteFromLibrary : handleDeleteOrRemove,
+      // In these places the other handler takes the item out of the list instead.
+      onClick: ['playlist', 'queue', 'recent'].includes(context)
+        ? handleDeleteFromLibrary
+        : handleDeleteOrRemove,
       variant: 'danger',
     });
   }
-  if (group3.length > 0) groups.push(group3);
 
   if (!hideSelect && onSelect) {
     const label = isSelected ? t('menu.deselect') : selectText;
@@ -294,5 +313,17 @@ export function buildSongMenuGroups({
     groups.push([{ id: 'select', label, icon, onClick: onSelect }]);
   }
 
+  if (group3.length > 0) groups.push(group3);
+  if (context === 'recent') {
+    groups.push([
+      {
+        id: 'delete-record',
+        label: count > 1 ? t('menu.deleteRecordCount', { count }) : t('menu.deleteRecord'),
+        icon: IoTrashOutline,
+        onClick: handleDeleteOrRemove,
+        variant: 'danger',
+      },
+    ]);
+  }
   return groups;
 }

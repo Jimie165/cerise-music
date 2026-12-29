@@ -130,48 +130,42 @@ window.runScenario = async () => {
   await settle();
   check(unmountedApplies === 0, 'an unmounted view must not apply late results');
 
-  let info = deferred();
-  let infoCalls = 0;
+  const setPlaylists = lists => window.setLibraryState({userPlaylists: lists && new Map(lists.map(list => [list.id, list]))});
   let dateCalls = 0;
   const song = {id: 1, title: 'song', path: 'song.flac', duration: 100};
   window.fixtureService = {
     getPlaylistSongs: () => Promise.resolve([song]),
     getFavorites: () => Promise.resolve([song]),
     getFavoritesDates: () => { dateCalls++; return Promise.resolve({updated_at: null}); },
-    getPlaylists: () => { infoCalls++; return info.promise; },
   };
   let detailRoot = createRoot(document.getElementById('root'));
-  const showDetail = id => flushSync(() => detailRoot.render(createElement(PlaylistDetail, {id, name: 'playlist', isVisible: true, entered: true})));
+  const showDetail = id => flushSync(() => detailRoot.render(createElement(PlaylistDetail, {id, name: 'playlist', isVisible: true})));
   const has = name => document.querySelector('[data-component="' + name + '"]');
   showDetail(1);
   await settle();
   check(has('SortableSongList')?.dataset.count === '1', 'songs must render while cover metadata is pending');
   check(!has('PlaylistCoverCollage'), 'first open must not render a collage before cover metadata');
-  info.resolve([{id: 1, name: 'custom', cover_path: 'custom.png'}]);
+  setPlaylists([{id: 1, name: 'custom', cover_path: 'custom.png'}]);
   await settle();
   check(has('CoverImage')?.dataset.src === 'custom.png', 'resolved custom cover must be rendered');
-  const beforeSort = infoCalls;
-  document.querySelector('[data-sort]').click();
-  await settle();
-  check(infoCalls === beforeSort, 'sorting must not reload playlist metadata');
 
   flushSync(() => detailRoot.unmount());
   detailRoot = createRoot(document.getElementById('root'));
-  info = deferred();
+  setPlaylists(null);
   showDetail(1);
   await settle();
   check(has('SortableSongList')?.dataset.count === '1' && !has('PlaylistCoverCollage'), 'cached songs must not cause a cover flash on reopen');
-  info.resolve([{id: 1, name: 'custom', cover_path: 'custom.png'}]);
+  setPlaylists([{id: 1, name: 'custom', cover_path: 'custom.png'}]);
   await settle();
-  info = deferred();
   showDetail(2);
   await settle();
   check(!has('CoverImage') && !has('PlaylistCoverCollage'), 'switching ids must not reuse the previous cover');
-  info.reject(Error('expected playlist metadata failure'));
+  setPlaylists([{id: 2, name: 'plain', cover_path: null}]);
   await settle();
-  check(has('PlaylistCoverCollage'), 'failed metadata must release the cover fallback');
+  check(has('PlaylistCoverCollage'), 'a playlist without a cover must fall back to the collage');
 
   showDetail('favorites');
+  check(has('CollectionMenu'), 'the menu button must be there from the first frame');
   await settle();
   const beforeFavoriteSort = dateCalls;
   document.querySelector('[data-sort]').click();
@@ -189,7 +183,11 @@ window.runScenario = async () => {
       {
         name: 'playlist-detail-fixtures',
         resolveId(source) {
-          if (source === '@/hooks/useLoad' || source === '@/utils/songSort')
+          if (
+            source === '@/hooks/useLoad' ||
+            source === '@/utils/songSort' ||
+            source === '@/features/playlists/playlistSorting'
+          )
             return resolve('src/renderer/src', source.slice(2) + '.ts');
           if (source.startsWith('@/') || source === 'framer-motion') return '\0fixture:' + source;
         },
@@ -198,9 +196,22 @@ window.runScenario = async () => {
           const source = id.slice('\0fixture:'.length);
           if (source === 'framer-motion') return 'export const useIsPresent = () => true;';
           if (source.endsWith('libraryService'))
-            return `export const libraryService = Object.fromEntries(['getPlaylistSongs','getPlaylists','getFavorites','getFavoritesDates'].map(name => [name, (...args) => window.fixtureService[name](...args)]));`;
+            return `export const libraryService = Object.fromEntries(['getPlaylistSongs','getFavorites','getFavoritesDates'].map(name => [name, (...args) => window.fixtureService[name](...args)]));`;
           if (source.endsWith('useLibraryStore'))
-            return `const state = {getPlaylistSettings: () => ({sortKey:'manual',sortOrder:'asc'}),setPlaylistSettings:()=>{},favoriteSet:new Set(),favoritesLoaded:false,playlistVersion:0,libraryVersion:0,favoritesVersion:0}; export const useLibraryStore = selector => selector(state);`;
+            return `import {useSyncExternalStore} from 'react'; const listeners = new Set(); let state = {userPlaylists:null,getPlaylistSettings: () => ({sortKey:'manual',sortOrder:'asc'}),setPlaylistSettings:()=>{},favoriteSet:new Set(),favoritesLoaded:false,playlistVersion:0,libraryVersion:0,favoritesVersion:0}; window.setLibraryState = next => { state = {...state, ...next}; listeners.forEach(listener => listener()); }; const subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener); }; export const useLibraryStore = selector => useSyncExternalStore(subscribe, () => selector(state));`;
+          if (source.endsWith('useNavigationStore'))
+            return 'export const useNavigationStore = {}; export const getCurrentPlaylistDetail = () => undefined;';
+          if (source.endsWith('useSelectionStore')) return 'export const useSelectionStore = {};';
+          if (source.endsWith('useOnlineMusicSettings'))
+            return 'export const useOnlineMusicSettings = selector => selector({enabled:false});';
+          if (source.endsWith('onlineMusicService'))
+            return 'export const onlineTrackMetadata = () => {}; export const resolvePlaylistDetails = () => {};';
+          if (source.endsWith('onlinePlaylistCache'))
+            return 'export const loadOnlinePlaylistTracks = () => {};';
+          if (source.endsWith('updatePlaylistDetails'))
+            return 'export const updatePlaylistDetails = () => {};';
+          if (source.endsWith('LibraryActions'))
+            return `import {createElement} from 'react'; export const CollectionMenu = () => createElement('div', {'data-component':'CollectionMenu'});`;
           if (source.endsWith('useThemeStore'))
             return 'export const useThemeStore = selector => selector({artworkBackgroundEnabled:false});';
           if (source.endsWith('useContentArtworkTheme'))
@@ -216,7 +227,7 @@ window.runScenario = async () => {
           if (name === 'errorMessage') return 'export const errorMessage = () => "";';
           if (name === 'time') return 'export const formatTotalDuration = () => "";';
           if (name === 'DetailHeader')
-            return `import {createElement} from 'react'; export const detailCoverClassName = ''; export const detailToolbarClearance = ''; export default ({children}) => createElement('div', {'data-component':'DetailHeader'}, children);`;
+            return `import {createElement} from 'react'; export const detailCoverClassName = ''; export const detailToolbarClearance = ''; export default ({menu}) => createElement('div', {'data-component':'DetailHeader'}, menu);`;
           if (name === 'NowPlayingToggleIcon') return 'export const ShuffleIcon = () => null;';
           if (name === 'circleButton') return `export const playButtonColors = '';`;
           if (name === 'SortMenu')

@@ -30,7 +30,7 @@ interface PlaylistCardsGridProps {
   toggleSelectionMode: (item: { id: string; type: 'playlist'; data: unknown }) => void;
   onOpenPlaylist: (detail: PlaylistDetailState) => void;
   handlePlayFavorites: (shuffle?: boolean) => void;
-  handleAddFavoritesToQueue: () => void;
+  handleAddFavorites: (target: 'queue' | 'playlist') => Promise<void>;
   handlePlayPlaylist: (pl: Playlist, shuffle?: boolean) => Promise<void>;
   handleAddToQueue: (pl: Playlist) => Promise<void>;
   setEditPlaylist: (pl: Playlist) => void;
@@ -48,7 +48,7 @@ export default function PlaylistCardsGrid({
   toggleSelectionMode,
   onOpenPlaylist,
   handlePlayFavorites,
-  handleAddFavoritesToQueue,
+  handleAddFavorites,
   handlePlayPlaylist,
   handleAddToQueue,
   setEditPlaylist,
@@ -74,6 +74,7 @@ export default function PlaylistCardsGrid({
           return (
             <div
               key="favorites"
+              data-music-context-target={!isSelectionMode || undefined}
               role="presentation"
               onClick={(event) => {
                 if (isSelectionMode) {
@@ -87,6 +88,7 @@ export default function PlaylistCardsGrid({
                 }
               }}
               onContextMenu={(e) => {
+                if (!isSelectionMode) return;
                 e.preventDefault();
                 setContextMenu(null);
                 setFavoritesContextMenu({ x: e.clientX, y: e.clientY });
@@ -137,14 +139,18 @@ export default function PlaylistCardsGrid({
                       }}
                     />
                     <FavoritesCardMenu
+                      count={favoritesCount}
                       handlePlayFavorites={handlePlayFavorites}
-                      handleAddFavoritesToQueue={handleAddFavoritesToQueue}
+                      handleAddFavorites={handleAddFavorites}
                       setFavoritesContextMenu={setFavoritesContextMenu}
                       setContextMenu={setContextMenu}
-                      toggleSelectionMode={toggleSelectionMode}
-                      toggleSelection={toggleSelection}
-                      isSelectionMode={isSelectionMode}
-                      isSelected={isSelected}
+                      onSelect={() =>
+                        toggleSelectionMode({
+                          id: favoritesSelectionId,
+                          type: 'playlist',
+                          data: pl,
+                        })
+                      }
                     />
                   </div>
                 )}
@@ -193,7 +199,7 @@ export default function PlaylistCardsGrid({
                 });
             }}
             onContextMenu={
-              online
+              !isSelectionMode
                 ? undefined
                 : (event) => {
                     event.preventDefault();
@@ -246,10 +252,7 @@ export default function PlaylistCardsGrid({
                   setEditPlaylist={setEditPlaylist}
                   setContextMenu={setContextMenu}
                   setFavoritesContextMenu={setFavoritesContextMenu}
-                  toggleSelectionMode={toggleSelectionMode}
-                  toggleSelection={toggleSelection}
-                  isSelectionMode={isSelectionMode}
-                  isSelected={isSelected}
+                  onSelect={() => toggleSelectionMode({ id, type: 'playlist', data: playlist })}
                 />
               </div>
             )}

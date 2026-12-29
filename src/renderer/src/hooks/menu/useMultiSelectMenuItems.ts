@@ -42,10 +42,10 @@ export function filterMenuGroupsByContext(
 ): MenuItemData[][] {
   if (context === 'recent' && items.some((item) => Boolean(getRecord(item).station))) {
     return groups
-      .map((group) => group.filter((item) => item.id === 'delete'))
+      .map((group) => group.filter((item) => ['select', 'delete-record'].includes(item.id)))
       .filter((group) => group.length > 0);
   }
-  const recordDelete = context === 'recent' ? ['delete'] : [];
+  const recordDelete = context === 'recent' ? ['delete-record'] : [];
   if (items.some((item) => String(getRecord(item).id).startsWith('online-playlist://'))) {
     const allowedIds = ['play', 'shuffle', 'queue', 'add-to', 'select', ...recordDelete];
     return groups
@@ -69,6 +69,7 @@ export function filterMenuGroupsByContext(
       'remove_queue',
       'select',
       'delete',
+      'delete-record',
     ];
     return groups
       .map((group) => group.filter((item) => allowedIds.includes(item.id)))

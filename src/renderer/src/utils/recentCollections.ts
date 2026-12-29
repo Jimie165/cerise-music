@@ -27,7 +27,7 @@ function playlistSnapshotId(tracks: SongMetadata[], context?: QueueContext): str
   return `queue:${(hash >>> 0).toString(36)}`;
 }
 
-function onlineAlbumTarget(source: string, name: string): OnlineDetailTarget | undefined {
+function onlineTarget(source: string, name: string): OnlineDetailTarget | undefined {
   const separator = source.indexOf('/');
   const provider = source.slice(0, separator);
   const id = source.slice(separator + 1);
@@ -35,13 +35,19 @@ function onlineAlbumTarget(source: string, name: string): OnlineDetailTarget | u
     return { provider, id, name };
 }
 
+function recentTarget({ id, title }: RecentItem) {
+  const url = new URL(id);
+  return onlineTarget(`${url.hostname}/${decodeURIComponent(url.pathname.slice(1))}`, title);
+}
+
 export function getRecentOnlineAlbum(item: RecentItem): OnlineDetailTarget | undefined {
   if (item.type !== 'album' || !item.id.startsWith('online-album://')) return;
-  const url = new URL(item.id);
-  return onlineAlbumTarget(
-    `${url.hostname}/${decodeURIComponent(url.pathname.slice(1))}`,
-    item.title,
-  );
+  return recentTarget(item);
+}
+
+export function getRecentOnlineArtist(item: RecentItem): OnlineDetailTarget | undefined {
+  if (item.type !== 'artist' || !item.id.startsWith('online-artist://')) return;
+  return recentTarget(item);
 }
 
 /** Items are saved with their title; names given by the app follow the current language. */
@@ -52,8 +58,7 @@ export const recentItemTitle = (item: RecentItem): string =>
 
 export function playlistSnapshotItem(songs: SongMetadata[], context?: QueueContext): RecentItem {
   const tracks = recentTracks(songs);
-  const album =
-    context?.type === 'online_album' && onlineAlbumTarget(context.id ?? '', context.name);
+  const album = context?.type === 'online_album' && onlineTarget(context.id ?? '', context.name);
   const id = album
     ? `online-album://${album.provider}/${encodeURIComponent(album.id)}`
     : context?.type === 'recommendation' && context.name

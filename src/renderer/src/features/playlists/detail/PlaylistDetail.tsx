@@ -4,7 +4,6 @@ import SharedCover from '@/components/common/SharedCover';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useIsPresent } from 'framer-motion';
-import { IoPencil } from 'react-icons/io5';
 import favoritesCover from '@/assets/favorites-cover.svg';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -21,6 +20,7 @@ import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
 import SortableSongList from '@/features/playlists/songlist/SortableSongList';
 import type { SortKey, SortOrder } from '@/utils/songSort';
 import { sortSongs } from '@/utils/songSort';
+import { updatePlaylistDetails } from '@/features/playlists/updatePlaylistDetails';
 import EditPlaylistDialog from '@/features/playlists/dialogs/EditPlaylistDialog';
 import CoverImage from '@/components/common/CoverImage';
 import PlaylistCoverCollage from '@/components/common/PlaylistCoverCollage';
@@ -51,7 +51,6 @@ interface PlaylistDetailProps {
   id: number | 'favorites';
   name: string;
   isVisible: boolean;
-  entered: boolean;
   onClose?: () => void;
   transitionSource?: CoverTransitionSource;
 }
@@ -105,7 +104,6 @@ export default function PlaylistDetail({
   name: initialName,
   transitionSource,
   isVisible,
-  entered,
 }: PlaylistDetailProps) {
   const { t } = useTranslation();
   useEffect(() => {
@@ -172,7 +170,6 @@ export default function PlaylistDetail({
   const triggerPlaylistUpdate = useLibraryStore((state) => state.triggerPlaylistUpdate);
   const favoriteSet = useLibraryStore((state) => state.favoriteSet);
   const favoritesLoaded = useLibraryStore((state) => isVisible && state.favoritesLoaded);
-  const updateRecentItemCover = useLibraryStore((state) => state.updateRecentItemCover);
   const playlistVersion = useLibraryStore((state) => (isVisible ? state.playlistVersion : 0));
   const favoritesLibraryVersion = useLibraryStore((state) =>
     isVisible && id === 'favorites' ? state.libraryVersion : 0,
@@ -351,16 +348,7 @@ export default function PlaylistDetail({
     description: string | undefined,
     coverPath: string | undefined,
   ) => {
-    if (id !== 'favorites') {
-      await libraryService.updatePlaylistInfo(id, name, description);
-
-      if (coverPath !== playlistInfo?.cover_path) {
-        await libraryService.updatePlaylistCover(id, coverPath || '');
-        updateRecentItemCover(`playlist:${id}`, coverPath || null);
-      }
-      triggerLibraryUpdate();
-      triggerPlaylistUpdate();
-    }
+    if (editable) await updatePlaylistDetails(playlistInfo, name, description, coverPath);
   };
 
   const totalDuration = songs.reduce((acc, curr) => acc + curr.duration, 0);
@@ -562,37 +550,21 @@ export default function PlaylistDetail({
         <DetailHeader
           className={detailToolbarClearance}
           cover={
-            <div className="shrink-0 group relative @min-[720px]:self-start">
-              <SharedCover source={transitionSource} className={detailCoverClassName}>
-                {isFavorites ? (
-                  <img
-                    src={favoritesCover}
-                    alt=""
-                    loading="eager"
-                    decoding="sync"
-                    className="w-full h-full object-cover"
-                  />
-                ) : !playlistInfoReady ? null : coverPath ? (
-                  <CoverImage src={coverPath} className="w-full h-full object-cover" />
-                ) : loading ? null : (
-                  <PlaylistCoverCollage songs={sortedSongs} className="w-full h-full" />
-                )}
-              </SharedCover>
-
-              {/* Edit Button Overlay */}
-              {editable && entered && isActive && (
-                <div className="cover-reveal absolute inset-0 flex items-center justify-center rounded-cover-lg [--cover-reveal-dim:rgb(51_51_51/0.35)] group-hover:reveal-cover-actions">
-                  <CustomTooltip text={t('menu.editInfo')} placement="top">
-                    <button
-                      onClick={() => setIsEditOpen(true)}
-                      className="cover-card-button size-11! p-0!"
-                    >
-                      <IoPencil className="size-5!" />
-                    </button>
-                  </CustomTooltip>
-                </div>
+            <SharedCover source={transitionSource} className={detailCoverClassName}>
+              {isFavorites ? (
+                <img
+                  src={favoritesCover}
+                  alt=""
+                  loading="eager"
+                  decoding="sync"
+                  className="w-full h-full object-cover"
+                />
+              ) : !playlistInfoReady ? null : coverPath ? (
+                <CoverImage src={coverPath} className="w-full h-full object-cover" />
+              ) : loading ? null : (
+                <PlaylistCoverCollage songs={sortedSongs} className="w-full h-full" />
               )}
-            </div>
+            </SharedCover>
           }
           title={displayName}
           metadata={
@@ -613,13 +585,13 @@ export default function PlaylistDetail({
           }
           description={displayDesc}
           menu={
-            online &&
-            playlistInfo && (
+            (playlistInfo || isFavorites) && (
               <CollectionMenu
                 type="playlist"
                 songs={sortedSongs}
                 context={{ type: 'playlist_detail', name: displayName, id: String(id) }}
                 savedPlaylist={playlistInfo}
+                onEdit={editable ? () => setIsEditOpen(true) : undefined}
                 onPlay={() => void handlePlayAll().catch(console.error)}
                 onShuffle={() => void handleShuffle().catch(console.error)}
                 onDeleted={() => {

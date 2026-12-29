@@ -35,7 +35,7 @@ export default function PlaylistCard({
   return (
     <div
       data-history-target={historyTarget}
-      data-music-context-target={provider ? true : undefined}
+      data-music-context-target={!selecting || undefined}
       role="presentation"
       onClick={(event) => onOpen(event.currentTarget)}
       onKeyDown={(event) => {

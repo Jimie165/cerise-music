@@ -25,7 +25,7 @@ export function PlayerMenuButton({
 
   const filteredGroups = useMemo(() => {
     return ops.menuItems
-      .map((group) => group.filter((item) => item.id !== 'play' && item.id !== 'delete'))
+      .map((group) => group.filter((item) => item.id !== 'play'))
       .filter((group) => group.length > 0);
   }, [ops.menuItems]);
 

@@ -1,8 +1,13 @@
-import { openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
+import { openOnlineDetail, openOnlineTrackDetail } from '@/features/online-music/onlineNavigation';
 import { openCreditedArtist } from '@/features/library/libraryNavigation';
 import { fileService } from '@/services/fileService';
-import { getMusicItemType, resolveSongsFromItems } from '@/utils/musicItemUtils';
-import type { SongMetadata } from '@/types';
+import {
+  getMusicItemType,
+  isOnlineArtistItem,
+  resolveSongsFromItems,
+} from '@/utils/musicItemUtils';
+import { getRecentOnlineArtist } from '@/utils/recentCollections';
+import type { RecentItem, SongMetadata } from '@/types';
 import type { MusicItem } from '@/utils/musicItemUtils';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 
@@ -94,6 +99,14 @@ export async function handleShowArtistAction({
     }
     return;
   }
+  if (isOnlineArtistItem(firstItem)) {
+    const target = getRecentOnlineArtist(firstItem as RecentItem);
+    if (!target) return;
+    clearSelection();
+    openOnlineDetail('artist', { ...target, cover: stringValue(item.cover_path) });
+    onNavigate?.();
+    return;
+  }
   const songs =
     (type === 'album' || type === 'artist') && Array.isArray(item.songs)
       ? item.songs.filter((song): song is SongMetadata => typeof song === 'object' && song !== null)
@@ -108,7 +121,7 @@ export async function handleShowArtistAction({
   const artist =
     albumArtist ||
     stringValue(item.artist) ||
-    (type === 'artist' ? stringValue(item.name) : undefined);
+    (type === 'artist' ? stringValue(item.name) || stringValue(item.title) : undefined);
   if (artist) {
     const includeAlbumArtistSongs = type === 'album' && albumArtist === artist;
     const initialSongs = includeAlbumArtistSongs

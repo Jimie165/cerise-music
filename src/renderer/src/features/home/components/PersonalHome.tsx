@@ -40,7 +40,7 @@ import {
 } from '@/features/online-music/OnlineRecommendations';
 import { personalCoverArt } from '@/features/home/personalCoverArt';
 import CardPlayButton from '@/components/common/CardPlayButton';
-import MusicContextMenu from '@/components/common/MusicContextMenu';
+import OnlineCardMenu, { type OnlineCardTarget } from '@/features/online-music/OnlineCardMenu';
 import {
   FavoriteArtistCards,
   GridCards,
@@ -59,6 +59,7 @@ const revealClass =
   'cover-reveal recommendation-cover-actions group-hover:reveal-cover-actions group-focus-within:reveal-cover-actions';
 
 function PersonalTallMixCard({
+  target,
   historyTarget,
   name,
   cover,
@@ -66,6 +67,7 @@ function PersonalTallMixCard({
   onOpen,
   onPlay,
 }: {
+  target: OnlineCardTarget;
   historyTarget: string;
   name: string;
   cover: string;
@@ -99,17 +101,7 @@ function PersonalTallMixCard({
             className="bottom-14! left-3!"
             onClick={() => onPlay('play')}
           />
-          <MusicContextMenu
-            className="absolute bottom-14 right-3 z-10"
-            variant="cover"
-            tooltipText={t('player.more')}
-            type="playlist"
-            hideSelect
-            onPlay={() => onPlay('play')}
-            onShuffle={() => onPlay('shuffle')}
-            onAddToQueue={() => onPlay('queue')}
-            onAddToPlaylist={() => onPlay('add')}
-          />
+          <OnlineCardMenu target={target} className="absolute bottom-14 right-3 z-10" />
         </div>
       </SharedCover>
     </article>
@@ -320,18 +312,21 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
     item: Selection,
     index = 0,
     reason: string = t('online.madeForYou'),
-  ): Highlight {
+  ): Highlight & { target: OnlineCardTarget } {
     const { recommendation, songs } = item;
     const title = recommendationTitle(recommendation);
     const squareCover = item.cover || personalCoverArt(recommendation, 'square', index);
     const portraitCover = item.cover || personalCoverArt(recommendation, 'portrait', index);
+    const playMix = (mode: PlayMode) => play(item, mode, squareCover);
+    const key = recommendationKey(recommendation);
     return {
-      key: 'mix:' + recommendationKey(recommendation),
+      target: { id: key, name: title, cover: squareCover, songs, play: playMix },
+      key: 'mix:' + key,
       title,
       cover: portraitCover,
       reason,
       subtitle: artistsOf(songs),
-      play: (mode) => play(item, mode, squareCover),
+      play: playMix,
       open: (element) => {
         const source = getCoverTransitionSource(element);
         const id = decision(item);
@@ -511,6 +506,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
               return tall ? (
                 <PersonalTallMixCard
                   key={item.key}
+                  target={item.target}
                   historyTarget={item.key}
                   name={item.title}
                   cover={String(item.cover)}
@@ -521,6 +517,7 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
               ) : (
                 <CollectionCard
                   key={item.key}
+                  target={item.target}
                   historyTarget={item.key}
                   name={item.title}
                   cover={m.cover || personalCoverArt(m.recommendation, 'square', index)}

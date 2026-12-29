@@ -31,6 +31,7 @@ import {
 import {
   openOnlineAlbum,
   openOnlineArtistCollection,
+  openOnlineDetail,
   type OnlineDetailPreview,
 } from '@/features/online-music/onlineNavigation';
 import {
@@ -465,6 +466,10 @@ export default function OnlineDetailPage({
                 libraryAction={libraryAction}
                 onPlay={() => playAlbum()}
                 onShuffle={() => playAlbum(true)}
+                onShowArtist={
+                  albumArtist &&
+                  (() => openOnlineDetail('artist', { provider: target.provider, ...albumArtist }))
+                }
               />
             }
           />

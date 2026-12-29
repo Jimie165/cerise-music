@@ -1,3 +1,12 @@
+import LocalAlbumCardMenu, {
+  LocalArtistCardMenu,
+} from '@/features/library/components/LocalAlbumCardMenu';
+import { updatePlaylistDetails } from '@/features/playlists/updatePlaylistDetails';
+import EditPlaylistDialog from '@/features/playlists/dialogs/EditPlaylistDialog';
+import MusicContextMenu from '@/components/common/MusicContextMenu';
+import { CollectionGroups } from '@/features/online-music/LibraryActions';
+import { recommendationKey } from '@/utils/recommendation';
+import type { PlayMode } from '@/features/online-music/OnlineRecommendations';
 import { useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { IoFolder, IoCheckmarkCircle, IoEllipseOutline, IoTrashOutline } from 'react-icons/io5';
@@ -7,7 +16,7 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { libraryService } from '@/services/libraryService';
 import { useTranslation } from 'react-i18next';
-import type { RecentItem, SongMetadata } from '@/types';
+import type { Playlist, RecentItem, SongMetadata } from '@/types';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
 import CoverImage from '@/components/common/CoverImage';
@@ -120,48 +129,132 @@ function LibraryArtistCover({ item }: { item: RecentItem }) {
   );
 }
 
-function RecentOnlineMenu({
+function RecentCollectionMenu({
   item,
   playItem,
+  playlist,
   source,
+  onSelect,
 }: {
   item: RecentItem;
+  onSelect?: () => void;
+  playlist?: Playlist;
   source: ReturnType<typeof onlinePlaylistSource>;
   playItem: RecentPlayback['playItem'];
 }) {
   const { t } = useTranslation();
   const actions = useSongOperations({ items: [item], context: 'recent' });
   const album = getRecentOnlineAlbum(item);
-  if (!album && !source) return null;
-  return (
-    <OnlineCardMenu
-      className="absolute bottom-2.5 right-2.5"
-      target={
-        album ?? {
-          provider: source!.provider,
+  const [editing, setEditing] = useState(false);
+
+  const className = 'absolute bottom-2.5 right-2.5';
+  const extra = {
+    id: 'delete-record',
+    icon: IoTrashOutline,
+    label: t('menu.deleteRecord'),
+    onClick: actions.handleDeleteOrRemove,
+    variant: 'danger' as const,
+  };
+  const play = (mode: PlayMode) => {
+    if (mode === 'play') void playItem(item).catch(console.error);
+    else if (mode === 'add') void actions.handleAddToPlaylist();
+    else if (mode === 'queue') void actions.handleAddToQueue().catch(console.error);
+    else void actions.handleShufflePlay().catch(console.error);
+  };
+  if (album)
+    return (
+      <OnlineCardMenu className={className} target={album} onSelect={onSelect} extra={extra} />
+    );
+  if (item.type === 'album')
+    return (
+      <LocalAlbumCardMenu
+        className={className}
+        name={item.title}
+        artist={item.artist}
+        onPlay={() => play('play')}
+        onSelect={onSelect}
+        extra={extra}
+      />
+    );
+  if (item.type === 'artist')
+    return (
+      <LocalArtistCardMenu
+        className={className}
+        name={item.title}
+        onPlay={() => play('play')}
+        onShuffle={() => play('shuffle')}
+        onSelect={onSelect}
+        extra={extra}
+      />
+    );
+  const name = recentItemTitle(item);
+  if (source)
+    return (
+      <OnlineCardMenu
+        className={className}
+        onSelect={onSelect}
+        extra={extra}
+        target={{
+          provider: source.provider,
           playlist: {
-            id: source!.id,
-            name: item.title,
+            id: source.id,
+            name,
             cover: item.cover_path ?? '',
             count: item.songCount ?? 0,
             owned: false,
           },
-          play: (mode) => {
-            if (mode === 'play') void playItem(item).catch(console.error);
-            else if (mode === 'add') void actions.handleAddToPlaylist();
-            else if (mode === 'queue') void actions.handleAddToQueue().catch(console.error);
-            else void actions.handleShufflePlay().catch(console.error);
-          },
-        }
-      }
-      extra={{
-        id: 'delete-record',
-        icon: IoTrashOutline,
-        label: t('menu.deleteRecord'),
-        onClick: actions.handleDeleteOrRemove,
-        variant: 'danger',
-      }}
-    />
+          play,
+        }}
+      />
+    );
+  if (item.songs?.length)
+    return (
+      <OnlineCardMenu
+        className={className}
+        onSelect={onSelect}
+        extra={extra}
+        target={{
+          id: item.recommendation ? recommendationKey(item.recommendation) : item.id,
+          name,
+          cover: savedCoverArt(item.cover_path, item.recommendation) ?? undefined,
+          songs: item.songs,
+          play,
+        }}
+      />
+    );
+  return (
+    <>
+      <MusicContextMenu
+        className={className}
+        variant="cover"
+        tooltipText={t('player.more')}
+        renderGroups={(render) => (
+          <CollectionGroups
+            type="playlist"
+            name={name}
+            songs={[]}
+            savedPlaylist={playlist}
+            onEdit={playlist ? () => setEditing(true) : undefined}
+            onPlay={() => play('play')}
+            onShuffle={() => play('shuffle')}
+            onQueue={() => play('queue')}
+            onAddToPlaylist={() => play('add')}
+            onSelect={onSelect}
+            render={(groups) => render([...groups, [extra]])}
+          />
+        )}
+      />
+      {playlist && editing && (
+        <EditPlaylistDialog
+          isOpen
+          onClose={() => setEditing(false)}
+          initialName={playlist.name}
+          initialDescription={playlist.description ?? ''}
+          initialCover={playlist.cover_path ?? undefined}
+          onConfirm={(...args) => updatePlaylistDetails(playlist, ...args)}
+        />
+      )}
+    </>
   );
 }
 
@@ -183,19 +276,20 @@ export default function RecentCard({
   const isSelectionMode = useSelectionStore((state) => selectable && state.isSelectionMode);
   const { handleItemClick, handleContextMenu, playItem } = playback;
   const isSelected = useSelectionStore((state) => selectable && state.selectedIds.has(item.id));
-  const savedSource = useLibraryStore((state) =>
+  const playlist = useLibraryStore((state) =>
     item.id.startsWith('playlist:')
-      ? state.userPlaylists?.get(Number(item.id.slice('playlist:'.length)))?.source
+      ? state.userPlaylists?.get(Number(item.id.slice('playlist:'.length)))
       : undefined,
   );
   const source = useMemo(() => {
     const url = item.id.startsWith('online-playlist://') ? URL.parse(item.id) : null;
     return onlinePlaylistSource(
-      url ? url.hostname + '/' + decodeURIComponent(url.pathname.slice(1)) : savedSource,
+      url ? url.hostname + '/' + decodeURIComponent(url.pathname.slice(1)) : playlist?.source,
     );
-  }, [item.id, savedSource]);
-  const onlineCard = !isSelectionMode && (item.id.startsWith('online-album://') || !!source);
+  }, [item.id, playlist?.source]);
   const sharedCover = item.type === 'album' || item.type === 'playlist';
+  const localArtist = item.type === 'artist' && !item.id.startsWith('online-artist://');
+  const collectionCard = (sharedCover || localArtist) && !isSelectionMode;
   const Cover = sharedCover ? SharedCover : 'div';
   /** Files and folders have no page of their own: a click plays them. */
   const opensDetail = item.type !== 'file' && item.type !== 'folder';
@@ -249,8 +343,8 @@ export default function RecentCard({
       onClick={(e) => {
         void handleItemClick(item, e).catch(console.error);
       }}
-      data-music-context-target={onlineCard ? true : undefined}
-      onContextMenu={onlineCard ? undefined : (e) => handleContextMenu(e, item)}
+      data-music-context-target={collectionCard ? true : undefined}
+      onContextMenu={collectionCard ? undefined : (e) => handleContextMenu(e, item)}
     >
       <Cover
         data-shelf-cover
@@ -260,10 +354,10 @@ export default function RecentCard({
         {item.type === 'folder' ? (
           <IoFolder className="text-5xl text-primary/75" />
         ) : item.type === 'artist' ? (
-          item.id.startsWith('online-artist://') ? (
-            <ArtistPortrait src={item.cover_path} />
-          ) : (
+          localArtist ? (
             <LibraryArtistCover item={item} />
+          ) : (
+            <ArtistPortrait src={item.cover_path} />
           )
         ) : item.type === 'playlist' ? (
           item.id === 'playlist:favorites' ? (
@@ -322,8 +416,18 @@ export default function RecentCard({
               }}
               className="bottom-2.5 left-2.5"
             />
-            {onlineCard ? (
-              <RecentOnlineMenu item={item} source={source} playItem={playItem} />
+            {collectionCard ? (
+              <RecentCollectionMenu
+                playlist={playlist}
+                item={item}
+                source={source}
+                playItem={playItem}
+                onSelect={
+                  selectable
+                    ? () => toggleSelectionMode({ id: item.id, type: item.type, data: item })
+                    : undefined
+                }
+              />
             ) : (
               <SmartMusicContextMenu
                 className="absolute bottom-2.5 right-2.5"
@@ -378,6 +482,7 @@ export function RecentContextMenu({
   const isSelected = useSelectionStore((state) =>
     contextMenu ? state.selectedIds.has(contextMenu.item.id) : false,
   );
+  const isBatch = useSelectionStore((state) => isSelected && state.selectedIds.size > 1);
   if (!contextMenu) return null;
   return (
     <SmartCursorContextMenu
@@ -385,6 +490,9 @@ export function RecentContextMenu({
       y={contextMenu.y}
       item={contextMenu.item}
       context="recent"
+      onPlay={
+        isBatch ? undefined : () => void playback.playItem(contextMenu.item).catch(console.error)
+      }
       onClose={() => setContextMenu(null)}
       isSelected={isSelected}
       hideSelect={!selectable}

@@ -83,8 +83,6 @@ export default {
     editInfo: 'Edit Info',
     goToAlbum: 'Go to Album',
     goToArtist: 'Go to Artist',
-    showAlbum: 'Show Album',
-    showArtist: 'Show Artist',
     removeFromPlaylist: 'Remove from Playlist',
     removeFromPlaylistCount_one: 'Remove {{count}} Item from Playlist',
     removeFromPlaylistCount_other: 'Remove {{count}} Items from Playlist',

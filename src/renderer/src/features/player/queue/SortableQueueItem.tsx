@@ -184,7 +184,7 @@ function SongRow({
           onRemove={onRemove}
           onNavigate={onNavigate}
           appearance={appearance}
-          onPlay={isContent ? onPlay : undefined}
+          onPlay={onPlay}
         />
       </div>
     </div>

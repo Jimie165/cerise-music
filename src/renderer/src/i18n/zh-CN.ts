@@ -80,8 +80,6 @@ export default {
     editInfo: '编辑信息',
     goToAlbum: '前往专辑',
     goToArtist: '前往艺人',
-    showAlbum: '显示专辑',
-    showArtist: '显示艺人',
     removeFromPlaylist: '从播放列表移除',
     removeFromPlaylistCount_other: '从播放列表移除 {{count}} 项',
     removeFromQueue: '从播放队列移除',

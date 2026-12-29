@@ -219,7 +219,7 @@ window.runScenario = async () => {
         if (name === 'songSort') return 'export const sortAlbumSongs = (songs) => songs;';
         if (name === 'recentCollections') return 'export const artistRecentItem = () => {};';
         if (name === 'onlineNavigation')
-          return 'export const openOnlineAlbum = () => {}; export const openOnlineArtistCollection = () => {};';
+          return 'export const openOnlineAlbum = () => {}; export const openOnlineArtistCollection = () => {}; export const openOnlineDetail = () => {};';
         if (name === 'onlineMusicService')
           return `export const fetchAllArtistSongs = () => {}; export const onlineTrackMetadata = (track) => ({...track, duration: 1}); export const onlineMusicService = Object.fromEntries(['artist','album','artistAlbums','artistSongs'].map(name => [name, (...args) => window.service[name](...args)]));`;
         if (name === 'OnlineAlbumCard')
@@ -922,7 +922,7 @@ window.runScenario = async () => {
   let rowClicks = 0;
   flushSync(() => createRoot(document.getElementById('root')).render(['a', 'b', 'c'].map(id =>
     createElement('div', {key: id, id, onClick: () => rowClicks++, 'data-music-context-target': true},
-      createElement(MusicContextMenu, {type: 'album', onPlay: () => played++, tooltipText: '更多'})))));
+      createElement(MusicContextMenu, {groups: [[{id: 'play', label: '播放', icon: 'i', onClick: () => played++}]], tooltipText: '更多'})))));
   const button = id => document.querySelector('#' + id + ' button');
   const created = () => document.querySelectorAll('[id^="headlessui-menu-button"]').length;
   const menu = () => document.querySelector('[role="menu"]:not([inert])');
@@ -1873,6 +1873,7 @@ await test('a recent search can be removed from its menu', async (t) => {
 import { createRoot } from 'react-dom/client';
 import RecentSearches from '@/features/search/RecentSearches';
 import { useSearchHistory } from '@/features/search/useSearchHistory';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 
 window.runScenario = async () => {
   const wait = time => new Promise(resolve => setTimeout(resolve, time));
@@ -1880,17 +1881,22 @@ window.runScenario = async () => {
   window.cerise = {local: {invoke: async method => { calls.push(method); return []; }}};
   const song = {id: 1, path: 'p1', title: 'Song', artist: 'Star', album: 'A', duration: 1};
   const entry = (kind, name) => ({kind, source: 'local', name, artist: '', cover: null});
-  useSearchHistory.setState({items: [{kind: 'song', song}, entry('artist', 'Star'), entry('album', 'A')]});
+  const online = {...entry('artist', 'Online'), source: 'qq', id: 'o'};
+  useOnlineMusicSettings.setState({enabled: true});
+  useSearchHistory.setState({items: [{kind: 'song', song}, entry('artist', 'Star'), online, entry('album', 'A')]});
   createRoot(document.getElementById('root')).render(createElement(RecentSearches));
   await wait(500);
-  for (const left of ['Star,A', 'A', '']) {
+  for (const [offered, left] of [['从资料库删除,删除记录', 'Star,Online,A'], ['删除记录', 'Online,A'], ['删除记录', 'A'], ['删除记录', '']]) {
     document.querySelector('.search-top-title').dispatchEvent(
       new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: 50, clientY: 50}));
     await wait(300);
+    const menu = [...document.querySelectorAll('[data-menu-portal] button')].map(button => button.textContent.trim()).join();
+    if (left === 'A' && menu !== '添加到播放列表...,播放,随机播放,加入播放队列,喜爱,前往艺人,删除记录')
+      throw Error('the menu of an online artist offers ' + menu);
     const items = [...document.querySelectorAll('button')].filter(button => button.textContent.includes('删除'));
-    if (items.map(item => item.textContent.trim()).join() !== '删除记录')
+    if (items.map(item => item.textContent.trim()).join() !== offered)
       throw Error('the menu offers ' + items.map(item => item.textContent));
-    items[0].click();
+    items.at(-1).click();
     await wait(400);
     const titles = [...document.querySelectorAll('.search-top-title')].map(title => title.textContent).join();
     if (titles !== left) throw Error('left with ' + titles + ' instead of ' + left);
@@ -1959,6 +1965,9 @@ await test('online cards share library actions between the more button and conte
   await runDomScenario(t, {
     name: 'online-card-menu',
     source: `import '@/index.css';
+import PlaylistCard from '@/features/playlists/list/PlaylistCard';
+import { FavoritesCardMenu, PlaylistCardMenu } from '@/features/playlists/list/PlaylistCardMenus';
+import LocalAlbumCardMenu from '@/features/library/components/LocalAlbumCardMenu';
 import { createElement as h } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
@@ -1967,12 +1976,14 @@ import { CollectionCard } from '@/features/online-music/OnlineRecommendations';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
 import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
+import { useNavigationStore } from '@/store/useNavigationStore';
 window.runScenario = async () => {
   window.cerise = {local: {resourceUrl: async () => null, invoke: async () => []}};
   const wait = () => new Promise(resolve => setTimeout(resolve, 250));
   const tracks = ['1','2'].map(id => ({id, provider:'qq', title:id, artist:'A', album:'B', cover:'', duration:30}));
   let loads = 0;
-  onlineMusicService.album = async () => { loads++; return {tracks}; };
+  const online = {id:'b',name:'B',artists:[{id:'a',name:'A'}],cover:'',release_date:''};
+  onlineMusicService.album = async () => { loads++; return {album: online, tracks}; };
   onlineMusicService.tracks = async () => ({items: tracks, has_more: false});
   libraryService.ensureSong = async song => ({...song, id: Number(song.online.id)});
   libraryService.addOnlineSongs = async ids => useLibraryStore.setState({onlineLibraryIds: new Map(ids.map(id => ['online://qq/'+id,id]))});
@@ -1987,12 +1998,13 @@ window.runScenario = async () => {
   for (const album of [true,false]) {
     useLibraryStore.setState({userPlaylists: new Map(), onlineLibraryIds: new Map()});
     flushSync(() => root.render(album
-      ? h(OnlineAlbumCard, {provider:'qq',album:{id:'b',name:'B',artists:[],cover:'',release_date:''}})
+      ? h(OnlineAlbumCard, {provider:'qq',album:online})
       : h(CollectionCard, {name:'Mix',target:{provider:'qq',playlist,play:noop},onOpen:noop,onPlay:noop})));
     await wait();
     if (album && loads) throw Error('album loaded before menu opened');
     const card = document.querySelector('[data-music-context-target]');
-    const expected = ['添加到资料库','添加到播放列表...','播放','随机播放','加入播放队列'];
+    const expected = ['添加到资料库','添加到播放列表...','播放','随机播放','加入播放队列',
+      ...(album ? ['前往专辑','前往艺人'] : [])];
     for (const cursor of [false,true,false,true]) {
       if (cursor) card.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:90,clientY:90}));
       else card.querySelector('button[aria-label="更多"]').click();
@@ -2005,6 +2017,63 @@ window.runScenario = async () => {
         expected.push('从资料库删除');
       } else if (cursor) window.dispatchEvent(new CustomEvent('app:close-cursor-menus'));
       else card.querySelector('button[aria-label="更多"]').click();
+      await wait();
+    }
+  }
+  for (const id of ['a','other']) {
+    useNavigationStore.setState({activeOverlay: {type:'online_artist_detail', data:{provider:'qq', id, name:id}}});
+    flushSync(() => root.render(h(OnlineAlbumCard, {key:id, provider:'qq', album:online})));
+    await wait();
+    document.querySelector('button[aria-label="更多"]').click();
+    await wait();
+    const labels = menu().map(button => button.textContent);
+    if (!labels.includes('前往专辑') || labels.includes('前往艺人') === (id === 'a')) throw Error('album menu on artist ' + id + ': ' + labels);
+    document.querySelector('button[aria-label="更多"]').click();
+    await wait();
+  }
+  useNavigationStore.setState({activeOverlay: null});
+  const pl = {id: 9, name: 'Local', song_count: 2};
+  let edited, selections = 0;
+  const onSelect = () => selections++;
+  flushSync(() => root.render(h(PlaylistCard, {name:pl.name, count:2, coverId:'local', onOpen:noop},
+    h(PlaylistCardMenu, {pl, onSelect, setEditPlaylist:item => edited = item, setContextMenu:noop, setFavoritesContextMenu:noop}))));
+  await wait();
+  const card = document.querySelector('[data-music-context-target]');
+  for (const cursor of [false,true]) {
+    edited = null;
+    if (cursor) card.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:90,clientY:90}));
+    else card.querySelector('button[aria-label="更多"]').click();
+    await wait();
+    const labels = menu().map(button => button.textContent);
+    if (labels.join() !== '编辑信息,添加到播放列表...,播放,随机播放,加入播放队列,选择,删除播放列表') throw Error('local menu: ' + labels);
+    menu()[0].click();
+    await wait();
+    if (edited !== pl) throw Error('wrong playlist editor target');
+  }
+  card.querySelector('button[aria-label="更多"]').click();
+  await wait();
+  menu().find(button => button.textContent === '选择').click();
+  await wait();
+  if (selections !== 1) throw Error('the card was not selected');
+  libraryService.getLibrarySongs = async () => [{id:1, path:'local', artist:'A', album:'B', title:'Track', duration:40}];
+  for (const favorites of [true,false]) {
+    flushSync(() => root.render(h('div', {'data-music-context-target':true}, favorites
+      ? h(FavoritesCardMenu, {count:1, onSelect, handlePlayFavorites:noop, handleAddFavorites:noop, setContextMenu:noop, setFavoritesContextMenu:noop})
+      : h(LocalAlbumCardMenu, {name:'B', artist:'A', onPlay:noop}))));
+    await wait();
+    const target = document.querySelector('[data-music-context-target]');
+    let labels;
+    for (const cursor of [false,true]) {
+      if (cursor) target.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:90,clientY:90}));
+      else target.querySelector('button[aria-label="更多"]').click();
+      await wait();
+      const current = menu().map(button=>button.textContent).join();
+      if (cursor && current !== labels) throw Error('different card menus: ' + current);
+      labels = current;
+      if (favorites ? current !== '添加到播放列表...,播放,随机播放,加入播放队列,选择' :
+        !current.includes('编辑信息') || !current.includes('从资料库删除') || !current.includes('前往专辑,前往艺人')) throw Error('unexpected menu ' + current);
+      if (cursor) window.dispatchEvent(new CustomEvent('app:close-cursor-menus'));
+      else target.querySelector('button[aria-label="更多"]').click();
       await wait();
     }
   }
@@ -2025,6 +2094,8 @@ import ScrollArea from '@/components/common/ScrollArea';
 import AlbumDetailView from '@/features/library/components/AlbumDetailView';
 import OnlineDetailPage from '@/features/online-music/OnlineDetailPage';
 import OnlinePlaylistDetail from '@/features/online-music/OnlinePlaylistDetail';
+import { CollectionCard } from '@/features/online-music/OnlineRecommendations';
+import { recommendationKey } from '@/utils/recommendation';
 import { useDialogStore } from '@/store/useDialogStore';
 import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -2064,7 +2135,7 @@ window.runScenario = async () => {
       onPlay: noop, onPlayAll: noop, onShuffle: noop, onOpenAlbum: noop, onPlayAlbum: noop}),
     onlineAlbum: createElement(OnlineDetailPage,
       {kind: 'album', active: true, playVideo: false, target: {provider: 'qq', id: 'b', name: 'B'}}),
-    playlist: createElement(PlaylistDetail, {id: 'favorites', name: 'F', isVisible: true, entered: true}),
+    playlist: createElement(PlaylistDetail, {id: 'favorites', name: 'F', isVisible: true}),
     onlinePlaylist: createElement(OnlinePlaylistDetail, {active: true,
       target: {provider: 'qq', id: 'l', name: 'L', tracks, playlist: {id: 'l', name: 'L', cover: '', count: 3}}}),
   };
@@ -2082,6 +2153,15 @@ window.runScenario = async () => {
       const play = box(button('播放')), shuffle = box(button('随机播放'));
       const row = box(document.querySelector('[data-history-position]'));
       const round = name === 'onlinePlaylist' || name === 'onlineAlbum';
+      if (!button('更多')) throw Error('missing detail menu: ' + name);
+      if (name === 'playlist' && width === 700) {
+        button('更多').click();
+        await settle(200);
+        const labels = [...document.querySelectorAll('.menu-dropdown button')].map(item => item.textContent);
+        if (labels.join() !== '添加到播放列表...,播放,随机播放,加入播放队列') throw Error('favorites menu: ' + labels);
+        button('更多').click();
+        await settle(200);
+      }
       if (!button('随机播放').textContent !== round) throw Error('shuffle of ' + name + ' is labelled: ' + !round);
       if (round) {
         const add = box(button('添加到资料库'));
@@ -2091,7 +2171,7 @@ window.runScenario = async () => {
           button('更多').click();
           await settle(150);
           const before = [...document.querySelectorAll('.menu-dropdown button')];
-          if (before.length !== 5 || before[0].textContent !== '添加到资料库' || before.some(item => item.textContent === '从资料库删除')) throw Error('unsaved menu');
+          if (before.length !== (name === 'onlineAlbum' ? 6 : 5) || before.some(item => item.textContent === '前往专辑') || before[0].textContent !== '添加到资料库' || before.some(item => item.textContent === '从资料库删除')) throw Error('unsaved menu');
           before.find(item => item.textContent === '加入播放队列').click();
           await settle(240);
           const queued = useLibraryStore.getState().playlist.slice(-3);
@@ -2101,7 +2181,11 @@ window.runScenario = async () => {
             if (row.querySelector('[aria-label="添加到资料库"], [aria-label="已添加到资料库"]')) throw Error('unexpected inline library button');
             [...row.querySelectorAll('button')].at(-1).click();
             await settle(150);
-            [...document.querySelectorAll('.menu-dropdown button')].find(item => item.textContent === '添加到资料库').click();
+            const rowActions = [...document.querySelectorAll('.menu-dropdown button')];
+            const artistAction = rowActions.find(item => item.textContent === '前往艺人');
+            if (artistAction?.parentElement.textContent !== '前往艺人') throw Error('artist navigation must have its own group in an album');
+            if (rowActions.slice(0, 4).map(item => item.textContent).join() !== '添加到资料库,添加到播放列表...,播放,加入播放队列') throw Error('song menu: ' + rowActions.map(item => item.textContent));
+            rowActions[0].click();
             await settle(230);
             if (row.querySelector('[aria-label="已添加到资料库"]')) throw Error('unexpected inline checkmark');
             if (useLibraryStore.getState().onlineLibraryIds.size !== 1 || !button('添加到资料库'))
@@ -2128,7 +2212,8 @@ window.runScenario = async () => {
           button('更多').click();
           await settle(100);
           const labels = [...document.querySelectorAll('.menu-dropdown button')].map(button => button.textContent);
-          const expected = ['添加到播放列表...', '播放', '随机播放', '加入播放队列', '从资料库删除'];
+          const expected = ['添加到播放列表...', '播放', '随机播放', '加入播放队列',
+            ...(name === 'onlineAlbum' ? ['前往艺人'] : []), '从资料库删除'];
           if (labels.join() !== expected.join()) throw Error('wrong collection menu: ' + labels.join());
           const item = [...document.querySelectorAll('.menu-dropdown button')].find(el => el.textContent === '添加到播放列表...');
           item.click();
@@ -2160,6 +2245,38 @@ window.runScenario = async () => {
   const differing = Object.values(seen).filter(all =>
     Object.values(all).some(page => JSON.stringify(page) !== JSON.stringify(all.album)));
   if (differing.length) throw Error('details differ: ' + JSON.stringify(differing));
+  const recommendation = {kind:'personalMix'};
+  const mix = {id:recommendationKey(recommendation), name:'Mix', songs, play:noop};
+  lists.length = 0;
+  flushSync(() => root.render(createElement(CollectionCard, {name:mix.name, target:mix, onPlay:noop, onOpen:noop})));
+  await settle();
+  document.querySelector('[data-music-context-target] button[aria-label="更多"]').click();
+  await settle(200);
+  [...document.querySelectorAll('.menu-dropdown button')].find(button => button.textContent === '添加到资料库').click();
+  await settle(250);
+  const personal = {id:'new-decision', recommendation, name:mix.name, songs, playlist:{id:'new-decision',name:mix.name,count:3,owned:false,cover:''}};
+  flushSync(() => root.render(createElement(ScrollArea, {className:'h-screen'}, createElement(OnlinePlaylistDetail, {active:true, target:personal}))));
+  await settle();
+  document.querySelector('header button[aria-label="更多"]').click();
+  await settle(200);
+  const mixLabels = [...document.querySelectorAll('.menu-dropdown button')].map(button => button.textContent);
+  if (mixLabels.includes('添加到资料库') || !mixLabels.includes('从资料库删除')) throw Error('inconsistent mix: ' + mixLabels);
+  // The button is there from the first frame, and what needs every song waits for them.
+  for (const [name, load, page] of [
+    ['playlist', 'tracks', createElement(OnlinePlaylistDetail, {active: true, target: {provider: 'qq', id: 'slow', name: 'S', playlist: {id: 'slow', name: 'S', cover: '', count: 1}}})],
+    ['album', 'album', createElement(OnlineDetailPage, {kind: 'album', active: true, playVideo: false, target: {provider: 'qq', id: 'slow', name: 'S'}})],
+  ]) {
+    const loaded = onlineMusicService[load];
+    onlineMusicService[load] = () => new Promise(() => {});
+    flushSync(() => root.render(createElement(ScrollArea, {key: 'slow ' + name, className: 'h-screen'}, page)));
+    const more = document.querySelector('header button[aria-label="更多"]');
+    if (!more) throw Error('the menu button waits for the songs of the ' + name);
+    more.click();
+    await settle(200);
+    const items = [...document.querySelectorAll('.menu-dropdown button')];
+    if (!items.length || items.some(item => !item.disabled)) throw Error('actions without songs: ' + name);
+    onlineMusicService[load] = loaded;
+  }
   const saved = {id: 12, source: 'qq/123', name: 'Saved', updated_at: new Date().toISOString()};
   const cover = 'https://y.gtimg.cn/new.jpg';
   useLibraryStore.setState({userPlaylists: new Map([[saved.id, saved]]), recentHistory: [{id: 'playlist:12', title: 'Saved', songCount: 2}]});
@@ -2178,7 +2295,7 @@ window.runScenario = async () => {
     useLibraryStore.setState({userPlaylists: new Map([[id, {...saved, name: details.name, cover_path: details.cover}]])});
   };
   flushSync(() => root.render(createElement('div', {className: 'main-content-query relative h-screen', 'data-main-content-query': ''},
-    createElement(ScrollArea, {className: 'h-full'}, createElement(PlaylistDetail, {...saved, isVisible: true, entered: true})))));
+    createElement(ScrollArea, {className: 'h-full'}, createElement(PlaylistDetail, {...saved, isVisible: true})))));
   await settle();
   const syncButton = () => document.querySelector('button[aria-label="同步在线歌单"]');
   if (!syncButton() || !document.querySelector('header').textContent.includes('只读')) throw Error('missing sync');
@@ -2193,6 +2310,7 @@ window.runScenario = async () => {
   document.querySelector('header button[aria-label="更多"]').click();
   await settle(180);
   const remove = [...document.querySelectorAll('.menu-dropdown button')].find(button => button.textContent === '从资料库删除');
+  if (remove.closest('.menu-dropdown').textContent.includes('编辑信息')) throw Error('editable synced playlist');
   remove.click();
   await settle(200);
   const confirmation = useDialogStore.getState().deleteConfirm;
@@ -2202,7 +2320,21 @@ window.runScenario = async () => {
   row.querySelectorAll('button')[row.querySelectorAll('button').length - 1].click();
   await settle(200);
   const menu = document.querySelector('.menu-dropdown');
-  if (!menu || !menu.textContent.includes('添加到播放列表') || /从播放列表移除|编辑信息/.test(menu.textContent)) throw Error('read-only menu: ' + menu?.textContent);
+  if (!menu || !menu.textContent.includes('添加到播放列表') || !menu.textContent.includes('编辑信息') || menu.textContent.includes('从播放列表移除')) throw Error('read-only menu: ' + menu?.textContent);
+  const local = {id: 13, name: 'Local'};
+  libraryService.getPlaylistSongs = async () => [];
+  useLibraryStore.setState({userPlaylists: new Map([[local.id, local]])});
+  flushSync(() => root.render(createElement('div', {key: 'local', className: 'main-content-query relative h-screen', 'data-main-content-query': ''},
+    createElement(ScrollArea, {className: 'h-full'}, createElement(PlaylistDetail, {...local, isVisible: true})))));
+  await settle();
+  if (document.querySelector('header .cover-reveal')) throw Error('unexpected cover overlay');
+  document.querySelector('header button[aria-label="更多"]').click();
+  await settle(180);
+  const actions = [...document.querySelectorAll('.menu-dropdown button')];
+  if (actions.map(button => button.textContent).join() !== '编辑信息,删除播放列表') throw Error('empty playlist actions: ' + actions.map(button => button.textContent));
+  actions[0].click();
+  await settle(250);
+  if (document.querySelector('[role=dialog] input')?.value !== local.name) throw Error('missing local playlist editor');
 };`,
     plugin: sourceAliases,
     styled: true,
@@ -2232,7 +2364,7 @@ window.runScenario = async () => {
   const root = createRoot(document.getElementById('root'));
   const pages = {
     library: createElement(Library),
-    playlist: createElement(PlaylistDetail, {id: 'favorites', name: 'F', isVisible: true, entered: true}),
+    playlist: createElement(PlaylistDetail, {id: 'favorites', name: 'F', isVisible: true}),
   };
   for (const name of Object.keys(pages)) {
     flushSync(() => root.render(createElement('div', {className: 'main-content-query relative h-screen', 'data-main-content-query': ''},

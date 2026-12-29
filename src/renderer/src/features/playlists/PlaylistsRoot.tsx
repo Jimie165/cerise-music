@@ -56,7 +56,6 @@ export function PlaylistDetailOverlay({
   // a restored detail it would hold up a page that hides it anyway.
   const ready = pageEntered && !behindRestoring;
   const detail = ready ? activeDetail : null;
-  const entered = useNavigationStore((state) => state.playlistDetailEntered);
   const coverTransition = useNavigationStore((state) => state.coverTransition);
   const moreTransitionsEnabled = useThemeStore((state) => state.moreTransitionsEnabled);
   // Without a source cover the detail was opened from the sidebar: use the shared page motion.
@@ -139,7 +138,6 @@ export function PlaylistDetailOverlay({
                 name={detail.name}
                 transitionSource={detail.transitionSource}
                 isVisible={isVisible && !hasOverlay}
-                entered={entered}
               />
             </div>
           </ScrollArea>

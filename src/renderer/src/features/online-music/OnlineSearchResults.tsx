@@ -9,7 +9,7 @@ import SectionTitleButton from '@/components/common/SectionTitleButton';
 import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import OnlineCardMenu from '@/features/online-music/OnlineCardMenu';
-import MusicContextMenu from '@/components/common/MusicContextMenu';
+import { artistRecentItem } from '@/utils/recentCollections';
 import OnlineSongCollection, {
   OnlineCollectionHeader,
 } from '@/features/online-music/OnlineSongCollection';
@@ -291,13 +291,17 @@ export default function OnlineSearchResults({
             buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
           />
         ) : (
-          <MusicContextMenu
+          <SmartMusicContextMenu
             className="search-top-menu"
-            type={result.kind}
+            items={artistRecentItem(result.item.name, [], result.item.cover, {
+              provider,
+              id: result.item.id,
+            })}
+            context="other"
             hideSelect
             variant="clean"
             buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
-            onShowArtist={open}
+            onNavigate={() => rememberEntity('artist', result.item)}
             tooltipText={t('common.more')}
           />
         )}

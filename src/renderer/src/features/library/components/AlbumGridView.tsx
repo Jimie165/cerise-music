@@ -66,8 +66,8 @@ export default function AlbumGridView({
   const {
     isSelectionMode,
     selectedIds,
-    toggleSelectionMode,
     toggleSelection,
+    toggleSelectionMode,
     selectAllRequested,
     setSelectAllRequested,
     selectAll,
@@ -77,8 +77,8 @@ export default function AlbumGridView({
     useShallow((state) => ({
       isSelectionMode: state.isSelectionMode,
       selectedIds: state.selectedIds,
-      toggleSelectionMode: state.toggleSelectionMode,
       toggleSelection: state.toggleSelection,
+      toggleSelectionMode: state.toggleSelectionMode,
       selectAllRequested: state.selectAllRequested,
       setSelectAllRequested: state.setSelectAllRequested,
       selectAll: state.selectAll,
@@ -133,6 +133,10 @@ export default function AlbumGridView({
     setConfirmOpen(false);
   };
 
+  /** The right-click menu acts on every selected album, which the handlers of one would not. */
+  const menuIsBatch =
+    !!contextMenu && selectedIds.size > 1 && selectedIds.has(getMusicItemId(contextMenu.album));
+
   const getAlbumId = (album: AlbumData): string => getMusicItemId(album);
 
   const handleItemClick = (album: AlbumData, e: React.MouseEvent<HTMLDivElement>): void => {
@@ -177,7 +181,8 @@ export default function AlbumGridView({
                   !isSelectionMode && 'cursor-pointer',
                 )}
                 onClick={(e) => handleItemClick(album, e)}
-                onContextMenu={(e) => handleContextMenu(e, album)}
+                data-music-context-target={!isSelectionMode || undefined}
+                onContextMenu={isSelectionMode ? (e) => handleContextMenu(e, album) : undefined}
               >
                 <SharedCover
                   data-history-target={`album:${id}`}
@@ -234,12 +239,7 @@ export default function AlbumGridView({
                         onDelete={onDeleteAlbum ? () => handleDeleteClick(album) : undefined}
                         onEdit={canEditAlbum ? () => openEditAlbum(album) : undefined}
                         onOpen={() => setContextMenu(null)}
-                        isSelected={isSelected}
-                        onSelect={() =>
-                          isSelectionMode
-                            ? toggleSelection(id, 'album', album)
-                            : toggleSelectionMode({ id, type: 'album', data: album })
-                        }
+                        onSelect={() => toggleSelectionMode({ id, type: 'album', data: album })}
                       />
                     </div>
                   )}
@@ -290,14 +290,12 @@ export default function AlbumGridView({
           item={contextMenu.album}
           context={hideArtist ? 'artist_detail' : 'library'}
           onClose={() => setContextMenu(null)}
-          onPlay={() => onPlayAlbum(contextMenu.album)}
-          onShuffle={onShuffleAlbum ? () => onShuffleAlbum(contextMenu.album) : undefined}
-          onDelete={onDeleteAlbum ? () => handleDeleteClick(contextMenu.album) : undefined}
-          onEdit={
-            selectedIds.has(getAlbumId(contextMenu.album)) && selectedIds.size > 1
-              ? undefined
-              : () => openEditAlbum(contextMenu.album)
-          }
+          {...(!menuIsBatch && {
+            onPlay: () => onPlayAlbum(contextMenu.album),
+            onShuffle: onShuffleAlbum && (() => onShuffleAlbum(contextMenu.album)),
+            onDelete: onDeleteAlbum && (() => handleDeleteClick(contextMenu.album)),
+            onEdit: () => openEditAlbum(contextMenu.album),
+          })}
         />
       )}
     </>

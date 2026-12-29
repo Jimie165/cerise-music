@@ -9,10 +9,12 @@ import PageContainer from '@/components/layout/PageContainer';
 import { libraryService } from '@/services/libraryService';
 import type { FavoritesDates, Playlist } from '@/types';
 import { useNavigationStore } from '@/store/useNavigationStore';
+import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
+import { updatePlaylistDetails } from '@/features/playlists/updatePlaylistDetails';
 import EditPlaylistDialog from '@/features/playlists/dialogs/EditPlaylistDialog';
 import PlaylistListActions from '@/features/playlists/list/PlaylistListActions';
 import PlaylistSearchControl from '@/features/playlists/detail/PlaylistSearchControl';
@@ -90,27 +92,26 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
     (state) => state.recentHistory.find((item) => item.id === 'playlist:favorites')?.lastPlayed,
   );
   const triggerLibraryUpdate = useLibraryStore((state) => state.triggerLibraryUpdate);
-  const updateRecentItemCover = useLibraryStore((state) => state.updateRecentItemCover);
   const setShuffleState = usePlayerStore((s) => s.setShuffleState);
   const { playList, shufflePlay } = usePlaybackActions();
   const {
     isSelectionMode,
     selectedIds,
     toggleSelection,
+    toggleSelectionMode,
     selectAllRequested,
     setSelectAllRequested,
     selectAll,
-    toggleSelectionMode,
     setSelectableIds,
   } = useSelectionStore(
     useShallow((state) => ({
       isSelectionMode: state.isSelectionMode,
       selectedIds: state.selectedIds,
       toggleSelection: state.toggleSelection,
+      toggleSelectionMode: state.toggleSelectionMode,
       selectAllRequested: state.selectAllRequested,
       setSelectAllRequested: state.setSelectAllRequested,
       selectAll: state.selectAll,
-      toggleSelectionMode: state.toggleSelectionMode,
       setSelectableIds: state.setSelectableIds,
     })),
   );
@@ -341,13 +342,15 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
     }
   };
 
-  // 添加喜爱歌曲到播放队列
-  const handleAddFavoritesToQueue = async () => {
+  const handleAddFavorites = async (target: 'queue' | 'playlist') => {
     try {
       const songs = await loadFavoriteSongs();
-      addMultipleToNext(songs, true);
+      if (!songs.length) return;
+      if (target === 'playlist')
+        useAddToPlaylistStore.getState().open(songs, { fromPlaylist: true });
+      else addMultipleToNext(songs, true);
     } catch (error) {
-      console.error('Failed to add favorites to queue:', error);
+      console.error('Failed to add favorites:', error);
     }
   };
 
@@ -358,12 +361,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
   ) => {
     const target = playlistDialog.playlist;
     if (!target) return;
-    await libraryService.updatePlaylistInfo(target.id, name, description);
-    if (coverPath !== target.cover_path) {
-      await libraryService.updatePlaylistCover(target.id, coverPath || '');
-      updateRecentItemCover(`playlist:${target.id}`, coverPath || null);
-    }
-    triggerLibraryUpdate();
+    await updatePlaylistDetails(target, name, description, coverPath);
   };
 
   return (
@@ -435,9 +433,7 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
         handlePlayFavorites={(shuffle) => {
           void handlePlayFavorites(shuffle).catch(console.error);
         }}
-        handleAddFavoritesToQueue={() => {
-          void handleAddFavoritesToQueue().catch(console.error);
-        }}
+        handleAddFavorites={handleAddFavorites}
         handlePlayPlaylist={handlePlayPlaylist}
         handleAddToQueue={handleAddToQueue}
         setEditPlaylist={(pl) => setPlaylistDialog({ isOpen: true, mode: 'edit', playlist: pl })}
@@ -454,12 +450,14 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
           item={contextMenu.playlist}
           context="playlist_list"
           onClose={() => setContextMenu(null)}
-          onEdit={() =>
-            setPlaylistDialog({ isOpen: true, mode: 'edit', playlist: contextMenu.playlist })
-          }
-          onShuffle={() => {
-            void handlePlayPlaylist(contextMenu.playlist, true).catch(console.error);
-          }}
+          // Several selected playlists have no editor and shuffle together.
+          {...(!(selectedIds.size > 1 && selectedIds.has(getMusicItemId(contextMenu.playlist))) && {
+            onEdit: () =>
+              setPlaylistDialog({ isOpen: true, mode: 'edit', playlist: contextMenu.playlist }),
+            onShuffle: () => {
+              void handlePlayPlaylist(contextMenu.playlist, true).catch(console.error);
+            },
+          })}
         />
       )}
 

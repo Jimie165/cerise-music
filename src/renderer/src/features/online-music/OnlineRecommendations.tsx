@@ -14,6 +14,7 @@ import SharedCover from '@/components/common/SharedCover';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import OnlineCardMenu, { type OnlineCardTarget } from '@/features/online-music/OnlineCardMenu';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
+import { CollectionGroups } from '@/features/online-music/LibraryActions';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import {
   onlineMusicService,
@@ -131,7 +132,7 @@ export function CollectionCard({
   onPlay,
   subtitle,
 }: {
-  target?: OnlineCardTarget;
+  target: OnlineCardTarget;
   historyTarget?: string;
   name: string;
   cover: string | undefined;
@@ -157,21 +158,7 @@ export function CollectionCard({
         </button>
         <div className={revealClass}>
           <CardPlayButton variant="cover" onClick={() => onPlay('play')} />
-          {target ? (
-            <OnlineCardMenu className="absolute bottom-3 right-3" target={target} />
-          ) : (
-            <MusicContextMenu
-              className="absolute bottom-3 right-3"
-              variant="cover"
-              tooltipText={t('player.more')}
-              type="playlist"
-              hideSelect
-              onPlay={() => onPlay('play')}
-              onShuffle={() => onPlay('shuffle')}
-              onAddToQueue={() => onPlay('queue')}
-              onAddToPlaylist={() => onPlay('add')}
-            />
-          )}
+          <OnlineCardMenu className="absolute bottom-3 right-3" target={target} />
         </div>
       </SharedCover>
       <button
@@ -221,7 +208,7 @@ export function HighlightCard({
         role="presentation"
         className={`recommendation-feature-cover ${!item.portraits && typeof item.cover === 'number' ? `station-art-${item.cover}` : ''}`}
         onContextMenu={
-          item.target
+          item.target || !item.station
             ? undefined
             : (event) => {
                 event.preventDefault();
@@ -240,8 +227,28 @@ export function HighlightCard({
         {item.portraits && <StationArtwork covers={item.portraits} />}
         <div className="recommendation-feature-shade" />
         <div className={revealClass}>
-          {item.target && (
+          {item.target ? (
             <OnlineCardMenu target={item.target} className="absolute top-3 right-3" />
+          ) : (
+            !item.station && (
+              <MusicContextMenu
+                className="absolute top-3 right-3"
+                variant="cover"
+                tooltipText={t('player.more')}
+                renderGroups={(render) => (
+                  <CollectionGroups
+                    type="playlist"
+                    name={item.title}
+                    songs={[]}
+                    onPlay={() => item.play('play')}
+                    onShuffle={() => item.play('shuffle')}
+                    onQueue={() => item.play('queue')}
+                    onAddToPlaylist={() => item.play('add')}
+                    render={render}
+                  />
+                )}
+              />
+            )
           )}
           <div className="recommendation-feature-text">
             <CardPlayButton
@@ -534,7 +541,9 @@ export default function OnlineRecommendations({
     const songs = tracks.map(onlineTrackMetadata);
     playCollection(songs, context, mode);
   };
-  const collectionHighlight = (collection: OnlineRecommendationCollection): Highlight => {
+  const collectionHighlight = (
+    collection: OnlineRecommendationCollection,
+  ): Highlight & { target: OnlineCardTarget } => {
     const playlist =
       collection.kind === 'playlist'
         ? collection.playlist

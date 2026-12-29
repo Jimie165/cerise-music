@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IoDiscOutline } from 'react-icons/io5';
 import MusicContextMenu, { type MusicContextMenuProps } from '@/components/common/MusicContextMenu';
@@ -17,6 +17,12 @@ import { useCollectionActions } from '@/features/online-music/useRecommendationA
 import type { PlayMode } from '@/features/online-music/OnlineRecommendations';
 import type { MusicProvider, OnlinePlaylist, OnlineTrack } from '@/features/online-music/types';
 import { onlineDetailSnapshot } from '@/features/online-music/onlineDetailCache';
+import {
+  isOnlineDetailTarget,
+  openOnlineAlbum,
+  openOnlineDetail,
+} from '@/features/online-music/onlineNavigation';
+import { useNavigationStore } from '@/store/useNavigationStore';
 import { useLoad } from '@/hooks/useLoad';
 import type { MenuItemData } from '@/hooks/menu/useSongOperations';
 import type { SongMetadata } from '@/types';
@@ -29,30 +35,54 @@ type PlaylistTarget = {
   tracks?: OnlineTrack[];
   play: (mode: PlayMode) => void;
 };
-export type OnlineCardTarget = AlbumTarget | PlaylistTarget;
+type PersonalTarget = {
+  songs: SongMetadata[];
+  name: string;
+  cover?: string;
+  id: string;
+  play: (mode: PlayMode) => void;
+};
+export type OnlineCardTarget = AlbumTarget | PlaylistTarget | PersonalTarget;
 type Render = (groups: MenuItemData[][]) => ReactNode;
 
-function AlbumGroups({ target, render }: { target: AlbumTarget; render: Render }) {
+function AlbumGroups({
+  target,
+  onSelect,
+  render,
+}: {
+  target: AlbumTarget;
+  onSelect?: () => void;
+  render: Render;
+}) {
   const { provider, id, name, onInteract } = target;
   const { t } = useTranslation();
-  const [songs, setSongs] = useState<SongMetadata[] | null>(() => {
-    const cached = onlineDetailSnapshot(provider + '/album/' + id + '/')?.album;
-    return cached ? sortAlbumSongs(cached.tracks.map(onlineTrackMetadata)) : null;
-  });
-  useLoad(
-    songs ? null : provider + '/' + id,
-    () => onlineMusicService.album(provider, id),
-    (detail) => setSongs(sortAlbumSongs(detail.tracks.map(onlineTrackMetadata))),
-    { onError: () => setSongs([]) },
+  const [detail, setDetail] = useState(
+    () => onlineDetailSnapshot(provider + '/album/' + id + '/')?.album,
   );
+  const [failed, setFailed] = useState(false);
+  useLoad(
+    detail ? null : provider + '/' + id,
+    () => onlineMusicService.album(provider, id),
+    setDetail,
+    { onError: () => setFailed(true) },
+  );
+  const songs = useMemo(
+    () => detail && sortAlbumSongs(detail.tracks.map(onlineTrackMetadata)),
+    [detail],
+  );
+  const artist = detail?.album.artists.find((item) => item.id);
+  const onArtistPage = useNavigationStore(({ activeOverlay }) => {
+    const page = activeOverlay?.type === 'online_artist_detail' ? activeOverlay.data : undefined;
+    return isOnlineDetailTarget(page) && page.provider === provider && page.id === artist?.id;
+  });
   const libraryAction = useSongLibraryAction(songs ?? []);
   const act = useCollectionActions();
-  if (!songs?.length)
+  if (!detail || !songs?.length)
     return render([
       [
         {
           id: 'loading',
-          label: songs ? t('errors.loadAlbum') : t('menu.loadingSongs'),
+          label: songs || failed ? t('errors.loadAlbum') : t('menu.loadingSongs'),
           icon: IoDiscOutline,
           disabled: true,
           onClick: () => {},
@@ -73,27 +103,54 @@ function AlbumGroups({ target, render }: { target: AlbumTarget; render: Render }
       onShuffle={() => play('shuffle')}
       onQueue={() => play('queue')}
       onAddToPlaylist={() => play('add')}
+      onShowAlbum={() => {
+        onInteract?.();
+        openOnlineAlbum(provider, detail.album);
+      }}
+      onShowArtist={
+        artist && !onArtistPage
+          ? () => openOnlineDetail('artist', { provider, ...artist })
+          : undefined
+      }
+      onSelect={onSelect}
       render={render}
     />
   );
 }
 
-function PlaylistGroups({ target, render }: { target: PlaylistTarget; render: Render }) {
-  const { provider, playlist, tracks, play } = target;
-  const source = playlistLibrarySource(provider, playlist.id, tracks?.map(onlineTrackMetadata));
-  const action = usePlaylistLibraryAction(playlist.name, playlist.cover, source, async () =>
-    (tracks ?? (await loadOnlinePlaylistTracks(provider, playlist).all)).map(onlineTrackMetadata),
+function PlaylistGroups({
+  target,
+  onSelect,
+  render,
+}: {
+  target: PlaylistTarget | PersonalTarget;
+  onSelect?: () => void;
+  render: Render;
+}) {
+  const { play } = target;
+  const local = 'songs' in target;
+  const { name, cover, id } = local ? target : target.playlist;
+  const source = local
+    ? playlistLibrarySource(undefined, id, target.songs)
+    : playlistLibrarySource(target.provider, id, target.tracks?.map(onlineTrackMetadata));
+  const action = usePlaylistLibraryAction(name, cover, source, async () =>
+    local
+      ? target.songs
+      : (
+          target.tracks ?? (await loadOnlinePlaylistTracks(target.provider, target.playlist).all)
+        ).map(onlineTrackMetadata),
   );
   return (
     <CollectionGroups
       type="playlist"
-      name={playlist.name}
+      name={name}
       songs={[]}
       {...action}
       onPlay={() => play('play')}
       onShuffle={() => play('shuffle')}
       onQueue={() => play('queue')}
       onAddToPlaylist={() => play('add')}
+      onSelect={onSelect}
       render={render}
     />
   );
@@ -101,10 +158,12 @@ function PlaylistGroups({ target, render }: { target: PlaylistTarget; render: Re
 
 export default function OnlineCardMenu({
   target,
+  onSelect,
   extra,
   ...props
 }: {
   target: OnlineCardTarget;
+  onSelect?: () => void;
   extra?: MenuItemData;
 } & Pick<MusicContextMenuProps, 'className' | 'buttonClassName' | 'variant'>) {
   const { t } = useTranslation();
@@ -115,10 +174,15 @@ export default function OnlineCardMenu({
       {...props}
       renderGroups={(render) => {
         const display: Render = (groups) => render(extra ? [...groups, [extra]] : groups);
-        return 'playlist' in target ? (
-          <PlaylistGroups target={target} render={display} />
+        return 'playlist' in target || 'songs' in target ? (
+          <PlaylistGroups target={target} onSelect={onSelect} render={display} />
         ) : (
-          <AlbumGroups key={target.provider + '/' + target.id} target={target} render={display} />
+          <AlbumGroups
+            key={target.provider + '/' + target.id}
+            target={target}
+            onSelect={onSelect}
+            render={display}
+          />
         );
       }}
     />

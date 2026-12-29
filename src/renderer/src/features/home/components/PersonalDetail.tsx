@@ -55,6 +55,7 @@ function PersonalAlbum({ song }: { song: SongMetadata }) {
     >
       <AlbumCover
         album={{ name, cover }}
+        artist={artist}
         online={source?.id ? { ...source, name } : undefined}
         openAlbum={open}
         busy={busy}
