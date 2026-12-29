@@ -42,6 +42,7 @@ import type {
   LocalMethod,
   GaplessSong,
   NearbyTrack,
+  PreparedAudio,
 } from '@shared/local-api.js';
 import { LocalCore, localExecutable } from '@main/local-core.js';
 import { AudioFileCache, CACHE_WAIT_MS, freeSpace } from '@main/online/audio-cache.js';
@@ -366,6 +367,15 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   const streamSources = new WeakMap<AudioStream, OnlineTrack>();
   // The candidate file of streams opened from a platform's Dolby candidates.
   const dolbyCandidates = new WeakMap<AudioStream, string>();
+  // The renderer shows the quality together with the song, before its audio is loaded. A Dolby
+  // candidate is left out: only the decoder can tell whether and how it plays.
+  const announcePrepared = (window: BrowserWindow, track: OnlineTrack, stream: AudioStream) => {
+    if (dolbyCandidates.has(stream)) return;
+    window.webContents.send('local:event', {
+      name: 'audio:prepared',
+      payload: { path: identity(track), quality: stream.quality } satisfies PreparedAudio,
+    });
+  };
   let prefetchRevision = 0;
   let nextRequests = Promise.resolve();
   const prefetchKey = (track: OnlineTrack, args: Record<string, unknown>) =>
@@ -763,7 +773,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       autoSwitchSource: unknown,
       preferDolbyAtmos: unknown,
     ) => {
-      sender(event);
+      const window = sender(event);
       const revision = ++prefetchRevision;
       if (!track) {
         prefetched.clear();
@@ -804,6 +814,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
         return stream;
       });
       if (revision !== prefetchRevision) return false;
+      announcePrepared(window, track, stream);
       try {
         const prepared = await core.invoke('audio.prepare', { path: streams.register(stream) });
         if (currentStream?.identity !== identity(track)) void fill(stream);
@@ -999,6 +1010,8 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
             const stream = await nearby.prepare(key, (stop, playback) =>
               openStream(track, options, stop, playback),
             );
+            if (signal.aborted) return;
+            announcePrepared(window, track, stream);
             await stream.warmHead(signal);
             ready.push(stream);
           } catch (error) {

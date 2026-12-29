@@ -4,11 +4,12 @@ import type { PlaybackSnapshot, SongMetadata } from '@/types';
 import { listenDesktopEvent } from '@/services/eventService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
-import type { NearbyTrack } from '@shared/local-api';
+import type { NearbyTrack, PreparedAudio } from '@shared/local-api';
 import { getNextIndexFn, getPreviousIndexFn } from '@/store/actions/queueActions';
 import { audioService } from '@/services/audioService';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
+import { preparedAudioQuality } from '@/features/online-music/preparedAudioQuality';
 
 export function startOnlineAudioPrefetch() {
   let disposed = false;
@@ -312,6 +313,7 @@ export function startOnlineAudioPrefetch() {
       invalidate();
       return;
     }
+    preparedAudioQuality.clear();
     void clearCache().catch(console.error);
     invalidate(true);
   };
@@ -374,6 +376,15 @@ export function startOnlineAudioPrefetch() {
       clear();
     }
   });
+  let unlistenPrepared: (() => void) | undefined;
+  void listenDesktopEvent<PreparedAudio>('audio:prepared', ({ payload }) => {
+    preparedAudioQuality.set(payload.path, payload.quality);
+  })
+    .then((cleanup) => {
+      if (disposed) cleanup();
+      else unlistenPrepared = cleanup;
+    })
+    .catch(console.error);
   let unlistenOutput: (() => void) | undefined;
   void listenDesktopEvent('audio:output-reset', () => invalidate(true))
     .then((cleanup) => {
@@ -413,6 +424,7 @@ export function startOnlineAudioPrefetch() {
     unsubscribeSettings();
     unlisten?.();
     unlistenOutput?.();
+    unlistenPrepared?.();
     void clearCache().catch(console.error);
   };
 }

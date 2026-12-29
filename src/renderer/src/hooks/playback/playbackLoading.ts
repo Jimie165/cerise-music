@@ -9,6 +9,7 @@ import { handleMissingSong } from '@/hooks/playback/handleMissingSong';
 import { historyContext } from '@/utils/historyContext';
 import i18n from '@/i18n/index';
 import { errorMessage } from '@/utils/errorMessage';
+import { preparedAudioQuality } from '@/features/online-music/preparedAudioQuality';
 import { parseError } from '@shared/errors';
 import type { PlaybackHistoryInfo, PlaybackTrigger } from '@shared/local-api';
 
@@ -124,7 +125,7 @@ export async function loadAudio(
     isPlaying: autoPlay,
     isAudioLoaded: false,
     isSeeking: false,
-    audioQuality: null,
+    audioQuality: preparedAudioQuality.get(path) ?? null,
     surroundChannels: 0,
     virtualSurround: false,
     audioBuffering: false,
@@ -187,6 +188,7 @@ export async function loadAudio(
         isPlaying: false,
         isAudioLoaded: false,
         audioBuffering: false,
+        audioQuality: null,
       });
     }
     throw error;

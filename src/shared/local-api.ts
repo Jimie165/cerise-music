@@ -3,6 +3,11 @@ export interface NearbyTrack {
   track: OnlineTrack;
   quality: OnlineQuality;
 }
+/** Payload of `audio:prepared`: an online song that is ready to play, and its actual quality. */
+export interface PreparedAudio {
+  path: string;
+  quality: string;
+}
 /** Selectable sizes of the online song cache, in GB. */
 export const AUDIO_CACHE_LIMITS = [1, 2, 5, 10] as const;
 export type AudioCacheLimit = (typeof AUDIO_CACHE_LIMITS)[number];

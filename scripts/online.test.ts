@@ -28,7 +28,7 @@ import fsPromises from 'node:fs/promises';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, sep } from 'node:path';
-import type { AudioCacheStatus, LocalMethod } from '@shared/local-api.js';
+import type { AudioCacheStatus, LocalMethod, PreparedAudio } from '@shared/local-api.js';
 import type * as Lyrics from '@main/online/lyrics.js';
 import type * as Http from '@main/online/http.js';
 import type * as Platforms from '@main/online/platforms.js';
@@ -1347,6 +1347,9 @@ await test('prefetch respects switches, retries failures and readiness, and refr
     pathToFileURL(resolve('src/renderer/src/features/online-music/startOnlineAudioPrefetch.ts'))
       .href
   )) as { startOnlineAudioPrefetch: () => () => void };
+  const { preparedAudioQuality } = (await import(
+    pathToFileURL(resolve('src/renderer/src/features/online-music/preparedAudioQuality.ts')).href
+  )) as { preparedAudioQuality: Map<string, string> };
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   cleanup.stop = runtime.startOnlineAudioPrefetch();
   const settle = async () => {
@@ -1359,6 +1362,12 @@ await test('prefetch respects switches, retries failures and readiness, and refr
   settings.patch({ enabled: true });
   await settle();
   assert.ok(online.includes(track));
+  eventHandlers.get('audio:prepared')!({ payload: { path: 'online://qq/next', quality: 'hires' } });
+  assert.equal(preparedAudioQuality.get('online://qq/next'), 'hires');
+  settings.patch({ autoSwitchSource: false });
+  assert.equal(preparedAudioQuality.size, 0, 'new settings can prepare another quality');
+  settings.patch({ autoSwitchSource: true });
+  await settle();
   const second = { provider: 'qq', id: 'second' };
   const before = { provider: 'qq', id: 'before' };
   const neighbors = () => queued.findLast((args) => args['method'] === 'audio.warm')?.['targets'];
@@ -4594,7 +4603,12 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
           },
         },
       ],
-      fromWebContents: () => ({}),
+      fromWebContents: () => ({
+        webContents: {
+          send: (_channel: string, message: { name: string; payload: unknown }) =>
+            forwarded.push(message),
+        },
+      }),
     },
     dialog: {
       showOpenDialog: () =>
@@ -4812,6 +4826,13 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   await prefetch(event, a, 'high', false);
   await prefetch(event, a, 'high', false);
   assert.equal(sourceRequests, 1, 'readiness checks must reuse the cached online source');
+  const announced = (track: OnlineTrack) =>
+    forwarded.findLast(
+      ({ name, payload }) =>
+        name === 'audio:prepared' &&
+        (payload as PreparedAudio).path === `online://${track.provider}/${track.id}`,
+    )?.payload as PreparedAudio | undefined;
+  assert.equal(announced(a)?.quality, 'high', 'the renderer learns the quality ahead of playback');
   const preparations = calls.filter((call) => call.method === 'audio.prepare');
   assert.equal(preparations.length, 2);
   assert.equal(preparations[0]!.args['path'], preparations[1]!.args['path']);
@@ -4902,6 +4923,7 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
     false,
     'ordinary playback must not adopt a Dolby prefetch',
   );
+  assert.equal(announced(a)?.quality, 'high', 'an unverified Dolby candidate is not announced');
   const session = await invoke(event, 'audio.beginLoad', {});
   await invoke(event, 'audio.online', {
     track: a,
@@ -5070,6 +5092,10 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   await play(mixCurrent);
   assert.equal(fetches, 1, 'returning to the previous track should not fetch the header');
   assert.equal(resolutions, beforeReplay + 1);
+  assert.equal(announced(manual), undefined, 'playback overtook the nearby request');
+  await invoke(event, 'audio.warm', { targets: [{ track: manual, quality: 'high' }] });
+  while (!announced(manual)) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(announced(manual)?.quality, 'high', 'a nearby song announces its quality');
 
   await invoke(event, 'audio.stop', {});
   playbackError = new Error('DECODE: corrupted file');

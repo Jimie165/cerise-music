@@ -2374,6 +2374,80 @@ window.runScenario = async () => {
   });
 });
 
+await test('the quality badge changes together with a prepared song', async (t) => {
+  await runDomScenario(t, {
+    name: 'quality-badge',
+    source: `import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import OnlineAudioQuality from '@/features/online-music/OnlineAudioQuality';
+import { preparedAudioQuality } from '@/features/online-music/preparedAudioQuality';
+import { loadAudio } from '@/hooks/playback/playbackLoading';
+import { usePlayerStore } from '@/store/usePlayerStore';
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const wait = time => new Promise(resolve => setTimeout(resolve, time));
+  let session = 0, opened;
+  window.cerise = {
+    online: {fetchLyrics: () => new Promise(() => {})},
+    local: {onEvent: () => () => {}, invoke: async method => {
+      if (method === 'audio.beginLoad') return ++session;
+      if (method === 'audio.online') return new Promise((resolve, reject) => { opened = {resolve, reject}; });
+      return null;
+    }},
+  };
+  const Badge = () => createElement(OnlineAudioQuality, {path: usePlayerStore(state => state.metadata?.path), variant: 'badge'});
+  const badge = () => document.querySelector('#root > span');
+  const load = id => {
+    opened = undefined;
+    const path = 'online://qq/' + id;
+    const song = {path, title: id, online: {provider: 'qq', id}};
+    const loading = loadAudio(path, song, 'select', false);
+    return {
+      async open(quality) {
+        while (!opened) await wait(5);
+        opened.resolve({session_id: session, path, status: 'paused', position: 0, quality});
+        const snapshot = await loading;
+        flushSync(() => usePlayerStore.getState().setPlaybackSnapshot(snapshot, song));
+      },
+      async fail() {
+        while (!opened) await wait(5);
+        opened.reject(Error('offline'));
+        await loading.catch(() => {});
+      },
+    };
+  };
+  flushSync(() => createRoot(document.getElementById('root')).render(createElement(Badge)));
+  await load('1').open('lossless');
+  await wait(600);
+  const first = badge(), text = first.textContent;
+  const still = () => badge() === first && getComputedStyle(first).opacity === '1';
+  preparedAudioQuality.set('online://qq/2', 'lossless');
+  const second = load('2');
+  await wait(300);
+  check(still(), 'the badge blinked while loading');
+  await second.open('lossless');
+  await wait(100);
+  check(still(), 'the badge blinked once loaded');
+  preparedAudioQuality.set('online://qq/3', 'hires');
+  const third = load('3');
+  await wait(800);
+  check(badge() && badge().textContent !== text, 'a prepared quality must show before the audio has opened');
+  await third.open('hires');
+  const fourth = load('4');
+  await wait(400);
+  check(!badge(), 'the previous quality must not stand in for an unknown one');
+  await fourth.open('lossless');
+  await wait(600);
+  check(badge()?.textContent === text, 'the opened audio must show its quality');
+  await load('3').fail();
+  await wait(400);
+  check(!badge(), 'a song that failed to load has no quality');
+};`,
+    plugin: sourceAliases,
+  });
+});
+
 await test('song list stars keep their distance from the sidebar at every width', async (t) => {
   await runDomScenario(t, {
     name: 'star-inset',
