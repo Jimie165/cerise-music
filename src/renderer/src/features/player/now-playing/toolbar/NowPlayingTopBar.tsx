@@ -4,8 +4,9 @@ import {
   useEffect,
   useRef,
   useState,
+  type ComponentPropsWithoutRef,
   type CSSProperties,
-  type ReactNode,
+  type FocusEvent,
   type TransitionEvent,
 } from 'react';
 import clsx from 'clsx';
@@ -24,16 +25,20 @@ interface NowPlayingTopBarProps {
   onVolumeChange: (value: number) => void;
   /** 窄窗口下音量收起为圆形按钮，点击展开，一段时间无操作后自动收起。 */
   compactVolume: boolean;
+  /** 窄窗口打开歌词或队列后随底部控件隐藏；鼠标或键盘焦点在按钮上时仍单独显示。 */
+  controlsVisible: boolean;
 }
 
 const VOLUME_COLLAPSE_DELAY = 3000;
+const POINTER_LEAVE_DELAY = 300;
 
 // 与右下角歌词/队列胶囊同尺寸：--np-toggle 为胶囊高度，内边距、间距和按钮直径按其等比计算。
 const toggleSizeStyle = { '--np-toggle': 'var(--np-panel-toggle-size)' } as CSSProperties;
 
-function GlassCapsule({ className, children }: { className?: string; children: ReactNode }) {
+function GlassCapsule({ className, children, ...props }: ComponentPropsWithoutRef<'div'>) {
   return (
     <div
+      {...props}
       data-tauri-drag-region="false"
       className={clsx('relative isolate flex h-(--np-toggle) items-center rounded-full', className)}
     >
@@ -50,6 +55,7 @@ export default function NowPlayingTopBar({
   volume,
   onVolumeChange,
   compactVolume,
+  controlsVisible,
 }: NowPlayingTopBarProps) {
   const { t } = useTranslation();
   const [volumeExpanded, setVolumeExpanded] = useState(false);
@@ -80,6 +86,26 @@ export default function NowPlayingTopBar({
     return () => window.clearTimeout(collapseTimerRef.current);
   }, [compactVolume, volumeExpanded, scheduleCollapse]);
 
+  const [pointerInside, setPointerInside] = useState(false);
+  const [keyboardFocused, setKeyboardFocused] = useState(false);
+  const leaveTimerRef = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(leaveTimerRef.current), []);
+  const visible =
+    controlsVisible || pointerInside || keyboardFocused || (compactVolume && volumeExpanded);
+  // 只由按钮所在位置唤出：两侧之间的拖动区域不触发，拖动窗口时不会带出按钮。
+  const revealProps = {
+    onPointerEnter: () => {
+      window.clearTimeout(leaveTimerRef.current);
+      setPointerInside(true);
+    },
+    onPointerLeave: () => {
+      leaveTimerRef.current = window.setTimeout(() => setPointerInside(false), POINTER_LEAVE_DELAY);
+    },
+    onFocus: (event: FocusEvent<HTMLDivElement>) =>
+      setKeyboardFocused(event.target.matches(':focus-visible')),
+    onBlur: () => setKeyboardFocused(false),
+  };
+
   const buttonClass =
     'flex size-[calc(var(--np-toggle)*0.833)] items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/70';
   const volumeIconClass =
@@ -89,17 +115,34 @@ export default function NowPlayingTopBar({
   );
   return (
     <div
-      style={toggleSizeStyle}
+      // 与底部控件相同，用 --glass-fade 逐层淡化，避免玻璃在过渡中失去背景变黑。
+      data-glass-fade-group
+      style={
+        {
+          ...toggleSizeStyle,
+          '--glass-fade': visible ? 1 : 0,
+          transition: `--glass-fade ${visible ? 360 : 200}ms cubic-bezier(0.22, 0.61, 0.36, 1)`,
+        } as CSSProperties
+      }
       className="relative z-50 flex h-(--np-top-bar-height) w-full shrink-0 items-start justify-between px-4 pt-(--np-top-capsule-top)"
     >
       {!isFullscreen && (
         <div data-tauri-drag-region aria-hidden="true" className="absolute inset-0" />
       )}
-      <GlassCapsule className="gap-[calc(var(--np-toggle)*0.05)] px-[calc(var(--np-toggle)*0.083)]">
-        <button onClick={onClose} aria-label={t('player.close')} className={buttonClass}>
+      <GlassCapsule
+        {...revealProps}
+        className="gap-[calc(var(--np-toggle)*0.05)] px-[calc(var(--np-toggle)*0.083)]"
+      >
+        <button
+          data-glass-fade-item
+          onClick={onClose}
+          aria-label={t('player.close')}
+          className={buttonClass}
+        >
           <SectionChevron className="h-[65%] rotate-90" />
         </button>
         <button
+          data-glass-fade-item
           onClick={toggleFullscreen}
           aria-label={isFullscreen ? t('player.exitFullScreen') : t('player.enterFullScreen')}
           className={buttonClass}
@@ -111,7 +154,7 @@ export default function NowPlayingTopBar({
           )}
         </button>
       </GlassCapsule>
-      <GlassCapsule>
+      <GlassCapsule {...revealProps}>
         {/* 收起时宽度归零，滑块向右侧图标收拢；拖动期间暂停自动收起。 */}
         <div
           inert={!volumeOpen}
@@ -129,7 +172,10 @@ export default function NowPlayingTopBar({
           onPointerUp={() => compactVolume && scheduleCollapse()}
           onPointerCancel={() => compactVolume && scheduleCollapse()}
         >
-          <div className="flex shrink-0 items-center pl-[calc(var(--np-toggle)*0.4)] pr-[calc(var(--np-toggle)*0.216)]">
+          <div
+            data-glass-fade-item
+            className="flex shrink-0 items-center pl-[calc(var(--np-toggle)*0.4)] pr-[calc(var(--np-toggle)*0.216)]"
+          >
             <SettingsSlider
               label={t('common.volume')}
               value={volume}
@@ -148,6 +194,7 @@ export default function NowPlayingTopBar({
         {/* 图标占满胶囊高度的圆：窄窗口收起时与右下角翻译按钮同形，悬停整圆提亮。 */}
         {compactVolume ? (
           <button
+            data-glass-fade-item
             onClick={() => morphVolume(!volumeExpanded)}
             aria-label={t('common.volume')}
             aria-expanded={volumeExpanded}

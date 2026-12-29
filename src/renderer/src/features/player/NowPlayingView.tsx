@@ -249,6 +249,7 @@ export default function NowPlayingView({
         volume={volume}
         onVolumeChange={handleVolumeChange}
         compactVolume={isNarrowLayout}
+        controlsVisible={narrowControlsVisible}
         onClose={onClose}
         toggleFullscreen={() => {
           void toggleFullscreen().catch(console.error);

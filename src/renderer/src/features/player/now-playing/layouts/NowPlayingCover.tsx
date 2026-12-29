@@ -164,7 +164,7 @@ export function NowPlayingCover({
         initial={frame ? false : undefined}
         animate={{
           scale: immersive ? 1 : coverScale,
-          ...(frame && { borderRadius: immersive ? 0 : compact ? 5 : 10 }),
+          ...(frame && { borderRadius: immersive ? 0 : compact ? 6.5 : 10 }),
           boxShadow: immersive
             ? 'none'
             : compact

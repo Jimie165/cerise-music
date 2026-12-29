@@ -30,7 +30,9 @@ import {
 } from '@/features/player/now-playing/shared/panelMask';
 import '@/features/player/now-playing/layouts/NowPlayingLayouts.css';
 
-const NARROW_COMPACT_COVER_SIZE = 64;
+const NARROW_COMPACT_COVER_SIZE = 72;
+// 紧凑封面行距顶栏按钮下沿 14px；布局从顶栏下方开始，因此减去顶栏高度。
+const NARROW_COMPACT_TOP = 'calc(var(--np-top-capsule-bottom) + 14px - var(--np-top-bar-height))';
 // 控件、标题、歌词与播放时的大封面都向内缩进到同一边缘。
 const NARROW_PROGRESS_INSET = 0.044;
 const NARROW_COVER_MAX_CQW = (1 - 2 * NARROW_PROGRESS_INSET) * 100;
@@ -131,6 +133,7 @@ export function NowPlayingNarrowLayout({
   const coverAreaRef = useRef<HTMLDivElement>(null);
   const [coverArea, setCoverArea] = useState<{
     top: number;
+    compactTop: number;
     width: number;
     height: number;
     layoutWidth: number;
@@ -138,15 +141,18 @@ export function NowPlayingNarrowLayout({
     layoutHeight: number;
   }>();
   const rootRef = useRef<HTMLDivElement>(null);
+  const compactHeaderRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const element = coverAreaRef.current;
     const root = rootRef.current;
+    const compactHeader = compactHeaderRef.current;
     const layout = root?.parentElement;
-    if (!element || !root || !layout) return;
+    if (!element || !root || !compactHeader || !layout) return;
     const measure = () =>
       setCoverArea({
         top: element.offsetTop,
+        compactTop: compactHeader.offsetTop,
         width: element.clientWidth,
         height: element.clientHeight,
         layoutWidth: root.clientWidth,
@@ -212,7 +218,7 @@ export function NowPlayingNarrowLayout({
     coverFrame = isPanelOpen
       ? {
           x: coverArea.width * NARROW_PROGRESS_INSET,
-          y: coverArea.top,
+          y: coverArea.compactTop,
           size: NARROW_COMPACT_COVER_SIZE,
           compact: true,
         }
@@ -237,13 +243,13 @@ export function NowPlayingNarrowLayout({
   // 布局包装层不建立独立堆叠上下文，让控制区直接与播放器背景混合。
   return (
     <div ref={rootRef} className="absolute inset-0">
-      {/* 顶部留出紧凑封面行（pt-1 + 封面高度 + 8px），左右与进度条对齐。 */}
+      {/* 顶部留出紧凑封面行（封面高度 + 8px），左右与进度条对齐。 */}
       <div
         ref={panelViewportRef}
         data-narrow-panel-viewport
         className="absolute bottom-5"
         style={{
-          top: NARROW_COMPACT_COVER_SIZE + 12,
+          top: `calc(${NARROW_COMPACT_TOP} + ${NARROW_COMPACT_COVER_SIZE + 8}px)`,
           left: NARROW_PROGRESS_EDGE,
           right: NARROW_PROGRESS_EDGE,
         }}
@@ -329,11 +335,13 @@ export function NowPlayingNarrowLayout({
           </motion.div>
 
           <motion.div
+            ref={compactHeaderRef}
             className={clsx(
-              'absolute top-1 right-[4.4cqw] flex items-center',
+              'absolute right-[4.4cqw] flex items-center',
               isPanelOpen && 'pointer-events-auto',
             )}
             style={{
+              top: NARROW_COMPACT_TOP,
               left: `calc(4.4cqw + ${NARROW_COMPACT_COVER_SIZE + 12}px)`,
               height: NARROW_COMPACT_COVER_SIZE,
             }}
