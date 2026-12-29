@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState } from 'react';
-import { sideLyricsFocusAlpha, topInsetPx } from '@/features/player/lyrics/constants';
+import {
+  narrowLyricsFocusAlpha,
+  sideLyricsFocusAlpha,
+  topInsetPx,
+} from '@/features/player/lyrics/constants';
 import type { DisplayItem } from '@/features/player/lyrics/types';
 import { getLyricsDebugSink } from '@/features/player/lyrics/lyricsDebug';
 import {
   getInterludeFocusOffsetPx,
   getInterludeNeighborShiftPx,
   getInterludeRowHeightPx,
+  getNarrowFocusAnchorPx,
 } from '@/features/player/lyrics/layoutMetrics';
 
 const DEFAULT_LINE_HEIGHT_PX = 90;
-const NARROW_LYRICS_FOCUS_ALPHA = 0.15;
-const NARROW_LYRICS_END_STOP_OFFSET = 56;
 const OVERSCAN_PX = 300;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -33,6 +36,7 @@ const readInterludeMetrics = () => ({
   rowHeight: getInterludeRowHeightPx(),
   neighborShift: getInterludeNeighborShiftPx(),
   focusOffset: getInterludeFocusOffsetPx(),
+  narrowFocusAnchor: getNarrowFocusAnchorPx(),
 });
 
 const mergeVisibleIndices = (
@@ -153,7 +157,8 @@ export function useAnimatedLyricsMeasurements(displayItems: DisplayItem[]) {
       const interludeMetrics =
         metrics.rowHeight === oldMetrics.rowHeight &&
         metrics.neighborShift === oldMetrics.neighborShift &&
-        metrics.focusOffset === oldMetrics.focusOffset
+        metrics.focusOffset === oldMetrics.focusOffset &&
+        metrics.narrowFocusAnchor.line === oldMetrics.narrowFocusAnchor.line
           ? oldMetrics
           : metrics;
       const next = {
@@ -231,12 +236,11 @@ export function useAnimatedLyricsLayout({
     displayItemsRef.current = displayItems;
   }, [displayItems]);
 
-  const focusAlpha = variant === 'narrow' ? NARROW_LYRICS_FOCUS_ALPHA : sideLyricsFocusAlpha;
+  const focusAlpha = variant === 'narrow' ? narrowLyricsFocusAlpha : sideLyricsFocusAlpha;
+  const narrowFocusAnchor =
+    variant === 'narrow' ? measurements.interludeMetrics.narrowFocusAnchor : undefined;
   const topSpacerHeight = viewportSize.height * focusAlpha;
-  const bottomSpacerHeight =
-    variant === 'narrow'
-      ? Math.max(0, viewportSize.height * (1 - focusAlpha) - NARROW_LYRICS_END_STOP_OFFSET)
-      : viewportSize.height * (1 - focusAlpha);
+  const bottomSpacerHeight = viewportSize.height * (1 - focusAlpha);
 
   const layout = useMemo(() => {
     const measuredHeights =
@@ -271,13 +275,11 @@ export function useAnimatedLyricsLayout({
     const itemTop = layout.itemTops[activeDisplayIndex] ?? 0;
     const itemHeight = layout.itemHeights[activeDisplayIndex] ?? DEFAULT_LINE_HEIGHT_PX;
     const visualShift = visualShifts[activeDisplayIndex] ?? 0;
+    const isInterlude = displayItems[activeDisplayIndex]?.type === 'interlude';
+    const focusAnchor = narrowFocusAnchor?.[isInterlude ? 'interlude' : 'line'] ?? itemHeight / 2;
     return clamp(
       Math.round(
-        itemTop +
-          itemHeight / 2 +
-          visualShift +
-          activeFocusOffset -
-          viewportSize.height * focusAlpha,
+        itemTop + focusAnchor + visualShift + activeFocusOffset - viewportSize.height * focusAlpha,
       ),
       0,
       maxScrollY,
@@ -285,10 +287,12 @@ export function useAnimatedLyricsLayout({
   }, [
     activeDisplayIndex,
     activeFocusOffset,
+    displayItems,
     focusAlpha,
     layout.itemHeights,
     layout.itemTops,
     maxScrollY,
+    narrowFocusAnchor,
     viewportSize.height,
     visualShifts,
   ]);

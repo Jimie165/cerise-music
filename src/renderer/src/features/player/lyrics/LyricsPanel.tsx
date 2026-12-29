@@ -10,12 +10,14 @@ import {
   interludeNextLineFocusLeadMs,
   manualResumeFollowDelayMs,
   maxLineSlideMs,
+  narrowLyricsFocusAlpha,
   sideLyricsFocusAlpha,
   topInsetPx,
 } from '@/features/player/lyrics/constants';
 import InterludeItem from '@/features/player/lyrics/InterludeItem';
 import {
   getInterludeFocusOffsetPx,
+  getNarrowFocusAnchorPx,
   getInterludeNeighborShiftPx,
   getInterludeRowHeightPx,
 } from '@/features/player/lyrics/layoutMetrics';
@@ -44,8 +46,6 @@ import {
 } from '@/features/player/now-playing/shared/panelMask';
 import { usePrecisePlaybackTime } from '@/features/player/lyrics/usePrecisePlaybackTime';
 
-const NARROW_LYRICS_FOCUS_ALPHA = 0.15;
-const NARROW_LYRICS_END_STOP_OFFSET = 56;
 const REVEAL_POSITION_WAIT_MS = 200;
 
 export default function LyricsPanel({
@@ -137,13 +137,9 @@ export default function LyricsPanel({
       const height = el.clientHeight;
       const prevSize = viewportSizeRef.current;
 
-      const alpha = variant === 'narrow' ? NARROW_LYRICS_FOCUS_ALPHA : sideLyricsFocusAlpha;
+      const alpha = variant === 'narrow' ? narrowLyricsFocusAlpha : sideLyricsFocusAlpha;
       setTopSpacerHeight(height * alpha);
-      setBottomSpacerHeight(
-        variant === 'narrow'
-          ? Math.max(0, height * (1 - alpha) - NARROW_LYRICS_END_STOP_OFFSET)
-          : height * (1 - alpha),
-      );
+      setBottomSpacerHeight(height * (1 - alpha));
 
       if (prevSize && (prevSize.width !== width || prevSize.height !== height)) {
         setLayoutVersion((version) => version + 1);
@@ -369,7 +365,7 @@ export default function LyricsPanel({
 
       const baseOffset = Math.round(visualShift + interludeFocusOffset);
       if (viewportSizeRef.current) {
-        const alpha = variant === 'narrow' ? NARROW_LYRICS_FOCUS_ALPHA : sideLyricsFocusAlpha;
+        const alpha = variant === 'narrow' ? narrowLyricsFocusAlpha : sideLyricsFocusAlpha;
         const shiftUp = Math.round(viewportSizeRef.current.height * (0.5 - alpha));
         return baseOffset + shiftUp;
       }
@@ -393,14 +389,14 @@ export default function LyricsPanel({
       const row = scroller?.querySelector<HTMLElement>(`[data-item-index="${activeDisplayIndex}"]`);
       if (!scroller || !row?.parentElement) return;
 
-      // 展开和收起会同时改变多行高度，在绘制前补偿焦点行中心的位移。
-      const center = () => row.offsetTop + row.offsetHeight / 2;
-      const anchor = center() - scroller.scrollTop + autoScroll.getOffset(row);
+      // 展开和收起会同时改变多行高度，在绘制前补偿焦点位置的位移。
+      const focus = () => row.offsetTop + (variant === 'narrow' ? 0 : row.offsetHeight / 2);
+      const anchor = focus() - scroller.scrollTop + autoScroll.getOffset(row);
       observer?.disconnect();
       window.clearTimeout(timeout);
       observer = new ResizeObserver(() => {
         if (userScrollingRef.current || !row.isConnected) return;
-        autoScroll.move(scroller, activeDisplayIndex, center() - anchor, false, 0);
+        autoScroll.move(scroller, activeDisplayIndex, focus() - anchor, false, 0);
       });
       observer.observe(row.parentElement);
       observer.observe(row);
@@ -411,7 +407,7 @@ export default function LyricsPanel({
       observer?.disconnect();
       window.clearTimeout(timeout);
     };
-  }, [activeDisplayIndex, autoScroll, isOpen, isUserScrolling]);
+  }, [activeDisplayIndex, autoScroll, isOpen, isUserScrolling, variant]);
 
   const pendingRevealRevision =
     isOpen &&
@@ -480,10 +476,17 @@ export default function LyricsPanel({
           }
           const scroller = scrollerRef.current;
           if (!scroller || (snapOnReveal && viewportBottom <= viewportTop)) return null;
+          const focusTop =
+            variant === 'narrow'
+              ? itemTop +
+                getNarrowFocusAnchorPx()[
+                  displayItems[activeDisplayIndex].type === 'interlude' ? 'interlude' : 'line'
+                ]
+              : (itemTop + itemBottom) / 2;
           autoScroll.move(
             scroller,
             activeDisplayIndex,
-            (itemTop + itemBottom - (viewportBottom - viewportTop)) / 2 + offset,
+            focusTop - (viewportBottom - viewportTop) / 2 + offset,
             !snapOnReveal && (firstScrollDoneRef.current || preferSmoothAutoScrollRef.current),
             lineSlide.ms,
           );
@@ -519,6 +522,7 @@ export default function LyricsPanel({
     lineSlide.ms,
     recenterVersion,
     pendingRevealRevision,
+    variant,
   ]);
 
   return (

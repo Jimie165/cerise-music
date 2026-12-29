@@ -1,5 +1,7 @@
 export const topInsetPx = 12;
 export const sideLyricsFocusAlpha = 0.4;
+/** 紧凑布局的焦点：当前句首行文字的基线停在歌词区域的这个高度，长句往下排。 */
+export const narrowLyricsFocusAlpha = 0.12;
 export const manualResumeFollowDelayMs = 2000;
 export const lineSeekSyncToleranceMs = 1000;
 export const interludeThresholdMs = 7000;
