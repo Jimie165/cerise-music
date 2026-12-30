@@ -991,15 +991,12 @@ await test('stable audio keys reopen complete streams offline and reject damaged
     key,
   ).open();
   const path = await original.materialize();
-  assert.equal(
-    await AudioStream.fromCache(cache, key, 'dolbyAudio', undefined, 'upgrade'),
-    null,
-    'explicit Dolby retry skips cached stereo',
-  );
+  assert.ok(original.needsQualityCheck('dolbyAudio', 0, true));
+  assert.ok(!original.needsQualityCheck('high', 0, true));
   const version = original.version;
   original.close();
   assert.ok(!(await readFile(path + '.json', 'utf8')).includes('secret'));
-  const reopened = await AudioStream.fromCache(new AudioFileCache(directory), key, 'high');
+  const reopened = await AudioStream.fromCache(new AudioFileCache(directory), key);
   assert.ok(reopened);
   assert.equal(reopened.version, version);
   assert.equal(reopened.file, '42.mp4');
@@ -1009,23 +1006,24 @@ await test('stable audio keys reopen complete streams offline and reject damaged
   reopened.close();
   assert.equal(reads, 1);
   await writeFile(path, 'xxxx');
-  assert.equal(await AudioStream.fromCache(cache, key, 'high'), null);
+  assert.equal(await AudioStream.fromCache(cache, key), null);
   assert.deepEqual(await readdir(directory), []);
 });
 
-await test('downgraded audio is revalidated daily and confirmation renews the cache', async (t) => {
+await test('quality checks persist across restarts without expiring the cached audio', async (t) => {
   const { AudioStream } = await import('@main/online/stream.js');
   const directory = await mkdtemp(resolve('build/audio-refresh-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const cache = new AudioFileCache(directory);
-  const key = cache.key('online://qq/42', 'hires', false, 'alice');
-  const spec = { url: 'https://cdn.test/42.flac', quality: 'lossless', referer: '' };
   t.mock.method(globalThis, 'fetch', () =>
     Promise.resolve(new Response('abcd', { headers: { 'Content-Length': '4' } })),
   );
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
-  const confirm = async () => {
+  const day = 24 * 60 * 60 * 1000;
+  for (const quality of ['lossless', 'MP3 · 320 kbps', 'MP3 · 128 kbps', 'AAC · 96 kbps']) {
+    const key = cache.key('online://qq/' + quality, 'hires', false, 'alice');
+    const spec = { url: 'https://cdn.test/42', quality, referer: '' };
     const stream = await new AudioStream(
       spec,
       () => Promise.resolve(spec),
@@ -1033,28 +1031,39 @@ await test('downgraded audio is revalidated daily and confirmation renews the ca
       cache,
       key,
     ).open();
-    await stream.materialize();
+    const path = await stream.materialize();
     stream.close();
-  };
-  await confirm();
-  now += 6 * 60 * 1000;
-  const early = await AudioStream.fromCache(cache, key, 'hires');
-  early?.close();
-  now += 24 * 60 * 60 * 1000;
-  assert.equal(await AudioStream.fromCache(cache, key, 'hires'), null);
-  await confirm();
-  const renewed = await AudioStream.fromCache(cache, key, 'hires');
-  renewed?.close();
-  assert.ok(renewed, 'confirmed file must be reusable');
-  assert.ok(early, 'six minutes should not expire a downgrade');
+    for (const days of [1, 3, 7, 7]) {
+      const saved = await AudioStream.fromCache(new AudioFileCache(directory), key);
+      assert.ok(saved);
+      assert.equal(saved.quality, quality);
+      assert.equal(saved.needsQualityCheck('hires', now + 1), true, 'new login');
+      assert.equal(saved.needsQualityCheck('hires', 0, true), true, 'manual switch');
+      now += days * day - 1;
+      assert.equal(saved.needsQualityCheck('hires'), false);
+      now++;
+      assert.ok(saved.needsQualityCheck('hires'));
+      assert.ok(saved.reusable);
+      await saved.recordMiss(path, new AbortController().signal);
+      assert.equal(saved.needsQualityCheck('hires'), false);
+      saved.close();
+    }
+    const meta = JSON.parse(await readFile(path + '.json', 'utf8')) as Record<string, unknown>;
+    delete meta['qualityCheck'];
+    await writeFile(path + '.json', JSON.stringify(meta));
+    const legacy = await AudioStream.fromCache(cache, key);
+    assert.ok(legacy && legacy.needsQualityCheck('hires'));
+    assert.equal(legacy.needsQualityCheck('standard'), false);
+    legacy.close();
+  }
 });
 
-await test('temporary downgrades expire after five minutes across memory, prefetch and disk', async (t) => {
+await test('a temporary failure gets only one five-minute retry and partial upgrades reset to one day', async (t) => {
   const { AudioStream, PrefetchSlot } = await import('@main/online/stream.js');
   const directory = await mkdtemp(resolve('build/audio-temporary-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const cache = new AudioFileCache(directory);
-  const key = cache.key('online://qq/42', 'lossless', false, 'alice');
+  const key = cache.key('online://qq/42', 'hires', false, 'alice');
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
   t.mock.method(globalThis, 'fetch', () =>
@@ -1072,46 +1081,56 @@ await test('temporary downgrades expire after five minutes across memory, prefet
     undefined,
     cache,
     key,
-  ).open('lossless');
+  ).open();
   const path = await stream.materialize();
   const fork = stream.fork();
   now += 4 * 60 * 1000;
   const slot = new PrefetchSlot();
   const hit = await slot.prepare(
     key,
-    async (signal) => (await AudioStream.fromCache(cache, key, 'lossless', signal))!,
+    async (signal) => (await AudioStream.fromCache(cache, key, signal))!,
   );
-  assert.ok(hit.reusable);
+  assert.equal(hit.needsQualityCheck('hires'), false);
   now += 60 * 1000;
-  assert.equal(stream.reusable, false);
-  assert.equal(fork.reusable, false);
-  await assert.rejects(slot.take(key)!);
-  assert.equal((await stream.read(0)).toString(), 'abcd', 'playing audio must remain readable');
+  assert.ok(stream.needsQualityCheck('hires') && fork.needsQualityCheck('hires'));
+  assert.equal(await slot.take(key), hit);
+  assert.equal((await stream.read(0)).toString(), 'abcd');
+  await hit.recordMiss(path, new AbortController().signal);
+  hit.close();
   stream.close();
   fork.close();
-  const start = now - 5 * 60 * 1000;
-  for (const hours of [1, 12, 23]) {
-    now = start + hours * 60 * 60 * 1000;
-    assert.equal(
-      await AudioStream.fromCache(cache, key, 'lossless'),
-      null,
-      'must retry after ' + hours + ' hours',
-    );
-  }
-  const confirmed = { ...spec, temporaryFallback: false };
-  const resolved = await new AudioStream(
-    confirmed,
-    () => Promise.resolve(confirmed),
+  now += 6 * 60 * 1000;
+  const cached = await AudioStream.fromCache(cache, key);
+  assert.ok(cached);
+  assert.equal(cached.needsQualityCheck('hires'), false);
+  now += 24 * 60 * 60 * 1000;
+  assert.ok(cached.needsQualityCheck('hires'));
+  cached.close();
+  const better = { ...spec, quality: 'lossless', url: 'https://cdn.test/42.flac' };
+  const upgraded = await new AudioStream(
+    better,
+    () => Promise.resolve(better),
     undefined,
     cache,
     key,
-  ).open('lossless');
-  assert.equal(await resolved.materialize(), path);
-  resolved.close();
-  now += 23 * 60 * 60 * 1000;
-  const cached = await AudioStream.fromCache(cache, key, 'lossless');
-  assert.ok(cached);
-  cached.close();
+  ).open(true);
+  await upgraded.materialize();
+  upgraded.close();
+  const reopened = await AudioStream.fromCache(cache, key);
+  assert.ok(reopened);
+  const metadata = await readFile(path + '.json', 'utf8');
+  await cache.recordQualityCheck(path, now, { at: now, misses: 3 }, new AbortController().signal);
+  assert.equal(
+    await readFile(path + '.json', 'utf8'),
+    metadata,
+    'a late check cannot overwrite the upgraded file',
+  );
+  now += 6 * 60 * 1000;
+  assert.equal(reopened.needsQualityCheck('hires'), false);
+  now += 24 * 60 * 60 * 1000;
+  assert.ok(reopened.needsQualityCheck('hires'));
+  assert.equal(reopened.needsQualityCheck('lossless'), false);
+  reopened.close();
 });
 
 await test('playback reads evicted ranges from an unfinished cache write', async (t) => {
@@ -1493,7 +1512,7 @@ await test(
       );
       cache.release(file);
       const url = `https://cdn.example/${id}`;
-      const stream = (await AudioStream.fromCache(cache, key, 'high', undefined, 'fresh', () =>
+      const stream = (await AudioStream.fromCache(cache, key, undefined, () =>
         Promise.resolve({ url, referer: '', quality: 'high' }),
       ))!;
       songs.set(file, async () => {

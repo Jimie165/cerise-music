@@ -38,6 +38,13 @@ interface Saving {
   downloaded: boolean;
 }
 
+export interface QualityCheck {
+  at: number;
+  /** Zero is the first temporary failure, then one day, three days and weekly. */
+  misses: number;
+  failed?: boolean;
+}
+
 export interface CachedAudio {
   file: string;
   size: number;
@@ -47,7 +54,7 @@ export interface CachedAudio {
   validator: string;
   headDigest: string;
   created: number;
-  temporaryFallback?: boolean;
+  qualityCheck?: QualityCheck;
   generation?: string;
 }
 
@@ -65,7 +72,10 @@ function parseMetadata(raw: string): CachedAudio {
     typeof meta.quality !== 'string' ||
     typeof meta.validator !== 'string' ||
     !Number.isFinite(meta.created) ||
-    (meta.temporaryFallback !== undefined && typeof meta.temporaryFallback !== 'boolean') ||
+    (meta.qualityCheck !== undefined &&
+      (!Number.isFinite(meta.qualityCheck?.at) ||
+        (meta.qualityCheck.failed !== undefined && typeof meta.qualityCheck.failed !== 'boolean') ||
+        ![0, 1, 2, 3].includes(meta.qualityCheck.misses))) ||
     !Number.isSafeInteger(meta.size) ||
     meta.size <= 0 ||
     (meta.mediaType !== undefined && meta.mediaType !== 'audio/mp4') ||
@@ -230,6 +240,29 @@ export class AudioFileCache {
   }
   isRetired(path: string) {
     return this.retired.has(path);
+  }
+  /** Only update the copy that was checked. A newer download may already own the key. */
+  recordQualityCheck(
+    path: string,
+    created: number,
+    qualityCheck: QualityCheck,
+    signal: AbortSignal,
+  ) {
+    return this.exclusive(async () => {
+      if (signal.aborted || this.retired.has(path)) return;
+      const metadata = metadataOf(path);
+      const meta = parseMetadata(await readFile(metadata, 'utf8'));
+      const suffix = meta.generation ? '-' + meta.generation + '.audio' : '.audio';
+      if (meta.created !== created || metadata.replace(/\.audio\.json$/, suffix) !== path) return;
+      const temporary = metadata.replace(/\.audio\.json$/, '-' + randomUUID() + '.part.json');
+      try {
+        await writeFile(temporary, JSON.stringify({ ...meta, qualityCheck }), FLUSHED);
+        signal.throwIfAborted();
+        await moveMetadata(temporary, metadata);
+      } finally {
+        await remove(temporary);
+      }
+    });
   }
   /** Removes a damaged song. */
   invalidate(path: string): Promise<void> {

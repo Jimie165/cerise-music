@@ -93,7 +93,7 @@ export class OnlineAccounts {
       }
     );
   }
-  async accounts(check = true): Promise<OnlineAccount[]> {
+  async accounts(check = true): Promise<(OnlineAccount & { loginAt?: number })[]> {
     await this.persistence;
     return Promise.all(
       providers.map(async (provider) => {
@@ -104,6 +104,7 @@ export class OnlineAccounts {
           provider,
           connected: !!c?.user_id && !expired,
           expired,
+          ...(!check && c?.loginAt && { loginAt: c.loginAt }),
           user_id: c?.user_id ?? '',
           nickname: c?.nickname ?? '',
         };
@@ -395,7 +396,7 @@ export class OnlineAccounts {
       }
     }
     if (this.pending.get(provider) !== active) return 'cancelled';
-    const next = credentials;
+    const next = { ...credentials, loginAt: Date.now() };
     await this.persist(() => {
       if (this.pending.get(provider) !== active) throw new Error('CANCELLED: 登录已取消');
       this.credentials[provider] = next;

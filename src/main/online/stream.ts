@@ -9,6 +9,7 @@ import {
   digest,
   type AudioFileCache,
   type CachedAudio,
+  type QualityCheck,
   type PendingAudio,
 } from '@main/online/audio-cache.js';
 import type { OnlineStream } from '@main/online/audio.js';
@@ -18,20 +19,17 @@ const MAX_CHUNKS = 8;
 const READ_AHEAD = 2;
 const REFRESH_STATUS = [401, 403, 404, 410];
 const PREFETCH_MAX_AGE = 5 * 60 * 1000;
-const DOWNGRADE_MAX_AGE = 24 * 60 * 60 * 1000;
-const TEMPORARY_DOWNGRADE_MAX_AGE = 5 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
+const CHECK_INTERVALS = [5 * 60 * 1000, DAY, 3 * DAY, 7 * DAY];
 
-function qualityRetryAt(requested: string, quality: string, created: number, temporary: boolean) {
-  const downgraded =
-    (requested === 'dolbyAudio' && quality !== requested) ||
-    (requested === 'hires' && quality !== 'hires') ||
-    (requested === 'lossless' && !['hires', 'lossless'].includes(quality)) ||
-    (requested === 'high' &&
-      !['hires', 'lossless', 'high'].includes(quality) &&
-      !quality.includes('320'));
-
-  if (!downgraded) return Infinity;
-  return created + (temporary ? TEMPORARY_DOWNGRADE_MAX_AGE : DOWNGRADE_MAX_AGE);
+/** Lossy streams compare by kbps. The remaining ranks order the selectable lossless formats. */
+export function qualityRank(quality: string) {
+  if (quality === 'dolbyAudio') return 5000;
+  if (quality === 'hires') return 4000;
+  if (quality === 'lossless') return 3000;
+  if (quality === 'high') return 320;
+  if (quality === 'standard') return 0;
+  return Number(/(\d+) kbps/.exec(quality)?.[1] ?? 0);
 }
 
 /** Rejects as soon as `signal` aborts, leaving the work behind `promise` running. */
@@ -94,7 +92,7 @@ export class AudioStream {
   readonly cacheKey: string;
   private played = false;
   private created = Date.now();
-  private retryAt = Infinity;
+  private qualityCheck: QualityCheck = { at: this.created, misses: 1 };
   private cachedFile: string | null = null;
   private materializing: {
     promise: Promise<string>;
@@ -105,7 +103,7 @@ export class AudioStream {
   // Forks share a content version, even though their decoders and cancellation are independent.
   private sourceVersion = { valid: true };
   get reusable() {
-    return this.sourceVersion.valid && Date.now() < this.retryAt && !this.retired;
+    return this.sourceVersion.valid && !this.retired;
   }
   /** The saved file was found damaged or replaced since. */
   get retired() {
@@ -164,33 +162,21 @@ export class AudioStream {
   static async fromCache(
     cache: AudioFileCache,
     key: string,
-    requested: string,
     signal?: AbortSignal,
-    policy: 'fresh' | 'revalidate' | 'upgrade' = 'fresh',
     /** Finds the platform's copy, for when the file can no longer be read. */
     refresh?: (meta: CachedAudio, signal: AbortSignal) => Promise<OnlineStream>,
   ) {
     const hit = await cache.lookup(key, CHUNK_SIZE);
     if (!hit) return null;
     const { meta, path, head } = hit;
-    // Older entries have no reason recorded. Recheck only their downgraded audio early.
-    const temporaryFallback = meta.temporaryFallback ?? true;
-    const retryAt = qualityRetryAt(requested, meta.quality, meta.created, temporaryFallback);
-    // During revalidation the caller keeps the complete file pinned as an offline fallback.
-    if (
-      signal?.aborted ||
-      (policy === 'fresh' && Date.now() >= retryAt) ||
-      (policy === 'upgrade' && Number.isFinite(retryAt))
-    ) {
+    if (signal?.aborted) {
       cache.release(path);
-      signal?.throwIfAborted();
-      return null;
+      signal.throwIfAborted();
     }
     const spec = {
       url: 'file:///' + meta.file,
       referer: '',
       quality: meta.quality,
-      temporaryFallback,
       ...(meta.mediaType && { mediaType: meta.mediaType }),
       ...(meta.loudness && { loudness: meta.loudness }),
     };
@@ -203,16 +189,25 @@ export class AudioStream {
     );
     stream.cachedFile = path;
     stream.created = meta.created;
-    stream.retryAt = retryAt;
+    stream.qualityCheck = meta.qualityCheck ?? { at: 0, misses: 0 };
     stream.length = meta.size;
     stream.validator = meta.validator;
     stream.headDigest = meta.headDigest;
     stream.keep(0, head);
     return stream;
   }
-  deferQualityRetry() {
-    // Only this playback and its forks get a cooldown. No successful check was recorded on disk.
-    this.retryAt = Date.now() + 30_000;
+  needsQualityCheck(target: string, loginAt = 0, force = false) {
+    const { at, misses, failed } = this.qualityCheck;
+    return (
+      qualityRank(this.quality) < qualityRank(target) &&
+      (force || !at || loginAt > at || Date.now() >= at + CHECK_INTERVALS[failed ? 0 : misses]!)
+    );
+  }
+  async recordMiss(path: string, signal: AbortSignal, failed = false) {
+    const misses = this.qualityCheck.misses;
+    const next = { at: Date.now(), misses: failed ? misses : Math.min(3, misses + 1), failed };
+    await this.cache!.recordQualityCheck(path, this.created, next, signal);
+    Object.assign(this.qualityCheck, next);
   }
   get fresh() {
     return Date.now() - this.created <= PREFETCH_MAX_AGE;
@@ -229,7 +224,7 @@ export class AudioStream {
     stream.validator = this.validator;
     stream.headDigest = this.headDigest;
     stream.created = this.created;
-    stream.retryAt = this.retryAt;
+    stream.qualityCheck = this.qualityCheck;
     for (const [index, bytes] of this.chunks) stream.keep(index, bytes);
     if (this.cachedFile) {
       this.cache!.pin(this.cachedFile);
@@ -246,13 +241,8 @@ export class AudioStream {
     }
   }
   /** Reads the first range, which establishes the resource size. */
-  async open(requested = this.quality): Promise<this> {
-    this.retryAt = qualityRetryAt(
-      requested,
-      this.quality,
-      this.created,
-      this.spec.temporaryFallback === true,
-    );
+  async open(upgrade = false): Promise<this> {
+    this.qualityCheck.misses = !upgrade && this.spec.temporaryFallback ? 0 : 1;
     const request = this.chunk(0);
     this.cache?.trackRead(request);
     const head = await request;
@@ -319,7 +309,7 @@ export class AudioStream {
             validator: this.validator ?? '',
             headDigest: this.headDigest,
             created: this.created,
-            temporaryFallback: this.spec.temporaryFallback === true,
+            qualityCheck: this.qualityCheck,
           },
           progress,
         )

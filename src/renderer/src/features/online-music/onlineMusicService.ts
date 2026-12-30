@@ -70,7 +70,9 @@ export const onlineMusicService = {
     invokeLocal('audio.online', {
       track,
       quality,
-      ...(preferDolbyAtmos !== undefined && { preferDolbyAtmos, switchDolby: true }),
+      ...(preferDolbyAtmos !== undefined
+        ? { preferDolbyAtmos, switchDolby: true }
+        : { switchQuality: true }),
       session,
       preserveState: true,
       metadata: onlineTrackMetadata(track),

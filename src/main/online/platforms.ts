@@ -7,6 +7,7 @@ export interface Credentials {
   nickname: string;
   device_id: string;
   qq_refresh?: Json;
+  loginAt?: number;
 }
 const md5 = (value: string): string => createHash('md5').update(value).digest('hex');
 export async function neteaseQr(c: Credentials, key?: string): Promise<Json> {

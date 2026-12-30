@@ -1,6 +1,6 @@
 import type { OnlineAccounts } from '@main/online/accounts.js';
 import { SeekQueue } from '@main/online/seek.js';
-import { AudioStream, PrefetchSlot, StreamServer } from '@main/online/stream.js';
+import { AudioStream, PrefetchSlot, StreamServer, qualityRank } from '@main/online/stream.js';
 import { cacheCover } from '@main/online/artwork.js';
 import { closeCovers, recordCover } from '@main/online/cover-cache.js';
 import { cacheVideoCover } from '@main/online/video-artwork.js';
@@ -332,10 +332,16 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
   let warming = new AbortController();
   // Songs already saved in the chosen folder are found once it answers; a dead one is not waited for.
   const cacheReady = Promise.race([checkCache(), sleep(CACHE_WAIT_MS, undefined, { ref: false })]);
-  const upgrades = new Map<string, AbortController>();
+  interface Upgrade {
+    controller: AbortController;
+    background: boolean;
+    waiters: Set<(stream: AudioStream | null) => void> | null;
+  }
+  const upgrades = new Map<string, Upgrade>();
+  const failedChecks = new Map<string, number>();
   // Skipped songs must not keep downloading ahead of the current one: the cache writes one at a time.
   const cancelUpgrades = (except?: string) => {
-    for (const [key, controller] of upgrades) {
+    for (const [key, { controller }] of upgrades) {
       if (key === except) continue;
       controller.abort();
       upgrades.delete(key);
@@ -476,7 +482,8 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     const tried = (args['dolbyTried'] as string[] | undefined) ?? [];
     signal?.throwIfAborted();
     const key = audioCache.key(identity(track), quality, preferDolby, account.user_id);
-    const retryDolby = preferDolby && args['switchDolby'] === true;
+    const target = preferDolby ? dolbySourceQuality : quality;
+    const manual = args['switchQuality'] === true || args['switchDolby'] === true;
     const tagged = (stream: AudioStream | null) => {
       if (stream) {
         streamSources.set(stream, track);
@@ -485,14 +492,8 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       return stream;
     };
     const findSaved = (cache: AudioFileCache) =>
-      AudioStream.fromCache(
-        cache,
-        key,
-        preferDolby ? dolbySourceQuality : quality,
-        signal,
-        retryDolby ? 'upgrade' : 'revalidate',
-        ({ file, quality: saved }, requestSignal) =>
-          saved === dolbySourceQuality ? refreshDolby(file, requestSignal) : resolve(requestSignal),
+      AudioStream.fromCache(cache, key, signal, ({ file, quality: saved }, requestSignal) =>
+        saved === dolbySourceQuality ? refreshDolby(file, requestSignal) : resolve(requestSignal),
       )
         .catch(async (error) => {
           signal?.throwIfAborted();
@@ -511,7 +512,8 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       const usable = (stream: AudioStream) =>
         stream.cache === audioCache &&
         stream.reusable &&
-        (!retryDolby || stream.quality === dolbySourceQuality);
+        (stream.materializedFile !== null ||
+          !stream.needsQualityCheck(target, account.loginAt, manual));
       const previous = recent.get(key);
       if (previous && (!previous.fresh || !usable(previous))) recent.delete(key);
       const active = [current, queued].find((stream) => stream?.cacheKey === key && usable(stream));
@@ -528,10 +530,8 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       }
       return answer ?? tagged(recent.get(key)?.fork(signal) ?? null);
     };
-    let attemptSignal = signal;
     let fallback: AudioStream | null = null;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    let finished = false;
+
     const resolve = (requestSignal?: AbortSignal) =>
       accounts.withSession(track.provider, (credentials) =>
         resolveAudio(track, quality, credentials, requestSignal),
@@ -548,26 +548,26 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       if (!refreshed) throw new Error('平台未提供原杜比音源');
       return refreshed;
     };
-    const open = async (
-      spec: OnlineStream,
-      refresh: (signal: AbortSignal) => Promise<OnlineStream>,
-    ) => {
-      // Decoder failures are transient. Do not remember a stereo retry as the Dolby choice.
-      const resourceKey =
-        tried.length && spec.quality !== dolbySourceQuality
-          ? audioCache.key(identity(track), quality, false, account.user_id)
-          : key;
-      const stream = new AudioStream(spec, refresh, attemptSignal, audioCache, resourceKey);
-      try {
-        await stream.open(preferDolby && resourceKey === key ? dolbySourceQuality : quality);
-        streamSources.set(stream, track);
-        return stream;
-      } catch (error) {
-        stream.close();
-        throw error;
-      }
-    };
-    const remote = async () => {
+    const remote = async (saved?: AudioStream, attemptSignal = signal) => {
+      const open = async (
+        spec: OnlineStream,
+        refresh: (signal: AbortSignal) => Promise<OnlineStream>,
+      ) => {
+        // Decoder failures are transient. Do not remember a stereo retry as the Dolby choice.
+        const resourceKey =
+          tried.length && spec.quality !== dolbySourceQuality
+            ? audioCache.key(identity(track), quality, false, account.user_id)
+            : key;
+        const stream = new AudioStream(spec, refresh, attemptSignal, audioCache, resourceKey);
+        try {
+          await stream.open(!!saved);
+          streamSources.set(stream, track);
+          return stream;
+        } catch (error) {
+          stream.close();
+          throw error;
+        }
+      };
       let dolbyFailed = false;
       if (preferDolby) {
         const failed = (error: unknown) => {
@@ -598,6 +598,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
         }
       }
       const stereo = await resolve(attemptSignal);
+      if (saved && qualityRank(stereo.quality ?? '') <= qualityRank(saved.quality)) return saved;
       if (dolbyFailed && !tried.length) stereo.temporaryFallback = true;
       return open(stereo, resolve);
     };
@@ -605,63 +606,122 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       const current = (await accounts.accounts(false)).find(
         (item) => item.provider === track.provider,
       );
-      return !!current && !current.expired && current.user_id === account.user_id;
+      return (
+        !!current &&
+        !current.expired &&
+        current.user_id === account.user_id &&
+        current.loginAt === account.loginAt
+      );
+    };
+    // A decoder can use the first range immediately. Its fork follows the load's cancellation
+    // and shares its subsequent reads with the normal prefetch/playback cache writer.
+    const deliver = (task: Upgrade, stream: AudioStream | null) => {
+      const waiters = task.waiters;
+      task.waiters = null;
+      if (!waiters?.size) return false;
+      for (const accept of waiters) accept(stream);
+      return true;
+    };
+    const checkQuality = async (saved: AudioStream, path: string, task: Upgrade) => {
+      const stop = task.controller.signal;
+      const candidate = await remote(saved, stop).catch(async (error: unknown) => {
+        stop.throwIfAborted();
+        deliver(task, null);
+        // Offline attempts only need the short in-memory cooldown. A provider refusal
+        // must survive a restart without advancing the normal quality backoff.
+        if (!net.isOnline()) throw error;
+        if (await sameAccount()) await saved.recordMiss(path, stop, true);
+        console.warn('音质检查失败', error);
+        return null;
+      });
+      if (!candidate) return;
+      try {
+        stop.throwIfAborted();
+        if (!(await sameAccount()) || saved.cache !== audioCache || saved.cache.isRetired(path))
+          return;
+        stop.throwIfAborted();
+        if (candidate === saved) {
+          deliver(task, null);
+          await saved.recordMiss(path, stop);
+        } else if (!deliver(task, candidate)) {
+          await candidate.materialize(stop);
+        }
+      } finally {
+        if (candidate !== saved) candidate.close();
+      }
     };
     try {
       const cached = await reuse();
-      if (cached?.reusable) return cached;
-      if (cached?.materializedFile && !cached.retired) fallback = cached;
-      else cached?.close();
       signal?.throwIfAborted();
-      if (!fallback) return await remote();
+      if (!cached) return await remote();
+      const path = cached.materializedFile;
+      if (!path || args['probeOnly'] || !cached.needsQualityCheck(target, account.loginAt, manual))
+        return cached;
+      const failed = failedChecks.get(key);
+      if (!manual && failed && failed >= (account.loginAt ?? 0) && Date.now() - failed < 30_000)
+        return cached;
 
-      // Only the decision to start playback has a deadline. The platform request can finish later.
-      // A saved song can be found damaged at any time, so that is checked right before it is used.
-      let allowed: boolean;
-      if (upgrades.has(key)) {
-        allowed = await sameAccount();
-        if (fallback.retired) return await remote();
-      } else {
+      let task = upgrades.get(key);
+      if (!task && !closed) {
         const controller = new AbortController();
-        const cancel = () => controller.abort();
-        signal?.addEventListener('abort', cancel, { once: true });
-        attemptSignal = controller.signal;
-        const pending = remote();
-        const deadline = new Promise<null>((done) => {
-          const start = () => {
-            if (!finished) timeout = setTimeout(() => done(null), 1500);
-          };
-          if (playback) void playback.then(start);
-          else start();
-        });
-        const ready = await Promise.race([pending, deadline]);
-        if (ready) return ready;
-        allowed = await sameAccount();
-        if (fallback.retired) return await pending;
-        signal?.removeEventListener('abort', cancel);
-        if (closed) controller.abort();
-        upgrades.set(key, controller);
-        void pending
-          .then(async (stream) => {
-            try {
-              if (await sameAccount()) await fill(stream, controller.signal);
-            } finally {
-              stream.close();
-            }
-          })
+        const upgrade: Upgrade = { controller, background: false, waiters: new Set() };
+        task = upgrade;
+        upgrades.set(key, upgrade);
+        failedChecks.delete(key);
+        void checkQuality(cached, path, upgrade)
           .catch((error: unknown) => {
-            if (!controller.signal.aborted) console.warn('后台音质升级失败', error);
+            if (controller.signal.aborted) return;
+            const at = Date.now();
+            failedChecks.set(key, at);
+            setTimeout(() => {
+              if (failedChecks.get(key) === at) failedChecks.delete(key);
+            }, 30_000).unref();
+            console.warn('后台音质检查失败', error);
           })
           .finally(() => {
-            if (upgrades.get(key) === controller) upgrades.delete(key);
+            deliver(upgrade, null);
+            if (upgrades.get(key) === upgrade) upgrades.delete(key);
           });
       }
-      if (!allowed) throw new Error('SESSION_EXPIRED: 播放账号已变更');
+      if (!task?.waiters) return cached;
+      if (!playback && !manual) {
+        task.background = true;
+        return cached;
+      }
+      const { controller, waiters } = task;
+      const ready = Promise.withResolvers<AudioStream | null>();
+      const accept = (stream: AudioStream | null) => {
+        if (waiters.delete(accept)) ready.resolve(stream ? tagged(stream.fork(signal)) : null);
+      };
+      const cancel = () => {
+        accept(null);
+        if (!waiters.size && !task.background) {
+          controller.abort();
+          if (upgrades.get(key) === task) upgrades.delete(key);
+        }
+      };
+      const useCached = () => {
+        if (!waiters.has(accept)) return;
+        task.background = true;
+        accept(null);
+      };
+      waiters.add(accept);
+      signal?.addEventListener('abort', cancel, { once: true });
+      const deadline = manual ? setTimeout(useCached, 1500) : undefined;
+      if (playback) void playback.then(useCached);
+      const upgraded = await ready.promise;
+      clearTimeout(deadline);
+      signal?.removeEventListener('abort', cancel);
       signal?.throwIfAborted();
-      const local = fallback;
-      fallback = null;
-      local.deferQualityRetry();
-      return local;
+      if (upgraded) {
+        cached.close();
+        return upgraded;
+      }
+      if (cached.retired) {
+        cached.close();
+        return (await findSaved(audioCache)) ?? (await remote());
+      }
+      return cached;
     } catch (error) {
       signal?.throwIfAborted();
       const message = error instanceof Error ? error.message : String(error);
@@ -683,15 +743,12 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
         const local: AudioStream = fallback;
         fallback = null;
         if (!local.retired) {
-          local.deferQualityRetry();
           return local;
         }
         local.close();
       }
       throw new Error(`AUDIO_UNAVAILABLE: ${message}`, { cause: error });
     } finally {
-      finished = true;
-      clearTimeout(timeout);
       fallback?.close();
       void late?.then(
         (stream) => stream?.close(),
@@ -1095,7 +1152,9 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       const current = currentStream?.identity === identity(track) ? currentStream : null;
       // Playback has already verified the current stream; others are probed here.
       for (const dolbyTried: string[] = []; ;) {
-        const stream = current ? null : await openStream(track, { ...args, dolbyTried });
+        const stream = current
+          ? null
+          : await openStream(track, { ...args, dolbyTried, probeOnly: true });
         const url = current?.url ?? streams.register(stream!);
         const dolbyFile = stream && dolbyCandidates.get(stream);
         try {

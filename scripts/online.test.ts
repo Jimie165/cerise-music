@@ -4587,7 +4587,7 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   let dolbyOffline = false;
   let resolutionError: Error | undefined;
   let beforeResolution: (() => Promise<unknown>) | undefined;
-  let beforeAccounts: (() => Promise<unknown>) | undefined;
+  let loginAt = 0;
   let playbackStatus = 'playing';
   let chosenFolder = '';
   let probes = 0;
@@ -4614,7 +4614,7 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
       showOpenDialog: () =>
         Promise.resolve({ canceled: !chosenFolder, filePaths: chosenFolder ? [chosenFolder] : [] }),
     },
-    net: {},
+    net: { isOnline: () => !(resolutionError instanceof TypeError) },
     safeStorage: {},
     session: {},
     protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {}, unhandle: () => {} },
@@ -4678,6 +4678,8 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
       const signature = ++resolutions;
       await beforeResolution?.();
       if (resolutionError) throw resolutionError;
+      if (track.id === 'repeat-recheck')
+        return { ...spec, quality: loginAt ? 'AAC · 96 kbps' : spec.quality };
       return {
         url: `https://audio.test/${track.id}?signature=${signature}`,
         referer: '',
@@ -4765,7 +4767,7 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   const module = (await import(
     pathToFileURL(resolve('src/main/local-backend.ts')).href
   )) as typeof BackendModule;
-  const { AudioFileCache, digest } = await import('@main/online/audio-cache.js');
+  const { AudioFileCache } = await import('@main/online/audio-cache.js');
   const disk = new AudioFileCache(join(directory, 'local-music', 'audio-cache'));
   const offlineTrack = { ...fallbackTrack, id: 'offline-recheck', cover: '' };
   const spec = {
@@ -4782,7 +4784,7 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
       undefined,
       disk,
       key,
-    ).open('high');
+    ).open();
     try {
       return await stream.materialize();
     } finally {
@@ -4790,21 +4792,30 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
     }
   };
   const localPath = await seedFallback(offlineTrack);
+  const repeated = { ...offlineTrack, id: 'repeat-recheck' };
+  const repeatedPath = await seedFallback(repeated);
   const slowNext = { ...offlineTrack, id: 'slow-next' };
   const slowManual = { ...offlineTrack, id: 'slow-manual' };
   await seedFallback(slowNext);
   await seedFallback(slowManual);
+  const manualUpgrade = { ...offlineTrack, id: 'manual-upgrade' };
+  const manualTimeout = { ...offlineTrack, id: 'manual-timeout' };
+  const nextUpgrade = { ...offlineTrack, id: 'next-upgrade' };
+  const cancelledUpgrade = { ...offlineTrack, id: 'cancelled-upgrade' };
+  for (const track of [manualUpgrade, manualTimeout, nextUpgrade, cancelledUpgrade])
+    await seedFallback(track);
   const damagedTrack = { ...offlineTrack, id: 'damaged-fallback' };
-  await seedFallback(damagedTrack);
+  const damagedPath = await seedFallback(damagedTrack);
   const testAccounts = {
-    accounts: async () => {
-      await beforeAccounts?.();
-      return ['qq', 'netease', 'kugou'].map((provider) => ({
-        provider,
-        user_id: 'tester',
-        expired: false,
-      }));
-    },
+    accounts: () =>
+      Promise.resolve(
+        ['qq', 'netease', 'kugou'].map((provider) => ({
+          provider,
+          user_id: 'tester',
+          loginAt,
+          expired: false,
+        })),
+      ),
     withSession: (_provider: string, operation: (credentials: object) => unknown) => operation({}),
     catalogCredentials: () => Promise.resolve({}),
   } as unknown as Parameters<typeof module.setupLocalBackend>[0];
@@ -5128,6 +5139,14 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
     dolbyQuality,
     'explicit Dolby toggle retries a stereo fallback',
   );
+  const waitForMetadata = async (file: string, previous: string) => {
+    for (let i = 0; i < 200; i++) {
+      const next = await readFile(file, 'utf8');
+      if (next !== previous) return next;
+      await new Promise((done) => setTimeout(done, 10));
+    }
+    assert.fail('audio metadata was not updated');
+  };
   await t.test('Dolby recovery retries after five minutes without a manual toggle', async (t) => {
     let now = Date.now();
     t.mock.method(Date, 'now', () => now);
@@ -5144,19 +5163,164 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
     };
     dolbyOffline = true;
     assert.equal(await replay(), 'high');
+    const key = disk.key(`online://${track.provider}/${track.id}`, 'high', true, 'tester');
+    const metadata = join(disk.directory, key + '.audio.json');
+    for (let i = 0; i < 200 && !(await readdir(disk.directory)).includes(key + '.audio.json'); i++)
+      await new Promise((done) => setTimeout(done, 10));
+    const original = await readFile(metadata, 'utf8');
     dolbyOffline = false;
     now += 4 * 60 * 1000;
     assert.equal(await replay(), 'high');
     now += 60 * 1000;
+    assert.equal(await replay(), 'high');
+    await waitForMetadata(metadata, original);
     assert.equal(await replay(), dolbyQuality);
   });
+  await t.test(
+    'checks back off, skip the audio download and respect login and manual switches',
+    async (t) => {
+      let now = Date.now() + 6 * 60 * 1000;
+      t.mock.method(Date, 'now', () => now);
+      const requests = t.mock.method(globalThis, 'fetch').mock;
+      const metadata = repeatedPath + '.json';
+      let original = await readFile(metadata, 'utf8');
+      let attempts = resolutions;
+      for (const days of [1, 3, 7, 7]) {
+        await play(repeated);
+        assert.equal(resolutions, ++attempts);
+        original = await waitForMetadata(metadata, original);
+        await invoke(event, 'audio.stop', {});
+        now += days * 24 * 60 * 60 * 1000 - 1;
+        await play(repeated);
+        assert.equal(resolutions, attempts);
+        now++;
+      }
+      await play(repeated);
+      assert.equal(resolutions, ++attempts);
+      original = await waitForMetadata(metadata, original);
+      loginAt = ++now;
+      await play(repeated);
+      assert.equal(resolutions, ++attempts, 'new login bypasses backoff');
+      original = await waitForMetadata(metadata, original);
+      now++;
+      await invoke(event, 'audio.online', {
+        track: repeated,
+        quality: 'high',
+        session,
+        preserveState: true,
+        switchQuality: true,
+      });
+      assert.equal(resolutions, attempts + 1, 'manual quality switch bypasses backoff');
+      await waitForMetadata(metadata, original);
+      assert.equal(
+        calls.findLast((call) => call.method === 'audio.play')!.args['quality'],
+        spec.quality,
+      );
+      assert.equal(requests.callCount(), 0);
+      loginAt = 0;
+      await invoke(event, 'audio.stop', {});
+    },
+  );
+  const switchToHigh = (track: OnlineTrack) =>
+    invoke(event, 'audio.online', {
+      track,
+      quality: 'high',
+      session,
+      preserveState: true,
+      switchQuality: true,
+    });
+  const playedQuality = () =>
+    calls.findLast((call) => call.method === 'audio.play')!.args['quality'];
+  await t.test('manual switch and next-song preparation only need the first range', async (t) => {
+    const size = 512 * 1024;
+    let second = Promise.withResolvers<AbortSignal>();
+    let blockFirst = false;
+    t.mock.method(globalThis, 'fetch', (_input: unknown, init: RequestInit) => {
+      if (!blockFirst && new Headers(init.headers).get('Range')?.startsWith('bytes=0-'))
+        return Promise.resolve(
+          new Response(new Uint8Array(size), {
+            status: 206,
+            headers: { 'Content-Range': 'bytes 0-' + (size - 1) + '/' + (size + 1) },
+          }),
+        );
+      const signal = init.signal!;
+      second.resolve(signal);
+      return new Promise<Response>((_, reject) =>
+        signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), {
+          once: true,
+        }),
+      );
+    });
+    const promptly = async (work: Promise<unknown>) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          work,
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('waiting for the second range')), 1000);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    await play(manualUpgrade);
+    await promptly(switchToHigh(manualUpgrade));
+    assert.equal(playedQuality(), 'high');
+    await promptly(second.promise);
+    const manualRead = await second.promise;
+    assert.equal(manualRead.aborted, false);
+    await invoke(event, 'audio.stop', {});
+    assert.ok(manualRead.aborted);
+    second = Promise.withResolvers<AbortSignal>();
+    const now = Date.now() + 6 * 60_000;
+    t.mock.method(Date, 'now', () => now);
+    await promptly(prefetch(event, nextUpgrade, 'high', false));
+    assert.equal(announced(nextUpgrade)?.quality, 'high');
+    await promptly(second.promise);
+    const nextRead = await second.promise;
+    assert.equal(nextRead.aborted, false);
+    await prefetch(event, null);
+    assert.ok(nextRead.aborted, 'discarding the prepared song aborts its remaining download');
+    blockFirst = true;
+    second = Promise.withResolvers<AbortSignal>();
+    const pending = assert.rejects(prefetch(event, cancelledUpgrade, 'high', false), {
+      name: 'AbortError',
+    });
+    await promptly(second.promise);
+    const firstRead = await second.promise;
+    await prefetch(event, null);
+    await pending;
+    assert.ok(firstRead.aborted);
+  });
+  await t.test(
+    'a manual switch falls back after 1.5 seconds while resolution continues',
+    async () => {
+      await play(manualTimeout);
+      const resume = Promise.withResolvers<void>();
+      beforeResolution = () => resume.promise;
+      const start = performance.now();
+      const watchdog = setTimeout(resume.resolve, 3500);
+      try {
+        await switchToHigh(manualTimeout);
+        const elapsed = performance.now() - start;
+        assert.ok(elapsed >= 1400 && elapsed < 3000, 'manual wait took ' + elapsed + ' ms');
+        assert.equal(playedQuality(), spec.quality);
+      } finally {
+        clearTimeout(watchdog);
+        beforeResolution = undefined;
+        resume.resolve();
+        await invoke(event, 'audio.stop', {});
+      }
+    },
+  );
   await t.test(
     'expired lower quality audio remains playable offline and upgrades after recovery',
     async (t) => {
       let now = Date.now() + 6 * 60 * 1000;
       t.mock.method(Date, 'now', () => now);
       const lastAudio = () => calls.findLast((call) => call.method === 'audio.play')!.args;
-      const originalMeta = await readFile(localPath + '.json', 'utf8');
+      let originalMeta = await readFile(localPath + '.json', 'utf8');
       resolutionError = new TypeError('fetch failed');
       await play(offlineTrack);
       assert.equal(lastAudio()['quality'], spec.quality);
@@ -5164,9 +5328,18 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
       const attempts = resolutions;
       await play(offlineTrack);
       assert.equal(resolutions, attempts, 'immediate replay should not repeat a failed probe');
+      assert.equal(await readFile(localPath + '.json', 'utf8'), originalMeta);
       now += 31_000;
       resolutionError = new Error('AUDIO_RESTRICTED: unavailable');
-      await assert.rejects(play(offlineTrack), /AUDIO_RESTRICTED/);
+      await play(offlineTrack);
+      assert.equal(lastAudio()['quality'], spec.quality);
+      originalMeta = await waitForMetadata(localPath + '.json', originalMeta);
+      const restricted = resolutions;
+      await invoke(event, 'audio.stop', {});
+      now += 5 * 60_000 - 1;
+      await play(offlineTrack);
+      assert.equal(resolutions, restricted, 'a platform failure survives reopening the disk cache');
+      now++;
       resolutionError = undefined;
       let probing = Promise.withResolvers<void>();
       let firstRange: AbortSignal | undefined;
@@ -5189,13 +5362,17 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
           );
         });
       });
-      const before = lastAudio();
-      const cancelled = assert.rejects(play(offlineTrack), /CANCELLED/);
-      await probing.promise;
-      await invoke(event, 'audio.beginLoad', {});
-      await cancelled;
-      assert.equal(lastAudio(), before, 'a cancelled probe must not start the fallback');
       await play(offlineTrack);
+      await probing.promise;
+      assert.equal(firstRange?.aborted, false);
+      assert.equal(
+        lastAudio()['quality'],
+        spec.quality,
+        'playback starts before the upgrade finishes',
+      );
+      const inProgress = resolutions;
+      await play(offlineTrack);
+      assert.equal(resolutions, inProgress, 'concurrent checks share a single resolution');
       assert.equal(
         lastAudio()['quality'],
         spec.quality,
@@ -5238,7 +5415,7 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
       assert.equal(
         lastAudio()['quality'],
         spec.quality,
-        'manual takeover starts its own wait deadline',
+        'manual takeover uses the cached song immediately',
       );
       assert.equal(firstRange?.aborted, false);
       assert.equal(resolutions, probes + 2);
@@ -5260,114 +5437,27 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
       assert.equal(upgrade?.aborted, true, 'a local song also cancels the skipped upgrade');
     },
   );
-  await t.test('a saved song found damaged meanwhile does not stand in offline', async (t) => {
-    let ahead = 6 * 60 * 1000;
-    t.mock.method(Date, 'now', () => new Date().getTime() + ahead);
+  await t.test('a damaged file cannot be revived by an in-flight quality check', async (t) => {
+    const now = Date.now() + 6 * 60 * 1000;
+    t.mock.method(Date, 'now', () => now);
     const lookups = t.mock.method(AudioFileCache.prototype, 'lookup').mock;
-    const body = (url: string) =>
-      new Promise<string>((resolve, reject) => {
-        get(url, (response) => {
-          let text = '';
-          response.on('data', (part: Buffer) => (text += part.toString()));
-          response.on('end', () => resolve(text));
-        }).on('error', reject);
-      });
-    const saved = async () => {
+    const resume = Promise.withResolvers<void>();
+    beforeResolution = () => resume.promise;
+    try {
+      await play(damagedTrack);
       const lookup = lookups.calls.at(-1)!;
       const cache = lookup.this as InstanceType<typeof AudioFileCache>;
-      return { cache, path: (await lookup.result)!.path };
-    };
-    // Replaced during the attempt, the new version stands in; damaged, none does, even if that is
-    // found only while the account is checked.
-    for (const [damaged, late] of [
-      [false, false],
-      [true, false],
-      [true, true],
-    ] as const) {
-      if (late) {
-        await seedFallback(damagedTrack);
-        ahead += 6 * 60 * 1000;
-      }
-      beforeResolution = async () => {
-        beforeResolution = undefined;
-        const { cache, path } = await saved();
-        if (late) {
-          beforeAccounts = () => {
-            beforeAccounts = undefined;
-            return cache.invalidate(path);
-          };
-          return;
-        }
-        if (damaged) return cache.invalidate(path);
-        const body = Buffer.from('new');
-        cache.release(
-          await cache.store(
-            basename(path).slice(0, 64),
-            3,
-            3,
-            () => Promise.resolve(body),
-            new AbortController().signal,
-            {
-              file: 'new.mp3',
-              size: 3,
-              quality: spec.quality,
-              validator: '',
-              headDigest: digest(body),
-              created: 1,
-            },
-          ),
-        );
-      };
+      assert.equal((await lookup.result)!.path, damagedPath);
+      await cache.invalidate(damagedPath);
       resolutionError = new TypeError('fetch failed');
-      try {
-        if (damaged) await assert.rejects(play(damagedTrack), /AUDIO_UNAVAILABLE/);
-        else {
-          await play(damagedTrack);
-          const path = calls.findLast((call) => call.method === 'audio.play')!.args['path'];
-          assert.equal(await body(path as string), 'new');
-        }
-        assert.equal(beforeResolution, undefined);
-        assert.equal(beforeAccounts, undefined);
-      } finally {
-        resolutionError = undefined;
-        beforeResolution = undefined;
-        beforeAccounts = undefined;
-      }
+      resume.resolve();
+      await assert.rejects(play(damagedTrack), /AUDIO_UNAVAILABLE/);
+      await assert.rejects(readFile(damagedPath + '.json'), { code: 'ENOENT' });
+    } finally {
+      resume.resolve();
+      resolutionError = undefined;
+      beforeResolution = undefined;
       await invoke(event, 'audio.stop', {});
-    }
-    // The platform is waited for when it is slow too, whether or not it is being asked already.
-    const played = () => calls.findLast((call) => call.method === 'audio.play')!.args['quality'];
-    for (const asked of [false, true]) {
-      await seedFallback(damagedTrack);
-      ahead += 6 * 60 * 1000;
-      const answer = Promise.withResolvers<void>();
-      beforeResolution = () => answer.promise;
-      if (asked) {
-        await play(damagedTrack);
-        assert.equal(played(), spec.quality);
-        beforeResolution = undefined;
-        ahead += 31_000;
-      }
-      let checks = 0;
-      beforeAccounts = async () => {
-        // The first check starts the attempt.
-        if (++checks !== 2) return;
-        const { cache, path } = await saved();
-        await cache.invalidate(path);
-        setTimeout(answer.resolve, 200);
-      };
-      try {
-        await play(damagedTrack);
-        assert.ok(checks >= 2);
-        assert.equal(played(), 'high');
-      } finally {
-        answer.resolve();
-        beforeResolution = undefined;
-        beforeAccounts = undefined;
-      }
-      await invoke(event, 'audio.stop', {});
-      const { cache, path } = await saved();
-      await cache.invalidate(path);
     }
   });
   await t.test(
