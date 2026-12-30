@@ -16,6 +16,7 @@ import NowPlayingToggleIcon, {
 import { useThemeStore } from '@/store/useThemeStore';
 import { nowPlayingGlassTone } from '@/features/player/now-playing/shared/glass';
 import type { MenuItemData } from '@/hooks/menu/useSongOperations';
+import { openOnRelease } from '@/hooks/menu/openOnRelease';
 
 interface NowPlayingPanelTogglesProps {
   className?: string;
@@ -368,6 +369,7 @@ export default function NowPlayingPanelToggles({
                   transition={translateTransition}
                 >
                   <MenuButton
+                    {...openOnRelease}
                     aria-label={t('lyrics.translationAndPronunciation')}
                     className="group/toggle relative isolate flex size-(--np-toggle) items-center justify-center rounded-full text-white"
                   >

@@ -10,6 +10,7 @@ import {
   MenuGlass,
 } from '@/components/common/MenuSurface';
 import { useSelectionStore } from '@/store/useSelectionStore';
+import { openOnRelease } from '@/hooks/menu/openOnRelease';
 
 interface OpenFileMenuProps {
   onOpenFile: () => void;
@@ -51,6 +52,7 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
             <span className="my-1.5 w-px bg-on-surface/10 dark:bg-white/12" aria-hidden="true" />
 
             <MenuButton
+              {...openOnRelease}
               disabled={disabled}
               ref={triggerRef}
               aria-label={t('home.chooseOpen')}

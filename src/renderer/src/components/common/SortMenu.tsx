@@ -17,6 +17,7 @@ import {
   MenuCheckmark,
   MenuGlass,
 } from '@/components/common/MenuSurface';
+import { openOnRelease } from '@/hooks/menu/openOnRelease';
 
 const sources = [
   { value: 'all', label: 'sort.allMusic' },
@@ -145,6 +146,7 @@ export default function SortMenu<T extends string>({
             show={suppressTooltip ? false : undefined}
           >
             <MenuButton
+              {...openOnRelease}
               disabled={disabled}
               ref={triggerRef}
               aria-label={label}

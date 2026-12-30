@@ -17,6 +17,7 @@ import type { MusicProvider } from '@/features/online-music/types';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
+import { openOnRelease } from '@/hooks/menu/openOnRelease';
 
 const sources = [
   { value: 'online', label: 'common.onlineMusic' },
@@ -50,6 +51,7 @@ export function PlatformMenu({
           <MenuDismiss open={open} menuRef={menuRef} triggerRef={triggerRef} onClose={close} />
           <CustomTooltip text={name} disabled={open} placement="bottom">
             <MenuButton
+              {...openOnRelease}
               ref={triggerRef}
               aria-label={t('search.currentService', {
                 label: label ?? t('search.service'),

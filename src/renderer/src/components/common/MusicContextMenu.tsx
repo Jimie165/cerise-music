@@ -10,6 +10,7 @@ import type { MenuItemData } from '@/hooks/menu/useSongOperations';
 import { useMenuDismiss, useMenuScrollLock } from '@/hooks/menu/useMenuDismiss';
 import CursorContextMenu from '@/components/common/CursorContextMenu';
 import { shelfContextMenus } from '@/hooks/menu/shelfContextMenus';
+import { openOnRelease } from '@/hooks/menu/openOnRelease';
 import '@/components/common/MusicContextMenu.css';
 
 export interface MusicContextMenuProps {
@@ -321,6 +322,7 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
               {withTooltip(
                 <MenuButton
                   {...triggerProps}
+                  {...openOnRelease}
                   data-music-menu-open={open || cursorPosition !== null ? 'true' : undefined}
                   onClick={(e: React.MouseEvent) => {
                     // Stop propagation first to prevent event from triggering row click
@@ -366,7 +368,7 @@ export default function MusicContextMenu(props: MusicContextMenuProps) {
               aria-haspopup="menu"
               aria-expanded={false}
               data-music-menu-open={cursorPosition !== null ? 'true' : undefined}
-              // A mouse opens the menu on press, so it has to be there before that.
+              // Swapped in on hover, so the button is not replaced in the middle of a click.
               onPointerEnter={(event) => {
                 if (event.pointerType === 'mouse') arm();
               }}
