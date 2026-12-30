@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { useLayoutEffect, useRef } from 'react';
+import { useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { transportIcons } from '@/features/player/now-playing/controls/transportIconPaths';
 
 // 播放/暂停：旧图标先缩小淡出，新图标随后放大并带轻微回弹。
@@ -36,6 +36,64 @@ function PressHighlight() {
 // 定位（relative/absolute）由调用方提供，按压高亮相对按钮居中。
 const transportButtonClass = 'group/transport flex items-center justify-center text-white';
 
+/** 播放/暂停图标，切换时带动画；放在 group/transport 按钮内时随按压缩小。 */
+export function PlayPauseGlyph({
+  isPlaying,
+  className,
+  playOffset = 0,
+}: {
+  isPlaying: boolean;
+  className: string;
+  /** 播放三角形的视觉居中偏移（占图标宽度的百分比）。 */
+  playOffset?: number;
+}) {
+  const reduceMotion = useReducedMotion();
+  const icon = isPlaying ? 'pause' : 'play';
+  const artwork = transportIcons[icon];
+  // 按压缩放与播放/暂停切换均在 SVG 内部 <g> 上完成，不触发 HTML 合成层升降级：
+  // 既避免常驻合成层在窗口缩放后被重采样发糊，也避免退出合成层时按整像素重新取整导致图标跳动。
+  return (
+    <svg
+      viewBox="0 0 100 100"
+      fill="currentColor"
+      className={clsx('relative overflow-visible', className)}
+      aria-hidden="true"
+    >
+      <g
+        className="transition-transform duration-150 ease-out group-active/transport:scale-[0.86]"
+        style={svgViewBoxCenterOrigin}
+      >
+        <AnimatePresence initial={false}>
+          <motion.g
+            key={icon}
+            style={{ ...svgViewBoxCenterOrigin, willChange: 'auto' }}
+            initial={reduceMotion ? false : { scale: 0.3, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1, transition: GLYPH_ENTER }}
+            exit={{
+              scale: 0.3,
+              opacity: 0,
+              transition: reduceMotion ? { duration: 0 } : GLYPH_EXIT,
+            }}
+          >
+            <svg
+              x={icon === 'play' ? playOffset : 0}
+              y={0}
+              width={100}
+              height={100}
+              viewBox={artwork.viewBox}
+              className="overflow-visible"
+            >
+              {artwork.paths.map((d) => (
+                <path key={d} d={d} />
+              ))}
+            </svg>
+          </motion.g>
+        </AnimatePresence>
+      </g>
+    </svg>
+  );
+}
+
 export function NowPlayingPlayPauseButton({
   isPlaying,
   onClick,
@@ -47,13 +105,9 @@ export function NowPlayingPlayPauseButton({
   onClick: () => void;
   className: string;
   iconClassName: string;
-  /** 播放三角形的视觉居中偏移（占图标宽度的百分比）。 */
   playOffset: number;
 }) {
-  const reduceMotion = useReducedMotion();
   const { t } = useTranslation();
-  const icon = isPlaying ? 'pause' : 'play';
-  const artwork = transportIcons[icon];
   return (
     <button
       onClick={onClick}
@@ -61,58 +115,24 @@ export function NowPlayingPlayPauseButton({
       className={clsx(transportButtonClass, className)}
     >
       <PressHighlight />
-      {/* 按压缩放与播放/暂停切换均在 SVG 内部 <g> 上完成，不触发 HTML 合成层升降级：
-          既避免常驻合成层在窗口缩放后被重采样发糊，也避免退出合成层时按整像素重新取整导致图标跳动。 */}
-      <svg
-        viewBox="0 0 100 100"
-        fill="currentColor"
-        className={clsx('relative overflow-visible', iconClassName)}
-        aria-hidden="true"
-      >
-        <g
-          className="transition-transform duration-150 ease-out group-active/transport:scale-[0.86]"
-          style={svgViewBoxCenterOrigin}
-        >
-          <AnimatePresence initial={false}>
-            <motion.g
-              key={icon}
-              style={{ ...svgViewBoxCenterOrigin, willChange: 'auto' }}
-              initial={reduceMotion ? false : { scale: 0.3, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1, transition: GLYPH_ENTER }}
-              exit={{
-                scale: 0.3,
-                opacity: 0,
-                transition: reduceMotion ? { duration: 0 } : GLYPH_EXIT,
-              }}
-            >
-              <svg
-                x={icon === 'play' ? playOffset : 0}
-                y={0}
-                width={100}
-                height={100}
-                viewBox={artwork.viewBox}
-                className="overflow-visible"
-              >
-                {artwork.paths.map((d) => (
-                  <path key={d} d={d} />
-                ))}
-              </svg>
-            </motion.g>
-          </AnimatePresence>
-        </g>
-      </svg>
+      <PlayPauseGlyph isPlaying={isPlaying} playOffset={playOffset} className={iconClassName} />
     </button>
   );
 }
 
-export function NowPlayingSkipButton({
+export interface SkipGlyphHandle {
+  playShift: () => void;
+}
+
+/** 切歌图标，由所在按钮在点击时触发前移动画。 */
+export function SkipGlyph({
   direction,
-  onClick,
   className,
+  ref,
 }: {
   direction: 'previous' | 'next';
-  onClick: () => void;
   className: string;
+  ref: React.Ref<SkipGlyphHandle>;
 }) {
   const reduceMotion = useReducedMotion();
   const iconRef = useRef<HTMLSpanElement>(null);
@@ -143,6 +163,7 @@ export function NowPlayingSkipButton({
   }, [direction]);
 
   const playShift = () => {
+    if (reduceMotion) return;
     // 连点时先撤销上一轮保持的终值，从初始状态重新开始。
     for (const element of [trackRef.current, frontRef.current, incomingRef.current]) {
       element?.getAnimations().forEach((animation) => animation.cancel());
@@ -200,12 +221,40 @@ export function NowPlayingSkipButton({
     </span>
   );
 
+  useImperativeHandle(ref, () => ({ playShift }));
+
+  return (
+    <span
+      ref={iconRef}
+      aria-hidden="true"
+      className={clsx('pointer-events-none relative', className)}
+    >
+      {/* 整组前移一格；新三角形放在后方三角形再往后一格处，随整组移入。 */}
+      <span ref={trackRef} className="absolute inset-0">
+        {layer(incomingRef, back, { translate: `${-stepPercent}% 0`, scale: '0', opacity: 0 })}
+        {layer(backRef, back)}
+        {layer(frontRef, front)}
+      </span>
+    </span>
+  );
+}
+
+export function NowPlayingSkipButton({
+  direction,
+  onClick,
+  className,
+}: {
+  direction: 'previous' | 'next';
+  onClick: () => void;
+  className: string;
+}) {
+  const glyphRef = useRef<SkipGlyphHandle>(null);
   const { t } = useTranslation();
   return (
     <button
       onClick={() => {
         // 先提交动画再触发切歌，避免切歌的同步工作推迟动画起始帧。
-        if (!reduceMotion) playShift();
+        glyphRef.current?.playShift();
         onClick();
       }}
       aria-label={direction === 'next' ? t('common.next') : t('common.previous')}
@@ -217,21 +266,11 @@ export function NowPlayingSkipButton({
     >
       <PressHighlight />
       {/* 按钮与高亮圆重合。双三角形视觉重心偏向底边一侧，圆心相对图标朝后方偏移，由调用方的外边距抵消。 */}
-      <span
-        ref={iconRef}
-        aria-hidden="true"
-        className={clsx(
-          'pointer-events-none relative size-[68.45%]',
-          direction === 'next' ? 'left-[2.74%]' : 'left-[-2.74%]',
-        )}
-      >
-        {/* 整组前移一格；新三角形放在后方三角形再往后一格处，随整组移入。 */}
-        <span ref={trackRef} className="absolute inset-0">
-          {layer(incomingRef, back, { translate: `${-stepPercent}% 0`, scale: '0', opacity: 0 })}
-          {layer(backRef, back)}
-          {layer(frontRef, front)}
-        </span>
-      </span>
+      <SkipGlyph
+        ref={glyphRef}
+        direction={direction}
+        className={clsx('size-[68.45%]', direction === 'next' ? 'left-[2.74%]' : 'left-[-2.74%]')}
+      />
     </button>
   );
 }

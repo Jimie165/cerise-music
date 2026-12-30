@@ -1,8 +1,13 @@
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import { NowPlayingGlyph } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
-import NowPlayingTransportIcon from '@/features/player/now-playing/controls/NowPlayingTransportIcon';
+import {
+  PlayPauseGlyph,
+  SkipGlyph,
+} from '@/features/player/now-playing/controls/NowPlayingTransportButtons';
+import type { SkipGlyphHandle } from '@/features/player/now-playing/controls/NowPlayingTransportButtons';
 import type { SongMetadata } from '@/types';
 
 interface PlaybackControlButtonsProps {
@@ -53,6 +58,8 @@ export function PlaybackControlButtons({
   handleBtnRepeat,
 }: PlaybackControlButtonsProps) {
   const { t } = useTranslation();
+  const previousGlyph = useRef<SkipGlyphHandle>(null);
+  const nextGlyph = useRef<SkipGlyphHandle>(null);
   return (
     <div
       className={clsx(
@@ -74,15 +81,20 @@ export function PlaybackControlButtons({
         </CustomTooltip>
       </div>
 
-      <CustomTooltip text={t('common.previous')}>
-        <button
-          onClick={handlePrev}
-          aria-label={t('common.previous')}
-          className={clsx(skipClass(false), isMini && 'hidden')}
-        >
-          <NowPlayingTransportIcon icon="previous" className="size-[1em]" />
-        </button>
-      </CustomTooltip>
+      {!isMini && (
+        <CustomTooltip text={t('common.previous')}>
+          <button
+            onClick={() => {
+              previousGlyph.current?.playShift();
+              handlePrev();
+            }}
+            aria-label={t('common.previous')}
+            className={skipClass(false)}
+          >
+            <SkipGlyph ref={previousGlyph} direction="previous" className="size-[1em]" />
+          </button>
+        </CustomTooltip>
+      )}
 
       <CustomTooltip
         text={!metadata ? t('player.noSong') : isPlaying ? t('common.pause') : t('common.play')}
@@ -98,13 +110,20 @@ export function PlaybackControlButtons({
             metadata ? 'text-on-surface hover:scale-105' : 'text-on-surface/25',
           )}
         >
-          <NowPlayingTransportIcon icon={isPlaying ? 'pause' : 'play'} className="size-[1em]" />
+          <PlayPauseGlyph isPlaying={isPlaying} className="size-[1em]" />
         </button>
       </CustomTooltip>
 
       <CustomTooltip text={t('common.next')}>
-        <button onClick={handleNext} aria-label={t('common.next')} className={skipClass(isMini)}>
-          <NowPlayingTransportIcon icon="next" className="size-[1em]" />
+        <button
+          onClick={() => {
+            nextGlyph.current?.playShift();
+            handleNext();
+          }}
+          aria-label={t('common.next')}
+          className={skipClass(isMini)}
+        >
+          <SkipGlyph ref={nextGlyph} direction="next" className="size-[1em]" />
         </button>
       </CustomTooltip>
 
