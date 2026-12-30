@@ -17,10 +17,10 @@ registerHooks({
     return next(specifier, context);
   },
 });
-const { planMix, planMixWithDiagnostics, planSpatialMix, quietBlend } =
+const { needsFullVocals, planMix, planMixWithDiagnostics, planSpatialMix, quietBlend } =
   await import('@main/automix/planner.js');
 const { phraseGrid } = await import('@main/automix/phrases.js');
-const { MixAnalyzer } = await import('@main/automix/analyzer.js');
+const { analysisLeadSeconds, MixAnalyzer } = await import('@main/automix/analyzer.js');
 const { MixCoordinator } = await import('@main/automix/coordinator.js');
 const {
   OPEN_HP,
@@ -2779,6 +2779,107 @@ await test('a cancel during the cache read never holds the analysis queue for it
     { name: 'AbortError' },
   );
 });
+await test('partial vocals cover blends but preserve possible beat matches and long silence', () => {
+  const a = analysis();
+  const b = analysis();
+  a.partial_voice = { edge: 'tail', boundary: 46, energy: [] };
+  b.partial_voice = { edge: 'head', boundary: 10, energy: [] };
+  for (const mode of ['conservative', 'standard', 'aggressive'] as const) {
+    assert.equal(needsFullVocals(a, b, 0, mode, false), true);
+    assert.equal(needsFullVocals(a, b, 0, mode, true), false);
+    assert.equal(needsFullVocals(a, b, 59, mode, false), false);
+  }
+  b.downbeats = [];
+  assert.equal(needsFullVocals(a, b, 0, 'standard', false), false);
+  b.rms.fill(0, 0, 70);
+  assert.equal(needsFullVocals(a, b, 0, 'standard', false), true);
+  b.rms.fill(0.1);
+  a.rms.fill(0, 500);
+  assert.equal(needsFullVocals(a, b, 0, 'standard', true), true);
+});
+
+await test('an edge cache survives a failed supplement and upgrades to the full result', async (t) => {
+  const directory = await mkdtemp(resolve('build/automix-edge-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, 'track.wav');
+  await writeFile(file, 'fixture');
+  const analyzer = new MixAnalyzer(process.execPath, directory, directory);
+  analyzer['validatedModels'] = Promise.resolve();
+  const partial: TrackAnalysis = {
+    ...analysis(),
+    partial_voice: { edge: 'head', boundary: 10, energy: [1] },
+  };
+  const complete = analysis();
+  complete.vocal_ratio[230] = 0.8;
+  let requests = 0;
+  analyzer['request'] = (_file, _start, _length, _role, _signal, stage, resume) => {
+    requests++;
+    if (stage === 'edge') return Promise.resolve(partial);
+    assert.deepEqual(resume, partial);
+    if (requests === 2) return Promise.reject(new Error('interrupted'));
+    return Promise.resolve(complete);
+  };
+  const run = (stage: 'edge' | 'full') =>
+    analyzer.analyze(file, 60, 'head', AbortSignal.timeout(5000), Promise.resolve(), stage);
+  assert.deepEqual(await run('edge'), partial);
+  await assert.rejects(run('full'), /interrupted/);
+  assert.deepEqual(await run('edge'), partial);
+  assert.deepEqual(await run('full'), complete);
+  assert.deepEqual(await run('edge'), complete);
+  assert.equal(requests, 3);
+  assert.equal((await readdir(directory)).filter((name) => name.endsWith('.json')).length, 1);
+});
+
+await test('a seek during vocal completion shares the work and checks the new position', async () => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  let position = 0;
+  let snapshots = 0;
+  let installed = 0;
+  const coordinator = new MixCoordinator(
+    {
+      analyze: async (_file, _duration, role, _signal, _ready, stage = 'edge') => {
+        calls.push(`${stage}:${role}`);
+        const track = analysis();
+        if (stage === 'edge') {
+          track.partial_voice = { edge: role, boundary: role === 'head' ? 10 : 46, energy: [] };
+        } else if (role === 'tail') {
+          started.resolve();
+          await release.promise;
+        }
+        return track;
+      },
+    },
+    (method) => {
+      if (method === 'audio.setMixPlan') {
+        installed++;
+        return Promise.resolve(true);
+      }
+      snapshots++;
+      return Promise.resolve({ session_id: 1, path: 'A', position });
+    },
+  );
+  const source = (identity: string) => ({
+    identity,
+    duration: 60,
+    file: () => Promise.resolve(identity),
+  });
+  coordinator.setEnabled(true);
+  coordinator.setCurrent(1, source('A'));
+  coordinator.setNext('pair', source('B'));
+  await started.promise;
+  coordinator.refresh();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  position = 59;
+  release.resolve();
+  await coordinator['pending'];
+  await coordinator.close();
+  assert.deepEqual(calls, ['edge:tail', 'edge:head', 'full:tail', 'full:head']);
+  assert.equal(snapshots, 3);
+  assert.equal(installed, 0);
+});
+
 await test('analyzer requests recover after an invalid reply or worker exit', async (t) => {
   const directory = await mkdtemp(resolve('build/automix-worker-test-'));
   const script = join(directory, 'worker.cjs');
@@ -2818,6 +2919,52 @@ input.on('line', (line) => {
     /DirectML device removed/,
   );
   assert.deepEqual(await analyzer['request']('good', 0, 12, 'head', signal), result);
+});
+
+await test('slow inference shortens the skip grace period only when the cue needs it', async () => {
+  const fast = { beat: 0.27, vocal: 0.35 };
+  const integrated = { beat: 1.8, vocal: 2.6 };
+  const cpu = { beat: 2.5, vocal: 5.6 };
+  assert.equal(analysisLeadSeconds(229, undefined), 210);
+  assert.equal(analysisLeadSeconds(229, fast), 90);
+  // Thirteen beat windows and 21 vocal blocks, plus cue and startup time.
+  assert.equal(analysisLeadSeconds(229, integrated), 133);
+  assert.equal(analysisLeadSeconds(229, cpu), 206);
+
+  const started: string[] = [];
+  const analyzer = {
+    timing: fast,
+    analyze: async (
+      file: string,
+      _duration: number,
+      _role: string,
+      signal: AbortSignal,
+      ready: Promise<void>,
+    ) => {
+      await ready;
+      signal.throwIfAborted();
+      started.push(file);
+      return analysis();
+    },
+  };
+  const coordinator = new MixCoordinator(analyzer, () => Promise.resolve(false));
+  coordinator.setEnabled(true);
+  const play = async (duration: number, timing: typeof fast) => {
+    analyzer.timing = timing;
+    const identity = String(duration);
+    const source = { identity, duration, file: () => Promise.resolve(identity) };
+    coordinator.setCurrent(duration, source);
+    coordinator.setNext('next', { ...source, file: () => Promise.resolve('head') });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  };
+  await play(120, fast);
+  await play(180, integrated);
+  await play(229, cpu);
+  assert.deepEqual(started, []);
+  await play(120, integrated);
+  await play(180, cpu);
+  assert.deepEqual(started, ['120', 'head', '180', 'head']);
+  await coordinator.close();
 });
 
 await test('inference waits into a long track unless cached, restored late, advanced late or sought', async () => {

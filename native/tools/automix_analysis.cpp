@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <dml_provider_factory.h>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <numbers>
 #include <onnxruntime_cxx_api.h>
@@ -105,8 +106,11 @@ std::optional<DWM_FRAME_COUNT> lateDesktopFrames() {
     return timing.cFramesLate;
 }
 struct Network {
-    Ort::Session session;
-    bool gpu;
+    Ort::Session session{nullptr};
+    bool gpu = false;
+    double scheduledSeconds = 0;
+    int runs = 0;
+    double secondsPerRun() const { return runs ? scheduledSeconds / runs : 0; }
 };
 // Prefers the high-performance GPU through DirectML; the CPU serves machines without a usable
 // D3D12 device. Fixed batch/window sizes let DirectML compile static shapes.
@@ -149,10 +153,15 @@ struct Models {
     Ort::Env environment{ORT_LOGGING_LEVEL_ERROR, "cerise-automix"};
     MelWeights mel;
     Network beat, vocal;
-    explicit Models(const fs::path& directory)
-        : mel(melWeights(directory)), beat(network(environment, directory / "beat_this.onnx",
-                                                   {{"windows", 1}, {"frames", 1500}})),
-          vocal(network(environment, directory / "UVR-MDX-NET-Voc_FT.onnx", {{"batch_size", 1}})) {}
+    explicit Models(const fs::path& directory) : mel(melWeights(directory)) {
+        // Compile the two independent sessions together. Inference remains serial.
+        auto loading = std::async(std::launch::async, [&] {
+            return network(environment, directory / "beat_this.onnx",
+                           {{"windows", 1}, {"frames", 1500}});
+        });
+        vocal = network(environment, directory / "UVR-MDX-NET-Voc_FT.onnx", {{"batch_size", 1}});
+        beat = loading.get();
+    }
     // Both models and consecutive requests share the same GPU submission deadline.
     using Clock = std::chrono::steady_clock;
     Clock::time_point nextGpuRun{};
@@ -175,11 +184,15 @@ struct Models {
         const auto begin = Clock::now();
         auto result = model.session.Run(Ort::RunOptions{nullptr}, inputs.data(), &input,
                                         inputs.size(), outputs.data(), outputs.size());
+        const auto end = Clock::now();
         if (model.gpu) {
-            const auto end = Clock::now();
             nextGpuRun = end + (end - begin) * 2;
             lateAtCompletion = lateDesktopFrames();
         }
+        // Include the GPU yield even when the next request arrives after the deadline.
+        model.scheduledSeconds +=
+            std::chrono::duration<double>((model.gpu ? nextGpuRun : end) - begin).count();
+        ++model.runs;
         return result;
     }
 };
@@ -286,10 +299,8 @@ void refineBeatOnsets(const std::vector<float>& mono, double start, double durat
 struct Range {
     double start, seconds;
 };
-// Vocal separation takes most of the time, so it covers only `voiceRange`, within `range`.
 // `beatsOnly` leaves out everything but the beats and downbeats.
-Json analyze(const std::string& file, Models& models, Range range, Range voiceRange,
-             bool beatsOnly = false) {
+Json analyze(const std::string& file, Models& models, Range range, bool beatsOnly = false) {
     const auto [start, seconds] = range;
     auto mono = samples(file, 22050, start, seconds);
     for (std::size_t i = 0; i < mono.size() / 2; ++i)
@@ -467,9 +478,42 @@ Json analyze(const std::string& file, Models& models, Range range, Range voiceRa
         }
         anchors.push_back({{"time", t}, {"novelty", novelty / 128}});
     }
+    return {{"version", 8},
+            {"start", start},
+            {"end", start + duration},
+            {"valid_start", start + 2},
+            {"valid_end", start + duration - 2},
+            {"beats", beats},
+            {"downbeats", downbeats},
+            {"anchors", anchors},
+            {"rms", rms},
+            {"low_rms", std::move(lowRms)},
+            {"chroma", std::move(chroma)},
+            {"pulse", pulse}};
+}
+
+void separateVocals(const std::string& file, Models& models, Range voiceRange,
+                    const std::string& edge, Json& analysis) {
     const auto stereo = samples(file, 44100, voiceRange.start, voiceRange.seconds);
     const auto count = stereo.size() / 2 / 1024 + 1;
+    // Keep the original block alignment, peak normalization and global silence threshold.
+    // Only the model runs are sparse. Reuse the edge energies before smoothing across the seam.
+    const auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+    const auto start = analysis.at("start").get<double>();
+    const auto blocks = (count + 223) / 224;
+    // The last block can be short and include trailing silence.
+    const auto edgeBlocks = edge == "head" ? 2uz : 3uz;
+    const auto split = blocks <= edgeBlocks || edge.empty() ? count
+                       : edge == "head"                     ? edgeBlocks * 224
+                                                            : (blocks - edgeBlocks) * 224;
+    const bool resume = analysis.contains("partial_voice");
     std::vector<double> vocals(count), mixture(count);
+    if (resume) {
+        const auto& partial = analysis.at("partial_voice");
+        partial.at("energy").get_to(vocals);
+        if (vocals.size() != count || partial.at("edge") != edge || split == count)
+            throw std::runtime_error("Invalid partial vocal analysis");
+    }
     {
         Spectrum vocalFft(7680);
         std::vector<float> block(4 * 3072 * 256);
@@ -480,6 +524,31 @@ Json analyze(const std::string& file, Models& models, Range range, Range voiceRa
         const std::array<int64_t, 4> shape{1, 4, 3072, 256};
         const std::array<const char*, 1> inputs{"input"}, outputs{"output"};
         for (int first = 0; first < static_cast<int>(count); first += 224) {
+            const auto startFrame = static_cast<std::size_t>(first);
+            const auto validFrames = std::min(224uz, count - startFrame);
+            const bool onEdge =
+                split == count || (edge == "head" ? startFrame < split : startFrame >= split);
+            if (onEdge == resume) {
+                // Only mixture power is needed for the global silence threshold. Skip
+                // the context frames and the 12 MiB model tensor. Preserve the tensor's
+                // accumulation order (real then imaginary, per channel).
+                for (std::size_t j = 0; j < validFrames; ++j) {
+                    auto& power = mixture[startFrame + j];
+                    for (int channel = 0; channel < 2; ++channel) {
+                        const auto spectrum =
+                            vocalFft.run(stereo, first + static_cast<int>(j), 1024, channel, 2);
+                        for (std::size_t bin = 3; bin < 3072; ++bin) {
+                            const auto value = spectrum[bin].re * scale;
+                            power += value * value;
+                        }
+                        for (std::size_t bin = 3; bin < 3072; ++bin) {
+                            const auto value = spectrum[bin].im * scale;
+                            power += value * value;
+                        }
+                    }
+                }
+                continue;
+            }
             std::ranges::fill(block, 0.0F);
             for (int frame = 0; frame < 256; ++frame) {
                 const int index = first - 16 + frame;
@@ -495,19 +564,21 @@ Json analyze(const std::string& file, Models& models, Range range, Range voiceRa
                     }
                 }
             }
+            for (std::size_t bin = 0; bin < 4 * 3072; ++bin) {
+                const auto offset = bin * 256 + 16;
+                for (std::size_t j = 0; j < validFrames; ++j)
+                    mixture[startFrame + j] += block[offset + j] * block[offset + j];
+            }
             auto tensor = Ort::Value::CreateTensor<float>(memory, block.data(), block.size(),
                                                           shape.data(), shape.size());
             auto result = models.run(models.vocal, inputs, tensor, outputs);
             if (result[0].GetTensorTypeAndShapeInfo().GetElementCount() != block.size())
                 throw Error("ANALYSIS", "Unexpected vocal model output");
             const auto* values = result[0].GetTensorData<float>();
-            const auto startFrame = static_cast<std::size_t>(first);
-            const auto validFrames = std::min(224uz, count - startFrame);
             for (std::size_t bin = 0; bin < 4 * 3072; ++bin) {
                 const auto offset = bin * 256 + 16;
                 for (std::size_t j = 0; j < validFrames; ++j) {
                     vocals[startFrame + j] += values[offset + j] * values[offset + j];
-                    mixture[startFrame + j] += block[offset + j] * block[offset + j];
                 }
             }
         }
@@ -530,7 +601,7 @@ Json analyze(const std::string& file, Models& models, Range range, Range voiceRa
                         : 0;
     const double voiceEnd = voiceRange.start + static_cast<double>(stereo.size()) / (2.0 * 44100);
     Json voice = Json::array();
-    for (std::size_t i = 0; i < rms.size(); ++i) {
+    for (std::size_t i = 0; i < analysis.at("rms").size(); ++i) {
         const double time = start + static_cast<double>(i) / 10;
         if (time < voiceRange.start || time >= voiceEnd) {
             voice.push_back(0);
@@ -542,21 +613,17 @@ Json analyze(const std::string& file, Models& models, Range range, Range voiceRa
         voice.push_back(ratios[first] +
                         (ratios[last] - ratios[first]) * (at - static_cast<double>(first)));
     }
-    return {{"version", 8},
-            {"start", start},
-            {"end", start + duration},
-            {"valid_start", start + 2},
-            {"valid_end", start + duration - 2},
-            {"beats", beats},
-            {"downbeats", downbeats},
-            {"anchors", anchors},
-            {"rms", rms},
-            {"low_rms", std::move(lowRms)},
-            {"chroma", std::move(chroma)},
-            {"pulse", pulse},
-            {"vocal_ratio", voice},
-            {"voice_start", voiceRange.start},
-            {"voice_end", std::min(voiceEnd, start + duration)}};
+    analysis["vocal_ratio"] = std::move(voice);
+    analysis["voice_start"] = voiceRange.start;
+    analysis["voice_end"] = std::min(voiceEnd, analysis.at("end").get<double>());
+    if (!resume && split < count) {
+        // The planner leaves a margin for interpolation and smoothing at this boundary.
+        const double boundary = voiceRange.start + static_cast<double>(split) * 1024 / 44100;
+        analysis["partial_voice"] = {
+            {"edge", edge}, {"boundary", boundary}, {"energy", std::move(vocals)}};
+    } else {
+        analysis.erase("partial_voice");
+    }
 }
 // Puts the beats from `from` up to the analyzed range in front of its own. Overlapping windows
 // meet away from their edges, where the beat model lacks context.
@@ -584,7 +651,7 @@ void prependBeats(const std::string& file, Models& models, double from, Json& an
     };
     while (from < start) {
         const auto seconds = std::min(window, start + overlap - from);
-        join(analyze(file, models, {from, seconds}, {}, true), from);
+        join(analyze(file, models, {from, seconds}, true), from);
         from += seconds - overlap;
     }
     join(analysis, start);
@@ -627,10 +694,16 @@ auto wmain(int argc, wchar_t* argv[]) -> int try {
                 !(beatsStart >= 0 && beatsStart <= range.start) ||
                 voice.start + voice.seconds > range.start + range.seconds + 1e-6)
                 throw std::runtime_error("Invalid analysis range");
-            auto result = cerise::analyze(file, models, range, voice);
-            if (beatsStart < range.start)
+            const auto edge = request.value("edge", std::string{});
+            auto result = request.contains("resume") ? request.at("resume")
+                                                     : cerise::analyze(file, models, range);
+            if (!request.contains("resume") && beatsStart < range.start)
                 cerise::prependBeats(file, models, beatsStart, result);
-            reply = {{"result", std::move(result)}};
+            cerise::separateVocals(file, models, voice, edge, result);
+            // Timing belongs to this worker, never to the cached track.
+            reply = {{"result", std::move(result)},
+                     {"beat_seconds", models.beat.secondsPerRun()},
+                     {"vocal_seconds", models.vocal.secondsPerRun()}};
         } catch (const Ort::Exception&) {
             // A runtime failure may leave the DirectML device or session unusable. Exiting lets
             // the host start with fresh sessions, including the CPU fallback if no GPU is usable.

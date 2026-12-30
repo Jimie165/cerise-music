@@ -43,6 +43,8 @@ export interface TrackAnalysis {
   vocal_ratio: number[];
   voice_start: number;
   voice_end: number;
+  /** Only the blocks nearest this edge have been separated. */
+  partial_voice?: { edge: 'head' | 'tail'; boundary: number; energy: number[] };
 }
 
 export interface MixPlan {
@@ -510,6 +512,7 @@ function outgoingCandidates(
   sungA: readonly boolean[],
   position: number,
   shortIntro: boolean,
+  probe: boolean,
 ): OutgoingCandidate[] {
   const out: OutgoingCandidate[] = [];
   const { bars } = grid;
@@ -549,6 +552,7 @@ function outgoingCandidates(
     if (time > decaying || (grid.counted && sectionEnd !== null && time > sectionEnd)) continue;
     // The count from the start of the song outranks what the ending alone suggests.
     const regular =
+      probe ||
       bar.phrase ||
       (!grid.counted && (bar.section >= CLEAR_SECTION || isPostVocal(time) || bar === final));
     const remaining = ending.audibleEnd - time;
@@ -610,6 +614,7 @@ function incomingCandidates(
   multiples: readonly number[],
   leadMeter: number,
   mode: AutoMixMode,
+  probe: boolean,
 ): IncomingCandidate[] {
   const { bars, meter } = grid;
   // A half-tempo reading has two beats to the bar and still shares the downbeats of four.
@@ -635,7 +640,7 @@ function incomingCandidates(
   const chorus = mode === 'aggressive' ? firstChorus(b, opening, bars) : null;
   const landingAt = (bar: Bar): number | null => {
     if (bar.time < minEnd || bar.time > maxEnd) return null;
-    if (bar === chorus) return 1;
+    if (probe || bar === chorus) return 1;
     if (bar === firstLine) return 1;
     const before = medianLevel(b, bar.time - medianBar, bar.time, 'low_rms');
     const after = medianLevel(b, bar.time, bar.time + medianBar, 'low_rms');
@@ -685,8 +690,8 @@ function incomingCandidates(
   if (
     short &&
     short.time <= maxEnd &&
-    opening.firstVocal !== null &&
-    Math.abs(opening.firstVocal - short.time) <= medianBar
+    (probe ||
+      (opening.firstVocal !== null && Math.abs(opening.firstVocal - short.time) <= medianBar))
   )
     add(short, 2, landingAt(short) ?? 0.65);
   return out;
@@ -1427,6 +1432,7 @@ function planBeatMatched(
   sungB: readonly boolean[],
   position: number,
   mode: AutoMixMode,
+  probe = false,
 ): { plan: MixPlan | null; candidateCount: number; rejections: Record<string, number> } {
   const limits = POLICIES[mode];
   const rejections: Record<string, number> = {};
@@ -1441,6 +1447,7 @@ function planBeatMatched(
     limits.tempoMultiples,
     barsA.meter,
     mode,
+    probe,
   ).flatMap((ic) => {
     if (mode === 'aggressive' && ic.bars < MIN_AGGRESSIVE_BARS) return [];
     const grid = fitCounted(b, ic.start, ic.end, ic.bars * barsA.meter * ic.multiple);
@@ -1448,7 +1455,7 @@ function planBeatMatched(
   });
   const shortIntro = inCands.some((ic) => ic.bars === 2);
   // Likely winners first, so the bound below can skip most of the rest.
-  const outCands = outgoingCandidates(a, ending, barsA, sungA, position, shortIntro).sort(
+  const outCands = outgoingCandidates(a, ending, barsA, sungA, position, shortIntro, probe).sort(
     (x, y) => y.crossEnd - x.crossEnd,
   );
   inCands.sort((x, y) => y.landing - x.landing);
@@ -1471,9 +1478,9 @@ function planBeatMatched(
       medianLevel(a, oc.crossEnd - 8, oc.crossEnd, 'low_rms') >= ending.loudLow * 0.25;
     for (const ic of inCands) {
       if (ic.bars !== oc.bars) continue;
-      if (oc.tailEnd > oc.crossEnd && (ic.bars === 16 || ic.delayOnly)) continue;
+      if (!probe && oc.tailEnd > oc.crossEnd && (ic.bars === 16 || ic.delayOnly)) continue;
       const gridB = ic.grid;
-      candidateCount++;
+      if (!probe) candidateCount++;
 
       const stretch = (gridB.period * ic.multiple) / gridA.period;
       // Where the tempo changes, the two songs differ most at an end of the phrase.
@@ -1499,6 +1506,10 @@ function planBeatMatched(
         reject('tempo_mismatch');
         continue;
       }
+
+      // The probe admits every possible vocal landing and phrase boundary. Only
+      // grid and tempo constraints can rule a pair out before separation.
+      if (probe) return { plan: null, candidateCount: 1, rejections };
 
       const startA = gridA.origin;
       const startB = Math.max(0, gridB.origin);
@@ -1804,6 +1815,44 @@ function planBeatMatched(
   }
 
   return { plan: bestPlan, candidateCount, rejections };
+}
+
+// Ring-outs use at most five seconds beyond the audible edge. The -30 dB
+// crossing also bounds quietBlend's silence scan. Leave a second for smoothing,
+// interpolation and the minimum line length at the incomplete block boundary.
+function coversBlend(track: TrackAnalysis, tail: boolean) {
+  const partial = track.partial_voice;
+  if (!partial) return true;
+  const quiet = percentile(track.rms, 0.9) * 10 ** (-30 / 20);
+  return track.rms.some((value, i) => {
+    const time = track.start + i / 10;
+    return value > quiet && (tail ? time >= partial.boundary + 6 : time <= partial.boundary - 6);
+  });
+}
+
+export function needsFullVocals(
+  a: TrackAnalysis,
+  b: TrackAnalysis,
+  position: number,
+  mode: AutoMixMode,
+  spatial: boolean,
+): boolean {
+  if (!a.partial_voice && !b.partial_voice) return false;
+  if (!coversBlend(a, true) || !coversBlend(b, false)) return true;
+  if (spatial) return false;
+  const ending = endingProfile(a);
+  const barsB = phraseGrid(b);
+  if (!ending || !barsB) return false;
+  const opening = openingProfile(b, barsB.bars, []);
+  if (!opening) return false;
+  const possible = (grid: PhraseGrid | null, policy: AutoMixMode) =>
+    grid &&
+    planBeatMatched(a, b, ending, opening, grid, barsB, [], [], position, policy, true)
+      .candidateCount > 0;
+  const song = phraseGrid(a, true);
+  const local = song?.counted ? phraseGrid(a) : null;
+  const match = (policy: AutoMixMode) => possible(song, policy) || possible(local, policy);
+  return !!(match(mode) || (mode === 'aggressive' && match('standard')));
 }
 
 function transition(

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TrackAnalysis } from '@main/automix/planner.js';
 
@@ -24,6 +24,25 @@ const WINDOW_SECONDS = { head: 88, tail: 100 };
 const VOICE_SECONDS = { head: 64, tail: 40 };
 /** An ending is counted from the first bar of its song, except in very long recordings. */
 const MAX_COUNTED_SECONDS = 900;
+
+/** Budget for both stages. Before the first uncached run, use the measured two-thread CPU time. */
+export function analysisLeadSeconds(duration: number, timing: MixAnalyzer['timing']): number {
+  const tail = Math.min(duration, WINDOW_SECONDS.tail);
+  // Count preceding beats in the worker's 120 s windows with 10 s overlap.
+  const beats = (seconds: number) => Math.ceil(seconds / 29.76);
+  let windows = beats(tail) + beats(WINDOW_SECONDS.head);
+  if (duration <= MAX_COUNTED_SECONDS) {
+    for (let left = duration - tail; left > 0; left -= 110)
+      windows += beats(Math.min(120, left + 10));
+  }
+  const blocks = (seconds: number) => Math.ceil((seconds * 44100) / (224 * 1024));
+  const vocals = blocks(VOICE_SECONDS.tail) + blocks(VOICE_SECONDS.head);
+  const inference = timing ? windows * timing.beat + vocals * timing.vocal : 155;
+  // A cue can start 40 s before the end. Allow 5 s for installation and 10 s for
+  // model loading, decoding and downloads. Keep the existing floor on fast machines.
+  return Math.max(90, Math.ceil(inference) + VOICE_SECONDS.tail + 5 + 10);
+}
+
 function validate(value: unknown): TrackAnalysis {
   const a = value as TrackAnalysis;
   if (
@@ -57,6 +76,13 @@ function validate(value: unknown): TrackAnalysis {
     ) ||
     a.vocal_ratio.some((value) => !Number.isFinite(value) || value < 0 || value > 1) ||
     !(a.voice_start >= a.start && a.voice_end > a.voice_start && a.voice_end <= a.end) ||
+    (a.partial_voice !== undefined &&
+      (!a.partial_voice ||
+        !['head', 'tail'].includes(a.partial_voice.edge) ||
+        !(a.partial_voice.boundary > a.voice_start && a.partial_voice.boundary < a.voice_end) ||
+        !Array.isArray(a.partial_voice.energy) ||
+        !a.partial_voice.energy.length ||
+        a.partial_voice.energy.some((value) => !Number.isFinite(value) || value < 0))) ||
     a.pulse.some((value) => !Number.isFinite(value) || value < 0 || value > 1) ||
     [...a.beats, ...a.downbeats].some(
       (beat) =>
@@ -90,6 +116,8 @@ interface Worker {
 }
 
 export class MixAnalyzer {
+  /** Seconds per model block, including the worker's GPU yield. Cache hits leave this alone. */
+  timing?: { beat: number; vocal: number };
   private jobs = Promise.resolve();
   private worker: Worker | null = null;
   private validatedModels: Promise<void> | null = null;
@@ -108,6 +136,8 @@ export class MixAnalyzer {
     length: number,
     role: 'head' | 'tail',
     signal: AbortSignal,
+    stage: 'edge' | 'full' = 'full',
+    resume?: TrackAnalysis,
   ) {
     const worker = (this.worker ??= this.spawn());
     clearTimeout(worker.idle);
@@ -136,7 +166,19 @@ export class MixAnalyzer {
           if ('error' in reply && typeof reply.error === 'string') {
             reject(new Error(`音频分析失败：${reply.error}`));
           } else if ('result' in reply) {
-            resolve(validate(reply.result));
+            const analysis = validate(reply.result);
+            // A newly started worker may have only supplemented a cached vocal window.
+            if (
+              'beat_seconds' in reply &&
+              typeof reply.beat_seconds === 'number' &&
+              reply.beat_seconds > 0 &&
+              'vocal_seconds' in reply &&
+              typeof reply.vocal_seconds === 'number' &&
+              reply.vocal_seconds > 0
+            ) {
+              this.timing = { beat: reply.beat_seconds, vocal: reply.vocal_seconds };
+            }
+            resolve(analysis);
           } else {
             throw new Error('无效自动混音进程回包');
           }
@@ -158,6 +200,8 @@ export class MixAnalyzer {
       const voice = Math.min(VOICE_SECONDS[role], length);
       const request = {
         file,
+        edge: stage === 'edge' || resume ? role : undefined,
+        resume,
         start,
         seconds: length,
         voice_start: role === 'head' ? start : start + length - voice,
@@ -210,6 +254,7 @@ export class MixAnalyzer {
     role: 'head' | 'tail',
     signal: AbortSignal,
     ready: Promise<void>,
+    stage: 'edge' | 'full' = 'edge',
   ): Promise<TrackAnalysis> {
     const task = this.jobs.then(async () => {
       signal.throwIfAborted();
@@ -223,11 +268,21 @@ export class MixAnalyzer {
         .digest('hex');
       await mkdir(this.directory, { recursive: true });
       const cache = join(this.directory, `${key}.json`);
-      try {
-        return validate(JSON.parse(await readFile(cache, 'utf8')));
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      }
+      // Keep partial results separate so older builds only see complete analyses.
+      const partial = join(this.directory, `${key}.edge.json`);
+      const read = async (path: string) => {
+        try {
+          return validate(JSON.parse(await readFile(path, 'utf8')));
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          return undefined;
+        }
+      };
+      const complete = await read(cache);
+      if (complete) return complete;
+      const saved = await read(partial);
+      if (saved && saved.partial_voice?.edge !== role) throw new Error('无效人声分析缓存');
+      if (saved && stage === 'edge') return saved;
       // A cancelled request leaves at once instead of holding the queue for the wait. An abort
       // during the cache read has already fired, so it is checked before listening.
       signal.throwIfAborted();
@@ -248,14 +303,16 @@ export class MixAnalyzer {
       ).then(() => {});
       await this.validatedModels;
       signal.throwIfAborted();
-      const analysis = await this.request(file, start, length, role, signal);
+      const analysis = await this.request(file, start, length, role, signal, stage, saved);
+      if (stage === 'full' && analysis.partial_voice) throw new Error('人声分析未完成');
       signal.throwIfAborted();
       const after = await stat(file);
       if (after.size !== before.size || after.mtimeMs !== before.mtimeMs)
         throw new Error('分析期间音源发生变化');
       const temporary = `${cache}.${randomUUID()}.tmp`;
       await writeFile(temporary, JSON.stringify(analysis));
-      await rename(temporary, cache);
+      await rename(temporary, analysis.partial_voice ? partial : cache);
+      if (saved) await unlink(partial);
       return analysis;
     });
     this.jobs = task.then(

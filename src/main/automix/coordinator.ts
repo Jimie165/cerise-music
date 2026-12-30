@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { AutoMixMode } from '@shared/automix.js';
-import type { MixAnalyzer } from '@main/automix/analyzer.js';
-import { planMix, planSpatialMix } from '@main/automix/planner.js';
+import { analysisLeadSeconds, type MixAnalyzer } from '@main/automix/analyzer.js';
+import { needsFullVocals, planMix, planSpatialMix } from '@main/automix/planner.js';
 import type { TrackAnalysis } from '@main/automix/planner.js';
 
 export interface MixSource {
@@ -12,8 +12,12 @@ export interface MixSource {
 }
 /** Inference starts this far into a track, so tracks skipped early cost none. */
 const SETTLE_MS = 10_000;
-/** It starts no later than this before the end: both windows, plus a download, before the mix. */
-const LEAD_SECONDS = 90;
+type Analyzer = Pick<MixAnalyzer, 'analyze' | 'timing'>;
+interface PairAnalysis {
+  a: TrackAnalysis;
+  b: TrackAnalysis;
+  complete(): Promise<[TrackAnalysis, TrackAnalysis]>;
+}
 type Invoke = (
   method: 'audio.snapshot' | 'audio.setMixPlan',
   args?: Record<string, unknown>,
@@ -37,15 +41,15 @@ export class MixCoordinator {
   private analysis: {
     key: string;
     controller: AbortController;
-    result: Promise<[TrackAnalysis, TrackAnalysis]>;
+    result: Promise<PairAnalysis>;
     /** Ends the settle wait early. */
     wake: () => void;
   } | null = null;
   private task = new AbortController();
   private pending: Promise<void> = Promise.resolve();
-  private readonly analyzer: Pick<MixAnalyzer, 'analyze'>;
+  private readonly analyzer: Analyzer;
   private readonly invoke: Invoke;
-  constructor(analyzer: Pick<MixAnalyzer, 'analyze'>, invoke: Invoke) {
+  constructor(analyzer: Analyzer, invoke: Invoke) {
     this.analyzer = analyzer;
     this.invoke = invoke;
   }
@@ -90,7 +94,7 @@ export class MixCoordinator {
   private analyze(
     current: { source: MixSource; since: number },
     next: { token: string; source: MixSource },
-  ): Promise<[TrackAnalysis, TrackAnalysis]> {
+  ): Promise<PairAnalysis> {
     const key = JSON.stringify([current.source.identity, next.token, next.source.identity]);
     if (this.analysis?.key === key) return this.analysis.result;
     this.analysis?.controller.abort();
@@ -98,10 +102,8 @@ export class MixCoordinator {
       { signal } = controller;
     const settle = new AbortController();
     const elapsed = performance.now() - current.since;
-    const wait = Math.min(
-      SETTLE_MS - elapsed,
-      (current.source.duration - LEAD_SECONDS) * 1000 - elapsed,
-    );
+    const lead = analysisLeadSeconds(current.source.duration, this.analyzer.timing);
+    const wait = Math.min(SETTLE_MS, (current.source.duration - lead) * 1000) - elapsed;
     // Cached analyses skip it; an abort ends it too, and the analyzer then sees the signal.
     const ready =
       wait > 0
@@ -109,7 +111,7 @@ export class MixCoordinator {
             () => {},
           )
         : Promise.resolve();
-    const result = (async (): Promise<[TrackAnalysis, TrackAnalysis]> => {
+    const result = (async (): Promise<PairAnalysis> => {
       const aFile = await current.source.file(signal, ready);
       signal.throwIfAborted();
       // Prepare the next source while the current tail runs. Inference stays serial.
@@ -123,7 +125,34 @@ export class MixCoordinator {
         throw error;
       });
       signal.throwIfAborted();
-      return [a, await this.analyzer.analyze(bFile, next.source.duration, 'head', signal, ready)];
+      const b = await this.analyzer.analyze(bFile, next.source.duration, 'head', signal, ready);
+      let full: Promise<[TrackAnalysis, TrackAnalysis]> | undefined;
+      const complete = async (): Promise<[TrackAnalysis, TrackAnalysis]> => {
+        const tail = a.partial_voice
+          ? await this.analyzer.analyze(
+              aFile,
+              current.source.duration,
+              'tail',
+              signal,
+              ready,
+              'full',
+            )
+          : a;
+        signal.throwIfAborted();
+        const head = b.partial_voice
+          ? await this.analyzer.analyze(bFile, next.source.duration, 'head', signal, ready, 'full')
+          : b;
+        return [tail, head];
+      };
+      return {
+        a,
+        b,
+        complete: () =>
+          (full ??= complete().catch((error: unknown) => {
+            full = undefined;
+            throw error;
+          })),
+      };
     })();
     // Each planning pass reports the failure; a later pass retries (e.g. a dropped download).
     result.catch(() => {
@@ -147,19 +176,33 @@ export class MixCoordinator {
     const analysis = this.analyze(current, next);
     const analysisSignal = this.analysis!.controller.signal;
     this.pending = (async () => {
-      const [a, b] = await analysis;
-      signal.throwIfAborted();
-      const snapshot = (await this.invoke('audio.snapshot')) as {
-        session_id: number;
-        path: string;
-        position: number;
-        spatial_playback: boolean;
-        spatial_next: boolean;
+      const edges = await analysis;
+      let { a, b } = edges;
+      const snapshotNow = async () => {
+        signal.throwIfAborted();
+        const snapshot = (await this.invoke('audio.snapshot')) as {
+          session_id: number;
+          path: string;
+          position: number;
+          spatial_playback: boolean;
+          spatial_next: boolean;
+        };
+        signal.throwIfAborted();
+        if (snapshot.session_id !== current.session || snapshot.path !== current.source.identity)
+          return null;
+        return {
+          position: snapshot.position,
+          spatial: snapshot.spatial_playback || snapshot.spatial_next,
+        };
       };
-      signal.throwIfAborted();
-      if (snapshot.session_id !== current.session || snapshot.path !== current.source.identity)
-        return;
-      const spatial = snapshot.spatial_playback || snapshot.spatial_next;
+      let snapshot = await snapshotNow();
+      if (!snapshot) return;
+      if (needsFullVocals(a, b, snapshot.position, mode, snapshot.spatial)) {
+        [a, b] = await edges.complete();
+        snapshot = await snapshotNow();
+        if (!snapshot) return;
+      }
+      const { spatial } = snapshot;
       const plan = spatial
         ? planSpatialMix(a, b, snapshot.position, mode)
         : planMix(a, b, snapshot.position, mode);
