@@ -3,6 +3,9 @@ import type { Beat, TrackAnalysis } from '@main/automix/planner.js';
 const PHRASE_BARS = 4;
 /** Contradicting downbeats needed before the bar count restarts, as after a two-beat bar. */
 const BAR_JUMP = 3;
+/** Over a whole song the detector slips more often than the music really changes its bars. */
+const SONG_BAR_JUMP = 10;
+const MAX_SILENT_BARS = 2;
 /** Section evidence needed off the count before it restarts, as after an extra bar. */
 const PHRASE_JUMP = 1;
 
@@ -21,6 +24,8 @@ export interface PhraseGrid {
   beats: number[];
   meter: number;
   bars: Bar[];
+  /** Phrases are counted from the first bar of the song. */
+  counted: boolean;
 }
 
 function beatPeriod(track: TrackAnalysis): number | null {
@@ -125,9 +130,10 @@ function boundaryPeaks(values: readonly number[]): number[] {
 /**
  * Downbeats go missing or double in breakdowns and outros, and one loud accent says little
  * about where a phrase starts. Bars are counted on the beats, and phrases on all the section
- * changes in the window together.
+ * changes in the window together. With `fromStart`, phrases are counted from the first bar of
+ * the song instead, where its beats are known from there.
  */
-export function phraseGrid(track: TrackAnalysis): PhraseGrid | null {
+export function phraseGrid(track: TrackAnalysis, fromStart = false): PhraseGrid | null {
   const period = beatPeriod(track);
   if (!period) return null;
   const downbeats = track.downbeats.filter(({ probability }) => probability >= 0.5);
@@ -140,12 +146,24 @@ export function phraseGrid(track: TrackAnalysis): PhraseGrid | null {
   if (meter < 2 || meter > 7) return null;
 
   const beats = filledBeats(track.beats, period);
+  // Bars cannot be counted through a long passage without beats.
+  const steady = !track.beats.some(
+    ({ time }, i) => i > 0 && time - track.beats[i - 1]!.time > MAX_SILENT_BARS * meter * period,
+  );
+  const counted = fromStart && steady && beats[0]! < track.start;
+  // The last beats often go undetected as the song rings out, while its final phrase still counts.
+  if (counted) while (beats.at(-1)! + period <= track.end) beats.push(beats.at(-1)! + period);
   const downbeat = Array<number>(beats.length).fill(0);
   for (const { time, probability } of downbeats) {
     const i = nearest(beats, time);
     if (Math.abs(beats[i]! - time) <= period / 4) downbeat[i] = probability;
   }
-  const barBeats = cycleStarts(downbeat, meter, BAR_JUMP).flatMap((start, i) => (start ? [i] : []));
+  const barsAt = (jump: number) =>
+    cycleStarts(downbeat, meter, jump).flatMap((start, i) => (start ? [i] : []));
+  const barBeats = barsAt(BAR_JUMP).filter((i) => beats[i]! >= track.start);
+  // The song's count says which bars start a phrase. A short bar late in the song moves them off
+  // it, so where they are comes from the downbeats nearby.
+  const lines = counted ? barsAt(SONG_BAR_JUMP).filter((_, i) => i % PHRASE_BARS === 0) : [];
 
   const times = barBeats.map((i) => beats[i]!);
   const novelty = Array<number>(times.length).fill(0);
@@ -179,10 +197,15 @@ export function phraseGrid(track: TrackAnalysis): PhraseGrid | null {
     const first = times.findIndex((time) => time >= opening - 0.15);
     if (first >= 0) section[first] = 1;
   }
-  const phrases = cycleStarts(section, PHRASE_BARS, PHRASE_JUMP);
+  const phrases = counted
+    ? barBeats.map((beat, i) =>
+        lines.some((line) => line <= beat && line > (barBeats[i - 1] ?? beat - meter)),
+      )
+    : cycleStarts(section, PHRASE_BARS, PHRASE_JUMP);
   return {
     beats,
     meter,
+    counted,
     bars: barBeats.map((beat, i) => ({
       time: beats[beat]!,
       beat,

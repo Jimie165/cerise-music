@@ -16,11 +16,14 @@ async function hash(file: string, signal: AbortSignal): Promise<string> {
   for await (const bytes of createReadStream(file, { signal })) digest.update(bytes as Buffer);
   return digest.digest('hex');
 }
-const ANALYSIS_VERSION = 5;
+const ANALYSIS_VERSION = 8;
 /** Enough bars to count phrases. The beat model reads 29.76 s at a time; the head fits in three. */
 const WINDOW_SECONDS = { head: 88, tail: 100 };
-/** Vocals cost far more to analyze, so they cover only the edge where tracks are mixed. */
-const VOICE_SECONDS = 40;
+/** Vocals cost far more to analyze, so they cover only the edge where tracks are mixed. The next
+ * track may take over as late as its first chorus. */
+const VOICE_SECONDS = { head: 64, tail: 40 };
+/** An ending is counted from the first bar of its song, except in very long recordings. */
+const MAX_COUNTED_SECONDS = 900;
 function validate(value: unknown): TrackAnalysis {
   const a = value as TrackAnalysis;
   if (
@@ -58,7 +61,7 @@ function validate(value: unknown): TrackAnalysis {
     [...a.beats, ...a.downbeats].some(
       (beat) =>
         !Number.isFinite(beat.time) ||
-        beat.time < a.start ||
+        beat.time < 0 ||
         beat.time > a.end ||
         !Number.isFinite(beat.probability) ||
         beat.probability < 0 ||
@@ -152,13 +155,14 @@ export class MixAnalyzer {
         settle();
         reject(error);
       };
-      const voice = Math.min(VOICE_SECONDS, length);
+      const voice = Math.min(VOICE_SECONDS[role], length);
       const request = {
         file,
         start,
         seconds: length,
         voice_start: role === 'head' ? start : start + length - voice,
         voice_seconds: voice,
+        beats_start: role === 'tail' && start + length <= MAX_COUNTED_SECONDS ? 0 : start,
       };
       worker.child.stdin.write(`${JSON.stringify(request)}\n`);
     });

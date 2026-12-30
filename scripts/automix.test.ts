@@ -40,7 +40,7 @@ function analysis(period = 0.5, chromaIndex = 0): TrackAnalysis {
   const bar = 4 * period;
   const chord = Array.from({ length: 12 }, (_, i) => (i === chromaIndex ? 1 : 0));
   return {
-    version: 5,
+    version: 8,
     start: 0,
     end: 60,
     valid_start: 2,
@@ -356,6 +356,7 @@ await test('exchange follows a phrase boundary and preserves the decay without a
   assert.equal(sourceAt(plan.clock_a, boundary), 52);
   assert.ok(Math.abs(sourceAt(plan.clock_b, boundary) - 18) < 0.1);
   assert.ok(Math.abs(boundary - plan.handover - 2) < 0.01);
+  assert.equal(plan.announce, plan.duration / 2);
   const [aLow, aMid, aHigh, bLow] = bandGains(plan.band_knots, boundary);
   assert.ok(aLow! < 0.4 && bLow === 1);
   assert.equal(aMid, 1);
@@ -485,6 +486,105 @@ await test('a two-beat bar restarts the bar count', () => {
   const { bars } = phraseGrid(a)!;
   assert.ok(bars.some(({ time }) => time === 178) && bars.some(({ time }) => time === 183));
   assert.ok(!bars.some(({ time }) => time === 184));
+});
+
+await test('an ending is counted from the first bar of its song', () => {
+  const a = longTail();
+  // On its own, the ending suggests lines four seconds off.
+  a.anchors = [156, 172, 188, 204].map((time) => ({ time: time + 4, novelty: 1 }));
+  assert.ok(phraseGrid(a)!.bars.every(({ time, phrase }) => phrase === (time % 8 === 0)));
+  a.anchors = a.anchors.map(({ time }) => ({ time: time + 2, novelty: 1 }));
+  assert.ok(phraseGrid(a)!.bars.every(({ time, phrase }) => phrase === (time % 8 === 2)));
+
+  const beats = (step: number) =>
+    Array.from({ length: 140 / step }, (_, i) => ({ time: i * step, probability: 0.99 }));
+  a.beats.unshift(...beats(0.5));
+  // Four misplaced downbeats are a slip of the detector, not a change in the music.
+  a.downbeats.unshift(
+    ...beats(2).map((beat) =>
+      beat.time >= 60 && beat.time < 68 ? { ...beat, time: beat.time + 1 } : beat,
+    ),
+  );
+  const { bars, counted } = phraseGrid(a, true)!;
+  assert.ok(counted && bars[0]!.time >= a.start);
+  assert.ok(bars.every(({ time, phrase }) => phrase === (time % 8 === 0)));
+  const plan = planMix(a, analysis(), 150);
+  assert.ok(plan && Math.abs(sourceAt(plan.clock_a, plan.duration) % 8) < 0.1);
+
+  // The count is lost over a long passage without beats.
+  a.beats = a.beats.filter(({ time }) => time < 80 || time > 100);
+  assert.equal(phraseGrid(a, true)!.counted, false);
+});
+
+await test('a short bar near the end moves the counted lines onto its downbeats', () => {
+  const a = longTail();
+  const beats = (step: number) =>
+    Array.from({ length: 140 / step }, (_, i) => ({ time: i * step, probability: 0.99 }));
+  a.beats.unshift(...beats(0.5));
+  a.downbeats.unshift(...beats(2));
+  a.downbeats = a.downbeats
+    .map((beat) => (beat.time >= 226 ? { ...beat, time: beat.time + 1 } : beat))
+    .filter(({ time }) => time <= 236);
+  const lines = phraseGrid(a, true)!.bars.filter(({ phrase }) => phrase);
+  assert.deepEqual(
+    lines.slice(-3).map(({ time }) => time),
+    [216, 224, 233],
+  );
+});
+
+await test('stray beats do not pull the count off a steady ending', () => {
+  const a = longTail();
+  // Two beats read ever later and one missed, then the steady beat again.
+  const late = new Map([
+    [228.5, 0.11],
+    [229, 0.22],
+  ]);
+  a.beats = a.beats
+    .filter(({ time }) => time !== 229.5)
+    .map((beat) => ({ ...beat, time: beat.time + (late.get(beat.time) ?? 0) }));
+  const plan = planMix(a, analysis(), 150);
+  assert.ok(plan && Math.abs(plan.a_start - 222) < 0.1);
+});
+
+await test('a closing hit after a short bar keeps the exit on the beat of the ending', () => {
+  const a = longTail();
+  const beats = (step: number) =>
+    Array.from({ length: 140 / step }, (_, i) => ({ time: i * step, probability: 0.99 }));
+  a.beats.unshift(...beats(0.5));
+  a.downbeats.unshift(...beats(2));
+  // Two beats go missing at 226 s, and everything stops on the downbeat at 231 s.
+  a.downbeats = a.downbeats
+    .map((beat) => (beat.time >= 226 ? { ...beat, time: beat.time + 1 } : beat))
+    .filter(({ time }) => time <= 231);
+  a.beats = a.beats.filter(({ time }) => time <= 232);
+  a.rms.fill(0.02, 912, 940).fill(0, 940);
+  a.low_rms.fill(0, 912);
+  assert.ok(phraseGrid(a, true)!.counted);
+  for (const mode of ['standard', 'aggressive'] as const) {
+    const plan = planMix(a, analysis(), 150, mode);
+    assert.ok(plan);
+    // Eight bars up to the hit. The bars counted from the start would begin on an even second.
+    assert.ok(Math.abs(plan.a_start - 215) < 0.1);
+  }
+});
+
+await test('only aggressive skips a verse to open on the chorus', () => {
+  const b = longTail(0);
+  // Sung from the first bar at half level, until everything comes in at 40 s.
+  b.vocal_ratio.fill(0.6);
+  b.rms.fill(0.05, 0, 400);
+  b.anchors = [{ time: 40, novelty: 1 }];
+  const landing = (mode: 'standard' | 'aggressive') => {
+    const plan = planMix(longTail(), b, 150, mode);
+    return plan ? sourceAt(plan.clock_b, plan.duration) : 0;
+  };
+  assert.ok(Math.abs(landing('aggressive') - 40) < 0.1);
+  assert.ok(landing('standard') < 30);
+
+  // A chorus this late would skip too much.
+  b.rms.fill(0.05, 0, 560);
+  b.anchors = [{ time: 56, novelty: 1 }];
+  assert.ok(landing('aggressive') < 50);
 });
 
 await test('the lead leaves after its last line, even when a much earlier section is clearer', () => {
@@ -696,6 +796,45 @@ await test('filter sweep glides through the midpoint with both decks in phase', 
   assert.ok(Math.abs(finalRate - 1) < 0.02);
 });
 
+await test('a song that speeds up through its intro still meets every beat of the lead', () => {
+  const a = analysis();
+  const b = softBeat(analysis(0.5, 1));
+  // Each beat is slightly shorter than the last, ten percent over eight bars.
+  const warp = (time: number) => time * 1.1 - (time * time) / 640;
+  for (const list of [b.beats, b.downbeats, b.anchors])
+    for (const item of list) item.time = warp(item.time);
+  b.beats = b.beats.filter(({ time }) => time < 34);
+  b.downbeats = b.downbeats.filter(({ time }) => time < 34);
+  const plan = planMix(a, b, 0);
+  assert.equal(plan?.style, 'filter_sweep');
+  const output = (clock: [number, number][], source: number) =>
+    sourceAt(
+      clock.map(([t, at]) => [at, t]),
+      source,
+    );
+  const end = plan.clock_a.at(-1)![1];
+  const lead = a.beats.filter(({ time }) => time >= plan.a_start && time <= end);
+  const next = b.beats.map(({ time }) => output(plan.clock_b, time));
+  assert.equal(lead.length, 33);
+  for (const { time } of lead) {
+    const at = output(plan.clock_a, time);
+    assert.ok(Math.min(...next.map((t) => Math.abs(t - at))) < 0.005);
+  }
+  // The next track ends the mix at its own speed.
+  const [before, last] = plan.clock_b.slice(-2) as [[number, number], [number, number]];
+  assert.ok(Math.abs((last[1] - before[1]) / (last[0] - before[0]) - 1) < 0.01);
+});
+
+await test('a rise to full bass is a landing even off the phrase count', () => {
+  const b = softBeat(analysis());
+  b.anchors = [16, 32, 48].map((time) => ({ time, novelty: 1 }));
+  b.low_rms.fill(0.02, 0, 180);
+  b.low_rms.fill(0.035, 180, 220);
+  const plan = planMix(analysis(), b, 0);
+  assert.ok(plan);
+  assert.ok(Math.abs(plan.clock_b.at(-1)![1] - 22) < 0.1);
+});
+
 await test('exchange keeps most of the tempo change for the last four beats', () => {
   const a = analysis(0.5, 1);
   a.rms.fill(0, 550);
@@ -790,6 +929,9 @@ await test('low-pulse ambient pairs skip beat-matching and fall back to smart_ri
   const diag = planMixWithDiagnostics(a, b, 0, 'standard');
   assert.ok((diag.rejections.low_pulse ?? 0) > 0);
   assert.equal(diag.plan?.style, 'smart_ring_out');
+  // A's own fade must not lower B.
+  assert.equal(diag.plan?.incoming_gain, 1);
+  assert.equal(diag.plan?.announce, diag.plan.duration / 2);
 });
 
 await test('cold sustained ending rejects early dry-cut reverb in favor of full-dry 4-bar sweep', () => {

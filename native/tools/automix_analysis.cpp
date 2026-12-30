@@ -287,7 +287,9 @@ struct Range {
     double start, seconds;
 };
 // Vocal separation takes most of the time, so it covers only `voiceRange`, within `range`.
-Json analyze(const std::string& file, Models& models, Range range, Range voiceRange) {
+// `beatsOnly` leaves out everything but the beats and downbeats.
+Json analyze(const std::string& file, Models& models, Range range, Range voiceRange,
+             bool beatsOnly = false) {
     const auto [start, seconds] = range;
     auto mono = samples(file, 22050, start, seconds);
     for (std::size_t i = 0; i < mono.size() / 2; ++i)
@@ -443,6 +445,8 @@ Json analyze(const std::string& file, Models& models, Range range, Range voiceRa
         else
             beat["probability"] = 0;
     }
+    if (beatsOnly)
+        return {{"beats", beats}, {"downbeats", downbeats}};
     Json anchors = Json::array();
     for (const auto& beat : downbeats) {
         const double t = beat.at("time");
@@ -538,7 +542,7 @@ Json analyze(const std::string& file, Models& models, Range range, Range voiceRa
         voice.push_back(ratios[first] +
                         (ratios[last] - ratios[first]) * (at - static_cast<double>(first)));
     }
-    return {{"version", 5},
+    return {{"version", 8},
             {"start", start},
             {"end", start + duration},
             {"valid_start", start + 2},
@@ -553,6 +557,39 @@ Json analyze(const std::string& file, Models& models, Range range, Range voiceRa
             {"vocal_ratio", voice},
             {"voice_start", voiceRange.start},
             {"voice_end", std::min(voiceEnd, start + duration)}};
+}
+// Puts the beats from `from` up to the analyzed range in front of its own. Overlapping windows
+// meet away from their edges, where the beat model lacks context.
+void prependBeats(const std::string& file, Models& models, double from, Json& analysis) {
+    constexpr double overlap = 10, window = 120;
+    const auto start = analysis.at("start").get<double>();
+    std::array<std::pair<const char*, Json>, 2> earlier{
+        {{"beats", Json::array()}, {"downbeats", Json::array()}}};
+    const auto append = [](Json& to, const Json& beats, double after) {
+        for (const auto& beat : beats) {
+            const auto time = beat.at("time").get<double>();
+            // Both windows may place the beat at the seam, slightly apart.
+            if (time >= after && (to.empty() || time - to.back().at("time").get<double>() > 0.15))
+                to.push_back(beat);
+        }
+    };
+    const auto first = from;
+    const auto join = [&](const Json& part, double partStart) {
+        const auto seam = partStart > first ? partStart + overlap / 2 : partStart;
+        for (auto& [key, beats] : earlier) {
+            while (!beats.empty() && beats.back().at("time").get<double>() >= seam)
+                beats.erase(beats.size() - 1);
+            append(beats, part.at(key), seam);
+        }
+    };
+    while (from < start) {
+        const auto seconds = std::min(window, start + overlap - from);
+        join(analyze(file, models, {from, seconds}, {}, true), from);
+        from += seconds - overlap;
+    }
+    join(analysis, start);
+    for (auto& [key, beats] : earlier)
+        analysis[key] = std::move(beats);
 }
 } // namespace
 } // namespace cerise
@@ -570,8 +607,9 @@ auto wmain(int argc, wchar_t* argv[]) -> int try {
         std::println(stderr, "Cannot lower analysis GPU scheduling priority: {:#x}",
                      static_cast<unsigned long>(status));
     cerise::Models models{cerise::fs::path(argv[1])};
-    // One request per stdin line, {"file", "start", "seconds", "voice_start", "voice_seconds"};
-    // one reply per stdout line, {"result"} or {"error"}. The host closes stdin to end the process.
+    // One request per stdin line, {"file", "start", "seconds", "voice_start", "voice_seconds",
+    // "beats_start"}, where the beats may start before the rest of the analysis; one reply per
+    // stdout line, {"result"} or {"error"}. The host closes stdin to end the process.
     for (std::string line; std::getline(std::cin, line);) {
         cerise::Json reply;
         try {
@@ -584,10 +622,15 @@ auto wmain(int argc, wchar_t* argv[]) -> int try {
                 return std::isfinite(value.start) && std::isfinite(value.seconds) &&
                        value.start >= 0 && value.seconds >= 8 && value.seconds <= 120;
             };
+            const double beatsStart = request.at("beats_start");
             if (!valid(range) || !valid(voice) || voice.start < range.start ||
+                !(beatsStart >= 0 && beatsStart <= range.start) ||
                 voice.start + voice.seconds > range.start + range.seconds + 1e-6)
                 throw std::runtime_error("Invalid analysis range");
-            reply = {{"result", cerise::analyze(file, models, range, voice)}};
+            auto result = cerise::analyze(file, models, range, voice);
+            if (beatsStart < range.start)
+                cerise::prependBeats(file, models, beatsStart, result);
+            reply = {{"result", std::move(result)}};
         } catch (const Ort::Exception&) {
             // A runtime failure may leave the DirectML device or session unusable. Exiting lets
             // the host start with fresh sessions, including the CPU fallback if no GPU is usable.
