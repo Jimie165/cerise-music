@@ -4,6 +4,7 @@ import {
   RECENT_REPORT_COUNT,
   SILENT_PULSE_FRAME,
   type PulseFrame,
+  type PulseReport,
 } from '@/features/player/now-playing/background/audioResponse';
 import { audioService } from '@/services/audioService';
 
@@ -18,7 +19,7 @@ export function usePulseLevel(enabled: boolean) {
     const connect = async () => {
       unlisten = await listenDesktopEvent<{
         readonly generation: number;
-        readonly reports: readonly number[];
+        readonly reports: readonly PulseReport[];
         readonly sent_at_ms: number;
       }>('audio:pulse', (event) => {
         if (disposed || !enabledRef.current) return;
@@ -30,9 +31,7 @@ export function usePulseLevel(enabled: boolean) {
         const transitAge = Math.max(0, Date.now() - sent_at_ms);
         levelRef.current = {
           generation,
-          recent: [...SILENT_PULSE_FRAME.recent, ...history, ...reports].slice(
-            -RECENT_REPORT_COUNT,
-          ),
+          recent: [...history, ...reports].slice(-RECENT_REPORT_COUNT),
           receivedAt: performance.now() - transitAge,
         };
       });

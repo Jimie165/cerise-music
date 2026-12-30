@@ -1,15 +1,7 @@
-/*
- * 网格预设与 Catmull–Clark 细分移植自 Lyricify Backgrounds
- * (https://github.com/WXRIW/Lyricify-Backgrounds) 的 AppleMusicIosMesh.cs，
- * 原作遵循 Apache License 2.0。
- * 修改：改写为 TypeScript；From/To 之间的混合改为按区域权重场驱动，而非单一全局相位。
- */
+/** 网格控制点取自 Apple Music 的内置预设。 */
 
 const PORTRAIT_SIZE = 6;
-const LANDSCAPE_SIZE = 9;
 const SUBDIVISION_LEVELS = 2;
-const PRESET_SLOT_COUNT = 5;
-const LANDSCAPE_TEXTURE_SCALE = 0.8;
 
 // prettier-ignore
 const PRESET_0_FROM = [
@@ -156,26 +148,20 @@ const LANDSCAPE_PRESET_4_TO = [
   -0.0283, 1.0873, 0.0997, 1.1561, 0.125, 1.1799, 0.2604, 1.1243, 0.4926, 1.0688, 0.8006, 1.0873, 0.9167, 1.1376, 1.0313, 1.2698, 1.1548, 1.3228,
 ];
 
-function createIdentityGrid(size: number) {
-  const points: number[] = [];
-  for (let row = 0; row < size; row += 1) {
-    for (let column = 0; column < size; column += 1) {
-      points.push(column / (size - 1), row / (size - 1));
-    }
-  }
-  return points;
-}
-
-const LANDSCAPE_IDENTITY = createIdentityGrid(LANDSCAPE_SIZE);
+// 宽屏起始控制点保留预设的两位小数，纹理坐标仍均匀分布。
+const LANDSCAPE_AXIS = [0, 0.13, 0.25, 0.38, 0.5, 0.63, 0.75, 0.88, 1];
+const LANDSCAPE_FROM = LANDSCAPE_AXIS.flatMap((y) => LANDSCAPE_AXIS.flatMap((x) => [x, y]));
 
 interface MeshPreset {
   readonly from: readonly number[];
   readonly to: readonly number[];
 }
 
+// 第三种出现两次，被选中的机会是其他形状的两倍。
 const PORTRAIT_PRESETS: readonly MeshPreset[] = [
   { from: PRESET_0_FROM, to: PRESET_0_TO },
   { from: PRESET_1_FROM, to: PRESET_1_TO },
+  { from: PRESET_2_FROM, to: PRESET_2_TO },
   { from: PRESET_2_FROM, to: PRESET_2_TO },
   { from: PRESET_3_FROM, to: PRESET_3_TO },
 ];
@@ -186,230 +172,68 @@ const LANDSCAPE_PRESETS: readonly MeshPreset[] = [
   LANDSCAPE_PRESET_2_TO,
   LANDSCAPE_PRESET_3_TO,
   LANDSCAPE_PRESET_4_TO,
-].map((to) => ({ from: LANDSCAPE_IDENTITY, to }));
+].map((to) => ({ from: LANDSCAPE_FROM, to }));
 
-/** 五个槽位：竖屏映射到四种网格（槽位 2、3 共用），横屏对应五种网格。 */
-export function selectPresetSlot() {
-  return Math.floor(Math.random() * PRESET_SLOT_COUNT);
+/** 把一条控制折线按三次 B 样条加密一倍，两端固定不动。 */
+function refineLine(line: readonly number[]) {
+  const last = line.length - 1;
+  return line.flatMap((value, index) => {
+    if (index === last) return [value];
+    const smoothed = index === 0 ? value : (line[index - 1] + 6 * value + line[index + 1]) / 8;
+    return [smoothed, (value + line[index + 1]) / 2];
+  });
 }
 
-function resolvePreset(slot: number, vertical: boolean) {
-  if (!vertical) return LANDSCAPE_PRESETS[slot];
-  return PORTRAIT_PRESETS[slot <= 1 ? slot : slot <= 3 ? 2 : 3];
-}
+const transpose = (rows: readonly number[][]) =>
+  rows[0].map((_, column) => rows.map((row) => row[column]));
 
-/**
- * 结构化网格上的一步 Catmull–Clark 细分：边界角点保持锐利，边界曲线使用
- * 1/8、6/8、1/8 三次规则，内部点使用 (F + 2R + P) / 4 更新。
- */
-function subdivide(source: Float64Array, size: number) {
-  const nextSize = size * 2 - 1;
-  const faceSize = size - 1;
-  const result = new Float64Array(nextSize * nextSize * 2);
-  const face = new Float64Array(faceSize * faceSize * 2);
-  const at = (row: number, column: number, axis: number) =>
-    source[(row * size + column) * 2 + axis];
-  const faceAt = (row: number, column: number, axis: number) =>
-    face[(row * faceSize + column) * 2 + axis];
-  const set = (row: number, column: number, axis: number, value: number) => {
-    result[(row * nextSize + column) * 2 + axis] = value;
-  };
+/** 横竖两个方向各加密一次，等同于规则网格上的一级 Catmull–Clark 细分。 */
+const refineGrid = (rows: readonly number[][]) =>
+  transpose(transpose(rows.map(refineLine)).map(refineLine));
 
-  for (let axis = 0; axis < 2; axis += 1) {
-    for (let row = 0; row < faceSize; row += 1) {
-      for (let column = 0; column < faceSize; column += 1) {
-        face[(row * faceSize + column) * 2 + axis] =
-          (at(row, column, axis) +
-            at(row, column + 1, axis) +
-            at(row + 1, column, axis) +
-            at(row + 1, column + 1, axis)) /
-          4;
-      }
-    }
-
-    for (let row = 0; row < size; row += 1) {
-      for (let column = 0; column < size; column += 1) {
-        const boundaryRow = row === 0 || row === size - 1;
-        const boundaryColumn = column === 0 || column === size - 1;
-        const point = at(row, column, axis);
-        let value: number;
-        if (boundaryRow && boundaryColumn) {
-          value = point;
-        } else if (boundaryRow) {
-          value = (at(row, column - 1, axis) + point * 6 + at(row, column + 1, axis)) / 8;
-        } else if (boundaryColumn) {
-          value = (at(row - 1, column, axis) + point * 6 + at(row + 1, column, axis)) / 8;
-        } else {
-          const faceAverage =
-            (faceAt(row - 1, column - 1, axis) +
-              faceAt(row - 1, column, axis) +
-              faceAt(row, column - 1, axis) +
-              faceAt(row, column, axis)) /
-            4;
-          const edgeAverage =
-            (point * 4 +
-              at(row - 1, column, axis) +
-              at(row + 1, column, axis) +
-              at(row, column - 1, axis) +
-              at(row, column + 1, axis)) /
-            8;
-          value = (faceAverage + edgeAverage * 2 + point) / 4;
-        }
-        set(row * 2, column * 2, axis, value);
-      }
-    }
-
-    for (let row = 0; row < size; row += 1) {
-      for (let column = 0; column < faceSize; column += 1) {
-        const sum = at(row, column, axis) + at(row, column + 1, axis);
-        set(
-          row * 2,
-          column * 2 + 1,
-          axis,
-          row === 0 || row === size - 1
-            ? sum / 2
-            : (sum + faceAt(row - 1, column, axis) + faceAt(row, column, axis)) / 4,
-        );
-      }
-    }
-
-    for (let row = 0; row < faceSize; row += 1) {
-      for (let column = 0; column < size; column += 1) {
-        const sum = at(row, column, axis) + at(row + 1, column, axis);
-        set(
-          row * 2 + 1,
-          column * 2,
-          axis,
-          column === 0 || column === size - 1
-            ? sum / 2
-            : (sum + faceAt(row, column - 1, axis) + faceAt(row, column, axis)) / 4,
-        );
-      }
-    }
-
-    for (let row = 0; row < faceSize; row += 1) {
-      for (let column = 0; column < faceSize; column += 1) {
-        set(row * 2 + 1, column * 2 + 1, axis, faceAt(row, column, axis));
-      }
-    }
-  }
-  return result;
-}
-
-function subdivideGrid(points: readonly number[], size: number) {
-  let grid = Float64Array.from(points);
-  let gridSize = size;
-  for (let level = 0; level < SUBDIVISION_LEVELS; level += 1) {
-    grid = subdivide(grid, gridSize);
-    gridSize = gridSize * 2 - 1;
-  }
-  return { grid, size: gridSize };
+/** 取出一个坐标分量，细分后由 0..1 换算到裁剪空间。 */
+function subdivide(points: readonly number[], size: number, axis: 0 | 1) {
+  let rows = Array.from({ length: size }, (_, row) =>
+    Array.from({ length: size }, (__, column) => points[(row * size + column) * 2 + axis]),
+  );
+  for (let level = 0; level < SUBDIVISION_LEVELS; level += 1) rows = refineGrid(rows);
+  return rows.flat().map((value) => value * 2 - 1);
 }
 
 export interface PinchGeometry {
-  /** 交错顶点：fromX, fromY, toX, toY, u, v（u、v 同时作为权重场坐标）。 */
+  /** 交错顶点：fromX, fromY, toX, toY, u, v。 */
   readonly vertices: Float32Array;
   readonly indices: Uint16Array;
-  /** 横屏放大采样封面中心区域。 */
-  readonly textureScale: number;
 }
 
 export const PINCH_VERTEX_FLOATS = 6;
 
-export function createPinchGeometry(slot: number, vertical: boolean): PinchGeometry {
-  const preset = resolvePreset(slot, vertical);
-  const controlSize = vertical ? PORTRAIT_SIZE : LANDSCAPE_SIZE;
-  const from = subdivideGrid(preset.from, controlSize);
-  const to = subdivideGrid(preset.to, controlSize);
-  const size = from.size;
+/** 随机选一组预设生成网格，顶点直接铺满整个画面。 */
+export function createPinchGeometry(vertical: boolean): PinchGeometry {
+  const presets = vertical ? PORTRAIT_PRESETS : LANDSCAPE_PRESETS;
+  const { from, to } = presets[Math.floor(Math.random() * presets.length)];
+  const controlSize = vertical ? PORTRAIT_SIZE : LANDSCAPE_AXIS.length;
+  const [fromX, fromY, toX, toY] = [from, to].flatMap((points) => [
+    subdivide(points, controlSize, 0),
+    subdivide(points, controlSize, 1),
+  ]);
+  const cells = (controlSize - 1) * 2 ** SUBDIVISION_LEVELS;
+  const size = cells + 1;
 
   const vertices = new Float32Array(size * size * PINCH_VERTEX_FLOATS);
-  for (let row = 0; row < size; row += 1) {
-    for (let column = 0; column < size; column += 1) {
-      const point = (row * size + column) * 2;
-      const offset = (row * size + column) * PINCH_VERTEX_FLOATS;
-      vertices[offset] = from.grid[point] * 2 - 1;
-      vertices[offset + 1] = from.grid[point + 1] * 2 - 1;
-      vertices[offset + 2] = to.grid[point] * 2 - 1;
-      vertices[offset + 3] = to.grid[point + 1] * 2 - 1;
-      vertices[offset + 4] = column / (size - 1);
-      vertices[offset + 5] = 1 - row / (size - 1);
-    }
+  const indices = new Uint16Array(cells * cells * 6);
+  let nextIndex = 0;
+  for (let vertex = 0; vertex < size * size; vertex += 1) {
+    const column = vertex % size;
+    const row = Math.floor(vertex / size);
+    vertices.set(
+      [fromX[vertex], fromY[vertex], toX[vertex], toY[vertex], column / cells, 1 - row / cells],
+      vertex * PINCH_VERTEX_FLOATS,
+    );
+    if (column === cells || row === cells) continue;
+    const above = vertex + size;
+    indices.set([vertex, above, above + 1, above + 1, vertex + 1, vertex], nextIndex);
+    nextIndex += 6;
   }
-
-  const indices = new Uint16Array((size - 1) * (size - 1) * 6);
-  let index = 0;
-  for (let row = 0; row < size - 1; row += 1) {
-    for (let column = 0; column < size - 1; column += 1) {
-      const bottomLeft = row * size + column;
-      const topLeft = bottomLeft + size;
-      indices[index++] = bottomLeft;
-      indices[index++] = topLeft;
-      indices[index++] = topLeft + 1;
-      indices[index++] = topLeft + 1;
-      indices[index++] = bottomLeft + 1;
-      indices[index++] = bottomLeft;
-    }
-  }
-
-  return { vertices, indices, textureScale: vertical ? 1 : LANDSCAPE_TEXTURE_SCALE };
-}
-
-const WEIGHT_NODE_COUNT = 9;
-const MOVE_SECONDS: readonly [number, number] = [6, 14];
-const HOLD_SECONDS: readonly [number, number] = [0, 3];
-
-const randomRange = ([minimum, maximum]: readonly [number, number]) =>
-  minimum + Math.random() * (maximum - minimum);
-
-const smoothstep = (value: number) => value * value * (3 - 2 * value);
-
-interface WeightNode {
-  start: number;
-  target: number;
-  elapsed: number;
-  duration: number;
-  hold: number;
-}
-
-/**
- * 3×3 权重节点各自以随机时长缓动到随机目标并随机停顿，在着色器中平滑插值到每个顶点，
- * 使网格在 From/To 之间的混合在空间上连贯、在时间上没有固定周期。
- */
-export class PinchWeightField {
-  /** 行优先：values[row * 3 + column]，可直接作为 mat3 上传（每列对应一行节点）。 */
-  readonly values = new Float32Array(WEIGHT_NODE_COUNT);
-  private readonly nodes: WeightNode[];
-
-  constructor() {
-    this.nodes = Array.from({ length: WEIGHT_NODE_COUNT }, () => {
-      const start = Math.random();
-      return {
-        start,
-        target: Math.random(),
-        // 错开初始进度，避免所有节点同时起步。
-        elapsed: Math.random() * MOVE_SECONDS[0],
-        duration: randomRange(MOVE_SECONDS),
-        hold: 0,
-      };
-    });
-    this.update(0);
-  }
-
-  update(elapsedMilliseconds: number) {
-    const seconds = elapsedMilliseconds / 1000;
-    for (let index = 0; index < WEIGHT_NODE_COUNT; index += 1) {
-      const node = this.nodes[index];
-      node.elapsed += seconds;
-      if (node.elapsed >= node.duration + node.hold) {
-        node.start = node.target;
-        node.target = Math.random();
-        node.elapsed = 0;
-        node.duration = randomRange(MOVE_SECONDS);
-        node.hold = randomRange(HOLD_SECONDS);
-      }
-      const progress = Math.min(1, node.elapsed / node.duration);
-      this.values[index] = node.start + (node.target - node.start) * smoothstep(progress);
-    }
-  }
+  return { vertices, indices };
 }

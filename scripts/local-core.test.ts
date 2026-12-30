@@ -178,12 +178,12 @@ await test('stereo bass drives the same background pulse on stereo and surround 
   ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=80:sample_rate=48000:duration=1', '-ac', '2', path]);
   const levels = [];
   for (const channels of [2, 6, 8]) {
-    const reports: number[] = [];
+    const reports: number[][] = [];
     const backend = new LocalCore(
       executable,
       join(root, 'pulse-' + channels),
       (name, payload) => {
-        if (name === 'audio:pulse') reports.push(...(payload as { reports: number[] }).reports);
+        if (name === 'audio:pulse') reports.push(...(payload as { reports: number[][] }).reports);
       },
       true,
     );
@@ -199,9 +199,50 @@ await test('stereo bass drives the same background pulse on stereo and surround 
     }
     levels.push(reports.slice(0, 15));
   }
-  assert.ok(Math.max(...levels[0]!) > 0);
+  for (const [low, , high] of levels[0]!) assert.ok(low! >= high!);
+  assert.ok(Math.max(...levels[0]!.map(([low]) => low!)) > 0);
   assert.deepEqual(levels[1], levels[0]);
   assert.deepEqual(levels[2], levels[0]);
+});
+
+await test('background pulse separates FFT bands and clears on silence', async (t) => {
+  const path = join(root, 'pulse-bands.wav');
+  // Exact bins of a 2048-point FFT at 48 kHz, followed by silence.
+  ffmpeg([
+    '-f',
+    'lavfi',
+    '-i',
+    "aevalsrc='0.125*sin(2*PI*t*if(lt(t,0.25),93.75,if(lt(t,0.5),750,if(lt(t,0.75),6000,0))))':s=48000:d=1",
+    '-ac',
+    '2',
+    path,
+  ]);
+  const reports: number[][] = [];
+  const backend = new LocalCore(
+    executable,
+    join(root, 'pulse-bands'),
+    (name, payload) => {
+      if (name === 'audio:pulse') reports.push(...(payload as { reports: number[][] }).reports);
+    },
+    true,
+  );
+  t.after(() => backend.close());
+  await backend.invoke('audio.setReactive', { enabled: true });
+  const session = await backend.invoke('audio.beginLoad', {});
+  await backend.invoke('audio.play', { path, session, duration: 1 });
+  const deadline = Date.now() + 3000;
+  while (reports.length < 22) {
+    assert.ok(Date.now() < deadline, 'missing spectrum reports');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  // Mono to stereo attenuates each channel by sqrt(2). A bin-centred sine has one peak.
+  const expected = Math.log10((2048 * 0.125) ** 2 / 2) / 6;
+  for (const [band, index] of [3, 8, 14].entries()) {
+    const report = reports[index]!;
+    assert.ok(Math.abs(report[band]! - expected) < 0.001, JSON.stringify(report));
+    assert.ok(report.every((level, i) => i === band || level < 0.001));
+  }
+  assert.deepEqual(reports[21], [0, 0, 0]);
 });
 
 await test('multichannel playback cannot overwrite the stereo loudness cache', async (t) => {

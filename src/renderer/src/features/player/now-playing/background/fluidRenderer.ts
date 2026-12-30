@@ -1,3 +1,4 @@
+import { cubicBezier } from 'framer-motion';
 import type { RefObject } from 'react';
 
 import {
@@ -6,20 +7,21 @@ import {
   type PulseFrame,
 } from '@/features/player/now-playing/background/audioResponse';
 import {
-  ARTWORK_TEXTURE_SIZE,
-  preprocessArtwork,
-} from '@/features/player/now-playing/background/artworkPreprocess';
-import {
   createPinchGeometry,
   PINCH_VERTEX_FLOATS,
-  PinchWeightField,
-  selectPresetSlot,
 } from '@/features/player/now-playing/background/pinchMesh';
 
 const RENDER_SCALE = 0.75;
-const FLOW_SPEED = 0.2;
-const ARTWORK_TRANSITION_MS = 1600;
+const ROTATION_PERIOD_MS = 240_000;
+const TRANSITION_MS = 800;
+// 网格在两种形状间往复一次约 44 秒。
+const WARP_PERIOD_MS = 7000;
+// 离屏画面长边的像素数，短边随窗口比例变化。
 const MATERIAL_SIZE = 128;
+// 深色模式把封面压得更暗，暗部随后同样抬起，不会发黑。
+const LIGHT_EXPOSURE = 0.65;
+const DARK_EXPOSURE = 0.5;
+const ARTWORK_TEXTURE_SIZE = 128;
 
 const MESH_VERTEX_SHADER = `
 precision highp float;
@@ -27,29 +29,10 @@ attribute vec2 a_from;
 attribute vec2 a_to;
 attribute vec2 a_uv;
 varying vec2 v_uv;
-uniform float u_aspect;
-uniform float u_textureScale;
-// Column k holds weight-node row k; nodes sit at grid coordinates 0, 1, 2.
-uniform mat3 u_weights;
-float field(vec3 nodes, float x) {
-    // Piecewise smoothstep interpolation: C1 at the nodes, no branching.
-    return mix(nodes.x, nodes.y, smoothstep(0.0, 1.0, x))
-        + mix(nodes.y, nodes.z, smoothstep(1.0, 2.0, x)) - nodes.y;
-}
+uniform float u_warp;
 void main() {
-    v_uv = a_uv * u_textureScale + (1.0 - u_textureScale) * 0.5;
-    vec2 grid = a_uv * 2.0;
-    float weight = field(vec3(
-        field(u_weights[0], grid.x),
-        field(u_weights[1], grid.x),
-        field(u_weights[2], grid.x)), grid.y);
-    vec2 position = mix(a_from, a_to, weight);
-    if (u_aspect > 1.0) {
-        position.y *= u_aspect;
-    } else {
-        position.x /= u_aspect;
-    }
-    gl_Position = vec4(position, 0.0, 1.0);
+    v_uv = a_uv;
+    gl_Position = vec4(mix(a_from, a_to, u_warp), 0.0, 1.0);
 }
 `;
 
@@ -57,7 +40,6 @@ const MESH_FRAGMENT_SHADER = `
 precision highp float;
 varying vec2 v_uv;
 uniform sampler2D u_texture;
-uniform float u_colorScale;
 uniform float u_alpha;
 
 const float INV_255 = 1.0 / 255.0;
@@ -67,16 +49,27 @@ float gradientNoise(vec2 coordinate) {
     return fract(52.9829189 * fract(dot(coordinate, vec2(0.06711056, 0.00583715))));
 }
 
+vec3 soften(vec3 color) {
+    // 将归一化采样位置换算到 32 级色阶的中心。
+    color = clamp((color * 32.0 - 0.5) / 31.0, 0.0, 1.0);
+    bool red = color.r > color.b;
+    float other = min(color.r, color.b);
+    float low = min(color.g, other);
+    float span = max(color.r, color.b) - low;
+
+    // 越靠近纯红或纯蓝，压制越强。向绿色和品红方向分别淡出。
+    float distanceFromPrimary = abs(color.g - other) / max(span, 0.0001);
+    float cutoff = red ? (color.g > other ? 0.760 : 0.744)
+                       : (color.g > other ? 0.750 : 0.767);
+    float weight = clamp(2.0 * (cutoff - distanceFromPrimary), 0.0, 1.0);
+    float lift = red ? 0.059 : 0.037;
+    float compression = red ? 0.365 : 0.327;
+    return color + weight * (lift * span - compression * (color - low));
+}
+
 void main() {
-    vec3 color = texture2D(u_texture, v_uv).rgb;
-
-    color *= u_colorScale;
-
-    // 使用显示空间亮度平滑保护暗部，避免暗角把深色边缘继续压黑。
-    float brightness = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    float highlightWeight = smoothstep(0.18, 0.65, brightness);
-    float edgeWeight = smoothstep(0.3, 0.8, distance(v_uv, vec2(0.5)));
-    color *= 1.0 - 0.4 * edgeWeight * highlightWeight;
+    // 先抬起暗部，让深色封面也留有层次。
+    vec3 color = soften(mix(texture2D(u_texture, v_uv).rgb, vec3(1.0), 0.1));
 
     float dither = INV_255 * gradientNoise(gl_FragCoord.xy) - HALF_INV_255;
     color += vec3(dither);
@@ -100,72 +93,70 @@ varying vec2 v_uv;
 uniform sampler2D u_texture;
 uniform vec4 u_rotation01;
 uniform vec2 u_rotation2;
+uniform vec2 u_viewScale;
 uniform float u_pulseScale;
+uniform float u_exposure;
+uniform float u_contrast;
+uniform float u_saturation;
 vec2 inverseRotate(vec2 p, vec2 rotation) {
     return vec2(rotation.x * p.x + rotation.y * p.y,
         -rotation.y * p.x + rotation.x * p.y);
 }
-vec3 layer(vec3 under, vec2 p, vec2 offset, float size, vec2 rotation) {
+// 压暗后提高饱和度，模糊把颜色混在一起时才不会发灰。
+vec3 grade(vec3 color) {
+    color = (color - 0.5) * u_contrast + 0.5;
+    return mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, u_saturation);
+}
+vec3 layer(vec3 under, vec2 p, vec2 offset, float size, vec2 rotation, float index) {
     vec2 uv = inverseRotate((p - offset) / size, rotation) * 0.5 + 0.5;
     float coverage = step(0.0, uv.x) * step(uv.x, 1.0)
         * step(0.0, uv.y) * step(uv.y, 1.0);
-    return mix(under, texture2D(u_texture, clamp(uv, 0.0, 1.0)).rgb, coverage);
+    vec3 sampleColor = texture2D(u_texture, clamp(uv, 0.0, 1.0)).rgb;
+    return mix(under, sampleColor * (u_exposure - 0.0075 * index), coverage);
 }
 void main() {
     // The fill underneath stays fixed; the rotating layers expand together from the center.
-    vec3 color = texture2D(u_texture, v_uv).rgb;
-    vec2 p = (v_uv * 2.0 - 1.0) / u_pulseScale;
-    color = layer(color, p, vec2(0.0), 1.4, u_rotation01.xy);
-    color = layer(color, p, vec2(-0.25, 0.15), 0.7, u_rotation01.zw);
-    color = layer(color, inverseRotate(p, u_rotation01.xy), vec2(0.7), 0.7, u_rotation2);
-    gl_FragColor = vec4(color, 1.0);
+    vec2 p = (v_uv * 2.0 - 1.0) * u_viewScale;
+    vec3 color = texture2D(u_texture, p * 0.5 + 0.5).rgb * u_exposure;
+    p /= u_pulseScale;
+    color = layer(color, p, vec2(0.0), 1.4, u_rotation01.xy, 0.0);
+    color = layer(color, p, vec2(-0.25, 0.15), 0.7, u_rotation01.zw, 1.0);
+    color = layer(color, inverseRotate(p, u_rotation01.xy), vec2(0.7), 0.7, u_rotation2, 2.0);
+    gl_FragColor = vec4(grade(color), 1.0);
 }
 `;
 
 const BLUR_FRAGMENT_SHADER = `
-precision mediump float;
+precision highp float;
 varying vec2 v_uv;
 uniform sampler2D u_texture;
 uniform vec2 u_direction;
-uniform bool u_protectColor;
+uniform vec2 u_size;
+// 一次线性采样合并两个像素。跨过边界时，仅保留画面内那个像素的权重。
+vec4 tap(vec2 uv, float weight) {
+    vec2 edge = min(uv, 1.0 - uv) * u_size;
+    float coverage = clamp(min(edge.x, edge.y) + 0.5, 0.0, 1.0);
+    return vec4(texture2D(u_texture, uv).rgb, 1.0) * (weight * coverage);
+}
+vec4 taps(float offset, float weight) {
+    return tap(v_uv + u_direction * offset, weight) + tap(v_uv - u_direction * offset, weight);
+}
 void main() {
-    // Normalized Gaussian (sigma 10, radius 24), pairing adjacent texels with linear filtering.
-    vec3 color = texture2D(u_texture, v_uv).rgb * 0.04047074;
-    color += (texture2D(u_texture, v_uv + u_direction * 1.496250).rgb
-        + texture2D(u_texture, v_uv - u_direction * 1.496250).rgb) * 0.07993826;
-    color += (texture2D(u_texture, v_uv + u_direction * 3.491251).rgb
-        + texture2D(u_texture, v_uv - u_direction * 3.491251).rgb) * 0.07604913;
-    color += (texture2D(u_texture, v_uv + u_direction * 5.486253).rgb
-        + texture2D(u_texture, v_uv - u_direction * 5.486253).rgb) * 0.06951931;
-    color += (texture2D(u_texture, v_uv + u_direction * 7.481259).rgb
-        + texture2D(u_texture, v_uv - u_direction * 7.481259).rgb) * 0.06106442;
-    color += (texture2D(u_texture, v_uv + u_direction * 9.476268).rgb
-        + texture2D(u_texture, v_uv - u_direction * 9.476268).rgb) * 0.05153979;
-    color += (texture2D(u_texture, v_uv + u_direction * 11.471282).rgb
-        + texture2D(u_texture, v_uv - u_direction * 11.471282).rgb) * 0.04179926;
-    color += (texture2D(u_texture, v_uv + u_direction * 13.466301).rgb
-        + texture2D(u_texture, v_uv - u_direction * 13.466301).rgb) * 0.03257362;
-    color += (texture2D(u_texture, v_uv + u_direction * 15.461327).rgb
-        + texture2D(u_texture, v_uv - u_direction * 15.461327).rgb) * 0.02439130;
-    color += (texture2D(u_texture, v_uv + u_direction * 17.456361).rgb
-        + texture2D(u_texture, v_uv - u_direction * 17.456361).rgb) * 0.01754992;
-    color += (texture2D(u_texture, v_uv + u_direction * 19.451404).rgb
-        + texture2D(u_texture, v_uv - u_direction * 19.451404).rgb) * 0.01213352;
-    color += (texture2D(u_texture, v_uv + u_direction * 21.446456).rgb
-        + texture2D(u_texture, v_uv - u_direction * 21.446456).rgb) * 0.00806064;
-    color += (texture2D(u_texture, v_uv + u_direction * 23.441519).rgb
-        + texture2D(u_texture, v_uv - u_direction * 23.441519).rgb) * 0.00514545;
-    // Apply once, after both blur axes: only vivid, high-peak regions need protection.
-    if (u_protectColor) {
-        float peak = max(color.r, max(color.g, color.b));
-        float trough = min(color.r, min(color.g, color.b));
-        float protection = smoothstep(0.65, 0.86, peak)
-            * smoothstep(0.45, 0.78, peak - trough);
-        float gray = dot(color, vec3(0.2126, 0.7152, 0.0722));
-        // Reduce chroma and exposure together, rather than washing vivid colors to pale gray.
-        color = mix(color, vec3(gray), 0.16 * protection) * (1.0 - 0.12 * protection);
-    }
-    gl_FragColor = vec4(color, 1.0);
+    // Gaussian (sigma 10, radius 24), pairing adjacent texels with linear filtering.
+    vec4 sum = vec4(texture2D(u_texture, v_uv).rgb, 1.0) * 0.04047074;
+    sum += taps(1.496250, 0.07993826);
+    sum += taps(3.491251, 0.07604913);
+    sum += taps(5.486253, 0.06951931);
+    sum += taps(7.481259, 0.06106442);
+    sum += taps(9.476268, 0.05153979);
+    sum += taps(11.471282, 0.04179926);
+    sum += taps(13.466301, 0.03257362);
+    sum += taps(15.461327, 0.02439130);
+    sum += taps(17.456361, 0.01754992);
+    sum += taps(19.451404, 0.01213352);
+    sum += taps(21.446456, 0.00806064);
+    sum += taps(23.441519, 0.00514545);
+    gl_FragColor = vec4(sum.rgb / sum.a, 1.0);
 }
 `;
 
@@ -176,6 +167,8 @@ interface ProgramInfo {
 }
 
 interface RenderTarget {
+  width: number;
+  height: number;
   framebuffer: WebGLFramebuffer;
   texture: WebGLTexture;
 }
@@ -184,18 +177,17 @@ interface PinchBuffers {
   vertexBuffer: WebGLBuffer;
   indexBuffer: WebGLBuffer;
   indexCount: number;
-  textureScale: number;
 }
 
-interface MeshState {
+interface ArtworkState {
   texture: WebGLTexture;
   alpha: number;
-  presetSlot: number;
-  pinch: PinchBuffers;
+  portraitPinch: PinchBuffers;
+  landscapePinch: PinchBuffers;
 }
 
-// 换封面时新背景先快速盖上大半（约 0.7s 达 85%），再用较长的尾段收稳。
-const easeOutCubic = (value: number) => 1 - (1 - value) ** 3;
+// 换封面时新背景先快速盖上大半（约 0.45s 达 85%），再平缓收尾。
+const artworkEasing = cubicBezier(0, 0, 0.3, 1);
 
 function compileProgram(
   gl: WebGLRenderingContext,
@@ -250,18 +242,17 @@ export class FluidRenderer {
   private readonly materialProgram: ProgramInfo;
   private readonly blurProgram: ProgramInfo;
   private readonly quadBuffer: WebGLBuffer;
-  private readonly weightField = new PinchWeightField();
-  private vertical: boolean;
   private materialElapsed = 0;
-  private meshStates: MeshState[] = [];
+  private artworkStates: ArtworkState[] = [];
+  private hasArtwork = false;
   private target: RenderTarget | null = null;
   private blurTarget: RenderTarget | null = null;
   private animationFrame = 0;
   private lastFrame = 0;
-  private lastAudioFrame = 0;
+  private lastRenderTime = 0;
   private artworkRequest = 0;
-  private currentArtwork: ImageData | null = null;
   private readonly audioResponse = new AudioResponse();
+  private dark = false;
   private active = true;
   private bufferReleased = false;
   private visible = !document.hidden;
@@ -271,7 +262,6 @@ export class FluidRenderer {
   constructor(canvas: HTMLCanvasElement, pulseRef?: RefObject<PulseFrame>) {
     this.canvas = canvas;
     this.pulseRef = pulseRef;
-    this.vertical = canvas.clientHeight > canvas.clientWidth;
     const gl = canvas.getContext('webgl', {
       alpha: false,
       antialias: true,
@@ -284,21 +274,30 @@ export class FluidRenderer {
       MESH_VERTEX_SHADER,
       MESH_FRAGMENT_SHADER,
       ['a_from', 'a_to', 'a_uv'],
-      ['u_texture', 'u_colorScale', 'u_aspect', 'u_textureScale', 'u_weights', 'u_alpha'],
+      ['u_texture', 'u_warp', 'u_alpha'],
     );
     this.materialProgram = compileProgram(
       gl,
       QUAD_VERTEX_SHADER,
       MATERIAL_FRAGMENT_SHADER,
       ['a_position'],
-      ['u_texture', 'u_rotation01', 'u_rotation2', 'u_pulseScale'],
+      [
+        'u_texture',
+        'u_rotation01',
+        'u_rotation2',
+        'u_viewScale',
+        'u_pulseScale',
+        'u_exposure',
+        'u_contrast',
+        'u_saturation',
+      ],
     );
     this.blurProgram = compileProgram(
       gl,
       QUAD_VERTEX_SHADER,
       BLUR_FRAGMENT_SHADER,
       ['a_position'],
-      ['u_texture', 'u_direction', 'u_protectColor'],
+      ['u_texture', 'u_direction', 'u_size'],
     );
 
     gl.activeTexture(gl.TEXTURE0);
@@ -325,12 +324,12 @@ export class FluidRenderer {
       gl.STATIC_DRAW,
     );
 
-    this.meshStates.push(this.createMeshState());
+    this.artworkStates.push(this.createArtworkState());
     this.resizeNow();
     this.requestFrame();
   }
 
-  private createPinchBuffers(presetSlot: number): PinchBuffers {
+  private createPinchBuffers(vertical: boolean): PinchBuffers {
     const gl = this.gl;
     const vertexBuffer = gl.createBuffer();
     const indexBuffer = gl.createBuffer();
@@ -339,7 +338,7 @@ export class FluidRenderer {
       if (indexBuffer) gl.deleteBuffer(indexBuffer);
       throw new Error('无法创建网格背景缓冲区');
     }
-    const geometry = createPinchGeometry(presetSlot, this.vertical);
+    const geometry = createPinchGeometry(vertical);
     gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, geometry.vertices, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
@@ -348,7 +347,6 @@ export class FluidRenderer {
       vertexBuffer,
       indexBuffer,
       indexCount: geometry.indices.length,
-      textureScale: geometry.textureScale,
     };
   }
 
@@ -365,49 +363,40 @@ export class FluidRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
 
-  private createMeshState(imageData?: ImageData, presetSlot = selectPresetSlot()): MeshState {
+  private createArtworkState(artwork?: ImageBitmap): ArtworkState {
     const gl = this.gl;
     const texture = gl.createTexture();
-    if (!texture) {
-      throw new Error('无法创建网格背景状态');
+    if (!texture) throw new Error('无法创建背景封面纹理');
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+    if (artwork) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, artwork);
+    } else {
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        1,
+        1,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        new Uint8Array([76, 82, 88, 255]),
+      );
     }
-    let pinch: PinchBuffers | null = null;
-    try {
-      pinch = this.createPinchBuffers(presetSlot);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-      if (imageData) {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, imageData);
-      } else {
-        gl.texImage2D(
-          gl.TEXTURE_2D,
-          0,
-          gl.RGBA,
-          1,
-          1,
-          0,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          new Uint8Array([76, 82, 88, 255]),
-        );
-      }
-      this.configureArtworkTexture();
-      return {
-        texture,
-        alpha: 1,
-        presetSlot,
-        pinch,
-      };
-    } catch (error) {
-      gl.deleteTexture(texture);
-      if (pinch) this.deletePinchBuffers(pinch);
-      throw error;
-    }
+    this.configureArtworkTexture();
+    return {
+      texture,
+      alpha: 1,
+      portraitPinch: this.createPinchBuffers(true),
+      landscapePinch: this.createPinchBuffers(false),
+    };
   }
 
-  private deleteMeshState(state: MeshState) {
+  private deleteArtworkState(state: ArtworkState) {
     this.gl.deleteTexture(state.texture);
-    this.deletePinchBuffers(state.pinch);
+    this.deletePinchBuffers(state.portraitPinch);
+    this.deletePinchBuffers(state.landscapePinch);
   }
 
   private createTarget(width: number, height: number): RenderTarget {
@@ -432,7 +421,16 @@ export class FluidRenderer {
       gl.deleteFramebuffer(framebuffer);
       throw new Error('网格背景离屏缓冲区不完整');
     }
-    return { framebuffer, texture };
+    return { width, height, framebuffer, texture };
+  }
+
+  private deleteTargets() {
+    for (const target of [this.target, this.blurTarget]) {
+      if (!target) continue;
+      this.gl.deleteFramebuffer(target.framebuffer);
+      this.gl.deleteTexture(target.texture);
+    }
+    this.target = this.blurTarget = null;
   }
 
   resize() {
@@ -449,28 +447,16 @@ export class FluidRenderer {
     const width = Math.max(2, Math.ceil(this.canvas.clientWidth * pixelScale));
     const height = Math.max(2, Math.ceil(this.canvas.clientHeight * pixelScale));
     if (this.canvas.width === width && this.canvas.height === height && this.target) return;
-    const vertical = height > width;
-    if (vertical !== this.vertical) {
-      // Orientation picks between the portrait and landscape preset families for the same slot.
-      this.vertical = vertical;
-      if (this.currentArtwork)
-        this.addArtworkState(this.currentArtwork, this.meshStates.at(-1)!.presetSlot);
-    }
-    if (!this.target) {
-      const target = this.createTarget(MATERIAL_SIZE, MATERIAL_SIZE);
-      try {
-        this.blurTarget = this.createTarget(MATERIAL_SIZE, MATERIAL_SIZE);
-        this.target = target;
-      } catch (error) {
-        this.gl.deleteFramebuffer(target.framebuffer);
-        this.gl.deleteTexture(target.texture);
-        throw error;
-      }
+    const materialScale = MATERIAL_SIZE / Math.max(width, height);
+    const materialWidth = Math.max(1, Math.round(width * materialScale));
+    const materialHeight = Math.max(1, Math.round(height * materialScale));
+    if (this.target?.width !== materialWidth || this.target.height !== materialHeight) {
+      this.deleteTargets();
+      this.target = this.createTarget(materialWidth, materialHeight);
+      this.blurTarget = this.createTarget(materialWidth, materialHeight);
     }
     this.canvas.width = width;
     this.canvas.height = height;
-    this.gl.useProgram(this.meshProgram.program);
-    this.gl.uniform1f(this.meshProgram.uniforms.u_aspect, width / height);
     // 修改 canvas backing store 会立即清空默认 framebuffer。必须在同一任务中
     // 完成新尺寸的首帧呈现，避免全屏切换时把清空后的黑帧交给合成器。
     this.renderFrame();
@@ -482,28 +468,25 @@ export class FluidRenderer {
     this.gl.bindTexture(this.gl.TEXTURE_2D, texture);
   }
 
-  private prepareMeshFrame() {
-    const gl = this.gl;
-    const program = this.meshProgram;
-    gl.useProgram(program.program);
-    gl.uniformMatrix3fv(program.uniforms.u_weights, false, this.weightField.values);
-    gl.uniform1f(program.uniforms.u_colorScale, 1);
-  }
-
-  private renderMesh(state: MeshState) {
+  private renderMesh(state: ArtworkState) {
     if (!this.target) return;
     const gl = this.gl;
     const program = this.meshProgram;
+    const { width, height } = this.canvas;
+    const pinch = width > height ? state.landscapePinch : state.portraitPinch;
     gl.useProgram(program.program);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.viewport(0, 0, width, height);
+    gl.uniform1f(
+      program.uniforms.u_warp,
+      0.5 + 0.5 * Math.sin(this.materialElapsed / WARP_PERIOD_MS),
+    );
+    gl.uniform1f(program.uniforms.u_alpha, artworkEasing(state.alpha));
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.uniform1f(program.uniforms.u_alpha, easeOutCubic(state.alpha));
-    gl.uniform1f(program.uniforms.u_textureScale, state.pinch.textureScale);
 
     const stride = PINCH_VERTEX_FLOATS * Float32Array.BYTES_PER_ELEMENT;
-    gl.bindBuffer(gl.ARRAY_BUFFER, state.pinch.vertexBuffer);
+    gl.bindBuffer(gl.ARRAY_BUFFER, pinch.vertexBuffer);
     const attributeNames = ['a_from', 'a_to', 'a_uv'] as const;
     for (let index = 0; index < attributeNames.length; index += 1) {
       const location = program.attributes[attributeNames[index]];
@@ -518,17 +501,18 @@ export class FluidRenderer {
       );
     }
 
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, state.pinch.indexBuffer);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, pinch.indexBuffer);
     this.bindTexture(this.target.texture);
-    gl.drawElements(gl.TRIANGLES, state.pinch.indexCount, gl.UNSIGNED_SHORT, 0);
+    gl.drawElements(gl.TRIANGLES, pinch.indexCount, gl.UNSIGNED_SHORT, 0);
   }
 
-  private renderMaterial(state: MeshState) {
+  private renderMaterial(state: ArtworkState) {
     if (!this.target || !this.blurTarget) return;
     const gl = this.gl;
     const program = this.materialProgram;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.target.framebuffer);
-    gl.viewport(0, 0, MATERIAL_SIZE, MATERIAL_SIZE);
+    const { width, height } = this.target;
+    gl.viewport(0, 0, width, height);
     gl.disable(gl.BLEND);
     gl.useProgram(program.program);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
@@ -537,8 +521,8 @@ export class FluidRenderer {
     gl.disableVertexAttribArray(this.meshProgram.attributes.a_uv);
     gl.enableVertexAttribArray(program.attributes.a_position);
     gl.vertexAttribPointer(program.attributes.a_position, 2, gl.FLOAT, false, 0, 0);
-    this.bindTexture(state.texture);
-    const angle = (this.materialElapsed / 10000) * FLOW_SPEED * 2;
+    // 网格贴图时画面上下翻转，这里取负，屏幕上才是逆时针。
+    const angle = (-this.materialElapsed / ROTATION_PERIOD_MS) * 2 * Math.PI;
     gl.uniform4f(
       program.uniforms.u_rotation01,
       Math.cos(angle),
@@ -552,54 +536,54 @@ export class FluidRenderer {
       Math.sin((angle * 120) / 90),
     );
     gl.uniform1f(program.uniforms.u_pulseScale, this.audioResponse.scale);
-    // Material and mesh share a square domain; apply viewport aspect only in the mesh.
+    gl.uniform1f(program.uniforms.u_exposure, this.dark ? DARK_EXPOSURE : LIGHT_EXPOSURE);
+    gl.uniform1f(program.uniforms.u_contrast, this.audioResponse.contrast);
+    const saturation = this.canvas.width > this.canvas.height ? 2.4 : 2;
+    gl.uniform1f(program.uniforms.u_saturation, saturation + this.audioResponse.saturationBoost);
+    // The cover fills the longer side; the shorter side shows its middle part.
+    gl.uniform2f(
+      program.uniforms.u_viewScale,
+      Math.min(1, width / height),
+      Math.min(1, height / width),
+    );
+    this.bindTexture(state.texture);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
     gl.useProgram(this.blurProgram.program);
+    gl.uniform2f(this.blurProgram.uniforms.u_size, width, height);
     gl.enableVertexAttribArray(this.blurProgram.attributes.a_position);
     gl.vertexAttribPointer(this.blurProgram.attributes.a_position, 2, gl.FLOAT, false, 0, 0);
     // Blur the changing layer boundaries, not the source artwork. All taps stay low-res.
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.blurTarget.framebuffer);
     this.bindTexture(this.target.texture);
-    gl.uniform2f(this.blurProgram.uniforms.u_direction, 1 / MATERIAL_SIZE, 0);
-    gl.uniform1i(this.blurProgram.uniforms.u_protectColor, 0);
+    gl.uniform2f(this.blurProgram.uniforms.u_direction, 1 / width, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.target.framebuffer);
     this.bindTexture(this.blurTarget.texture);
-    gl.uniform2f(this.blurProgram.uniforms.u_direction, 0, 1 / MATERIAL_SIZE);
-    gl.uniform1i(this.blurProgram.uniforms.u_protectColor, 1);
+    gl.uniform2f(this.blurProgram.uniforms.u_direction, 0, 1 / height);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
 
   private renderFrame() {
-    if (!this.target) return;
-    const gl = this.gl;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.disable(gl.BLEND);
-    gl.clearColor(0, 0, 0, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    this.prepareMeshFrame();
-    for (let index = 0; index < this.meshStates.length; index += 1) {
-      const state = this.meshStates[index];
+    for (const state of this.artworkStates) {
       this.renderMaterial(state);
       this.renderMesh(state);
     }
   }
 
   private advanceArtworkTransition(elapsed: number) {
-    for (let index = 1; index < this.meshStates.length; index += 1) {
-      const state = this.meshStates[index];
-      state.alpha = Math.min(1, state.alpha + elapsed / ARTWORK_TRANSITION_MS);
+    for (let index = 1; index < this.artworkStates.length; index += 1) {
+      const state = this.artworkStates[index];
+      state.alpha = Math.min(1, state.alpha + elapsed / TRANSITION_MS);
     }
 
     let latestOpaqueIndex = -1;
-    for (let index = 1; index < this.meshStates.length; index += 1) {
-      if (this.meshStates[index].alpha >= 1) latestOpaqueIndex = index;
+    for (let index = 1; index < this.artworkStates.length; index += 1) {
+      if (this.artworkStates[index].alpha >= 1) latestOpaqueIndex = index;
     }
     if (latestOpaqueIndex <= 0) return;
-    const obsoleteStates = this.meshStates.splice(0, latestOpaqueIndex);
-    for (const state of obsoleteStates) this.deleteMeshState(state);
+    const obsoleteStates = this.artworkStates.splice(0, latestOpaqueIndex);
+    for (const state of obsoleteStates) this.deleteArtworkState(state);
   }
 
   private draw = (time: number) => {
@@ -607,6 +591,7 @@ export class FluidRenderer {
     if (!this.active || !this.visible || this.disposed || !this.target) return;
     if (this.lastFrame === 0) {
       this.lastFrame = time;
+      this.lastRenderTime = time;
     }
     const elapsed = time - this.lastFrame;
     const frameInterval = 1000 / 30;
@@ -614,13 +599,12 @@ export class FluidRenderer {
       this.requestFrame();
       return;
     }
-    const frameElapsed = Math.min(elapsed, 250);
+    // 限帧余量只用于安排下一帧，动画按两次实际绘制的时间差推进。
+    const frameElapsed = Math.min(time - this.lastRenderTime, 250);
     this.lastFrame = time - (elapsed % frameInterval);
-    const audioElapsed = this.lastAudioFrame === 0 ? frameInterval : time - this.lastAudioFrame;
-    this.lastAudioFrame = time;
-    this.audioResponse.update(this.pulseRef?.current ?? SILENT_PULSE_FRAME, audioElapsed, time);
+    this.lastRenderTime = time;
+    this.audioResponse.update(this.pulseRef?.current ?? SILENT_PULSE_FRAME, frameElapsed, time);
     this.materialElapsed += frameElapsed;
-    this.weightField.update(frameElapsed);
     this.advanceArtworkTransition(frameElapsed);
     this.renderFrame();
     this.canvas.style.visibility = 'visible';
@@ -636,6 +620,10 @@ export class FluidRenderer {
   private cancelFrame() {
     if (this.animationFrame) cancelAnimationFrame(this.animationFrame);
     this.animationFrame = 0;
+  }
+
+  setDark(dark: boolean) {
+    this.dark = dark;
   }
 
   setActive(active: boolean, releaseBuffer: boolean) {
@@ -654,7 +642,6 @@ export class FluidRenderer {
       }
       this.audioResponse.reset();
       this.lastFrame = 0;
-      this.lastAudioFrame = 0;
     }
   }
 
@@ -667,62 +654,50 @@ export class FluidRenderer {
       this.cancelFrame();
       this.audioResponse.reset();
       this.lastFrame = 0;
-      this.lastAudioFrame = 0;
     }
   }
 
-  private addArtworkState(imageData: ImageData, presetSlot?: number) {
-    const nextState = this.createMeshState(imageData, presetSlot);
-    if (!this.currentArtwork || !this.active || !this.visible) {
-      for (const state of this.meshStates) this.deleteMeshState(state);
-      nextState.alpha = 1;
-      this.meshStates = [nextState];
+  private addArtworkState(artwork: ImageBitmap) {
+    const nextState = this.createArtworkState(artwork);
+    if (!this.hasArtwork || !this.active || !this.visible) {
+      for (const state of this.artworkStates) this.deleteArtworkState(state);
+      this.artworkStates = [nextState];
     } else {
       nextState.alpha = 0;
-      this.meshStates.push(nextState);
+      this.artworkStates.push(nextState);
     }
-    this.currentArtwork = imageData;
+    this.hasArtwork = true;
     this.requestFrame();
   }
 
   async setArtwork(src: string) {
     const request = ++this.artworkRequest;
-    try {
-      const response = await fetch(src);
-      if (!response.ok) throw new Error(`封面读取失败：${response.status}`);
-      const bitmap = await createImageBitmap(await response.blob(), {
+    const decode = (source: ImageBitmapSource) =>
+      createImageBitmap(source, {
         resizeWidth: ARTWORK_TEXTURE_SIZE,
         resizeHeight: ARTWORK_TEXTURE_SIZE,
         resizeQuality: 'high',
       });
-      if (this.disposed || request !== this.artworkRequest) {
-        bitmap.close();
-        return;
-      }
-      let imageData: ImageData;
-      try {
-        imageData = preprocessArtwork(bitmap);
-      } finally {
-        bitmap.close();
-      }
-      if (this.disposed || request !== this.artworkRequest) return;
-      this.addArtworkState(imageData);
+    let artwork: ImageBitmap;
+    try {
+      const response = await fetch(src);
+      if (!response.ok) throw new Error(`封面读取失败：${response.status}`);
+      artwork = await decode(await response.blob());
     } catch (error) {
       try {
-        const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const element = new Image();
-          element.crossOrigin = 'anonymous';
-          element.onload = () => resolve(element);
-          element.onerror = () => reject(new Error('封面图片解码失败'));
-          element.src = src;
-        });
-        if (this.disposed || request !== this.artworkRequest) return;
-        this.addArtworkState(preprocessArtwork(image));
+        const image = new Image();
+        image.crossOrigin = 'anonymous';
+        image.src = src;
+        await image.decode();
+        artwork = await decode(image);
       } catch (fallbackError) {
         if (request !== this.artworkRequest) return;
         console.error('网格背景封面加载失败', error, fallbackError);
+        return;
       }
     }
+    if (!this.disposed && request === this.artworkRequest) this.addArtworkState(artwork);
+    artwork.close();
   }
 
   dispose() {
@@ -730,17 +705,9 @@ export class FluidRenderer {
     this.artworkRequest += 1;
     this.cancelFrame();
     if (this.resizeTimer !== null) window.clearTimeout(this.resizeTimer);
-    if (this.target) {
-      this.gl.deleteFramebuffer(this.target.framebuffer);
-      this.gl.deleteTexture(this.target.texture);
-    }
-    if (this.blurTarget) {
-      this.gl.deleteFramebuffer(this.blurTarget.framebuffer);
-      this.gl.deleteTexture(this.blurTarget.texture);
-    }
-    for (const state of this.meshStates) this.deleteMeshState(state);
-    this.meshStates = [];
-    this.currentArtwork = null;
+    this.deleteTargets();
+    for (const state of this.artworkStates) this.deleteArtworkState(state);
+    this.artworkStates = [];
     this.gl.deleteBuffer(this.quadBuffer);
     this.gl.deleteProgram(this.meshProgram.program);
     this.gl.deleteProgram(this.materialProgram.program);

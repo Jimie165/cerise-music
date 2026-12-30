@@ -204,7 +204,7 @@ class Player {
     std::optional<std::string> preference_;
     std::optional<std::string> activeDevice_;
     PulseAnalysis pulse_;
-    std::vector<float> pulseReports_;
+    std::vector<PulseAnalysis::Report> pulseReports_;
     // Native Atmos output bypasses the PCM callback; its pulse comes from a side decode.
     std::unique_ptr<SpatialPulse> spatialPulse_;
     std::vector<float> spatialMono_;

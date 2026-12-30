@@ -1,75 +1,67 @@
-// 律动平滑与缩放映射移植自 Lyricify Backgrounds 的 AppleMusicSpectrumAnalysis.GetImageScales
-// (https://github.com/WXRIW/Lyricify-Backgrounds)，原作遵循 Apache License 2.0。
-// 修改：逐帧常数按 60fps 基准换算为与帧间隔无关的形式。
-
-export const RECENT_REPORT_COUNT = 4;
+/** 低、中、高三个频段在整体声音里的占比，乘以响度，取值 0 到 1。 */
+export type PulseReport = readonly [low: number, mid: number, high: number];
 
 export interface PulseFrame {
   readonly generation: number;
-  /** 最近几次律动强度，按时间从旧到新，长度为 RECENT_REPORT_COUNT。 */
-  readonly recent: readonly number[];
-  readonly receivedAt?: number;
+  /** 按时间从旧到新排列，尚未填满的历史按静音处理。 */
+  readonly recent: readonly PulseReport[];
+  readonly receivedAt: number;
 }
 
-export const SILENT_PULSE_FRAME: PulseFrame = {
-  generation: 0,
-  recent: new Array<number>(RECENT_REPORT_COUNT).fill(0),
-};
+const SAMPLE_WEIGHTS = [0.1, 0.2, 0.3, 0.4] as const;
+export const RECENT_REPORT_COUNT = SAMPLE_WEIGHTS.length;
 
-const SAMPLE_RAMP = [0.1, 0.2, 0.3, 0.4] as const;
-// 两条通道使用不同的目标衰减，主通道回落更快。
-const TARGET_DECAY = [0.98, 0.99] as const;
-const POWER_FOLLOW = 0.5;
-const PULSE_POWER_MIX = 0.1;
-const PULSE_INTENSITY = 0.33;
+export const SILENT_PULSE_FRAME: PulseFrame = { generation: 0, recent: [], receivedAt: 0 };
+
 const MISSING_REPORT_MS = 250;
-const REFERENCE_FRAME_MS = 1000 / 60;
+const REFERENCE_FRAME_MS = 1000 / 30;
+const DECAY = [0.98, 0.99, 0.999] as const;
+const SCALE_AMOUNT = 0.33;
+const MID_SCALE_SHARE = 0.1;
+const CONTRAST_AMOUNT = 0.076;
+const SATURATION_AMOUNT = 0.166;
 
-const smoothPower = (value: number) => {
-  const x = Math.min(1, Math.max(0, value));
-  return x * x * x * (x * (x * 6 - 15) + 10);
-};
+/** 压低弱信号、收住强信号，两端变化平缓。 */
+const smootherStep = (value: number) => value ** 3 * (value * (value * 6 - 15) + 10);
 
 export class AudioResponse {
-  private generation = 0;
-  private readonly target = [0, 0];
-  private readonly power = [0, 0];
+  private readonly peaks = [0, 0, 0];
+  private readonly levels = [0, 0, 0];
 
-  update(frame: PulseFrame, elapsedMilliseconds: number, now = performance.now()) {
-    if (frame.generation !== this.generation) {
-      this.reset();
-      this.generation = frame.generation;
-    }
-    const current =
-      frame.generation !== 0 &&
-      frame.receivedAt !== undefined &&
-      now - frame.receivedAt <= MISSING_REPORT_MS;
-    let weighted = 0;
-    if (current) {
-      for (let index = 0; index < RECENT_REPORT_COUNT; index += 1) {
-        weighted += frame.recent[index] * SAMPLE_RAMP[index];
-      }
-    }
-    const frames = Math.max(0, elapsedMilliseconds) / REFERENCE_FRAME_MS;
-    const follow = 1 - (1 - POWER_FOLLOW) ** frames;
-    for (let lane = 0; lane < 2; lane += 1) {
-      this.target[lane] = Math.max(weighted, this.target[lane] * TARGET_DECAY[lane] ** frames);
-      this.power[lane] += (this.target[lane] - this.power[lane]) * follow;
-      if (this.power[lane] < 0.0001 && this.target[lane] < 0.0001) {
-        this.power[lane] = this.target[lane] = 0;
-      }
+  update(frame: PulseFrame, elapsedMilliseconds: number, now: number) {
+    // 暂停、切歌时没有新强度，已有的起伏照常回落，画面不会跳变。
+    const reports = now - frame.receivedAt <= MISSING_REPORT_MS ? frame.recent : [];
+    const offset = RECENT_REPORT_COUNT - reports.length;
+    const frames = elapsedMilliseconds / REFERENCE_FRAME_MS;
+    const follow = 1 - 0.5 ** frames;
+    for (let band = 0; band < this.levels.length; band += 1) {
+      const input = reports.reduce(
+        (sum, report, index) => sum + report[band] * SAMPLE_WEIGHTS[offset + index],
+        0,
+      );
+      const released = this.peaks[band] * DECAY[band] ** frames;
+      this.peaks[band] = Math.max(input, released);
+      this.levels[band] += (this.peaks[band] - this.levels[band]) * follow;
     }
   }
 
+  /** 图层放大倍数，主要由低频带动。 */
   get scale() {
-    const first = smoothPower(this.power[0]);
-    const power = first + (smoothPower(this.power[1]) - first) * PULSE_POWER_MIX;
-    return 1 + PULSE_INTENSITY * power * power;
+    const low = smootherStep(this.levels[0]);
+    const mid = smootherStep(this.levels[1]);
+    return 1 + SCALE_AMOUNT * (low + (mid - low) * MID_SCALE_SHARE) ** 2;
+  }
+
+  get contrast() {
+    return 1 + CONTRAST_AMOUNT * smootherStep(this.levels[0]);
+  }
+
+  get saturationBoost() {
+    return SATURATION_AMOUNT * smootherStep(this.levels[2]);
   }
 
   reset() {
-    this.generation = 0;
-    this.target.fill(0);
-    this.power.fill(0);
+    this.peaks.fill(0);
+    this.levels.fill(0);
   }
 }

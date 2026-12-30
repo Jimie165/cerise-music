@@ -5,6 +5,7 @@ import type { RefObject } from 'react';
 import type { PulseFrame } from '@/features/player/now-playing/background/audioResponse';
 import { FluidRenderer } from '@/features/player/now-playing/background/fluidRenderer';
 import { IsolationRenderer } from '@/features/player/now-playing/background/isolationRenderer';
+import { useThemeStore } from '@/store/useThemeStore';
 
 type BackgroundRenderer = FluidRenderer | IsolationRenderer;
 
@@ -23,6 +24,7 @@ function BackgroundCanvas({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<BackgroundRenderer | null>(null);
+  const isDark = useThemeStore((state) => state.isDark);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -47,6 +49,10 @@ function BackgroundCanvas({
       rendererRef.current = null;
     };
   }, [pulseRef, variant]);
+
+  useEffect(() => {
+    if (rendererRef.current instanceof FluidRenderer) rendererRef.current.setDark(isDark);
+  }, [isDark]);
 
   useEffect(() => {
     void rendererRef.current?.setArtwork(src);
@@ -96,8 +102,10 @@ export const PlayerBackground = memo(
           </motion.div>
         )}
       </AnimatePresence>
-      {/* 深色模式压暗背景，前景内容不受影响。 */}
-      <div className="absolute inset-0 hidden bg-black/20 dark:block" />
+      {/* 深色模式压暗背景，前景内容不受影响；流体背景在调色时自行压暗。 */}
+      {variant === 'isolation' && (
+        <div className="absolute inset-0 hidden bg-black/20 dark:block" />
+      )}
     </div>
   ),
 );
