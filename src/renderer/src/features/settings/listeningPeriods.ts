@@ -44,13 +44,17 @@ export function periodLabel({ kind, from, to }: Period, now: number): string {
   if (kind === 'year') return formatDate(from, { year: 'numeric' });
   if (kind === 'month') return formatDate(from, { year: 'numeric', month: 'long' });
   const last = to - DAY;
-  const sameYear = new Date(last).getUTCFullYear() === new Date(now).getUTCFullYear();
-  const start = formatDate(from, {
-    ...(sameYear ? {} : { year: 'numeric' }),
+  const thisYear = periodAt('year', now);
+  const options: Intl.DateTimeFormatOptions = {
+    ...(from >= thisYear.from && to <= thisYear.to ? {} : { year: 'numeric' }),
     month: 'short',
     day: 'numeric',
-  });
-  return `${start} – ${formatDate(last, { month: 'short', day: 'numeric' })}`;
+  };
+  // English merges what both ends share: "Dec 21 – 27, 2026".
+  if (i18n.language === 'en')
+    return new Intl.DateTimeFormat('en', { ...options, timeZone: 'UTC' }).formatRange(from, last);
+  // The standard Chinese range is all slashes ("2026/12/21"), so each end is written out instead.
+  return `${formatDate(from, options)} – ${formatDate(last, options)}`;
 }
 
 /** The time to stay at when another kind of period is opened from this one. */

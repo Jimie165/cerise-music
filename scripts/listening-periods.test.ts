@@ -3,6 +3,7 @@ import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import i18n from 'i18next';
 
 registerHooks({
   resolve: (specifier, context, next) =>
@@ -22,22 +23,31 @@ interface Period extends Range {
   bars: Range[];
 }
 type Hours = { hour: number; listened_ms: number }[];
-const { HOUR, listenedByHour, monthWeeks, periodAnchor, periodAt, scaleMax, summarize } =
-  (await import(
-    pathToFileURL(resolve('src/renderer/src/features/settings/listeningPeriods.ts')).href
-  )) as {
-    HOUR: number;
-    listenedByHour: (hours: Hours, range: Range) => number[];
-    monthWeeks: (time: number) => Period[];
-    periodAnchor: (period: Period, now: number, first: number | null) => number;
-    periodAt: (kind: 'week' | 'month' | 'year', time: number) => Period;
-    scaleMax: (values: number[]) => number;
-    summarize: (
-      period: Period,
-      data: { first: number | null; hours: Hours },
-      now: number,
-    ) => { total: number; average: number; change: number | null };
-  };
+const {
+  HOUR,
+  listenedByHour,
+  monthWeeks,
+  periodAnchor,
+  periodAt,
+  periodLabel,
+  scaleMax,
+  summarize,
+} = (await import(
+  pathToFileURL(resolve('src/renderer/src/features/settings/listeningPeriods.ts')).href
+)) as {
+  HOUR: number;
+  listenedByHour: (hours: Hours, range: Range) => number[];
+  monthWeeks: (time: number) => Period[];
+  periodAnchor: (period: Period, now: number, first: number | null) => number;
+  periodAt: (kind: 'week' | 'month' | 'year', time: number) => Period;
+  periodLabel: (period: Period, now: number) => string;
+  scaleMax: (values: number[]) => number;
+  summarize: (
+    period: Period,
+    data: { first: number | null; hours: Hours },
+    now: number,
+  ) => { total: number; average: number; change: number | null };
+};
 
 const at = (year: number, month: number, day: number, hour = 0) =>
   Date.UTC(year, month - 1, day, hour);
@@ -55,6 +65,29 @@ await test('periods start on Monday, the 1st and January, and join without gaps'
   assert.deepEqual([february.to, february.bars.length], [at(2028, 3, 1), 29]);
   assert.equal(periodAt('month', at(2026, 1, 1) - 1).from, at(2025, 12, 1));
   assert.equal(periodAt('year', at(2026, 12, 31, 23)).to, at(2027, 1, 1));
+});
+
+await test('a week names the year at both ends unless it is entirely in this year', () => {
+  const years = (time: number, now: number) =>
+    periodLabel(periodAt('week', time), now).match(/\d{4}/g) ?? [];
+  const crossing = at(2026, 12, 31);
+  assert.deepEqual(years(crossing, crossing), ['2026', '2027']);
+  assert.deepEqual(years(crossing, at(2027, 1, 5)), ['2026', '2027']);
+  assert.deepEqual(years(at(2026, 12, 22), crossing), []);
+  assert.deepEqual(years(at(2026, 12, 22), at(2027, 1, 1)), ['2026', '2026']);
+});
+
+await test('an English week merges the month and year its ends share', async () => {
+  await i18n.changeLanguage('en');
+  // The standard format puts thin spaces around the dash.
+  const label = (time: number, now: number) =>
+    periodLabel(periodAt('week', time), now).replace(/\s/g, ' ');
+  const now = at(2027, 1, 5);
+  assert.equal(label(at(2026, 12, 31), now), 'Dec 28, 2026 – Jan 3, 2027');
+  assert.equal(label(at(2026, 12, 22), now), 'Dec 21 – 27, 2026');
+  assert.equal(label(at(2026, 12, 1), now), 'Nov 30 – Dec 6, 2026');
+  assert.equal(label(at(2026, 12, 22), at(2026, 12, 31)), 'Dec 21 – 27');
+  await i18n.changeLanguage('zh-CN');
 });
 
 await test('a month lists every week touching it, once', () => {
