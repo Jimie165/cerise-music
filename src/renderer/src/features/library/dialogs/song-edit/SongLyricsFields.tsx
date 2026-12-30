@@ -151,7 +151,7 @@ export default function SongLyricsFields({
           className="flex items-center gap-3"
         >
           <span
-            className={`grid h-5 w-5 place-items-center rounded-[5px] border-2 transition-colors ${customEnabled ? 'border-primary bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary' : 'border-on-surface-variant/60 text-transparent'}`}
+            className={`grid h-5 w-5 place-items-center rounded-cover-sm border-2 transition-colors ${customEnabled ? 'border-primary bg-primary text-on-primary' : 'border-on-surface-variant/60 text-transparent'}`}
           >
             <IoCheckmark className="text-base" />
           </span>

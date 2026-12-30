@@ -93,7 +93,7 @@ export default function ConfirmDialog({
                       fullWidthActions && 'flex-1',
                       type === 'danger'
                         ? 'bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-500'
-                        : 'bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary hover:bg-primary/90 base-theme:dark:hover:bg-primary-container/80 focus-visible:ring-primary',
+                        : 'bg-primary text-on-primary hover:bg-primary/90 focus-visible:ring-primary',
                     )}
                     onClick={() => {
                       onConfirm();

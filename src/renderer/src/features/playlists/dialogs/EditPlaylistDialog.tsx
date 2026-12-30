@@ -204,7 +204,7 @@ export default function EditPlaylistDialog({
                     <button
                       type="submit"
                       disabled={!name.trim() || loading}
-                      className="flex-1 justify-center rounded-lg px-4 py-2 text-sm font-medium text-on-primary bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container hover:bg-primary/90 base-theme:dark:hover:bg-primary-container/80 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
+                      className="flex-1 justify-center rounded-lg px-4 py-2 text-sm font-medium text-on-primary bg-primary hover:bg-primary/90 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
                     >
                       {loading
                         ? isCreate

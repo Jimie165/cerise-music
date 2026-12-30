@@ -150,7 +150,7 @@ export default function MetadataEditDialogShell<T extends string>({
                       <button
                         type="submit"
                         disabled={saving || submitDisabled}
-                        className={`${button} border-transparent bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary hover:bg-primary/90 base-theme:dark:hover:bg-primary-container/80`}
+                        className={`${button} border-transparent bg-primary text-on-primary hover:bg-primary/90`}
                       >
                         {saving ? t('common.saving') : t('common.done')}
                       </button>

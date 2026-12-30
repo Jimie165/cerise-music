@@ -283,7 +283,7 @@ export default function OnlineLyricsSearch({
                   onClick={() => void search(query, provider)}
                   disabled={searching || !query.trim()}
                   aria-busy={searching}
-                  className={`${button} inline-flex items-center gap-1.5 border-transparent bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary transition-[background-color,box-shadow,transform] duration-150 enabled:hover:bg-primary/85 base-theme:dark:enabled:hover:bg-primary-container/80 enabled:hover:shadow-md enabled:active:scale-[0.97] enabled:active:bg-primary/75 base-theme:dark:enabled:active:bg-primary-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transform-none`}
+                  className={`${button} inline-flex items-center gap-1.5 border-transparent bg-primary text-on-primary transition-[background-color,box-shadow,transform] duration-150 enabled:hover:bg-primary/85 enabled:hover:shadow-md enabled:active:scale-[0.97] enabled:active:bg-primary/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transform-none`}
                 >
                   <IoSearch className={searching ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} />
                   {searching ? t('lyricsSearch.searching') : t('common.search')}
@@ -420,7 +420,7 @@ export default function OnlineLyricsSearch({
             onClick={() => {
               if (preview) onApply(preview.text);
             }}
-            className={`${button} border-transparent bg-primary base-theme:dark:bg-primary-container base-theme:dark:text-on-primary-container text-on-primary hover:bg-primary/90 base-theme:dark:hover:bg-primary-container/80`}
+            className={`${button} border-transparent bg-primary text-on-primary hover:bg-primary/90`}
           >
             {t('lyricsSearch.use')}
           </button>
