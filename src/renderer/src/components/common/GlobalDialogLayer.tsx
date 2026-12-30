@@ -51,7 +51,12 @@ export default function GlobalDialogLayer() {
       {/* 属性详情弹窗 */}
       <InfoDialog isOpen={properties.isOpen} onClose={closeProperties} song={properties.song} />
 
-      <EditSongDialog isOpen={editSong.isOpen} onClose={closeEditSong} song={editSong.song} />
+      <EditSongDialog
+        isOpen={editSong.isOpen}
+        onClose={closeEditSong}
+        song={editSong.song}
+        initialTab={editSong.tab}
+      />
 
       <EditAlbumDialog isOpen={editAlbum.isOpen} onClose={closeEditAlbum} album={editAlbum.album} />
     </>

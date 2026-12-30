@@ -480,6 +480,8 @@ export default {
     artistsAndMore: '{{artists}} 等',
     playStation: '播放“{{name}}”',
     currentQuality: '当前播放音质：{{quality}}',
+    bitDepth: '{{bits}} 位',
+    qualitySettings: '音频质量设置',
     quality: {
       hires: '高解析度无损 · FLAC',
       lossless: '无损 · FLAC',

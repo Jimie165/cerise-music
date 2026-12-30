@@ -15,6 +15,7 @@ import type { OnlineQuality } from '@/features/online-music/types';
 import { switchCurrentOnlineQuality } from '@/features/online-music/switchCurrentOnlineQuality';
 import SongQualityFields from '@/features/library/dialogs/song-edit/SongQualityFields';
 import { useLibraryStore } from '@/store/useLibraryStore';
+import type { EditSongTab } from '@/store/useDialogStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import SongInfoFields from '@/features/library/dialogs/song-edit/SongInfoFields';
 import SongLyricsFields from '@/features/library/dialogs/song-edit/SongLyricsFields';
@@ -32,10 +33,9 @@ import { errorMessage } from '@/utils/errorMessage';
 interface EditSongDialogProps {
   isOpen: boolean;
   song: SongMetadata | null;
+  initialTab: EditSongTab;
   onClose: () => void;
 }
-
-type Tab = 'details' | 'artwork' | 'lyrics' | 'quality';
 
 const LYRICS_OFFSET_STEP_MS = 100;
 const LYRICS_OFFSET_LIMIT_MS = 5000;
@@ -59,9 +59,9 @@ function isSameSong(a: SongMetadata | null, b: SongMetadata) {
   return (typeof a.id === 'number' && a.id === b.id) || (!!a.path && a.path === b.path);
 }
 
-export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialogProps) {
+export default function EditSongDialog({ isOpen, song, initialTab, onClose }: EditSongDialogProps) {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState<Tab>('details');
+  const [activeTab, setActiveTab] = useState<EditSongTab>('details');
   const [values, setValues] = useState<SongEditFormValues | null>(null);
   const [originalValues, setOriginalValues] = useState<SongEditFormValues | null>(null);
   const [errors, setErrors] = useState<SongEditFormErrors>({});
@@ -103,9 +103,9 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
     setLyricsError('');
     setErrors({});
     setMessage('');
-    setActiveTab('details');
+    setActiveTab(initialTab);
     setSearchOpen(false);
-  }, [isOpen, song]);
+  }, [isOpen, song, initialTab]);
 
   useEffect(() => {
     if (!isOpen || !song?.path) return;
@@ -274,7 +274,7 @@ export default function EditSongDialog({ isOpen, song, onClose }: EditSongDialog
   if (!song || !resolvedValues) return null;
 
   const displayedCoverPath = getSongEditCoverPath(song, resolvedValues);
-  const tabs: Array<{ id: Tab; label: string }> = [
+  const tabs: Array<{ id: EditSongTab; label: string }> = [
     { id: 'details', label: t('edit.details') },
     { id: 'artwork', label: t('artwork.title') },
     { id: 'lyrics', label: t('common.lyrics') },

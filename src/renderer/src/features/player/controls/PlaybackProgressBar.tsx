@@ -42,7 +42,7 @@ export function PlaybackProgressBar({
   return (
     <div
       className={clsx(
-        'player-progress relative z-20 col-start-2 col-end-3 row-start-1 -mb-1 flex self-end',
+        'player-progress relative z-20 col-start-2 col-end-3 row-start-1 -mb-1.25 flex self-end',
         isMini && 'hidden',
       )}
       data-dragging={isDragging || undefined}

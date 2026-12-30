@@ -2,7 +2,6 @@ import { useTranslation } from 'react-i18next';
 import { useState, useRef, useEffect } from 'react';
 import type React from 'react';
 import { flushSync } from 'react-dom';
-import { IoInformationCircleOutline } from 'react-icons/io5';
 import clsx from 'clsx';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
@@ -10,20 +9,19 @@ import VolumeIcon from '@/components/common/VolumeIcon';
 import MoreIcon from '@/components/common/MoreIcon';
 import VolumeSlider from '@/components/common/VolumeSlider';
 import CustomTooltip from '@/components/common/CustomTooltip';
-import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
 import { NowPlayingGlyph } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
+import { PlayerMenuButton } from '@/features/player/now-playing/controls/PlayerMenuButton';
+import type { SongMetadata } from '@/types';
 
 interface ExtraControlsProps {
-  onInfoClick: () => void;
-  mode: 'full' | 'compact' | 'mini';
+  metadata: SongMetadata | null;
   isQueueOpen: boolean;
   canShowQueue: boolean;
   onToggleQueue: () => void;
 }
 
 export default function ExtraControls({
-  onInfoClick,
-  mode,
+  metadata,
   isQueueOpen,
   canShowQueue,
   onToggleQueue,
@@ -33,7 +31,6 @@ export default function ExtraControls({
   const { setVolume: commitVolume } = usePlaybackActions();
   const [localVolume, setLocalVolume] = useState(volume);
   const [volumeOpen, setVolumeOpen] = useState(false);
-  const [showCompactMenu, setShowCompactMenu] = useState(false);
 
   const lastAudibleVolume = useRef(volume > 0 ? volume : 100);
 
@@ -53,51 +50,10 @@ export default function ExtraControls({
 
   const volumeCloseTimer = useRef<number | undefined>(undefined);
   const volumeDragging = useRef(false);
-  const compactRef = useRef<HTMLDivElement>(null);
 
-  // 窗口变宽回到完整播放栏时，按钮回到栏内，收起悬浮菜单。
-  const [prevMode, setPrevMode] = useState(mode);
-  if (mode !== prevMode) {
-    setPrevMode(mode);
-    setShowCompactMenu(false);
-    setVolumeOpen(false);
-  }
-
-  const closeCompactMenu = () => {
-    setShowCompactMenu(false);
-    setVolumeOpen(false);
-  };
-
-  const toggleCompactMenu = () => {
-    setShowCompactMenu((value) => {
-      if (value) {
-        setVolumeOpen(false);
-      }
-      return !value;
-    });
-  };
-
-  // 点击外部关闭逻辑 (合并处理)
   useEffect(() => {
     function handleClickOutside(event: PointerEvent) {
-      // Ignore clicks inside Headless UI menus (Portals)
-      const target = event.target as Element;
-      if (
-        target &&
-        target.closest &&
-        (target.closest('[role="menu"]') ||
-          target.closest('[role="dialog"]') ||
-          target.closest('[data-menu-portal="true"]'))
-      ) {
-        return;
-      }
-
-      if (!target.closest('[data-volume-group]')) {
-        setVolumeOpen(false);
-      }
-      if (compactRef.current && !compactRef.current.contains(event.target as Node)) {
-        setShowCompactMenu(false);
-      }
+      if (!(event.target as Element).closest('[data-volume-group]')) setVolumeOpen(false);
     }
     document.addEventListener('pointerdown', handleClickOutside);
     return () => document.removeEventListener('pointerdown', handleClickOutside);
@@ -120,7 +76,6 @@ export default function ExtraControls({
   };
 
   const handleVolumeButtonClick = (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (mode === 'full') setShowCompactMenu(false);
     // 展开后再次点击图标切换静音。
     if (volumeOpen) {
       toggleMute();
@@ -145,8 +100,8 @@ export default function ExtraControls({
   };
 
   const utilityButtonClass =
-    'grid h-7 w-6 place-items-center rounded-[4px] text-on-surface/88 transition-[color,scale,opacity] hover:text-on-surface active:scale-90 focus-visible:outline-2 focus-visible:outline-primary';
-  const volumeIconClass = 'text-[18px]';
+    'grid size-7 place-items-center rounded-[4px] text-on-surface/88 transition-[color,scale,opacity] hover:text-on-surface active:scale-90 focus-visible:outline-2 focus-visible:outline-primary';
+  const volumeIconClass = 'text-[22px]';
   // 音量条展开时覆盖其左侧的按钮，这些按钮淡出并让出指针。
   const coveredButtonClass = volumeOpen && 'pointer-events-none opacity-0';
   const queueButton = (
@@ -155,7 +110,6 @@ export default function ExtraControls({
         onClick={() => {
           onToggleQueue();
           setVolumeOpen(false);
-          setShowCompactMenu(false);
         }}
         aria-label={t('common.queue')}
         aria-expanded={isQueueOpen}
@@ -166,14 +120,15 @@ export default function ExtraControls({
           coveredButtonClass,
         )}
       >
-        <NowPlayingGlyph icon="queue" className="text-[21px]" />
+        <NowPlayingGlyph icon="queue" className="text-[26px]" />
       </button>
     </CustomTooltip>
   );
-  const controls = (
+  return (
     <div
       data-volume-group
-      className="relative flex items-center gap-2"
+      // 歌曲菜单向左伸进歌曲信息一栏，进度条从它下方穿过。
+      className="relative -ml-11.5 flex items-center gap-2"
       onPointerEnter={cancelVolumeClose}
       onPointerLeave={scheduleVolumeClose}
       onBlur={(event) => {
@@ -187,7 +142,7 @@ export default function ExtraControls({
         className={clsx(
           'pointer-events-none absolute -inset-y-1.5 -right-1 rounded-full bg-(--player-pill) backdrop-blur-[60px] backdrop-saturate-200',
           volumeOpen
-            ? '-left-2.5 [transition:opacity_150ms_ease-out,left_300ms_var(--spring-bar-in)]'
+            ? '-left-0.5 [transition:opacity_150ms_ease-out,left_300ms_var(--spring-bar-in)]'
             : 'left-[calc(50%-3px)] opacity-0 [transition:opacity_150ms_ease-out,left_250ms_ease-out]',
         )}
       />
@@ -196,32 +151,36 @@ export default function ExtraControls({
       <div
         className={clsx(
           'relative grid items-center transition-[min-width] duration-250 *:col-start-1 *:row-start-1',
-          volumeOpen ? 'min-w-14' : 'min-w-0',
+          volumeOpen ? 'min-w-16' : 'min-w-0',
         )}
       >
         <div className="flex items-center justify-end gap-2">
-          <CustomTooltip text={t('menu.properties')}>
-            <button
-              onClick={() => {
-                onInfoClick();
-                closeCompactMenu();
-              }}
-              aria-label={t('menu.properties')}
-              className={clsx(utilityButtonClass, coveredButtonClass)}
-            >
-              <IoInformationCircleOutline className="text-[18px]" />
-            </button>
-          </CustomTooltip>
+          <div className={clsx('mr-2.5 size-7 transition-opacity', coveredButtonClass)}>
+            <div className="player-song-menu [--info-clip-bottom:8px] [clip-path:inset(-8px)] transition-[opacity,filter,transform,clip-path] duration-450 ease-(--spring-info-out)">
+              {metadata && (
+                <PlayerMenuButton
+                  metadata={metadata}
+                  tooltipText={t('player.more')}
+                  buttonClassName="group/player-menu size-7 rounded-[4px] text-on-surface/88! hover:text-on-surface! hover:opacity-100! focus-visible:outline-2 focus-visible:outline-primary"
+                >
+                  <MoreIcon className="transition-[scale] group-active/player-menu:scale-90" />
+                </PlayerMenuButton>
+              )}
+            </div>
+          </div>
           {canShowQueue && queueButton}
         </div>
-        <VolumeSlider
-          open={volumeOpen}
-          onChange={setLocalVolume}
-          onKeyDown={handleVolumeKeyDown}
-          onDraggingChange={(dragging) => {
-            volumeDragging.current = dragging;
-          }}
-        />
+        {/* 音量条左侧让出一段，药丸不贴住音质标。 */}
+        <div className={clsx('grid pl-2', !volumeOpen && 'pointer-events-none')}>
+          <VolumeSlider
+            open={volumeOpen}
+            onChange={setLocalVolume}
+            onKeyDown={handleVolumeKeyDown}
+            onDraggingChange={(dragging) => {
+              volumeDragging.current = dragging;
+            }}
+          />
+        </div>
       </div>
 
       <CustomTooltip text={t('player.volumeLevel', { volume: localVolume })} disabled={volumeOpen}>
@@ -242,54 +201,6 @@ export default function ExtraControls({
           <VolumeIcon volume={localVolume} className={volumeIconClass} />
         </button>
       </CustomTooltip>
-    </div>
-  );
-
-  return (
-    <div className="relative flex min-w-0 items-center justify-end gap-2" ref={compactRef}>
-      <div className={clsx('items-center justify-end gap-2', mode === 'full' ? 'flex' : 'hidden')}>
-        {controls}
-      </div>
-
-      <div className={clsx(mode === 'compact' ? 'block' : 'hidden')}>
-        <CustomTooltip text={t('player.more')} disabled={showCompactMenu}>
-          <button
-            onClick={toggleCompactMenu}
-            aria-label={t('player.more')}
-            className={clsx(utilityButtonClass, showCompactMenu && 'text-on-surface')}
-          >
-            <MoreIcon />
-          </button>
-        </CustomTooltip>
-      </div>
-
-      {/* 常驻挂载以便过渡：材质与内容分别淡入淡出，外层只做位移，保持背景采样根节点稳定。 */}
-      {mode === 'compact' && (
-        <div
-          inert={!showCompactMenu}
-          className={clsx(
-            'content-player-shell isolate absolute right-0 bottom-10 z-30 rounded-full px-3 py-1.5',
-            showCompactMenu
-              ? 'visible translate-y-0 [transition:translate_180ms_ease-out,visibility_0s]'
-              : 'invisible translate-y-2 pointer-events-none [transition:translate_180ms_ease-in,visibility_0s_180ms]',
-          )}
-        >
-          <LiquidGlassSurface
-            visible={showCompactMenu}
-            radius={Infinity}
-            refraction={18}
-            bezel={0.9}
-          />
-          <div
-            className={clsx(
-              'flex items-center gap-2 transition-opacity duration-180',
-              showCompactMenu ? 'opacity-100' : 'opacity-0',
-            )}
-          >
-            {controls}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

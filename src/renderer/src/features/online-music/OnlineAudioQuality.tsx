@@ -3,17 +3,17 @@ import { usePlayerStore } from '@/store/usePlayerStore';
 import clsx from 'clsx';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { SiDolby } from 'react-icons/si';
-import { audioQualityLabel, dolbyName } from '@/features/online-music/audioQuality';
+import { audioQualityLabel, badgeMotion, dolbyName } from '@/features/online-music/audioQuality';
 import losslessIcon from '@/assets/lossless-icon.png';
 
-// Outgoing badge shrinks slightly on exit; incoming badge fades in at full size.
-function badgeMotion(reduced: boolean | null) {
-  const scale = reduced ? 0 : 1;
-  return {
-    initial: { opacity: 0, scale: 1 },
-    animate: { opacity: 1, scale: 1, transition: { duration: 0.42 * scale, ease: 'easeOut' } },
-    exit: { opacity: 0, scale: 0.94, transition: { duration: 0.18 * scale, ease: 'easeIn' } },
-  } as const;
+export function LosslessIcon({ className }: { className: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={clsx('shrink-0 bg-current mask-contain mask-no-repeat mask-center', className)}
+      style={{ maskImage: `url(${losslessIcon})` }}
+    />
+  );
 }
 
 export default function OnlineAudioQuality({
@@ -90,12 +90,8 @@ export default function OnlineAudioQuality({
             {/* Logo fills 70% of its viewBox height, matching cap height. */}
             {dolby && <SiDolby aria-hidden="true" className="size-[1em] shrink-0" />}
             {label && !surround && (
-              <span
-                aria-hidden="true"
-                // PNG ink spans 90% of its height to match time digit cap height.
-                className="h-[0.89em] w-[1.27em] shrink-0 bg-current mask-contain mask-no-repeat mask-center"
-                style={{ maskImage: `url(${losslessIcon})` }}
-              />
+              // PNG ink spans 90% of its height to match time digit cap height.
+              <LosslessIcon className="h-[0.89em] w-[1.27em]" />
             )}
             {key}
           </span>

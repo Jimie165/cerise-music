@@ -25,12 +25,12 @@ const buttonClass =
 const toggleClass = (active: boolean, disabled = false) =>
   clsx(
     buttonClass,
-    'm-0.75 size-5.5 text-[22px]',
+    'm-0.75 size-5.5 text-[20px]',
     disabled
       ? 'text-on-surface/25 active:scale-100'
       : active
         ? 'text-primary'
-        : 'text-on-surface-variant hover:text-on-surface',
+        : 'text-on-surface/45 hover:text-on-surface',
   );
 const skipClass = (large: boolean) =>
   clsx(
@@ -56,8 +56,8 @@ export function PlaybackControlButtons({
   return (
     <div
       className={clsx(
-        'relative z-10 row-start-1 flex min-w-0 items-center gap-1',
-        isMini ? 'col-start-2 justify-end' : 'col-start-1 justify-center',
+        'relative z-10 row-start-1 flex min-w-0 items-center',
+        isMini ? 'col-start-2 justify-end gap-1' : 'col-start-1 -mr-1.25 justify-center gap-px',
       )}
     >
       <div className={clsx(isMini && 'hidden')}>
@@ -93,7 +93,8 @@ export function PlaybackControlButtons({
           aria-label={isPlaying ? t('common.pause') : t('common.play')}
           className={clsx(
             buttonClass,
-            isMini ? 'size-8 text-[30px]' : 'size-7 text-[26px]',
+            'size-8',
+            isMini ? 'text-[30px]' : 'text-[25.5px]',
             metadata ? 'text-on-surface hover:scale-105' : 'text-on-surface/25',
           )}
         >

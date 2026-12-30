@@ -547,12 +547,13 @@ body {
     will-change: transform;
   }
 
+  /* 歌曲菜单按钮与歌曲信息分处两栏，悬停进度条时一起让位给两侧的时间。 */
   .content-player-shell:has(.player-progress:hover, .player-progress[data-dragging])
-    .player-song-info {
+    :is(.player-song-info, .player-song-menu) {
     opacity: 0.5;
     filter: blur(4px);
     transform: translateY(-3px) scale(0.965);
-    clip-path: inset(-8px -8px 22px -8px);
+    clip-path: inset(-8px -8px var(--info-clip-bottom, 22px) -8px);
     pointer-events: none;
     transition-duration: 150ms;
     transition-timing-function: var(--spring-info-in);
@@ -1441,6 +1442,101 @@ body[data-cursor-menu-open] {
 
 .glass-panel.select-panel[data-closed] {
   scale: none;
+}
+
+/* The tone also picks the accent; keep text on it readable. */
+.glass-panel[data-glass-tone='light'] {
+  --color-on-primary: var(--player-on-primary-light);
+}
+
+.glass-panel[data-glass-tone='dark'] {
+  --color-on-primary: var(--player-on-primary-dark);
+}
+
+/* A frosted bubble whose body and tail are one shape; the tail fills the 9px below the panel. */
+.quality-bubble {
+  --bubble-fill: rgb(247 247 247 / 0.84);
+  --bubble-line: rgb(0 0 0 / 0.26);
+  --bubble-rim: rgb(255 255 255 / 0.9);
+  --bubble-shade: rgb(0 0 0 / 0.16);
+  position: absolute;
+  inset: 0 0 -9px;
+  z-index: -1;
+}
+
+[data-glass-tone='dark'] > .quality-bubble {
+  --bubble-fill: rgb(54 50 52 / 0.8);
+  --bubble-line: rgb(0 0 0 / 0.8);
+  --bubble-rim: rgb(255 255 255 / 0.26);
+  --bubble-shade: rgb(0 0 0 / 0.3);
+}
+
+.quality-bubble > * {
+  position: absolute;
+  inset: 0 0 9px;
+  border-radius: 16px;
+  opacity: var(--glass-fade);
+}
+
+.quality-bubble-shadow {
+  box-shadow: 0 3px 20px var(--bubble-shade);
+}
+
+.quality-bubble > .quality-bubble-glass {
+  bottom: 0;
+  background: var(--bubble-fill);
+  backdrop-filter: blur(12px) saturate(1.6);
+  clip-path: shape(
+    from 16px 0,
+    hline to calc(100% - 16px),
+    arc to 100% 16px of 16px cw,
+    vline to calc(100% - 25px),
+    arc to calc(100% - 16px) calc(100% - 9px) of 16px cw,
+    hline to calc(50% + 11px),
+    curve by -6px 3.5px with -3px 0 / -4.5px 1.5px,
+    line by -2.6px 3.7px,
+    curve by -4.8px 0 with -1.1px 1.9px / -3.7px 1.9px,
+    line by -2.6px -3.7px,
+    curve by -6px -3.5px with -1.5px -2px / -3px -3.5px,
+    hline to 16px,
+    arc to 0 calc(100% - 25px) of 16px cw,
+    vline to 16px,
+    arc to 16px 0 of 16px cw,
+    close
+  );
+}
+
+/* Open where the tail joins the body. */
+.quality-bubble-line {
+  box-shadow:
+    0 0 0 0.8px var(--bubble-line),
+    inset 0 0 0 0.8px var(--bubble-rim);
+  clip-path: polygon(
+    -1px -1px,
+    calc(100% + 1px) -1px,
+    calc(100% + 1px) calc(100% + 1px),
+    calc(50% + 11px) calc(100% + 1px),
+    calc(50% + 11px) calc(100% - 1px),
+    calc(50% - 11px) calc(100% - 1px),
+    calc(50% - 11px) calc(100% + 1px),
+    -1px calc(100% + 1px)
+  );
+}
+
+.quality-bubble > .quality-bubble-tail {
+  inset: auto auto 0 calc(50% - 11px);
+  width: 22px;
+  height: 9px;
+  overflow: visible;
+  fill: none;
+  stroke: var(--bubble-line);
+  stroke-width: 0.8px;
+  transform: translateY(0.4px);
+}
+
+.quality-bubble-tail > path:last-child {
+  stroke: var(--bubble-rim);
+  transform: translateY(-0.9px);
 }
 
 .glass-panel > :not(.liquid-glass-surface) {

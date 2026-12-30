@@ -1,8 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import OnlineArtistLinks from '@/features/online-music/OnlineArtistLinks';
+import AudioQualityButton from '@/features/player/controls/AudioQualityButton';
 import { openSongAlbum, openSongArtist } from '@/features/library/libraryNavigation';
 import { canOpenSongAlbum, canOpenSongArtist } from '@/utils/musicItemUtils';
-import clsx from 'clsx';
 import { IoStar } from 'react-icons/io5';
 import { FiMaximize2 } from 'react-icons/fi';
 import { useRef } from 'react';
@@ -17,7 +17,7 @@ interface SongInfoProps {
   metadata: SongMetadata | null;
   restoringSong?: SongMetadata;
   onToggleFullScreen: () => void;
-  /** The progress bar is hidden, so nothing sits below the text. */
+  /** Too narrow for the audio quality button. */
   isMini?: boolean;
 }
 
@@ -37,7 +37,7 @@ export default function SongInfo({
 
   return (
     <div className="player-song-info flex min-w-0 origin-[25%_50%] justify-start [clip-path:inset(-8px)] transition-[opacity,filter,transform,clip-path] duration-450 ease-(--spring-info-out)">
-      <div className={clsx('flex h-14 w-full min-w-0 items-center text-left', !isMini && 'pb-1.5')}>
+      <div className="flex h-14 w-full min-w-0 items-center text-left">
         <button
           ref={coverRef}
           type="button"
@@ -113,6 +113,7 @@ export default function SongInfo({
             )}
           </OverflowMarquee>
         </div>
+        {!isMini && <AudioQualityButton metadata={activeSong} className="mx-3 shrink-0" />}
       </div>
     </div>
   );

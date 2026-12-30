@@ -5,6 +5,8 @@ import type { AlbumData } from '@/features/library/components/AlbumGridView';
 // 定义通用的音乐项类型，涵盖 SongMetadata, RecentItem 等
 export type MusicItem = unknown;
 
+export type EditSongTab = 'details' | 'artwork' | 'lyrics' | 'quality';
+
 interface DialogState {
   // 删除确认弹窗
   deleteConfirm: {
@@ -25,6 +27,7 @@ interface DialogState {
   editSong: {
     isOpen: boolean;
     song: SongMetadata | null;
+    tab: EditSongTab;
   };
 
   editAlbum: {
@@ -45,7 +48,7 @@ interface DialogState {
   openProperties: (song: SongMetadata) => void;
   closeProperties: () => void;
 
-  openEditSong: (song: SongMetadata) => void;
+  openEditSong: (song: SongMetadata, tab?: EditSongTab) => void;
   closeEditSong: () => void;
   openEditAlbum: (album: AlbumData) => void;
   closeEditAlbum: () => void;
@@ -69,6 +72,7 @@ export const useDialogStore = create<DialogState>((set) => ({
   editSong: {
     isOpen: false,
     song: null,
+    tab: 'details',
   },
   editAlbum: {
     isOpen: false,
@@ -105,7 +109,7 @@ export const useDialogStore = create<DialogState>((set) => ({
       properties: { ...state.properties, isOpen: false },
     })),
 
-  openEditSong: (song) => {
+  openEditSong: (song, tab = 'details') => {
     if (editSongOpenFrame !== null) {
       window.cancelAnimationFrame(editSongOpenFrame);
     }
@@ -114,6 +118,7 @@ export const useDialogStore = create<DialogState>((set) => ({
       editSong: {
         isOpen: false,
         song,
+        tab,
       },
     });
 

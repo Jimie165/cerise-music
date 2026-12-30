@@ -514,6 +514,8 @@ export default {
     artistsAndMore: '{{artists}}, and more',
     playStation: 'Play “{{name}}”',
     currentQuality: 'Current audio quality: {{quality}}',
+    bitDepth: '{{bits}}-bit',
+    qualitySettings: 'Audio Quality Settings',
     quality: {
       hires: 'Hi-Res Lossless · FLAC',
       lossless: 'Lossless · FLAC',
