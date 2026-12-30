@@ -232,6 +232,7 @@ export default function NowPlayingView({
       className="absolute inset-0 z-200 flex flex-col overflow-hidden bg-neutral-900"
       onPointerDown={handleNarrowPointerMove}
       data-now-playing-root
+      data-narrow={isNarrowLayout ? '' : undefined}
       onPointerMove={handleNarrowPointerMove}
       onPointerUp={handleNarrowPointerMove}
       onPointerCancel={handleNarrowPointerMove}

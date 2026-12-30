@@ -250,10 +250,7 @@ export function SettingsSwitch({
 }
 
 // After Kyant's LiquidSlider: a 4px track with a blue fill and the switch's 26×16 thumb.
-const SLIDER_WIDTH = 128;
-const SLIDER_THUMB_WIDTH = 26;
-const SLIDER_THUMB_HEIGHT = 16;
-const SLIDER_TRACK_TOP = 6;
+const SLIDER_DIMENSIONS = { width: 128, trackHeight: 4, thumbWidth: 26, thumbHeight: 16 };
 
 const SLIDER_TRACK_CLASS = 'bg-[#787878]/20 dark:bg-[#787880]/36';
 const SLIDER_FILL_CLASS = 'bg-[#0088ff] dark:bg-[#0091ff]';
@@ -287,6 +284,7 @@ export function SettingsSlider({
   onChange,
   trackClassName = SLIDER_TRACK_CLASS,
   fillClassName = SLIDER_FILL_CLASS,
+  dimensions = SLIDER_DIMENSIONS,
 }: {
   label: string;
   value: number;
@@ -296,7 +294,10 @@ export function SettingsSlider({
   onChange: (value: number) => void;
   trackClassName?: string;
   fillClassName?: string;
+  dimensions?: typeof SLIDER_DIMENSIONS;
 }) {
+  const { width: sliderWidth, trackHeight, thumbWidth, thumbHeight } = dimensions;
+  const trackTop = (thumbHeight - trackHeight) / 2;
   const toFraction = (next: number): number => (next - min) / (max - min);
   const snap = (raw: number): number =>
     Math.min(max, Math.max(min, min + Math.round((raw - min) / step) * step));
@@ -305,12 +306,12 @@ export function SettingsSlider({
   const scaleX = useMotionValue(1);
   const scaleY = useMotionValue(1);
   const velocity = useThumbVelocity(fraction);
-  const fillWidth = useTransform(fraction, (part) => part * SLIDER_WIDTH);
+  const fillWidth = useTransform(fraction, (part) => part * sliderWidth);
   // Kyant keeps the thumb's centre on the value but lets it overhang each end by a quarter.
   const left = useTransform(fraction, (part) =>
     Math.min(
-      SLIDER_WIDTH - (SLIDER_THUMB_WIDTH * 3) / 4,
-      Math.max(-SLIDER_THUMB_WIDTH / 4, part * SLIDER_WIDTH - SLIDER_THUMB_WIDTH / 2),
+      sliderWidth - (thumbWidth * 3) / 4,
+      Math.max(-thumbWidth / 4, part * sliderWidth - thumbWidth / 2),
     ),
   );
   const thumbScaleX = useTransform(
@@ -324,12 +325,12 @@ export function SettingsSlider({
   const surfaceOpacity = useTransform(press, (part) => 1 - part);
   // The thumb is laid out at its pressed size and scaled down at rest, so its glass is computed
   // at full resolution when pressed instead of being stretched (which jags the lens edges).
-  const layoutX = useTransform(left, (thumbLeft) => thumbLeft - SLIDER_THUMB_WIDTH / 4);
+  const layoutX = useTransform(left, (thumbLeft) => thumbLeft - thumbWidth / 4);
   const layoutScaleX = useTransform(thumbScaleX, (scale) => scale / SWITCH_PRESSED_SCALE);
   const layoutScaleY = useTransform(thumbScaleY, (scale) => scale / SWITCH_PRESSED_SCALE);
   // As with the switch, the pressed lens hides the real track beneath it and shows the track
   // scaled about its centre (x 2/3 → 1, y 0 → 1), fading the cut over the thumb's rounded ends.
-  const half = SLIDER_THUMB_WIDTH / 2;
+  const half = thumbWidth / 2;
   const trackMask = useTransform(
     [left, press, thumbScaleX],
     ([thumbLeft, part, scale]: number[]) => {
@@ -347,15 +348,15 @@ export function SettingsSlider({
     ([thumbLeft, scaleX, scaleY]: number[]) => {
       const centre = thumbLeft + half;
       const rx = half * scaleX;
-      const ry = (SLIDER_THUMB_HEIGHT / 2) * scaleY;
-      // The clip box extends SLIDER_THUMB_HEIGHT above and below the 16px slider.
-      const top = SLIDER_THUMB_HEIGHT + SLIDER_THUMB_HEIGHT / 2 - ry;
-      return `inset(${top}px ${SLIDER_WIDTH - centre - rx}px ${top}px ${centre - rx}px round ${ry}px)`;
+      const ry = (thumbHeight / 2) * scaleY;
+      // The clip box extends the thumb's height above and below the slider.
+      const top = thumbHeight + thumbHeight / 2 - ry;
+      return `inset(${top}px ${sliderWidth - centre - rx}px ${top}px ${centre - rx}px round ${ry}px)`;
     },
   );
   const lensTrackOrigin = useTransform(
     left,
-    (thumbLeft) => `${thumbLeft + half}px ${SLIDER_THUMB_HEIGHT / 2 - SLIDER_TRACK_TOP}px`,
+    (thumbLeft) => `${thumbLeft + half}px ${thumbHeight / 2 - trackTop}px`,
   );
   const lensTrackScaleX = useTransform(press, (part) => 2 / 3 + part / 3);
   const [glassMounted, setGlassMounted] = useState(false);
@@ -399,10 +400,10 @@ export function SettingsSlider({
         fraction.stop();
         // A press on the track jumps there first; dragging then moves relative to it.
         const bounds = event.currentTarget.getBoundingClientRect();
-        const offset = ((event.clientX - bounds.left) / bounds.width) * SLIDER_WIDTH;
+        const offset = ((event.clientX - bounds.left) / bounds.width) * sliderWidth;
         const thumbLeft = left.get();
-        const onThumb = offset >= thumbLeft && offset <= thumbLeft + SLIDER_THUMB_WIDTH;
-        const start = onThumb ? fraction.get() : clampUnit(offset / SLIDER_WIDTH);
+        const onThumb = offset >= thumbLeft && offset <= thumbLeft + thumbWidth;
+        const start = onThumb ? fraction.get() : clampUnit(offset / sliderWidth);
         if (!onThumb) {
           moveTo(start);
         }
@@ -418,7 +419,8 @@ export function SettingsSlider({
       onPointerUp={() => drag.current && release()}
       onPointerCancel={() => drag.current && release()}
       onLostPointerCapture={() => drag.current && release()}
-      className="relative h-4 w-32 shrink-0 touch-none rounded-full has-focus-visible:ring-2 has-focus-visible:ring-primary/60"
+      className="relative shrink-0 touch-none rounded-full has-focus-visible:ring-2 has-focus-visible:ring-primary/60"
+      style={{ width: sliderWidth, height: thumbHeight }}
     >
       {/* The native range keeps focus, keys and accessibility; the liquid track is drawn over it. */}
       <input
@@ -432,8 +434,12 @@ export function SettingsSlider({
         className="sr-only"
       />
       <motion.span
-        className="absolute inset-x-0 top-1.5 h-1"
-        style={glassMounted ? { maskImage: trackMask, WebkitMaskImage: trackMask } : undefined}
+        className="absolute inset-x-0"
+        style={{
+          top: trackTop,
+          height: trackHeight,
+          ...(glassMounted && { maskImage: trackMask, WebkitMaskImage: trackMask }),
+        }}
       >
         <SliderTrack
           width={fillWidth}
@@ -444,12 +450,18 @@ export function SettingsSlider({
       {glassMounted && (
         <motion.span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 -inset-y-4"
-          style={{ clipPath: lensTrackClip }}
+          className="pointer-events-none absolute inset-x-0"
+          style={{ top: -thumbHeight, bottom: -thumbHeight, clipPath: lensTrackClip }}
         >
           <motion.span
-            className="absolute inset-x-0 top-5.5 h-1"
-            style={{ transformOrigin: lensTrackOrigin, scaleX: lensTrackScaleX, scaleY: press }}
+            className="absolute inset-x-0"
+            style={{
+              top: thumbHeight + trackTop,
+              height: trackHeight,
+              transformOrigin: lensTrackOrigin,
+              scaleX: lensTrackScaleX,
+              scaleY: press,
+            }}
           >
             <SliderTrack
               width={fillWidth}
@@ -460,12 +472,24 @@ export function SettingsSlider({
         </motion.span>
       )}
       <motion.span
-        className="liquid-switch-thumb absolute -top-1 left-0 isolate h-6 w-9.75 rounded-full shadow-[0_0.75px_6px_rgb(0_0_0/0.18),0_0_0_0.75px_rgb(0_0_0/0.06)]"
-        style={{ x: layoutX, scaleX: layoutScaleX, scaleY: layoutScaleY }}
+        className="liquid-switch-thumb absolute left-0 isolate rounded-full shadow-[0_0.75px_6px_rgb(0_0_0/0.18),0_0_0_0.75px_rgb(0_0_0/0.06)]"
+        style={{
+          top: (thumbHeight * (1 - SWITCH_PRESSED_SCALE)) / 2,
+          width: thumbWidth * SWITCH_PRESSED_SCALE,
+          height: thumbHeight * SWITCH_PRESSED_SCALE,
+          x: layoutX,
+          scaleX: layoutScaleX,
+          scaleY: layoutScaleY,
+        }}
       >
-        {/* Kyant's lens (10dp rim, 14dp bend on a 24dp thumb) at this thumb's pressed 24px. */}
+        {/* Kyant's lens (10dp rim, 14dp bend on a 24dp thumb) at this thumb's pressed height. */}
         {glassMounted && (
-          <LiquidGlassSurface refraction={14} maxBezel={10} chroma={0.15} mapScale={3} />
+          <LiquidGlassSurface
+            refraction={(thumbHeight * 14) / 16}
+            maxBezel={(thumbHeight * 10) / 16}
+            chroma={0.15}
+            mapScale={3}
+          />
         )}
         <motion.span
           className="absolute inset-0 rounded-full bg-white"

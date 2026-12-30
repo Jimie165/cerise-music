@@ -1,23 +1,14 @@
-/* 顶栏与右下角面板切换胶囊共用的尺寸，与左侧控制区同基准缩放。 */
+/* 右下角面板切换胶囊与左侧控制区同基准缩放，顶栏胶囊在宽、窄布局下各用一个固定大小。 */
 [data-now-playing-root] {
   --np-control-base: min(43vh, 38vw);
   /* 取整到偶数像素：玻璃的 backdrop-filter 与裁切按整像素绘制，小数尺寸或居中后的半像素偏移
      会让胶囊底部最后一行像素被削平。 */
   --np-panel-toggle-size: round(max(1.75rem, calc(var(--np-control-base) * 0.095)), 2px);
-  /* 顶栏高度随胶囊增高，避免大窗口下胶囊超出顶栏被裁切；下方布局按同一高度避让。 */
-  --np-top-bar-height: max(4rem, calc(var(--np-panel-toggle-size) + 1rem));
-  /* 顶栏胶囊距窗口顶部：取顶栏内居中位置与胶囊高度的 1/4 的中间值，
-     且不低于居中位置；取整到整像素，避免玻璃底边被削平。 */
-  --np-top-capsule-centered-top: calc((var(--np-top-bar-height) - var(--np-panel-toggle-size)) / 2);
-  --np-top-capsule-top: round(
-    min(
-      var(--np-top-capsule-centered-top),
-      calc((var(--np-top-capsule-centered-top) + var(--np-panel-toggle-size) * 0.25) / 2)
-    ),
-    1px
-  );
+  --np-top-bar-height: 64px;
+  --np-top-capsule-top: 12px;
+  --np-top-capsule-height: 36px;
   /* 顶栏胶囊（音量条）下沿：侧栏歌词从这里开始，滚到接近音量条时才渐隐。 */
-  --np-top-capsule-bottom: calc(var(--np-top-capsule-top) + var(--np-panel-toggle-size));
+  --np-top-capsule-bottom: calc(var(--np-top-capsule-top) + var(--np-top-capsule-height));
   /* 进度条松手回弹：欠阻尼弹簧（约 12% 过冲、215ms 到峰、450ms 内回稳）。 */
   --np-progress-spring: linear(
     0,
@@ -52,6 +43,11 @@
     0.984,
     1
   );
+}
+
+/* 与窄布局右下角的面板切换胶囊同高。 */
+[data-now-playing-root][data-narrow] {
+  --np-top-capsule-height: 28px;
 }
 
 .now-playing-standard-layout {

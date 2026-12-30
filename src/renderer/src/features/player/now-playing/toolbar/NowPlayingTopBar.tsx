@@ -32,19 +32,34 @@ interface NowPlayingTopBarProps {
 const VOLUME_COLLAPSE_DELAY = 3000;
 const POINTER_LEAVE_DELAY = 300;
 
-// 与右下角歌词/队列胶囊同尺寸：--np-toggle 为胶囊高度，内边距、间距和按钮直径按其等比计算。
-const toggleSizeStyle = { '--np-toggle': 'var(--np-panel-toggle-size)' } as CSSProperties;
+// 不随窗口缩放：胶囊 75×36 和 180×36，图标中心距 35。窄布局的胶囊更矮，内边距、间距和图标按高度
+// 等比计算，音量条大小不变。滑块移到两端时各伸出轨道 6px。
+const VOLUME_SLIDER_DIMENSIONS = { width: 108, trackHeight: 6, thumbWidth: 24, thumbHeight: 13 };
 
 function GlassCapsule({ className, children, ...props }: ComponentPropsWithoutRef<'div'>) {
   return (
     <div
       {...props}
       data-tauri-drag-region="false"
-      className={clsx('relative isolate flex h-(--np-toggle) items-center rounded-full', className)}
+      className={clsx(
+        'relative isolate flex h-(--np-top-capsule-height) items-center rounded-full',
+        className,
+      )}
     >
       <LiquidGlassSurface tone={nowPlayingGlassTone} />
       {children}
     </div>
+  );
+}
+
+// 窄布局中按钮会隐藏，触发范围从胶囊向外扩到窗口边缘和下方封面行（间隔 14px），向内多出 32px。
+function RevealArea({ className }: { className: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-tauri-drag-region="false"
+      className={clsx('absolute -top-(--np-top-capsule-top) -bottom-3.5 -z-10', className)}
+    />
   );
 }
 
@@ -92,7 +107,7 @@ export default function NowPlayingTopBar({
   useEffect(() => () => window.clearTimeout(leaveTimerRef.current), []);
   const visible =
     controlsVisible || pointerInside || keyboardFocused || (compactVolume && volumeExpanded);
-  // 只由按钮所在位置唤出：两侧之间的拖动区域不触发，拖动窗口时不会带出按钮。
+  // 只由按钮及其周围唤出：两侧之间的拖动区域不触发，拖动窗口时不会带出按钮。
   const revealProps = {
     onPointerEnter: () => {
       window.clearTimeout(leaveTimerRef.current);
@@ -107,11 +122,16 @@ export default function NowPlayingTopBar({
   };
 
   const buttonClass =
-    'flex size-[calc(var(--np-toggle)*0.833)] items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/70';
-  const volumeIconClass =
-    'flex size-(--np-toggle) shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/70';
+    'flex size-[calc(var(--np-top-capsule-height)*30/36)] items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/70';
+  const volumeIconClass = clsx(
+    'flex h-full shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/70',
+    volumeOpen ? 'w-[calc(var(--np-top-capsule-height)*55/36)]' : 'w-(--np-top-capsule-height)',
+  );
   const volumeIcon = (
-    <VolumeIcon volume={volume} className="text-[calc(var(--np-toggle)*0.55)] text-white/90" />
+    <VolumeIcon
+      volume={volume}
+      className="text-[calc(var(--np-top-capsule-height)*24/36)] text-white/90"
+    />
   );
   return (
     <div
@@ -119,7 +139,6 @@ export default function NowPlayingTopBar({
       data-glass-fade-group
       style={
         {
-          ...toggleSizeStyle,
           '--glass-fade': visible ? 1 : 0,
           transition: `--glass-fade ${visible ? 360 : 200}ms cubic-bezier(0.22, 0.61, 0.36, 1)`,
         } as CSSProperties
@@ -131,8 +150,9 @@ export default function NowPlayingTopBar({
       )}
       <GlassCapsule
         {...revealProps}
-        className="gap-[calc(var(--np-toggle)*0.05)] px-[calc(var(--np-toggle)*0.083)]"
+        className="gap-[calc(var(--np-top-capsule-height)*5/36)] px-[calc(var(--np-top-capsule-height)*5/36)]"
       >
+        {compactVolume && <RevealArea className="-right-8 -left-4" />}
         <button
           data-glass-fade-item
           onClick={onClose}
@@ -155,6 +175,7 @@ export default function NowPlayingTopBar({
         </button>
       </GlassCapsule>
       <GlassCapsule {...revealProps}>
+        {compactVolume && <RevealArea className="-right-4 -left-8" />}
         {/* 收起时宽度归零，滑块向右侧图标收拢；拖动期间暂停自动收起。 */}
         <div
           inert={!volumeOpen}
@@ -164,7 +185,9 @@ export default function NowPlayingTopBar({
             // 只在收起和过渡时裁剪；展开后放开，让滑块按下放大时能伸出轨道末端。
             (!volumeOpen || volumeMorphing) && 'overflow-hidden',
             volumeMorphing && 'transition-[width,opacity] duration-300 ease-out',
-            volumeOpen ? 'w-[calc(var(--np-toggle)*0.616+8rem)] opacity-100' : 'w-0 opacity-0',
+            volumeOpen
+              ? 'w-[calc(var(--np-top-capsule-height)*17/36+108px)] opacity-100'
+              : 'w-0 opacity-0',
           )}
           onTransitionEnd={endVolumeMorph}
           onTransitionCancel={endVolumeMorph}
@@ -174,7 +197,7 @@ export default function NowPlayingTopBar({
         >
           <div
             data-glass-fade-item
-            className="flex shrink-0 items-center pl-[calc(var(--np-toggle)*0.4)] pr-[calc(var(--np-toggle)*0.216)]"
+            className="flex shrink-0 items-center pr-[calc(var(--np-top-capsule-height)*2/36)] pl-[calc(var(--np-top-capsule-height)*15/36)]"
           >
             <SettingsSlider
               label={t('common.volume')}
@@ -188,17 +211,24 @@ export default function NowPlayingTopBar({
               trackClassName="bg-white/25"
               // 叠在 25% 白轨道上合成约 81% 白，透出胶囊背景色。
               fillClassName="bg-white/75"
+              dimensions={VOLUME_SLIDER_DIMENSIONS}
             />
           </div>
         </div>
-        {/* 图标占满胶囊高度的圆：窄窗口收起时与右下角翻译按钮同形，悬停整圆提亮。 */}
+        {/* 窄窗口收起时图标区为圆形，与右下角翻译按钮同形；悬停时整块提亮。 */}
         {compactVolume ? (
           <button
             data-glass-fade-item
             onClick={() => morphVolume(!volumeExpanded)}
             aria-label={t('common.volume')}
             aria-expanded={volumeExpanded}
-            className={clsx(volumeIconClass, 'transition-colors hover:bg-white/10')}
+            className={clsx(
+              volumeIconClass,
+              'hover:bg-white/10',
+              volumeMorphing
+                ? 'transition-[width,background-color] duration-300 ease-out'
+                : 'transition-colors',
+            )}
           >
             {volumeIcon}
           </button>
