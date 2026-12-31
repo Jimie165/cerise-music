@@ -9,7 +9,6 @@ import { circleButtonClassName } from '@/components/common/circleButton';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import MenuDismiss from '@/components/common/MenuDismiss';
 import ResetSubmenuOnOpen from '@/components/common/ResetSubmenuOnOpen';
-import { useSelectionStore } from '@/store/useSelectionStore';
 import {
   dropdownItemClassName,
   dropdownPanelClassName,
@@ -51,7 +50,6 @@ export default function SortMenu<T extends string>({
   className,
 }: SortMenuProps<T>) {
   const { t } = useTranslation();
-  const disabled = useSelectionStore((state) => state.isSelectionMode);
   const [suppressTooltip, setSuppressTooltip] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -130,11 +128,7 @@ export default function SortMenu<T extends string>({
   );
 
   return (
-    <Menu
-      key={disabled ? 'disabled' : 'enabled'}
-      as="div"
-      className={clsx('relative', disabled && 'opacity-40 pointer-events-none', className)}
-    >
+    <Menu as="div" className={clsx('relative', className)}>
       {({ open, close }) => (
         <>
           <ResetSubmenuOnOpen open={open} reset={resetSubmenu} />
@@ -142,12 +136,11 @@ export default function SortMenu<T extends string>({
           <CustomTooltip
             text={label}
             placement="bottom"
-            disabled={open || disabled}
+            disabled={open}
             show={suppressTooltip ? false : undefined}
           >
             <MenuButton
               {...openOnRelease}
-              disabled={disabled}
               ref={triggerRef}
               aria-label={label}
               onClick={() => setSuppressTooltip(true)}

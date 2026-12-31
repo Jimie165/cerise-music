@@ -9,7 +9,6 @@ import {
   dropdownPanelClassName,
   MenuGlass,
 } from '@/components/common/MenuSurface';
-import { useSelectionStore } from '@/store/useSelectionStore';
 import { openOnRelease } from '@/hooks/menu/openOnRelease';
 
 interface OpenFileMenuProps {
@@ -19,15 +18,10 @@ interface OpenFileMenuProps {
 
 export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuProps) {
   const { t } = useTranslation();
-  const disabled = useSelectionStore((state) => state.isSelectionMode);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   return (
-    <Menu
-      key={disabled ? 'disabled' : 'enabled'}
-      as="div"
-      className={clsx('relative z-20 inline-flex', disabled && 'opacity-40 pointer-events-none')}
-    >
+    <Menu as="div" className="relative z-20 inline-flex">
       {({ open, close }) => (
         <>
           <MenuDismiss open={open} menuRef={menuRef} triggerRef={triggerRef} onClose={close} />
@@ -40,7 +34,6 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
             )}
           >
             <button
-              disabled={disabled}
               type="button"
               onClick={onOpenFile}
               className="inline-flex items-center gap-1.5 rounded-l-full pl-3.5 pr-3 text-[13px] font-semibold transition-colors hover:bg-on-surface/4 focus-visible:-outline-offset-2"
@@ -53,7 +46,6 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
 
             <MenuButton
               {...openOnRelease}
-              disabled={disabled}
               ref={triggerRef}
               aria-label={t('home.chooseOpen')}
               className="group grid w-8 place-items-center rounded-r-full pr-0.5 text-on-surface-variant transition-colors hover:bg-on-surface/4 hover:text-on-surface focus-visible:-outline-offset-2"

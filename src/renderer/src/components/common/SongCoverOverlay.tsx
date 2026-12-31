@@ -53,6 +53,7 @@ export default function SongCoverOverlay({
 
   return (
     <div
+      data-song-cover
       className={clsx('relative shrink-0 overflow-hidden group/overlay', className)}
       role="presentation"
       onClick={(event) => {

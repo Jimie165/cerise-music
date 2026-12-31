@@ -9,11 +9,12 @@ import { recommendationKey } from '@/utils/recommendation';
 import type { PlayMode } from '@/features/online-music/OnlineRecommendations';
 import { useMemo, useState } from 'react';
 import clsx from 'clsx';
-import { IoFolder, IoCheckmarkCircle, IoEllipseOutline, IoTrashOutline } from 'react-icons/io5';
+import { IoFolder, IoTrashOutline } from 'react-icons/io5';
 import favoritesCover from '@/assets/favorites-cover.svg';
 import { useLoad } from '@/hooks/useLoad';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
+import { selectedCoverClassName, type useItemSelection } from '@/hooks/useItemSelection';
 import { libraryService } from '@/services/libraryService';
 import { useTranslation } from 'react-i18next';
 import type { Playlist, RecentItem, SongMetadata } from '@/types';
@@ -39,26 +40,14 @@ type RecentPlayback = ReturnType<typeof useRecentPlayback>;
 function RecentStation({
   item,
   playItem,
-  selectable,
-  isSelectionMode,
   isSelected,
-  onToggleSelect,
-  onSelect,
-  onContextMenu,
 }: {
   item: RecentItem;
   playItem: RecentPlayback['playItem'];
-  selectable: boolean;
-  isSelectionMode: boolean;
   isSelected: boolean;
-  onToggleSelect: () => void;
-  onSelect: () => void;
-  onContextMenu: (e: React.MouseEvent, item: RecentItem) => void;
 }) {
   const { menu, setHighlightMenu } = useHighlightMenu({
     onRemove: () => useLibraryStore.getState().removeFromRecent(item.id),
-    onSelect: selectable ? onSelect : undefined,
-    isSelected,
   });
   const play = () => void playItem(item).catch(console.error);
   const station = item.station!;
@@ -77,12 +66,7 @@ function RecentStation({
           play,
         }}
         setHighlightMenu={setHighlightMenu}
-        selection={
-          selectable
-            ? { mode: isSelectionMode, selected: isSelected, onToggle: onToggleSelect }
-            : undefined
-        }
-        onContextMenu={isSelectionMode && isSelected ? (e) => onContextMenu(e, item) : undefined}
+        selected={isSelected}
       />
       {menu}
     </>
@@ -134,10 +118,8 @@ function RecentCollectionMenu({
   playItem,
   playlist,
   source,
-  onSelect,
 }: {
   item: RecentItem;
-  onSelect?: () => void;
   playlist?: Playlist;
   source: ReturnType<typeof onlinePlaylistSource>;
   playItem: RecentPlayback['playItem'];
@@ -161,10 +143,7 @@ function RecentCollectionMenu({
     else if (mode === 'queue') void actions.handleAddToQueue().catch(console.error);
     else void actions.handleShufflePlay().catch(console.error);
   };
-  if (album)
-    return (
-      <OnlineCardMenu className={className} target={album} onSelect={onSelect} extra={extra} />
-    );
+  if (album) return <OnlineCardMenu className={className} target={album} extra={extra} />;
   if (item.type === 'album')
     return (
       <LocalAlbumCardMenu
@@ -172,7 +151,6 @@ function RecentCollectionMenu({
         name={item.title}
         artist={item.artist}
         onPlay={() => play('play')}
-        onSelect={onSelect}
         extra={extra}
       />
     );
@@ -183,7 +161,6 @@ function RecentCollectionMenu({
         name={item.title}
         onPlay={() => play('play')}
         onShuffle={() => play('shuffle')}
-        onSelect={onSelect}
         extra={extra}
       />
     );
@@ -192,7 +169,6 @@ function RecentCollectionMenu({
     return (
       <OnlineCardMenu
         className={className}
-        onSelect={onSelect}
         extra={extra}
         target={{
           provider: source.provider,
@@ -211,7 +187,6 @@ function RecentCollectionMenu({
     return (
       <OnlineCardMenu
         className={className}
-        onSelect={onSelect}
         extra={extra}
         target={{
           id: item.recommendation ? recommendationKey(item.recommendation) : item.id,
@@ -239,7 +214,6 @@ function RecentCollectionMenu({
             onShuffle={() => play('shuffle')}
             onQueue={() => play('queue')}
             onAddToPlaylist={() => play('add')}
-            onSelect={onSelect}
             render={(groups) => render([...groups, [extra]])}
           />
         )}
@@ -263,19 +237,19 @@ export default function RecentCard({
   item,
   index,
   playback,
-  selectable,
+  getCardHandlers,
 }: {
   item: RecentItem;
   index: number;
   playback: RecentPlayback;
   /** The home shelf shows only part of the history, so selecting there is left to the full page. */
-  selectable: boolean;
+  getCardHandlers?: ReturnType<typeof useItemSelection>['getCardHandlers'];
 }) {
-  const toggleSelection = useSelectionStore((state) => state.toggleSelection);
-  const toggleSelectionMode = useSelectionStore((state) => state.toggleSelectionMode);
-  const isSelectionMode = useSelectionStore((state) => selectable && state.isSelectionMode);
   const { handleItemClick, handleContextMenu, playItem } = playback;
-  const isSelected = useSelectionStore((state) => selectable && state.selectedIds.has(item.id));
+  const isSelected = useSelectionStore(
+    (state) => !!getCardHandlers && state.selectedItems.has(item.id),
+  );
+  const selectionHandlers = getCardHandlers?.(item.id, (e) => handleContextMenu(e, item));
   const playlist = useLibraryStore((state) =>
     item.id.startsWith('playlist:')
       ? state.userPlaylists?.get(Number(item.id.slice('playlist:'.length)))
@@ -289,7 +263,7 @@ export default function RecentCard({
   }, [item.id, playlist?.source]);
   const sharedCover = item.type === 'album' || item.type === 'playlist';
   const localArtist = item.type === 'artist' && !item.id.startsWith('online-artist://');
-  const collectionCard = (sharedCover || localArtist) && !isSelectionMode;
+  const collectionCard = sharedCover || localArtist;
   const Cover = sharedCover ? SharedCover : 'div';
   /** Files and folders have no page of their own: a click plays them. */
   const opensDetail = item.type !== 'file' && item.type !== 'folder';
@@ -313,21 +287,13 @@ export default function RecentCard({
 
   if (item.station)
     return (
-      <div data-history-target={item.id} data-history-position={index}>
-        <RecentStation
-          item={item}
-          playItem={playItem}
-          selectable={selectable}
-          isSelectionMode={isSelectionMode}
-          isSelected={isSelected}
-          onToggleSelect={() => toggleSelection(item.id, item.type, item)}
-          onSelect={() =>
-            isSelectionMode
-              ? toggleSelection(item.id, item.type, item)
-              : toggleSelectionMode({ id: item.id, type: item.type, data: item })
-          }
-          onContextMenu={handleContextMenu}
-        />
+      <div
+        data-history-target={item.id}
+        data-history-position={index}
+        className="select-none"
+        {...selectionHandlers}
+      >
+        <RecentStation item={item} playItem={playItem} isSelected={isSelected} />
       </div>
     );
 
@@ -338,8 +304,9 @@ export default function RecentCard({
       role="presentation"
       className={clsx(
         'group flex flex-col relative select-none min-w-0',
-        opensDetail && !isSelectionMode && 'cursor-pointer',
+        opensDetail && 'cursor-pointer',
       )}
+      {...selectionHandlers}
       onClick={(e) => {
         void handleItemClick(item, e).catch(console.error);
       }}
@@ -349,7 +316,10 @@ export default function RecentCard({
       <Cover
         data-shelf-cover
         {...(sharedCover && { layoutId: `recent-cover-${item.id}` })}
-        className="aspect-square w-full rounded-cover apple-lockup-shadow bg-surface-container overflow-hidden relative flex items-center justify-center"
+        className={clsx(
+          'aspect-square w-full rounded-cover apple-lockup-shadow bg-surface-container overflow-hidden relative flex items-center justify-center',
+          isSelected && selectedCoverClassName,
+        )}
       >
         {item.type === 'folder' ? (
           <IoFolder className="text-5xl text-primary/75" />
@@ -384,71 +354,34 @@ export default function RecentCard({
           />
         )}
 
-        {isSelected && (
-          <div className="absolute inset-0 bg-black/30 z-10 transition-opacity duration-150" />
-        )}
-
-        {isSelectionMode && (
-          <div className="absolute top-2.5 left-2.5 z-20">
-            <div
-              role="presentation"
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleSelection(item.id, item.type, item);
-              }}
-              className="size-6 rounded-md bg-white/80 dark:bg-black/65 backdrop-blur-md flex items-center justify-center transition-colors"
-            >
-              {isSelected ? (
-                <IoCheckmarkCircle className="selection-accent text-primary text-xl" />
-              ) : (
-                <IoEllipseOutline className="text-on-surface/75 text-xl" />
-              )}
-            </div>
-          </div>
-        )}
-
-        {!isSelectionMode && (
-          <div className="cover-reveal absolute inset-0 group-hover:reveal-cover-actions">
-            <CardPlayButton
+        <div className="cover-reveal absolute inset-0 group-hover:reveal-cover-actions">
+          <CardPlayButton
+            variant="cover"
+            onClick={() => {
+              void playItem(item).catch(console.error);
+            }}
+            className="bottom-2.5 left-2.5"
+          />
+          {collectionCard ? (
+            <RecentCollectionMenu
+              playlist={playlist}
+              item={item}
+              source={source}
+              playItem={playItem}
+            />
+          ) : (
+            <SmartMusicContextMenu
+              className="absolute bottom-2.5 right-2.5"
               variant="cover"
-              onClick={() => {
+              tooltipText={t('player.more')}
+              items={item}
+              context="recent"
+              onPlay={() => {
                 void playItem(item).catch(console.error);
               }}
-              className="bottom-2.5 left-2.5"
             />
-            {collectionCard ? (
-              <RecentCollectionMenu
-                playlist={playlist}
-                item={item}
-                source={source}
-                playItem={playItem}
-                onSelect={
-                  selectable
-                    ? () => toggleSelectionMode({ id: item.id, type: item.type, data: item })
-                    : undefined
-                }
-              />
-            ) : (
-              <SmartMusicContextMenu
-                className="absolute bottom-2.5 right-2.5"
-                variant="cover"
-                tooltipText={t('player.more')}
-                items={item}
-                context="recent"
-                onPlay={() => {
-                  void playItem(item).catch(console.error);
-                }}
-                isSelected={isSelected}
-                hideSelect={!selectable}
-                onSelect={() =>
-                  isSelectionMode
-                    ? toggleSelection(item.id, item.type, item)
-                    : toggleSelectionMode({ id: item.id, type: item.type, data: item })
-                }
-              />
-            )}
-          </div>
-        )}
+          )}
+        </div>
       </Cover>
 
       <div className="mt-1.5 flex flex-col min-w-0">
@@ -471,18 +404,9 @@ export default function RecentCard({
 }
 
 /** The right-click menu opened from any recent card of the same playback instance. */
-export function RecentContextMenu({
-  playback,
-  selectable,
-}: {
-  playback: RecentPlayback;
-  selectable: boolean;
-}) {
+export function RecentContextMenu({ playback }: { playback: RecentPlayback }) {
   const { contextMenu, setContextMenu } = playback;
-  const isSelected = useSelectionStore((state) =>
-    contextMenu ? state.selectedIds.has(contextMenu.item.id) : false,
-  );
-  const isBatch = useSelectionStore((state) => isSelected && state.selectedIds.size > 1);
+  const isBatch = useSelectionStore((state) => state.selectedItems.size > 1);
   if (!contextMenu) return null;
   return (
     <SmartCursorContextMenu
@@ -494,19 +418,6 @@ export function RecentContextMenu({
         isBatch ? undefined : () => void playback.playItem(contextMenu.item).catch(console.error)
       }
       onClose={() => setContextMenu(null)}
-      isSelected={isSelected}
-      hideSelect={!selectable}
-      onSelect={() => {
-        const { isSelectionMode, toggleSelection, toggleSelectionMode } =
-          useSelectionStore.getState();
-        const { id, type } = contextMenu.item;
-        if (isSelectionMode) {
-          toggleSelection(id, type, contextMenu.item);
-        } else {
-          toggleSelectionMode({ id, type, data: contextMenu.item });
-        }
-        setContextMenu(null);
-      }}
     />
   );
 }

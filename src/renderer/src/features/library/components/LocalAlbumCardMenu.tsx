@@ -18,7 +18,6 @@ import type { SongMetadata } from '@/types';
 interface CardActions {
   onPlay: () => void;
   onShuffle?: () => void;
-  onSelect?: () => void;
   extra?: MenuItemData;
 }
 
@@ -55,7 +54,6 @@ function LibraryGroups({
     items: item ? [item] : [],
     context: 'library',
     onEdit: item && onEdit && 'artist' in item ? () => onEdit(item) : undefined,
-    hideSelect: !actions.onSelect,
   });
   const groups = item
     ? menuItems

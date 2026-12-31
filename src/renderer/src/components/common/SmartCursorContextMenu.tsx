@@ -2,20 +2,8 @@ import { useMemo } from 'react';
 import CursorContextMenu from '@/components/common/CursorContextMenu';
 import type { MusicMenuContext, MenuItemData } from '@/hooks/menu/useSongOperations';
 import { useSongOperations } from '@/hooks/menu/useSongOperations';
-import { getMusicItemId, getMusicItemType } from '@/utils/musicItemUtils';
 import type { MusicItem } from '@/utils/musicItemUtils';
 import { useSelectionStore } from '@/store/useSelectionStore';
-
-type SelectionType = 'song' | 'album' | 'artist' | 'folder' | 'file' | 'recent' | 'playlist';
-const selectionTypes: SelectionType[] = [
-  'song',
-  'album',
-  'artist',
-  'folder',
-  'file',
-  'recent',
-  'playlist',
-];
 
 interface SmartCursorContextMenuProps {
   x: number;
@@ -28,11 +16,7 @@ interface SmartCursorContextMenuProps {
   onEdit?: () => void;
   onDelete?: () => void;
   onShuffle?: () => void;
-  onSelect?: () => void;
   onShowProperties?: () => void;
-  isSelected?: boolean;
-  hideSelect?: boolean;
-  selectText?: string;
   onNavigate?: () => void;
   menuGroups?: MenuItemData[][];
   extraGroups?: MenuItemData[][];
@@ -42,9 +26,7 @@ interface SmartCursorContextMenuProps {
 
 /**
  * Smart Right-Click Context Menu
- * Automatically handles selection logic:
- * 1. If right-clicking a selected item, operate on all selected items (batch).
- * 2. If right-clicking an unselected item, operate on just that item (single).
+ * Acts on all selected items when `item` is one of them, otherwise on `item` alone.
  * Uses Portal and viewport boundary detection.
  */
 export default function SmartCursorContextMenu(props: SmartCursorContextMenuProps) {
@@ -59,11 +41,7 @@ export default function SmartCursorContextMenu(props: SmartCursorContextMenuProp
     onEdit,
     onDelete,
     onShuffle,
-    onSelect: onSelectProp,
     onShowProperties,
-    isSelected: isSelectedProp,
-    hideSelect,
-    selectText,
     onNavigate,
     menuGroups,
     extraGroups,
@@ -71,38 +49,12 @@ export default function SmartCursorContextMenu(props: SmartCursorContextMenuProp
     placement = 'auto',
   } = props;
 
-  // Store
-  const selectedIds = useSelectionStore((state) => state.selectedIds);
-  const selectedItemsMap = useSelectionStore((state) => state.selectedItemsMap);
-  const toggleSelectionMode = useSelectionStore((state) => state.toggleSelectionMode);
-  const clearSelection = useSelectionStore((state) => state.clearSelection);
-
-  // Check if clicking on an already selected item
-  const itemId = item ? getMusicItemId(item) : '';
-  // Use prop isSelected if provided, otherwise derive it
-  const isSelected =
-    isSelectedProp !== undefined ? isSelectedProp : itemId ? selectedIds.has(itemId) : false;
-
-  // Determine Target Items
+  const selectedItems = useSelectionStore((state) => state.selectedItems);
   const targetItems = useMemo(() => {
-    if (!item) return [] as MusicItem[];
-    // If external logic says it's NOT selected, treat as single even if ID matches ?
-    // Usually prop isSelected matches store, but let's trust prop if given.
-    if (isSelected && selectedIds.size > 1) {
-      if (selectedItemsMap) {
-        return Array.from(selectedIds)
-          .map((id) => selectedItemsMap.get(id))
-          .filter(Boolean) as MusicItem[];
-      }
-      return [item];
-    }
-    return [item];
-  }, [isSelected, selectedIds, selectedItemsMap, item]);
-
-  const resolvedType = item ? getMusicItemType(item) : 'song';
-  const selectionType = selectionTypes.includes(resolvedType as SelectionType)
-    ? (resolvedType as SelectionType)
-    : 'song';
+    if (!item) return [];
+    const selected = [...selectedItems.values()];
+    return selected.includes(item) ? selected : [item];
+  }, [selectedItems, item]);
 
   // Hook to get menu items
   const { menuItems } = useSongOperations({
@@ -113,23 +65,8 @@ export default function SmartCursorContextMenu(props: SmartCursorContextMenuProp
     onEdit,
     onDelete,
     onShuffle,
-    isSelected,
-    hideSelect,
-    selectText,
     onNavigate,
     onShowProperties,
-    onSelect: onSelectProp
-      ? onSelectProp
-      : () => {
-          if (!item) return;
-          if (isSelected && targetItems.length > 1) {
-            clearSelection();
-          } else {
-            const id = getMusicItemId(item);
-            if (id) toggleSelectionMode({ id, type: selectionType, data: item });
-          }
-          onClose();
-        },
   });
 
   const baseGroups = menuGroups ?? menuItems;

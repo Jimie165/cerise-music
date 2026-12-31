@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next';
-import type { MouseEventHandler, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import clsx from 'clsx';
 import SharedCover from '@/components/common/SharedCover';
+import { selectedCoverClassName, type useItemSelection } from '@/hooks/useItemSelection';
 
 interface PlaylistCardProps {
   name: string;
@@ -10,11 +11,9 @@ interface PlaylistCardProps {
   provider?: string;
   coverId: string;
   cover: ReactNode;
-  /** The grid is in selection mode, so a click selects instead of opening. */
-  selecting?: boolean;
   selected?: boolean;
   onOpen: (element: HTMLDivElement) => void;
-  onContextMenu?: MouseEventHandler<HTMLDivElement>;
+  selectionHandlers?: ReturnType<ReturnType<typeof useItemSelection>['getCardHandlers']>;
   children?: ReactNode;
 }
 
@@ -25,18 +24,18 @@ export default function PlaylistCard({
   provider,
   coverId,
   cover,
-  selecting = false,
   selected = false,
   onOpen,
-  onContextMenu,
+  selectionHandlers,
   children,
 }: PlaylistCardProps) {
   const { t } = useTranslation();
   return (
     <div
       data-history-target={historyTarget}
-      data-music-context-target={!selecting || undefined}
+      data-music-context-target
       role="presentation"
+      {...selectionHandlers}
       onClick={(event) => onOpen(event.currentTarget)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' '))
@@ -44,16 +43,15 @@ export default function PlaylistCard({
         event.preventDefault();
         onOpen(event.currentTarget);
       }}
-      onContextMenu={onContextMenu}
-      className={clsx(
-        'group relative flex flex-col select-none min-w-0 focus-visible:outline-2 focus-visible:outline-primary',
-        !selecting && 'cursor-pointer',
-      )}
+      className="group relative flex flex-col select-none min-w-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
     >
       <SharedCover
         data-transition-cover={coverId}
         layoutId={coverId}
-        className="relative aspect-square overflow-hidden rounded-cover bg-surface-container apple-lockup-shadow"
+        className={clsx(
+          'relative aspect-square overflow-hidden rounded-cover bg-surface-container apple-lockup-shadow',
+          selected && selectedCoverClassName,
+        )}
       >
         {cover}
         {children}

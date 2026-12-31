@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { MenuItemData } from '@/hooks/menu/useSongOperations';
 import { MenuSurface, MenuEntries } from '@/components/common/MenuSurface';
@@ -29,6 +29,14 @@ export default function CursorContextMenu({
   const close = () => setClosing(true);
 
   useMenuDismiss(true, ref, close);
+  // Unlike the Headless UI menus, this one takes no focus and has to listen for Escape itself.
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setClosing(true);
+    };
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => document.removeEventListener('keydown', handleKeyDown, true);
+  }, []);
 
   // Cards hide their hover controls until the menu has closed.
   useLayoutEffect(() => {

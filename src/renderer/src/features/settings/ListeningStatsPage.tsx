@@ -347,7 +347,6 @@ function Ranking({ songs }: { songs: StatsSong[] }) {
             <SmartMusicContextMenu
               items={song}
               context="other"
-              hideSelect
               variant="clean"
               onPlay={onPlay}
               tooltipText={t('common.more')}

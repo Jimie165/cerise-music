@@ -296,7 +296,6 @@ export default function RecentSearches() {
                   className="search-top-menu"
                   items={item.song}
                   context="recent"
-                  hideSelect
                   variant="clean"
                   buttonClassName={menuButtonClass}
                   onPlay={() => void act(item, 'play')}
@@ -363,7 +362,6 @@ export default function RecentSearches() {
                     id: item.id,
                   })}
                   context="recent"
-                  hideSelect
                   variant="clean"
                   buttonClassName={menuButtonClass}
                   onNavigate={() => useSearchHistory.getState().remember(item)}

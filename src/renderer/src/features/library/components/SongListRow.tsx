@@ -12,16 +12,15 @@ import SongCoverOverlay from '@/components/common/SongCoverOverlay';
 import SmartMusicContextMenu from '@/components/common/SmartMusicContextMenu';
 import type { MusicMenuContext } from '@/hooks/menu/useSongOperations';
 import CustomTooltip from '@/components/common/CustomTooltip';
-import { getMusicItemId } from '@/utils/musicItemUtils';
 
 function SongListRowImpl({
+  id,
   index,
   isLast,
   song,
   gridStyle,
   gridGapClass,
   rowPaddingClass,
-  isSelectionMode,
   selected,
   previousSelected = false,
   nextSelected = false,
@@ -39,16 +38,16 @@ function SongListRowImpl({
   onOpenArtist,
   onOpenAlbum,
   onContextMenu,
-  onRowClick,
   onSelect,
+  onModifiedClick,
 }: {
+  id: string;
   index: number;
   isLast: boolean;
   song: SongMetadata;
   gridStyle: React.CSSProperties;
   gridGapClass: string;
   rowPaddingClass: string;
-  isSelectionMode: boolean;
   selected: boolean;
   previousSelected?: boolean;
   nextSelected?: boolean;
@@ -66,52 +65,51 @@ function SongListRowImpl({
   onOpenArtist?: (artist: string) => void;
   onOpenAlbum?: (album: string) => void;
   onContextMenu: (e: React.MouseEvent, song: SongMetadata, index: number) => void;
-  onRowClick: (e: React.MouseEvent, song: SongMetadata) => void;
-  onSelect: (song: SongMetadata) => void;
+  onSelect: (id: string, song: SongMetadata) => void;
+  onModifiedClick: (e: React.MouseEvent, id: string) => void;
 }) {
   const { t } = useTranslation();
-  const id = getMusicItemId(song);
   // Songs without artist / album info have no page to open, so their names are plain text.
-  const artistLinked =
-    !isSelectionMode && Boolean(onOpenArtist || song.online) && canOpenSongArtist(song);
-  const albumLinked =
-    !isSelectionMode && Boolean(onOpenAlbum || song.online) && canOpenSongAlbum(song);
+  const artistLinked = Boolean(onOpenArtist || song.online) && canOpenSongArtist(song);
+  const albumLinked = Boolean(onOpenAlbum || song.online) && canOpenSongAlbum(song);
   // Only the text links; the rest of its cell belongs to the row.
-  const linkClassName = 'max-w-full truncate align-bottom hover:text-primary';
-  const artistName =
-    song.online?.artists?.length && !isSelectionMode ? (
-      <OnlineArtistLinks
-        artists={song.online.artists}
-        provider={song.online.provider}
-        linkClassName={linkClassName}
-      />
-    ) : artistLinked ? (
-      <button
-        type="button"
-        className={clsx('cursor-pointer text-left transition-colors', linkClassName)}
-        onClick={(event) => {
-          event.stopPropagation();
-          if (song.online) void openOnlineTrackDetail(song.online, 'artist');
-          else onOpenArtist?.(song.artist);
-        }}
-        onDoubleClick={(event) => event.stopPropagation()}
-      >
-        {song.artist}
-      </button>
-    ) : (
-      song.artist
-    );
+  const linkClassName = 'max-w-full truncate align-bottom item-link-hover:text-primary';
+  const artistName = song.online?.artists?.length ? (
+    <OnlineArtistLinks
+      artists={song.online.artists}
+      provider={song.online.provider}
+      linkClassName={linkClassName}
+    />
+  ) : artistLinked ? (
+    <button
+      type="button"
+      className={clsx('cursor-pointer text-left transition-colors', linkClassName)}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (song.online) void openOnlineTrackDetail(song.online, 'artist');
+        else onOpenArtist?.(song.artist);
+      }}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      {song.artist}
+    </button>
+  ) : (
+    song.artist
+  );
 
   return (
     <div
+      data-selectable
       data-history-target={song.path}
       data-history-position={index}
       key={id || index}
       role="presentation"
-      onDoubleClick={() => {
-        if (!isSelectionMode) onPlay(song, index, { restartIfCurrent: true });
+      onDoubleClick={() => onPlay(song, index, { restartIfCurrent: true })}
+      onClickCapture={(e) => onModifiedClick(e, id)}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect(id, song);
       }}
-      onClick={(e) => onRowClick(e, song)}
       onContextMenu={(e) => onContextMenu(e, song, index)}
       style={gridStyle}
       className={clsx(
@@ -237,8 +235,6 @@ function SongListRowImpl({
           buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
           onPlay={() => onPlay(song, index, { restartIfCurrent: true })}
           onDelete={enableDelete && onDelete ? () => onDelete(song) : undefined}
-          isSelected={selected}
-          onSelect={() => onSelect(song)}
         />
       </div>
     </div>

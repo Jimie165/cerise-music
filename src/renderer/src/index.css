@@ -91,6 +91,14 @@
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* 列表项目里的链接；按住 Ctrl 或 Shift 时点击只会选中，不显示悬停效果。 */
+@custom-variant item-link-hover {
+  &:hover:not(:where(:root[data-selecting] [data-selectable] *)) {
+    @media (hover: hover) {
+      @slot;
+    }
+  }
+}
 @custom-variant base-theme (&:not(:where([data-artwork-theme], [data-artwork-theme] *)));
 
 *[data-tauri-drag-region]:not([data-tauri-drag-region='false']) {
@@ -344,26 +352,14 @@ body {
 }
 
 @layer components {
-  .content-player-shell,
-  .selection-accent {
+  .content-player-shell {
     --md-sys-color-primary: var(--player-primary-light);
     --color-primary: var(--player-primary-light);
   }
 
-  .dark .content-player-shell,
-  .dark .selection-accent {
+  .dark .content-player-shell {
     --md-sys-color-primary: var(--player-primary-dark);
     --color-primary: var(--player-primary-dark);
-  }
-
-  .selection-accent {
-    --md-sys-color-on-primary: var(--player-on-primary-light);
-    --color-on-primary: var(--player-on-primary-light);
-  }
-
-  .dark .selection-accent {
-    --md-sys-color-on-primary: var(--player-on-primary-dark);
-    --color-on-primary: var(--player-on-primary-dark);
   }
 
   .content-player-shell {
@@ -675,6 +671,12 @@ body {
 /* 鼠标点过的控件在按下任意键后也会匹配 :focus-visible，此时不显示焦点框。 */
 :root[data-pointer-focus] :not(input, textarea):focus-visible {
   outline-style: none !important;
+}
+
+/* 按住 Ctrl 或 Shift 时，点击项目内的链接也只是选中它。 */
+:root[data-selecting] [data-selectable],
+:root[data-selecting] [data-selectable] * {
+  cursor: default;
 }
 
 .am-fluid-canvas {

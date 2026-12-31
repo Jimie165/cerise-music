@@ -2,9 +2,12 @@ import { useTranslation } from 'react-i18next';
 import SharedCover from '@/components/common/SharedCover';
 import PlaylistCard from '@/features/playlists/list/PlaylistCard';
 import { getCoverTransitionSource } from '@/utils/viewTransition';
-import { IoCheckmark } from 'react-icons/io5';
 import favoritesCover from '@/assets/favorites-cover.svg';
+import { useRef, useState } from 'react';
 import clsx from 'clsx';
+import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
+import { selectedCoverClassName, useItemSelection } from '@/hooks/useItemSelection';
+import { useSelectionStore } from '@/store/useSelectionStore';
 import { onlinePlaylistSource } from '@/features/playlists/playlistSorting';
 import type { Playlist } from '@/types';
 import type { PlaylistDetailState } from '@/store/useNavigationStore';
@@ -24,36 +27,24 @@ type PlaylistGridItem =
 interface PlaylistCardsGridProps {
   filteredPlaylists: PlaylistGridItem[];
   favoritesCount: number;
-  isSelectionMode: boolean;
-  selectedIds: Set<string>;
-  toggleSelection: (id: string, type: 'playlist', data: unknown) => void;
-  toggleSelectionMode: (item: { id: string; type: 'playlist'; data: unknown }) => void;
   onOpenPlaylist: (detail: PlaylistDetailState) => void;
   handlePlayFavorites: (shuffle?: boolean) => void;
   handleAddFavorites: (target: 'queue' | 'playlist') => Promise<void>;
   handlePlayPlaylist: (pl: Playlist, shuffle?: boolean) => Promise<void>;
   handleAddToQueue: (pl: Playlist) => Promise<void>;
   setEditPlaylist: (pl: Playlist) => void;
-  setContextMenu: (value: { x: number; y: number; playlist: Playlist } | null) => void;
-  setFavoritesContextMenu: (value: { x: number; y: number } | null) => void;
   playlistCoverPaths: Record<number, string[]>;
 }
 
 export default function PlaylistCardsGrid({
   filteredPlaylists,
   favoritesCount,
-  isSelectionMode,
-  selectedIds,
-  toggleSelection,
-  toggleSelectionMode,
   onOpenPlaylist,
   handlePlayFavorites,
   handleAddFavorites,
   handlePlayPlaylist,
   handleAddToQueue,
   setEditPlaylist,
-  setContextMenu,
-  setFavoritesContextMenu,
   playlistCoverPaths,
 }: PlaylistCardsGridProps) {
   const { t } = useTranslation();
@@ -61,75 +52,61 @@ export default function PlaylistCardsGrid({
     getSparseGridBreakpoints(filteredPlaylists.length, 'cover'),
   );
 
+  const gridRef = useRef<HTMLDivElement>(null);
+  const selectedItems = useSelectionStore((state) => state.selectedItems);
+  const { getCardHandlers } = useItemSelection(
+    filteredPlaylists as Playlist[],
+    getMusicItemId,
+    gridRef,
+  );
+  /** The menu of several selected playlists. */
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; item: Playlist }>();
+
   return (
-    <VirtualizedGrid
-      data={filteredPlaylists}
-      itemKey={(_index, playlist) => getMusicItemId(playlist)}
-      listClassName="grid content-grid-cover"
-      listStyle={getSparseGridStyle(mainContentWidth, filteredPlaylists.length, 20, 'cover')}
-      itemContent={(_index, pl) => {
-        if (pl.id === 'favorites' || pl.id === 'playlist:favorites') {
-          const favoritesSelectionId = getMusicItemId(pl);
-          const isSelected = selectedIds.has(favoritesSelectionId);
-          return (
-            <div
-              key="favorites"
-              data-music-context-target={!isSelectionMode || undefined}
-              role="presentation"
-              onClick={(event) => {
-                if (isSelectionMode) {
-                  toggleSelection(favoritesSelectionId, 'playlist', pl);
-                } else {
+    <div ref={gridRef}>
+      <VirtualizedGrid
+        data={filteredPlaylists}
+        itemKey={(_index, playlist) => getMusicItemId(playlist)}
+        listClassName="grid content-grid-cover"
+        listStyle={getSparseGridStyle(mainContentWidth, filteredPlaylists.length, 20, 'cover')}
+        itemContent={(_index, pl) => {
+          const id = getMusicItemId(pl);
+          const isSelected = selectedItems.has(id);
+          const selectionHandlers = getCardHandlers(id, (event) =>
+            setContextMenu({ x: event.clientX, y: event.clientY, item: pl as Playlist }),
+          );
+          if (pl.id === 'favorites' || pl.id === 'playlist:favorites') {
+            return (
+              <div
+                key="favorites"
+                data-music-context-target
+                role="presentation"
+                {...selectionHandlers}
+                onClick={(event) =>
                   onOpenPlaylist({
                     id: 'favorites',
                     name: t('common.favoriteSongs'),
                     transitionSource: getCoverTransitionSource(event.currentTarget),
-                  });
+                  })
                 }
-              }}
-              onContextMenu={(e) => {
-                if (!isSelectionMode) return;
-                e.preventDefault();
-                setContextMenu(null);
-                setFavoritesContextMenu({ x: e.clientX, y: e.clientY });
-              }}
-              className={clsx(
-                'group relative flex flex-col select-none min-w-0',
-                !isSelectionMode && 'cursor-pointer',
-              )}
-            >
-              <SharedCover
-                data-transition-cover="playlist-cover-favorites"
-                layoutId="playlist-cover-favorites"
-                className="relative aspect-square rounded-cover overflow-hidden bg-surface-container apple-lockup-shadow"
+                className="group relative flex flex-col select-none min-w-0 cursor-pointer"
               >
-                <img
-                  src={favoritesCover}
-                  alt=""
-                  loading="eager"
-                  decoding="sync"
-                  className="w-full h-full object-cover"
-                />
+                <SharedCover
+                  data-transition-cover="playlist-cover-favorites"
+                  layoutId="playlist-cover-favorites"
+                  className={clsx(
+                    'relative aspect-square rounded-cover overflow-hidden bg-surface-container apple-lockup-shadow',
+                    isSelected && selectedCoverClassName,
+                  )}
+                >
+                  <img
+                    src={favoritesCover}
+                    alt=""
+                    loading="eager"
+                    decoding="sync"
+                    className="w-full h-full object-cover"
+                  />
 
-                {isSelectionMode && (
-                  <div
-                    role="presentation"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleSelection(favoritesSelectionId, 'playlist', pl);
-                    }}
-                    className={clsx(
-                      'absolute top-2.5 left-2.5 z-30 size-6 rounded-md flex items-center justify-center transition-all shadow-md',
-                      isSelected
-                        ? 'selection-accent bg-primary text-on-primary opacity-100'
-                        : 'bg-black/25 backdrop-blur-md text-white border border-white/30 opacity-100',
-                    )}
-                  >
-                    {isSelected ? <IoCheckmark className="text-lg" /> : null}
-                  </div>
-                )}
-
-                {!isSelectionMode && (
                   <div className="cover-reveal absolute inset-0 rounded-cover group-hover:reveal-cover-actions group-focus-within:reveal-cover-actions">
                     <CardPlayButton
                       variant="cover"
@@ -142,101 +119,56 @@ export default function PlaylistCardsGrid({
                       count={favoritesCount}
                       handlePlayFavorites={handlePlayFavorites}
                       handleAddFavorites={handleAddFavorites}
-                      setFavoritesContextMenu={setFavoritesContextMenu}
-                      setContextMenu={setContextMenu}
-                      onSelect={() =>
-                        toggleSelectionMode({
-                          id: favoritesSelectionId,
-                          type: 'playlist',
-                          data: pl,
-                        })
-                      }
                     />
                   </div>
-                )}
-                {isSelectionMode && (
-                  <div className="absolute inset-0 bg-black/15 transition-opacity pointer-events-none" />
-                )}
-              </SharedCover>
-              <div className="mt-1.5 flex flex-col min-w-0">
-                <h3
-                  className={clsx(
-                    'truncate text-[13px] leading-[1.35]',
-                    isSelected ? 'text-primary font-medium' : 'text-on-surface font-normal',
-                  )}
-                >
-                  {t('common.favoriteSongs')}
-                </h3>
-                <div className="mt-px flex items-center gap-2 text-[13px] leading-[1.35] text-on-surface-variant">
-                  <span>{t('common.songCount', { count: favoritesCount })}</span>
+                </SharedCover>
+                <div className="mt-1.5 flex flex-col min-w-0">
+                  <h3
+                    className={clsx(
+                      'truncate text-[13px] leading-[1.35]',
+                      isSelected ? 'text-primary font-medium' : 'text-on-surface font-normal',
+                    )}
+                  >
+                    {t('common.favoriteSongs')}
+                  </h3>
+                  <div className="mt-px flex items-center gap-2 text-[13px] leading-[1.35] text-on-surface-variant">
+                    <span>{t('common.songCount', { count: favoritesCount })}</span>
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        }
+            );
+          }
 
-        const playlist = pl as Playlist;
-        const online = onlinePlaylistSource(playlist.source);
-        const id = getMusicItemId(playlist);
-        const isSelected = selectedIds.has(id);
-        return (
-          <PlaylistCard
-            key={playlist.id}
-            historyTarget={`playlist:${playlist.id}`}
-            name={playlist.name}
-            provider={online && t(`providers.${online.provider}`)}
-            count={playlist.song_count || 0}
-            coverId={`playlist-cover-${playlist.id}`}
-            selecting={isSelectionMode}
-            selected={isSelected}
-            onOpen={(element) => {
-              if (isSelectionMode) toggleSelection(id, 'playlist', playlist);
-              else
+          const playlist = pl as Playlist;
+          const online = onlinePlaylistSource(playlist.source);
+          return (
+            <PlaylistCard
+              key={playlist.id}
+              historyTarget={`playlist:${playlist.id}`}
+              name={playlist.name}
+              provider={online && t(`providers.${online.provider}`)}
+              count={playlist.song_count || 0}
+              coverId={`playlist-cover-${playlist.id}`}
+              selected={isSelected}
+              selectionHandlers={selectionHandlers}
+              onOpen={(element) =>
                 onOpenPlaylist({
                   id: playlist.id,
                   name: playlist.name,
                   transitionSource: getCoverTransitionSource(element),
-                });
-            }}
-            onContextMenu={
-              !isSelectionMode
-                ? undefined
-                : (event) => {
-                    event.preventDefault();
-                    setFavoritesContextMenu(null);
-                    setContextMenu({ x: event.clientX, y: event.clientY, playlist });
-                  }
-            }
-            cover={
-              playlist.cover_path ? (
-                <CoverImage src={playlist.cover_path} className="w-full h-full object-cover" />
-              ) : (
-                <PlaylistCoverCollage
-                  songs={[]}
-                  coverPaths={playlistCoverPaths[playlist.id] || []}
-                />
-              )
-            }
-          >
-            {isSelectionMode && (
-              <div
-                role="presentation"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleSelection(id, 'playlist', playlist);
-                }}
-                className={clsx(
-                  'absolute top-2.5 left-2.5 z-30 size-6 rounded-md flex items-center justify-center transition-all shadow-md',
-                  isSelected
-                    ? 'selection-accent bg-primary text-on-primary opacity-100'
-                    : 'bg-black/25 backdrop-blur-md text-white border border-white/30 opacity-100',
-                )}
-              >
-                {isSelected ? <IoCheckmark className="text-lg" /> : null}
-              </div>
-            )}
-
-            {!isSelectionMode && (
+                })
+              }
+              cover={
+                playlist.cover_path ? (
+                  <CoverImage src={playlist.cover_path} className="w-full h-full object-cover" />
+                ) : (
+                  <PlaylistCoverCollage
+                    songs={[]}
+                    coverPaths={playlistCoverPaths[playlist.id] || []}
+                  />
+                )
+              }
+            >
               <div className="cover-reveal absolute inset-0 group-hover:reveal-cover-actions group-focus-within:reveal-cover-actions">
                 <CardPlayButton
                   variant="cover"
@@ -250,19 +182,19 @@ export default function PlaylistCardsGrid({
                   handlePlayPlaylist={handlePlayPlaylist}
                   handleAddToQueue={handleAddToQueue}
                   setEditPlaylist={setEditPlaylist}
-                  setContextMenu={setContextMenu}
-                  setFavoritesContextMenu={setFavoritesContextMenu}
-                  onSelect={() => toggleSelectionMode({ id, type: 'playlist', data: playlist })}
                 />
               </div>
-            )}
-
-            {isSelectionMode && (
-              <div className="absolute inset-0 bg-primary/10 transition-opacity" />
-            )}
-          </PlaylistCard>
-        );
-      }}
-    />
+            </PlaylistCard>
+          );
+        }}
+      />
+      {contextMenu && (
+        <SmartCursorContextMenu
+          {...contextMenu}
+          context="playlist_list"
+          onClose={() => setContextMenu(undefined)}
+        />
+      )}
+    </div>
   );
 }

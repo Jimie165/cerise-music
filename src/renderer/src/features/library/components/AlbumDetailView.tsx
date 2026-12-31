@@ -130,7 +130,6 @@ export default function AlbumDetailView({
             onShuffle={onShuffle}
             onEdit={() => openEditAlbum(album)}
             onDeleted={onAlbumDeleted}
-            hideSelect
           />
         }
       />
@@ -216,7 +215,6 @@ export default function AlbumDetailView({
                       context="library"
                       onPlay={() => onPlayAlbum(item)}
                       onEdit={() => openEditAlbum(item)}
-                      hideSelect
                     />
                   </div>
                 </SharedCover>

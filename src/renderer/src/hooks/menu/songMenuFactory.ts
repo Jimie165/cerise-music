@@ -11,8 +11,6 @@ import {
   IoTrashOutline,
   IoInformationCircleOutline,
   IoPencil,
-  IoEllipseOutline,
-  IoCheckmarkCircle,
   IoAlbumsOutline,
   IoMicOutline,
   IoRemoveCircleOutline,
@@ -45,10 +43,6 @@ interface BuildSongMenuGroupsParams {
   count: number;
   isSingle: boolean;
   firstItem?: MusicItem;
-  hideSelect: boolean;
-  selectText: string;
-  isSelected: boolean;
-  onSelect?: () => void;
   onEdit?: () => void;
   onShowProperties?: () => void;
   canAddToPlaylist: boolean;
@@ -82,10 +76,6 @@ export function buildSongMenuGroups({
   count,
   isSingle,
   firstItem,
-  hideSelect,
-  selectText,
-  isSelected,
-  onSelect,
   onEdit,
   onShowProperties,
   canAddToPlaylist,
@@ -305,12 +295,6 @@ export function buildSongMenuGroups({
         : handleDeleteOrRemove,
       variant: 'danger',
     });
-  }
-
-  if (!hideSelect && onSelect) {
-    const label = isSelected ? t('menu.deselect') : selectText;
-    const icon = isSelected ? IoCheckmarkCircle : IoEllipseOutline;
-    groups.push([{ id: 'select', label, icon, onClick: onSelect }]);
   }
 
   if (group3.length > 0) groups.push(group3);

@@ -1,5 +1,4 @@
 import { useTranslation } from 'react-i18next';
-import { useShallow } from 'zustand/react/shallow';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -9,8 +8,8 @@ import { Virtuoso } from 'react-virtuoso';
 import type { SongMetadata } from '@/types';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
+import { useItemSelection } from '@/hooks/useItemSelection';
 import type { MusicMenuContext } from '@/hooks/menu/useSongOperations';
-import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { SongListItem } from '@/features/playlists/songlist/SongListItem';
 import {
   SortableSongListContextMenu,
@@ -70,7 +69,6 @@ const renderHeaderCell = (label: ReactNode, className?: string) => (
 );
 
 interface SortableSongListProps {
-  active: boolean;
   songs: SongMetadata[];
   onPlay: (song: SongMetadata, index: number, options?: { restartIfCurrent?: boolean }) => void;
   onReorder: (newOrder: SongMetadata[]) => void;
@@ -84,31 +82,27 @@ type SortableItemProps = {
   isLast: boolean;
   style: CSSProperties;
   isDraggingGroup?: boolean;
-  isSelectionMode: boolean;
   selected: boolean;
   previousSelected: boolean;
   nextSelected: boolean;
   onPlay: (song: SongMetadata, index: number, options?: { restartIfCurrent?: boolean }) => void;
-  handleItemClick: (e: React.MouseEvent, song: SongMetadata) => void;
-  handleCheckboxClick: (e: React.MouseEvent | null, song: SongMetadata) => void;
+  onSelect: () => void;
+  onModifiedClick: (e: React.MouseEvent) => void;
   handleContextMenu: (e: React.MouseEvent, song: SongMetadata, index: number) => void;
   hideAlbum: boolean;
   hideArtist: boolean;
   showSource: boolean;
   formatDuration: (sec: number) => string;
-  onSelect: (song: SongMetadata) => void;
-  onAddToPlaylist: (song: SongMetadata) => void;
   toggleFavorite: (song: SongMetadata) => void;
   isFav: boolean;
-  toggleSelection: (id: string, type: 'song', data: SongMetadata) => void;
   onMenuOpen: () => void;
   playlistId?: number;
   context: MusicMenuContext;
 };
 
 const SortableItem = (props: SortableItemProps) => {
-  const { song, index, isDraggingGroup = false } = props;
-  const uniqueId = getSongId(song, index);
+  const { song, isDraggingGroup = false } = props;
+  const uniqueId = getSongId(song);
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: uniqueId,
@@ -138,7 +132,6 @@ const SortableItem = (props: SortableItemProps) => {
 };
 
 export default function SortableSongList({
-  active,
   songs,
   onPlay,
   onReorder,
@@ -180,49 +173,12 @@ export default function SortableSongList({
   const favoritesLoaded = useLibraryStore((state) => state.favoritesLoaded);
   const isFavoriteStoreFn = useLibraryStore((state) => state.isFavorite);
 
-  // Destructure all needed SelectionStore values
-  const {
-    isSelectionMode,
-    selectedIds,
-    toggleSelectionMode,
-    toggleSelection,
-    selectAllRequested,
-    setSelectAllRequested,
-    selectAll,
-    setSelectableIds,
-  } = useSelectionStore(
-    useShallow((state) => ({
-      isSelectionMode: state.isSelectionMode,
-      selectedIds: state.selectedIds,
-      toggleSelectionMode: state.toggleSelectionMode,
-      toggleSelection: state.toggleSelection,
-      selectAllRequested: state.selectAllRequested,
-      setSelectAllRequested: state.setSelectAllRequested,
-      selectAll: state.selectAll,
-      setSelectableIds: state.setSelectableIds,
-    })),
+  const selectedItems = useSelectionStore((state) => state.selectedItems);
+  const { select, selectForMenu, selectWithModifiers } = useItemSelection(
+    displaySongs,
+    getSongId,
+    listRef,
   );
-
-  // Handle Select All Request
-  useEffect(() => {
-    if (active && selectAllRequested && isSelectionMode) {
-      const items = songs
-        .map((song, index) => ({
-          id: getSongId(song, index),
-          data: song,
-        }))
-        .filter((item) => item.id !== '');
-
-      selectAll(items, 'song');
-      setSelectAllRequested(false);
-    }
-  }, [active, selectAllRequested, isSelectionMode, songs, selectAll, setSelectAllRequested]);
-
-  useEffect(() => {
-    if (!active || !isSelectionMode) return;
-    const ids = songs.map((song, index) => getSongId(song, index)).filter((id) => id !== '');
-    setSelectableIds(ids);
-  }, [active, isSelectionMode, songs, setSelectableIds]);
 
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
@@ -270,8 +226,7 @@ export default function SortableSongList({
 
     const reorderedSongs = buildReorderedSongs({
       songs,
-      isSelectionMode,
-      selectedIds,
+      selectedIds: selectedItems,
       activeIdStr,
       overIdStr,
     });
@@ -281,33 +236,12 @@ export default function SortableSongList({
     }
   };
 
-  const isSelected = (id: string | undefined) => (id ? selectedIds.has(id) : false);
-
-  const handleCheckboxClick = (e: React.MouseEvent | null, song: SongMetadata, index: number) => {
-    if (e) e.stopPropagation();
-    const id = getSongId(song, index);
-    if (!id) return;
-    if (!isSelectionMode) {
-      toggleSelectionMode({ id, type: 'song', data: song });
-    } else {
-      toggleSelection(id, 'song', song);
-    }
-  };
-
   const handleContextMenu = (e: React.MouseEvent, song: SongMetadata, index: number) => {
     e.preventDefault();
     e.stopPropagation();
-
-    const id = getSongId(song, index);
-    const isSelected = id ? selectedIds.has(id) : false;
-    const isMultiSelecting = isSelectionMode && id && isSelected && selectedIds.size > 1;
-
-    if (isMultiSelecting) {
-      const selectedSongs = songs.filter((s, i) => selectedIds.has(getSongId(s, i)));
-      setContextMenu({ x: e.clientX, y: e.clientY, type: 'batch', songs: selectedSongs });
-    } else {
-      setContextMenu({ x: e.clientX, y: e.clientY, type: 'single', song, index });
-    }
+    selectForMenu(getSongId(song), song);
+    const songs = [...useSelectionStore.getState().selectedItems.values()] as SongMetadata[];
+    setContextMenu({ x: e.clientX, y: e.clientY, songs, index });
   };
 
   const gridStyle = {
@@ -319,13 +253,13 @@ export default function SortableSongList({
   };
 
   // Filter valid items for SortableContext using SORTED songs
-  const sortableItems = useMemo(() => displaySongs.map((s, i) => getSongId(s, i)), [displaySongs]);
+  const sortableItems = useMemo(() => displaySongs.map(getSongId), [displaySongs]);
 
   // Derived state for dragging to show proper visuals
-  const isDraggingSelection = !!(activeId && selectedIds.has(activeId));
+  const isDraggingSelection = !!(activeId && selectedItems.has(activeId));
 
   const renderItem = (index: number, song: SongMetadata) => {
-    const uniqueId = getSongId(song, index);
+    const uniqueId = sortableItems[index];
     const isFav =
       song.id !== undefined && typeof song.id === 'number'
         ? favoritesLoaded
@@ -339,35 +273,24 @@ export default function SortableSongList({
         song={song}
         index={index}
         style={gridStyle}
-        isSelectionMode={isSelectionMode}
-        selected={isSelected(uniqueId)}
-        previousSelected={index > 0 && isSelected(getSongId(displaySongs[index - 1], index - 1))}
+        selected={selectedItems.has(uniqueId)}
+        previousSelected={index > 0 && selectedItems.has(sortableItems[index - 1])}
         nextSelected={
-          index + 1 < displaySongs.length &&
-          isSelected(getSongId(displaySongs[index + 1], index + 1))
+          index + 1 < displaySongs.length && selectedItems.has(sortableItems[index + 1])
         }
         isLast={index === displaySongs.length - 1}
         onPlay={onPlay}
-        handleItemClick={(e: React.MouseEvent, s: SongMetadata) => {
-          e.stopPropagation();
-          if (e.button !== 0) return;
-          if (isSelectionMode) toggleSelection(uniqueId, 'song', s);
-        }}
-        handleCheckboxClick={(e: React.MouseEvent | null, s: SongMetadata) =>
-          handleCheckboxClick(e, s, index)
-        }
+        onSelect={() => select(uniqueId, song)}
+        onModifiedClick={(e: React.MouseEvent) => selectWithModifiers(e, uniqueId)}
         handleContextMenu={handleContextMenu}
         hideAlbum={shouldHideAlbum}
         hideArtist={shouldHideArtist}
         showSource={showSource}
         formatDuration={formatDuration}
-        onSelect={(s: SongMetadata) => handleCheckboxClick(null, s, index)}
-        onAddToPlaylist={(song: SongMetadata) => useAddToPlaylistStore.getState().open(song)}
         toggleFavorite={(song) => {
           void toggleFavorite(song).catch(console.error);
         }}
         isFav={isFav}
-        toggleSelection={toggleSelection}
         onMenuOpen={() => {
           setContextMenu(null);
         }}
@@ -435,7 +358,7 @@ export default function SortableSongList({
               useWindowScroll={false}
               customScrollParent={scrollParent}
               data={displaySongs}
-              computeItemKey={(index, song) => getSongId(song, index)}
+              computeItemKey={(index) => sortableItems[index]}
               itemContent={(index, song) => (
                 <VirtualizedItem index={index} item={song} renderItem={renderItem} />
               )}
@@ -453,9 +376,9 @@ export default function SortableSongList({
             <DragOverlay adjustScale={true} className="pointer-events-none">
               {activeId
                 ? (() => {
-                    const activeSong = songs.find((s, i) => getSongId(s, i) === activeId);
+                    const activeSong = songs.find((s) => getSongId(s) === activeId);
                     if (!activeSong) return null;
-                    const showStack = isDraggingSelection && selectedIds.size > 1;
+                    const showStack = isDraggingSelection && selectedItems.size > 1;
                     return (
                       <div className="relative" style={gridStyle}>
                         {showStack && (
@@ -468,14 +391,13 @@ export default function SortableSongList({
                           song={activeSong}
                           index={0}
                           style={gridStyle}
-                          isSelectionMode={isSelectionMode}
                           selected={true} // Always appear selected in overlay
                           isOverlay={true}
                           hideAlbum={shouldHideAlbum}
                           hideArtist={shouldHideArtist}
                           showSource={showSource}
                           formatDuration={formatDuration}
-                          dragCount={isDraggingSelection ? selectedIds.size : 1}
+                          dragCount={isDraggingSelection ? selectedItems.size : 1}
                         />
                       </div>
                     );
@@ -491,10 +413,6 @@ export default function SortableSongList({
           contextMenu={contextMenu}
           onClose={() => setContextMenu(null)}
           onPlay={onPlay}
-          toggleSelection={toggleSelection}
-          toggleSelectionMode={toggleSelectionMode}
-          isSelectionMode={isSelectionMode}
-          selectedIds={selectedIds}
           playlistId={playlistId} // Pass down
           context={context}
         />

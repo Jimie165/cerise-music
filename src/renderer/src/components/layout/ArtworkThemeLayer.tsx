@@ -32,6 +32,7 @@ export default function ArtworkThemeLayer({
     <PageArtworkThemeContext.Provider value={setTheme}>
       <motion.div
         {...props}
+        data-detail-layer
         animate={settled ? props.animate : undefined}
         onAnimationStart={(definition) => {
           if (isPresent) setExitFinished(false);

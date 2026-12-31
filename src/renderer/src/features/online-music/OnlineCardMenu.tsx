@@ -45,15 +45,7 @@ type PersonalTarget = {
 export type OnlineCardTarget = AlbumTarget | PlaylistTarget | PersonalTarget;
 type Render = (groups: MenuItemData[][]) => ReactNode;
 
-function AlbumGroups({
-  target,
-  onSelect,
-  render,
-}: {
-  target: AlbumTarget;
-  onSelect?: () => void;
-  render: Render;
-}) {
+function AlbumGroups({ target, render }: { target: AlbumTarget; render: Render }) {
   const { provider, id, name, onInteract } = target;
   const { t } = useTranslation();
   const [detail, setDetail] = useState(
@@ -112,7 +104,6 @@ function AlbumGroups({
           ? () => openOnlineDetail('artist', { provider, ...artist })
           : undefined
       }
-      onSelect={onSelect}
       render={render}
     />
   );
@@ -120,11 +111,9 @@ function AlbumGroups({
 
 function PlaylistGroups({
   target,
-  onSelect,
   render,
 }: {
   target: PlaylistTarget | PersonalTarget;
-  onSelect?: () => void;
   render: Render;
 }) {
   const { play } = target;
@@ -150,7 +139,6 @@ function PlaylistGroups({
       onShuffle={() => play('shuffle')}
       onQueue={() => play('queue')}
       onAddToPlaylist={() => play('add')}
-      onSelect={onSelect}
       render={render}
     />
   );
@@ -158,12 +146,10 @@ function PlaylistGroups({
 
 export default function OnlineCardMenu({
   target,
-  onSelect,
   extra,
   ...props
 }: {
   target: OnlineCardTarget;
-  onSelect?: () => void;
   extra?: MenuItemData;
 } & Pick<MusicContextMenuProps, 'className' | 'buttonClassName' | 'variant'>) {
   const { t } = useTranslation();
@@ -175,14 +161,9 @@ export default function OnlineCardMenu({
       renderGroups={(render) => {
         const display: Render = (groups) => render(extra ? [...groups, [extra]] : groups);
         return 'playlist' in target || 'songs' in target ? (
-          <PlaylistGroups target={target} onSelect={onSelect} render={display} />
+          <PlaylistGroups target={target} render={display} />
         ) : (
-          <AlbumGroups
-            key={target.provider + '/' + target.id}
-            target={target}
-            onSelect={onSelect}
-            render={display}
-          />
+          <AlbumGroups key={target.provider + '/' + target.id} target={target} render={display} />
         );
       }}
     />

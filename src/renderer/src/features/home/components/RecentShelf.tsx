@@ -39,19 +39,13 @@ export default function RecentShelf({
       {shown.length ? (
         <HorizontalShelf label={t('home.recentlyPlayed')} className="recent-shelf" alignToCover>
           {shown.map((item, index) => (
-            <RecentCard
-              key={item.id}
-              item={item}
-              index={index}
-              playback={playback}
-              selectable={false}
-            />
+            <RecentCard key={item.id} item={item} index={index} playback={playback} />
           ))}
         </HorizontalShelf>
       ) : (
         empty
       )}
-      <RecentContextMenu playback={playback} selectable={false} />
+      <RecentContextMenu playback={playback} />
     </section>
   );
 }

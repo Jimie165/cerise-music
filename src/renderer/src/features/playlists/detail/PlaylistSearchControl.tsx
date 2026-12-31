@@ -3,7 +3,6 @@ import clsx from 'clsx';
 import { IoSearch, IoClose } from 'react-icons/io5';
 import { circleButtonSurface } from '@/components/common/circleButton';
 import CustomTooltip from '@/components/common/CustomTooltip';
-import { useSelectionStore } from '@/store/useSelectionStore';
 
 interface PlaylistSearchControlProps {
   isSearchOpen: boolean;
@@ -31,13 +30,12 @@ export default function PlaylistSearchControl({
   placeholder,
 }: PlaylistSearchControlProps) {
   const { t } = useTranslation();
-  const disabled = useSelectionStore((state) => state.isSelectionMode);
   return (
     <CustomTooltip
       text={t('common.search')}
       placement="bottom"
       show={suppressTooltip ? false : undefined}
-      disabled={isSearchOpen || disabled}
+      disabled={isSearchOpen}
       className={clsx(
         'min-w-0 transition-all duration-300 ease-[cubic-bezier(0.2,0,0,1)]',
         !isSearchOpen ? 'w-8' : circle ? 'w-64 @max-[720px]:w-full' : 'mr-1 w-56',
@@ -45,10 +43,8 @@ export default function PlaylistSearchControl({
     >
       <div
         role="presentation"
-        inert={disabled}
         onMouseLeave={() => setSuppressTooltip(false)}
         className={clsx(
-          disabled && 'opacity-40 pointer-events-none',
           'flex h-8 w-full items-center transition-all duration-300 ease-[cubic-bezier(0.2,0,0,1)] overflow-hidden rounded-full',
           isSearchOpen
             ? 'bg-on-surface/6 focus-within:bg-on-surface/9'
@@ -56,7 +52,7 @@ export default function PlaylistSearchControl({
               ? circleButtonSurface
               : 'text-on-surface-variant hover:bg-menu-hover hover:text-on-surface',
         )}
-        onClick={() => !disabled && !isSearchOpen && setIsSearchOpen(true)}
+        onClick={() => !isSearchOpen && setIsSearchOpen(true)}
       >
         <div className="flex items-center w-full px-1.75 h-full">
           <IoSearch
@@ -66,7 +62,6 @@ export default function PlaylistSearchControl({
             )}
           />
           <input
-            disabled={disabled}
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -92,7 +87,6 @@ export default function PlaylistSearchControl({
           )}
           {isSearchOpen && (
             <button
-              disabled={disabled}
               onClick={(e) => {
                 e.stopPropagation();
                 setSearchQuery('');

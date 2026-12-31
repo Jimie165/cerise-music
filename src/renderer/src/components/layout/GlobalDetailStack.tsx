@@ -265,7 +265,7 @@ function GlobalDetailStack({
                           />
                         );
                       case 'recent_history':
-                        return <RecentHistoryPage active={isTopOverlay} />;
+                        return <RecentHistoryPage />;
                       case 'listening_stats':
                         return <ListeningStatsPage />;
                       case 'online_releases':

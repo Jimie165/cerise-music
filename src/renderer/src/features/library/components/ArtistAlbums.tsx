@@ -97,7 +97,6 @@ export default function ArtistAlbums({
         context={standalone ? 'artist_detail' : 'library'}
         onPlay={onPlay}
         onShuffle={onShuffle}
-        hideSelect
       />
     </>
   );

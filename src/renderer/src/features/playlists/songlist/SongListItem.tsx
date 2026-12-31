@@ -14,22 +14,12 @@ import { canOpenSongAlbum, canOpenSongArtist } from '@/utils/musicItemUtils';
 import { getLoadedCoverPreview } from '@/utils/viewTransition';
 import { songSourceName } from '@/features/playlists/songlist/sortableSongListUtils';
 
-const getSongId = (song: SongMetadata, index: number) => {
-  if (song.unique_id !== undefined && song.unique_id !== null) return song.unique_id.toString();
-  if (song.id !== undefined && song.id !== null) return `${song.id}-${index}`;
-  return song.path ? `${song.path}-${index}` : `temp-${index}`;
-};
-
 const SongListItemMenu = memo(
   ({
     song,
     index,
     onPlay,
     onMenuOpen,
-    isSelectionMode,
-    toggleSelection,
-    onSelect,
-    selected,
     playlistId,
     context = 'playlist',
   }: {
@@ -37,10 +27,6 @@ const SongListItemMenu = memo(
     index: number;
     onPlay?: (song: SongMetadata, index: number, options?: { restartIfCurrent?: boolean }) => void;
     onMenuOpen?: () => void;
-    isSelectionMode?: boolean;
-    toggleSelection?: (id: string, type: 'song', data: SongMetadata) => void;
-    onSelect?: (song: SongMetadata) => void;
-    selected?: boolean;
     playlistId?: number;
     context?: MusicMenuContext;
   }) => {
@@ -50,18 +36,6 @@ const SongListItemMenu = memo(
         context={context}
         playlistId={playlistId}
         onPlay={onPlay ? () => onPlay(song, index, { restartIfCurrent: true }) : undefined}
-        onSelect={
-          onSelect
-            ? () => {
-                if (isSelectionMode && toggleSelection) {
-                  toggleSelection(getSongId(song, index), 'song', song);
-                } else {
-                  onSelect(song);
-                }
-              }
-            : undefined
-        }
-        isSelected={selected}
         onOpen={onMenuOpen}
         variant="clean"
         buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
@@ -76,12 +50,12 @@ export const SongListItem = memo(
     index,
     isLast = false,
     style: gridStyle,
-    isSelectionMode,
     selected,
     previousSelected = false,
     nextSelected = false,
     onPlay,
-    handleItemClick,
+    onSelect,
+    onModifiedClick,
     handleContextMenu,
     hideAlbum,
     hideArtist,
@@ -91,9 +65,7 @@ export const SongListItem = memo(
     isDragging,
     isOverlay,
     dragCount,
-    onSelect,
     onMenuOpen,
-    toggleSelection,
     playlistId,
     context,
     isFav,
@@ -102,12 +74,12 @@ export const SongListItem = memo(
     index: number;
     isLast?: boolean;
     style: React.CSSProperties;
-    isSelectionMode?: boolean;
     selected?: boolean;
     previousSelected?: boolean;
     nextSelected?: boolean;
     onPlay?: (song: SongMetadata, index: number, options?: { restartIfCurrent?: boolean }) => void;
-    handleItemClick?: (e: React.MouseEvent, song: SongMetadata) => void;
+    onSelect?: () => void;
+    onModifiedClick?: (e: React.MouseEvent) => void;
     handleContextMenu?: (e: React.MouseEvent, song: SongMetadata, index: number) => void;
     hideAlbum?: boolean;
     hideArtist?: boolean;
@@ -118,17 +90,15 @@ export const SongListItem = memo(
     isDragging?: boolean;
     isOverlay?: boolean;
     dragCount?: number;
-    onSelect?: (song: SongMetadata) => void;
     onMenuOpen?: () => void;
-    toggleSelection?: (id: string, type: 'song', data: SongMetadata) => void;
     playlistId?: number;
     context?: MusicMenuContext;
     isFav?: boolean;
   }) => {
     const { t } = useTranslation();
     // Songs without artist / album info have no page to open, so their names are plain text.
-    const artistLinked = !isSelectionMode && canOpenSongArtist(song);
-    const albumLinked = !isSelectionMode && canOpenSongAlbum(song);
+    const artistLinked = canOpenSongArtist(song);
+    const albumLinked = canOpenSongAlbum(song);
     const openArtist = (e: React.MouseEvent) => {
       if (e.detail !== 1) return;
       if (!artistLinked) return;
@@ -137,55 +107,42 @@ export const SongListItem = memo(
     };
 
     // Online artists link one by one; one without an id has no page and stays plain text.
-    const artistName =
-      song.online?.artists?.length && !isSelectionMode ? (
-        <OnlineArtistLinks
-          artists={song.online.artists}
-          provider={song.online.provider}
-          linkClassName="max-w-full truncate align-bottom hover:text-primary"
-        />
-      ) : (
-        <span
-          role="presentation"
-          className={clsx(
-            'transition-colors',
-            artistLinked ? 'cursor-pointer hover:text-primary' : 'cursor-default',
-          )}
-          onClick={openArtist}
-          onDoubleClick={(e) => {
-            e.stopPropagation();
-            e.preventDefault();
-          }}
-        >
-          {song.artist}
-        </span>
-      );
+    const artistName = song.online?.artists?.length ? (
+      <OnlineArtistLinks
+        artists={song.online.artists}
+        provider={song.online.provider}
+        linkClassName="max-w-full truncate align-bottom item-link-hover:text-primary"
+      />
+    ) : (
+      <span
+        role="presentation"
+        className={clsx(
+          'transition-colors',
+          artistLinked ? 'cursor-pointer item-link-hover:text-primary' : 'cursor-default',
+        )}
+        onClick={openArtist}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          e.preventDefault();
+        }}
+      >
+        {song.artist}
+      </span>
+    );
 
     const artistCell = (
-      <div
-        className={clsx(
-          'truncate transition-colors',
-          !hideAlbum && 'pe-2',
-          selected ? 'text-on-surface' : 'text-on-surface-variant',
-        )}
-      >
+      <div className={clsx('truncate text-on-surface-variant', !hideAlbum && 'pe-2')}>
         {artistName}
       </div>
     );
 
     const albumCell = (
-      <div
-        className={clsx(
-          'truncate transition-colors',
-          showSource && !hideAlbum && 'pe-2',
-          selected ? 'text-on-surface' : 'text-on-surface-variant',
-        )}
-      >
+      <div className={clsx('truncate text-on-surface-variant', showSource && !hideAlbum && 'pe-2')}>
         <span
           role="presentation"
           className={clsx(
             'transition-colors',
-            albumLinked ? 'cursor-pointer hover:text-primary' : 'cursor-default',
+            albumLinked ? 'cursor-pointer item-link-hover:text-primary' : 'cursor-default',
           )}
           onClick={(e) => {
             if (e.detail !== 1) return;
@@ -208,18 +165,14 @@ export const SongListItem = memo(
     );
 
     const sourceCell = (
-      <div
-        className={clsx(
-          'truncate transition-colors',
-          selected ? 'text-on-surface' : 'text-on-surface-variant',
-        )}
-      >
+      <div className="truncate text-on-surface-variant">
         {songSourceName(song.online?.provider)}
       </div>
     );
 
     return (
       <div
+        data-selectable
         data-history-target={song.path}
         data-history-position={index}
         role="presentation"
@@ -239,10 +192,12 @@ export const SongListItem = memo(
           'cursor-default text-[14px]',
           isDragging && !isOverlay ? 'opacity-30' : '',
         )}
-        onClick={(e) => handleItemClick && handleItemClick(e, song)}
-        onDoubleClick={() => {
-          if (!isSelectionMode && onPlay) onPlay(song, index, { restartIfCurrent: true });
+        onClickCapture={onModifiedClick}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelect?.();
         }}
+        onDoubleClick={() => onPlay?.(song, index, { restartIfCurrent: true })}
         onContextMenu={(e) => handleContextMenu && handleContextMenu(e, song, index)}
       >
         {isOverlay && dragCount && dragCount > 1 && (
@@ -325,10 +280,6 @@ export const SongListItem = memo(
             index={index}
             onPlay={onPlay}
             onMenuOpen={onMenuOpen}
-            isSelectionMode={isSelectionMode}
-            toggleSelection={toggleSelection}
-            onSelect={onSelect}
-            selected={selected}
             playlistId={playlistId}
             context={context}
           />

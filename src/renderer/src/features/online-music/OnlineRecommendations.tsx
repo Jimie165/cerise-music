@@ -1,9 +1,9 @@
 import { useTranslation } from 'react-i18next';
 import ArtistPortrait from '@/components/common/ArtistPortrait';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { MouseEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import clsx from 'clsx';
-import { IoCheckmarkCircle, IoEllipseOutline, IoPlay } from 'react-icons/io5';
+import { IoPlay } from 'react-icons/io5';
 import toast from 'react-hot-toast';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import NearbyShelf from '@/components/common/NearbyShelf';
@@ -11,6 +11,7 @@ import SectionTitleButton from '@/components/common/SectionTitleButton';
 import SongShelf from '@/components/common/SongShelf';
 import CoverImage from '@/components/common/CoverImage';
 import SharedCover from '@/components/common/SharedCover';
+import { selectedCoverClassName } from '@/hooks/useItemSelection';
 import CardPlayButton from '@/components/common/CardPlayButton';
 import OnlineCardMenu, { type OnlineCardTarget } from '@/features/online-music/OnlineCardMenu';
 import MusicContextMenu from '@/components/common/MusicContextMenu';
@@ -275,103 +276,48 @@ export function StationCard({
   busy = false,
   disabled = false,
   setHighlightMenu,
-  selection,
-  onContextMenu,
+  selected = false,
 }: {
   item: Highlight;
   busy?: boolean;
   disabled?: boolean;
   setHighlightMenu: ReturnType<typeof useHighlightMenu>['setHighlightMenu'];
-  selection?: {
-    mode: boolean;
-    selected: boolean;
-    onToggle: () => void;
-  };
-  onContextMenu?: (event: MouseEvent) => void;
+  selected?: boolean;
 }) {
   const { t } = useTranslation();
-  const selectionMode = selection?.mode ?? false;
-  const isSelected = selection?.selected ?? false;
   return (
-    <article
-      data-history-target={item.key}
-      role="presentation"
-      className={clsx('recommendation-collection group', selectionMode && 'select-none')}
-      onClick={
-        selectionMode
-          ? (event) => {
-              event.stopPropagation();
-              selection?.onToggle();
-            }
-          : undefined
-      }
-      onContextMenu={
-        onContextMenu
-          ? (event) => {
-              onContextMenu(event);
-            }
-          : undefined
-      }
-    >
+    <article data-history-target={item.key} className="recommendation-collection group">
       <div
         data-shelf-cover
         role="presentation"
         className={clsx(
           'recommendation-collection-cover recommendation-station',
           !item.portraits && `station-art-${item.cover}`,
+          selected && selectedCoverClassName,
         )}
-        onContextMenu={
-          onContextMenu
-            ? undefined
-            : (event) => {
-                event.preventDefault();
-                setHighlightMenu({
-                  item,
-                  x: event.clientX,
-                  y: event.clientY,
-                });
-              }
-        }
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setHighlightMenu({ item, x: event.clientX, y: event.clientY });
+        }}
       >
         {item.portraits && <StationArtwork covers={item.portraits} />}
-        {!selectionMode && (
-          <button
-            aria-label={t('common.playItem', { name: item.title })}
-            aria-busy={busy}
-            disabled={disabled}
+        <button
+          aria-label={t('common.playItem', { name: item.title })}
+          aria-busy={busy}
+          disabled={disabled}
+          onClick={() => item.play('play')}
+          className="size-full"
+        />
+        <div className={revealClass}>
+          <CardPlayButton
+            variant="cover"
+            className="recommendation-station-play bottom-1/2! left-1/2! -translate-x-1/2 translate-y-1/2"
             onClick={() => item.play('play')}
-            className="size-full"
           />
-        )}
-        {isSelected && (
-          <div className="absolute inset-0 bg-black/30 z-10 transition-opacity duration-150" />
-        )}
-        {selectionMode && (
-          <div className="absolute top-2.5 left-2.5 z-20">
-            <div className="size-6 rounded-md bg-white/80 dark:bg-black/65 backdrop-blur-md flex items-center justify-center transition-colors">
-              {isSelected ? (
-                <IoCheckmarkCircle className="selection-accent text-primary text-xl" />
-              ) : (
-                <IoEllipseOutline className="text-on-surface/75 text-xl" />
-              )}
-            </div>
-          </div>
-        )}
-        {!selectionMode && (
-          <div className={revealClass}>
-            <CardPlayButton
-              variant="cover"
-              className="recommendation-station-play bottom-1/2! left-1/2! -translate-x-1/2 translate-y-1/2"
-              onClick={() => item.play('play')}
-            />
-          </div>
-        )}
+        </div>
       </div>
       <span
-        className={clsx(
-          'recommendation-collection-title',
-          isSelected && 'text-primary font-medium',
-        )}
+        className={clsx('recommendation-collection-title', selected && 'text-primary font-medium')}
       >
         {item.title}
       </span>

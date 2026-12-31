@@ -95,12 +95,8 @@ interface UseSongOperationsOptions {
   onDelete?: () => void;
   onDeleted?: () => void;
   onEdit?: () => void;
-  onSelect?: () => void;
   onShowProperties?: () => void;
   onNavigate?: () => void;
-  hideSelect?: boolean;
-  selectText?: string;
-  isSelected?: boolean;
 }
 
 export function useSongOperations(options: UseSongOperationsOptions) {
@@ -109,10 +105,6 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     items,
     context,
     playlistId,
-    onSelect,
-    hideSelect = false,
-    selectText = t('common.select'),
-    isSelected = false,
     onPlay,
     onShuffle,
     onAddToQueue,
@@ -450,10 +442,6 @@ export function useSongOperations(options: UseSongOperationsOptions) {
       count,
       isSingle,
       firstItem,
-      hideSelect,
-      selectText,
-      isSelected,
-      onSelect,
       onEdit: isSavedOnlinePlaylist
         ? undefined
         : (onEdit ?? (canDefaultEdit ? handleEdit : undefined)),
@@ -518,7 +506,6 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     handleEdit,
     canAddToLibrary,
     handleAddToLibrary,
-    onSelect,
     onEdit,
     isSingle,
     favoriteArtistName,
@@ -527,9 +514,6 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     handleDislike,
     firstItem,
     context,
-    hideSelect,
-    selectText,
-    isSelected,
     items,
     onShowProperties,
     count,

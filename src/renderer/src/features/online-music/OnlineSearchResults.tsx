@@ -272,7 +272,6 @@ export default function OnlineSearchResults({
             className="search-top-menu"
             items={onlineTrackMetadata(result.item)}
             context="other"
-            hideSelect
             variant="clean"
             buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
             onPlay={open}
@@ -298,7 +297,6 @@ export default function OnlineSearchResults({
               id: result.item.id,
             })}
             context="other"
-            hideSelect
             variant="clean"
             buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"
             onNavigate={() => rememberEntity('artist', result.item)}

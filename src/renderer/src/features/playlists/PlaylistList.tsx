@@ -1,9 +1,6 @@
 import { useTranslation } from 'react-i18next';
-import { useShallow } from 'zustand/react/shallow';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { IoMusicalNote } from 'react-icons/io5';
-import { useSelectionStore } from '@/store/useSelectionStore';
-import { getMusicItemId } from '@/utils/musicItemUtils';
 
 import PageContainer from '@/components/layout/PageContainer';
 import { libraryService } from '@/services/libraryService';
@@ -13,7 +10,6 @@ import { useAddToPlaylistStore } from '@/store/useAddToPlaylistStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
-import SmartCursorContextMenu from '@/components/common/SmartCursorContextMenu';
 import { updatePlaylistDetails } from '@/features/playlists/updatePlaylistDetails';
 import EditPlaylistDialog from '@/features/playlists/dialogs/EditPlaylistDialog';
 import PlaylistListActions from '@/features/playlists/list/PlaylistListActions';
@@ -70,14 +66,6 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
     mode: 'create',
     playlist: null,
   });
-  const [contextMenu, setContextMenu] = useState<{
-    x: number;
-    y: number;
-    playlist: Playlist;
-  } | null>(null);
-  const [favoritesContextMenu, setFavoritesContextMenu] = useState<{ x: number; y: number } | null>(
-    null,
-  );
 
   const openPlaylistDetail = useNavigationStore((state) => state.openPlaylistDetail);
   const addMultipleToNext = useLibraryStore((state) => state.addMultipleToNext);
@@ -94,27 +82,6 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
   const triggerLibraryUpdate = useLibraryStore((state) => state.triggerLibraryUpdate);
   const setShuffleState = usePlayerStore((s) => s.setShuffleState);
   const { playList, shufflePlay } = usePlaybackActions();
-  const {
-    isSelectionMode,
-    selectedIds,
-    toggleSelection,
-    toggleSelectionMode,
-    selectAllRequested,
-    setSelectAllRequested,
-    selectAll,
-    setSelectableIds,
-  } = useSelectionStore(
-    useShallow((state) => ({
-      isSelectionMode: state.isSelectionMode,
-      selectedIds: state.selectedIds,
-      toggleSelection: state.toggleSelection,
-      toggleSelectionMode: state.toggleSelectionMode,
-      selectAllRequested: state.selectAllRequested,
-      setSelectAllRequested: state.setSelectAllRequested,
-      selectAll: state.selectAll,
-      setSelectableIds: state.setSelectableIds,
-    })),
-  );
 
   const dataVersion = `${libraryVersion}:${playlistVersion}:${favoritesVersion}:${favoritesLastPlayed}`;
   // Each part loads on its own, so one failing leaves the others shown and is retried alone.
@@ -158,25 +125,6 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
     );
     return sortPlaylists(list, sortKey, sortOrder);
   }, [playlists, searchQuery, sortKey, sortOrder, favoritesCount, favoritesDates, t]);
-
-  // Handle Select All Request
-  useEffect(() => {
-    if (selectAllRequested && isSelectionMode) {
-      const items = filteredPlaylists
-        .map((pl) => ({
-          id: getMusicItemId(pl),
-          data: pl,
-        }))
-        .filter((i) => i.id !== '');
-      selectAll(items, 'playlist');
-      setSelectAllRequested(false);
-    }
-  }, [selectAllRequested, isSelectionMode, filteredPlaylists, selectAll, setSelectAllRequested]);
-
-  useEffect(() => {
-    if (!isSelectionMode) return;
-    setSelectableIds(filteredPlaylists.map((pl) => getMusicItemId(pl)).filter((id) => id !== ''));
-  }, [isSelectionMode, filteredPlaylists, setSelectableIds]);
 
   // Removal of handleDelete since we use hook's global confirm now
 
@@ -425,10 +373,6 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
       <PlaylistCardsGrid
         filteredPlaylists={filteredPlaylists}
         favoritesCount={favoritesCount}
-        isSelectionMode={isSelectionMode}
-        selectedIds={selectedIds}
-        toggleSelection={toggleSelection}
-        toggleSelectionMode={toggleSelectionMode}
         onOpenPlaylist={openPlaylistDetail}
         handlePlayFavorites={(shuffle) => {
           void handlePlayFavorites(shuffle).catch(console.error);
@@ -437,50 +381,8 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
         handlePlayPlaylist={handlePlayPlaylist}
         handleAddToQueue={handleAddToQueue}
         setEditPlaylist={(pl) => setPlaylistDialog({ isOpen: true, mode: 'edit', playlist: pl })}
-        setContextMenu={setContextMenu}
-        setFavoritesContextMenu={setFavoritesContextMenu}
         playlistCoverPaths={playlistCoverPaths}
       />
-
-      {/* Context Menu */}
-      {contextMenu && (
-        <SmartCursorContextMenu
-          x={contextMenu.x}
-          y={contextMenu.y}
-          item={contextMenu.playlist}
-          context="playlist_list"
-          onClose={() => setContextMenu(null)}
-          // Several selected playlists have no editor and shuffle together.
-          {...(!(selectedIds.size > 1 && selectedIds.has(getMusicItemId(contextMenu.playlist))) && {
-            onEdit: () =>
-              setPlaylistDialog({ isOpen: true, mode: 'edit', playlist: contextMenu.playlist }),
-            onShuffle: () => {
-              void handlePlayPlaylist(contextMenu.playlist, true).catch(console.error);
-            },
-          })}
-        />
-      )}
-
-      {/* Favorites Context Menu */}
-      {favoritesContextMenu && (
-        <SmartCursorContextMenu
-          x={favoritesContextMenu.x}
-          y={favoritesContextMenu.y}
-          item={
-            {
-              id: 'playlist:favorites',
-              type: 'playlist',
-              name: t('common.favoriteSongs'),
-              title: t('common.favoriteSongs'),
-            } as unknown as Playlist
-          }
-          context="playlist_list"
-          onClose={() => setFavoritesContextMenu(null)}
-          onShuffle={() => {
-            void handlePlayFavorites(true).catch(console.error);
-          }}
-        />
-      )}
 
       {filteredPlaylists.length === 0 && !searchQuery && (
         <div className="flex flex-col items-center justify-center py-20 text-neutral-400">

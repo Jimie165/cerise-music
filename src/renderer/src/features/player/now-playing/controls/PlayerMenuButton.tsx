@@ -26,7 +26,6 @@ export function PlayerMenuButton({
   const ops = useSongOperations({
     items: [metadata],
     context: 'other',
-    hideSelect: true,
     onNavigate: onClose,
     onEdit: metadata.online ? () => openEditSong(metadata) : undefined,
   });

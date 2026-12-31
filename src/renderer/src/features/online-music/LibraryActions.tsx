@@ -4,7 +4,6 @@ import {
   IoAdd,
   IoCheckmark,
   IoAlbumsOutline,
-  IoEllipseOutline,
   IoPencil,
   IoMicOutline,
   IoPlay,
@@ -73,8 +72,6 @@ interface CollectionOptions {
   onShowAlbum?: () => void;
   /** Left out on the artist's own page. */
   onShowArtist?: () => void;
-  /** Only cards can be selected, so detail pages leave it out. */
-  onSelect?: () => void;
 }
 
 export function CollectionGroups({
@@ -90,7 +87,6 @@ export function CollectionGroups({
   refresh,
   onShowAlbum,
   onShowArtist,
-  onSelect,
   name,
   onAddToPlaylist,
   onQueue,
@@ -179,10 +175,6 @@ export function CollectionGroups({
     });
   if (navigation.length) groups.push(navigation);
   if (refresh) groups.push([{ id: 'refresh', icon: IoRefresh, ...refresh }]);
-  if (onSelect)
-    groups.push([
-      { id: 'select', label: t('common.select'), icon: IoEllipseOutline, onClick: onSelect },
-    ]);
   if (savedPlaylist || savedSongs.length)
     groups.push([
       {

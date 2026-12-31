@@ -1076,7 +1076,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import SongListView from ${JSON.stringify(resolve('src/renderer/src/features/library/components/SongListView.tsx'))};
 import SortableSongList from ${JSON.stringify(resolve('src/renderer/src/features/playlists/songlist/SortableSongList.tsx'))};
-import { useSelectionStore } from ${JSON.stringify(resolve('src/renderer/src/store/useSelectionStore.ts'))};
+import { useSelectionStore } from '@/store/useSelectionStore';
 
 window.runScenario = async () => {
   const check = (condition, message) => { if (!condition) throw Error(message); };
@@ -1094,16 +1094,285 @@ window.runScenario = async () => {
   };
   for (const [name, list] of [
     ['library', () => createElement(SongListView, {songs, onPlay, context: 'library', disableSort: true})],
-    ['playlist', () => createElement(SortableSongList, {songs, onPlay, playlistId: 1, active: true})],
+    ['playlist', () => createElement(SortableSongList, {songs, onPlay, playlistId: 1})],
   ]) {
     played.length = 0;
     flushSync(() => root.render(createElement('div', {key: name, 'data-scroll-viewport': true, style: {height: 500, overflow: 'auto'}}, list())));
     await settle(200);
     await playFromMenu('T2');
     check(played.join() === 'T2@1', name + ' starts from the song: ' + played);
+    const selected = () => [...useSelectionStore.getState().selectedItems.values()].map(song => song.title).join();
+    const click = (title, type, init) => row(title).lastElementChild.previousElementSibling
+      .dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true, detail: 1, ...init}));
+    for (const [title, type, init, expected] of [
+      ['T1', 'click', {}, 'T1'],
+      ['T3', 'click', {ctrlKey: true}, 'T1,T3'],
+      ['T1', 'contextmenu', {}, 'T1,T3'],
+      ['T2', 'contextmenu', {}, 'T2'],
+      ['T3', 'click', {shiftKey: true}, 'T2,T3'],
+      ['T3', 'click', {ctrlKey: true}, 'T2'],
+      ['T1', 'click', {}, 'T1'],
+    ]) {
+      click(title, type, init);
+      await settle();
+      check(selected() === expected, name + ' ' + type + ' ' + title + ' selects ' + selected() + ' instead of ' + expected);
+      window.dispatchEvent(new CustomEvent('app:close-cursor-menus'));
+      await settle(400);
+    }
+    useSelectionStore.getState().clearSelection();
   }
 };`,
     plugin: bridgedSources,
+  });
+});
+
+await test('favorites keep selection across sorting and repeated tracks select independently', async (t) => {
+  await runDomScenario(t, {
+    name: 'song-row-identity',
+    source: `import 'fixture:bridge';
+import { createElement as h } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import SongListView from '@/features/library/components/SongListView';
+import SortableSongList from '@/features/playlists/songlist/SortableSongList';
+import { useSelectionStore } from '@/store/useSelectionStore';
+
+window.runScenario = async () => {
+  const root = createRoot(document.getElementById('root'));
+  const songs = [1,2,3,4,5,6].map(id => ({id, path:'p'+id, title:'T'+id, artist:'A', album:'B', duration:60}));
+  const style = document.createElement('style');
+  style.textContent = '[data-history-target] {height:54px; overflow:hidden}';
+  document.head.append(style);
+  const settle = () => new Promise(resolve => setTimeout(resolve, 100));
+  const show = async (List, data, context) => {
+    flushSync(() => root.render(h('div', {'data-scroll-viewport':true, style:{height:600, overflow:'auto'}},
+      h(List, {songs:data, context, disableSort:true, onPlay:()=>{}}))));
+    await settle();
+  };
+  const rows = () => [...document.querySelectorAll('[data-history-target]')];
+  const click = async (n, init) => {
+    if (!rows()[n-1]) throw Error('missing row ' + n + ' of ' + rows().length);
+    rows()[n-1].dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true, ...init}));
+    await settle();
+  };
+  const expect = expected => {
+    const actual = rows().flatMap((row,i) => row.classList.contains('before:bg-on-surface/12') ? [i+1] : []);
+    if (actual.join() !== expected.join() || useSelectionStore.getState().selectedItems.size !== expected.length)
+      throw Error('selected rows ' + actual + ' expected ' + expected);
+  };
+  await show(SortableSongList, songs, 'library');
+  await click(2);
+  await click(4, {ctrlKey:true});
+  await show(SortableSongList, songs.toReversed().map(song => ({...song})), 'library');
+  expect([3,5]);
+  await click(1, {ctrlKey:true});
+  expect([1,3,5]);
+  await show(SortableSongList, [songs[5],songs[3],songs[1]], 'library');
+  expect([1,2,3]);
+  const repeated = [...songs, songs[1]];
+  await show(SongListView, repeated, 'other');
+  await click(7);
+  expect([7]);
+  await click(5);
+  await click(7, {shiftKey:true});
+  expect([5,6,7]);
+  await click(2, {ctrlKey:true});
+  expect([2,5,6,7]);
+  await show(SortableSongList, repeated.map((song,i) => ({...song, unique_id:100+i})), 'playlist');
+  await click(7);
+  expect([7]);
+};`,
+    plugin: bridgedSources,
+  });
+});
+
+await test('selection respects detail layers, scrollbar clicks and Escape during dragging or volume adjustment', async (t) => {
+  await runDomScenario(t, {
+    name: 'selection-shortcuts',
+    source: `import 'fixture:bridge';
+import { createElement as h, useRef } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
+import { clearSelectionOnBackgroundClick, useItemSelection } from '@/hooks/useItemSelection';
+import OverlayScrollbar from '@/components/common/OverlayScrollbar';
+import { useSelectionStore } from '@/store/useSelectionStore';
+import ExtraControls from '@/features/player/controls/ExtraControls';
+import SortableSongList from '@/features/playlists/songlist/SortableSongList';
+
+window.runScenario = async () => {
+  const check = (ok, message) => { if (!ok) throw Error(message); };
+  const root = createRoot(document.getElementById('root'));
+  const state = useSelectionStore.getState;
+  const key = (key, ctrlKey = false) => document.body.dispatchEvent(
+    new KeyboardEvent('keydown', { key, code: key === 'a' ? 'KeyA' : key, ctrlKey, bubbles: true, cancelable: true }));
+  let reads = 0;
+  const id = item => { reads++; return item.id; };
+  function List({prefix}) {
+    const ref = useRef(null);
+    const data = [1,2,3].map(i => ({id: prefix + i}));
+    const {select, selectWithModifiers} = useItemSelection(data, id, ref);
+    return h('div', {ref}, data.map(item => h('button', {key:item.id, id:item.id, style:{display:'block', height:30},
+      onClick: () => select(item.id, item),
+      onClickCapture: e => selectWithModifiers(e, item.id)}, item.id)));
+  }
+  function Page({detail}) {
+    useKeyboardShortcuts({isPlayerOpen:false});
+    const viewportRef = useRef(null);
+    return h('div', {onClick:clearSelectionOnBackgroundClick},
+      h('div', {ref:viewportRef, style:{height:40, overflow:'auto'}}, h(List, {prefix:'base'})),
+      h(OverlayScrollbar, {viewportRef}),
+      detail && h('div', {'data-detail-layer':true}, detail === 'list' && h(List, {prefix:'top'})));
+  }
+  const show = detail => flushSync(() => root.render(h(Page, {detail})));
+  show('empty');
+  key('a', true);
+  check(!state().selectedItems.size, 'covered page selected');
+  show('list');
+  key('a', true);
+  check([...state().selectedItems.keys()].join() === 'top1,top2,top3', 'wrong list selected');
+  key('Escape');
+  show(null);
+  const first = document.getElementById('base1');
+  for (const attr of ['inert', 'aria-hidden']) {
+    first.parentElement.setAttribute(attr, 'true');
+    key('a', true);
+    check(!state().selectedItems.size, attr + ' list selected');
+    first.parentElement.removeAttribute(attr);
+  }
+  reads = 0;
+  first.click();
+  check(state().selectedItems.has('base1') && !reads, 'single click scanned the list');
+  const viewport = first.parentElement.parentElement;
+  viewport.scrollTop = viewport.scrollHeight;
+  check(viewport.scrollTop > 0, 'list did not scroll');
+  document.querySelector('.overlay-scrollbar-thumb').click();
+  document.querySelector('.overlay-scrollbar').click();
+  check(state().selectedItems.has('base1') && state().anchorId === 'base1', 'scrollbar cleared selection');
+  document.getElementById('base3').dispatchEvent(new MouseEvent('click', {shiftKey:true, bubbles:true}));
+  check(state().selectedItems.size === 3, 'scrolling lost the Shift anchor');
+  first.parentElement.click();
+  check(!state().selectedItems.size && state().anchorId === null, 'empty space kept the selection');
+  const last = document.getElementById('base3');
+  last.click();
+  last.dispatchEvent(new MouseEvent('click', {ctrlKey:true, bubbles:true}));
+  check(!state().selectedItems.size && state().anchorId === 'base3', 'expected an anchor');
+  key('Escape');
+  const shiftClick = id => {
+    document.getElementById(id).dispatchEvent(new MouseEvent('click', {shiftKey:true, bubbles:true}));
+    return [...state().selectedItems.keys()].join();
+  };
+  check(shiftClick('base2') === 'base1,base2', 'Shift without an anchor starts at the top of the list');
+  check(shiftClick('base3') === 'base1,base2,base3', 'the range keeps starting at the top');
+  check(shiftClick('base1') === 'base1', 'the range shrinks back to the top');
+  const songs = [1,2,3].map(id => ({id, path:'p'+id, title:'T'+id, artist:'A', album:'B', duration:60}));
+  let reordered = false;
+  function Playlist() {
+    useKeyboardShortcuts({isPlayerOpen:false});
+    return h('div', null, h(ExtraControls, {metadata:null, canShowQueue:true}),
+      h('div', {'data-scroll-viewport':true, style:{height:500, overflow:'auto'}},
+        h(SortableSongList, {songs, playlistId:1, onReorder:() => reordered = true})));
+  }
+  flushSync(() => root.render(h(Playlist)));
+  const settle = () => new Promise(resolve => setTimeout(resolve, 150));
+  await settle();
+  const volume = document.querySelector('[data-volume-button]');
+  volume.click();
+  check(document.activeElement.matches('input[type="range"]'), 'volume slider not focused');
+  document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true}));
+  await settle();
+  check(!state().selectedItems.size && volume.getAttribute('aria-expanded') === 'false' &&
+    document.activeElement === volume, 'Escape did not close volume and clear selection');
+  const row = document.querySelector('[data-history-target="p1"]');
+  row.click();
+  await settle();
+  check(state().selectedItems.size === 1, 'drag starts with a selection');
+  const mouse = (target, type, y) => target.dispatchEvent(new MouseEvent(type,
+    {bubbles:true, cancelable:true, clientX:80, clientY:y, buttons:type === 'mouseup' ? 0 : 1}));
+  const y = row.getBoundingClientRect().top + 10;
+  mouse(row, 'mousedown', y);
+  mouse(document, 'mousemove', y + 15);
+  await settle();
+  mouse(document, 'mousemove', y + 110);
+  await settle();
+  check(document.querySelector('[aria-pressed="true"]'), 'drag did not start');
+  key('Escape');
+  await settle();
+  check(!document.querySelector('[aria-pressed="true"]') && !state().selectedItems.size, 'Escape did not cancel drag');
+  mouse(document, 'mouseup', y + 110);
+  await settle();
+  check(!reordered, 'mouseup reordered songs after Escape');
+};`,
+    plugin: bridgedSources,
+  });
+});
+
+await test('menus of filtered selections and submenus close one step at a time', async (t) => {
+  await runDomScenario(t, {
+    name: 'selection-menus',
+    source: `import 'fixture:bridge';
+import '@/index.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import AlbumGridView from '@/features/library/components/AlbumGridView';
+import SortMenu from '@/components/common/SortMenu';
+import { useSelectionStore } from '@/store/useSelectionStore';
+
+window.runScenario = async () => {
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const settle = (time = 400) => new Promise(resolve => setTimeout(resolve, time));
+  const noop = () => {};
+  const root = createRoot(document.getElementById('root'));
+  const albums = ['A', 'B', 'C'].map((name, id) => ({name, artist: 'X', cover: null, cover_path: null,
+    songs: [{id, path: 'p' + id, title: 'T' + id, artist: 'X', album: name, duration: 60}]}));
+  const show = list => flushSync(() => root.render(createElement('div', {'data-scroll-viewport': true, style: {height: 600, overflow: 'auto'}},
+    createElement(AlbumGridView, {albums: list, onPlayAlbum: noop, onOpenAlbum: noop}))));
+  const card = index => document.querySelectorAll('[data-music-context-target]')[index];
+  const fire = (index, type, init) => card(index).dispatchEvent(
+    new MouseEvent(type, {bubbles: true, cancelable: true, clientX: 50, clientY: 50, ...init}));
+  const escape = () => (document.activeElement ?? document.body).dispatchEvent(
+    new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+  const size = () => useSelectionStore.getState().selectedItems.size;
+  const cursorMenu = () => document.querySelector('[data-menu-portal]');
+  show(albums);
+  await settle();
+  for (const index of [0, 1, 2]) fire(index, 'click', {ctrlKey: true});
+  await settle();
+  show(albums.slice(0, 2));
+  await settle();
+  fire(0, 'contextmenu');
+  await settle();
+  check(size() === 2 && cursorMenu(), 'the two albums left share a menu: ' + size());
+  escape();
+  await settle();
+  check(size() === 2 && !cursorMenu(), 'Escape closes only the menu');
+  show(albums.slice(0, 1));
+  await settle();
+  fire(0, 'contextmenu');
+  await settle();
+  check(size() === 0 && cursorMenu(), 'a single album left has its own menu: ' + size());
+  escape();
+  await settle();
+
+  flushSync(() => root.render(createElement(SortMenu, {value: 'a', onChange: noop, options: [{value: 'a', label: 'Name'}],
+    order: {value: 'asc', onChange: noop}, favoritesOnly: {value: false, onChange: noop}})));
+  document.querySelector('button').click();
+  await settle();
+  const submenu = () => document.querySelector('[role="menu"] [role="menu"]');
+  document.querySelector('[role="menu"] [aria-haspopup="menu"]').click();
+  await settle();
+  check(submenu(), 'the sort submenu opens');
+  submenu().querySelector('button').focus();
+  escape();
+  await settle();
+  check(!submenu() && document.querySelector('[role="menu"]'), 'Escape returns to the menu');
+  escape();
+  await settle();
+  check(!document.querySelector('[role="menu"]'), 'Escape closes the menu');
+};`,
+    plugin: bridgedSources,
+    styled: true,
   });
 });
 
@@ -1128,7 +1397,7 @@ window.runScenario = async () => {
   const root = createRoot(document.getElementById('root'));
   for (const [name, list] of [
     ['library', createElement(SongListView, {songs, onPlay, context: 'library', disableSort: true})],
-    ['playlist', createElement(SortableSongList, {songs, onPlay, playlistId: 1, active: true})],
+    ['playlist', createElement(SortableSongList, {songs, onPlay, playlistId: 1})],
   ]) {
     flushSync(() => root.render(createElement('div', {key: name, 'data-scroll-viewport': true,
       style: {height: 500, overflow: 'auto'}}, list)));
@@ -2248,10 +2517,9 @@ window.runScenario = async () => {
     await wait();
   }
   const pl = {id: 9, name: 'Local', song_count: 2};
-  let edited, selections = 0;
-  const onSelect = () => selections++;
+  let edited;
   flushSync(() => root.render(h(PlaylistCard, {name:pl.name, count:2, coverId:'local', onOpen:noop},
-    h(PlaylistCardMenu, {pl, onSelect, setEditPlaylist:item => edited = item, setContextMenu:noop, setFavoritesContextMenu:noop}))));
+    h(PlaylistCardMenu, {pl, setEditPlaylist:item => edited = item}))));
   await wait();
   const card = document.querySelector('[data-music-context-target]');
   for (const cursor of [false,true]) {
@@ -2260,20 +2528,15 @@ window.runScenario = async () => {
     else card.querySelector('button[aria-label="更多"]').click();
     await wait();
     const labels = menu().map(button => button.textContent);
-    if (labels.join() !== '编辑信息,添加到播放列表...,播放,随机播放,加入播放队列,选择,删除播放列表') throw Error('local menu: ' + labels);
+    if (labels.join() !== '编辑信息,添加到播放列表...,播放,随机播放,加入播放队列,删除播放列表') throw Error('local menu: ' + labels);
     menu()[0].click();
     await wait();
     if (edited !== pl) throw Error('wrong playlist editor target');
   }
-  card.querySelector('button[aria-label="更多"]').click();
-  await wait();
-  menu().find(button => button.textContent === '选择').click();
-  await wait();
-  if (selections !== 1) throw Error('the card was not selected');
   libraryService.getLibrarySongs = async () => [{id:1, path:'local', artist:'A', album:'B', title:'Track', duration:40}];
   for (const favorites of [true,false]) {
     flushSync(() => root.render(h('div', {'data-music-context-target':true}, favorites
-      ? h(FavoritesCardMenu, {count:1, onSelect, handlePlayFavorites:noop, handleAddFavorites:noop, setContextMenu:noop, setFavoritesContextMenu:noop})
+      ? h(FavoritesCardMenu, {count:1, handlePlayFavorites:noop, handleAddFavorites:noop})
       : h(LocalAlbumCardMenu, {name:'B', artist:'A', onPlay:noop}))));
     await wait();
     const target = document.querySelector('[data-music-context-target]');
@@ -2285,7 +2548,7 @@ window.runScenario = async () => {
       const current = menu().map(button=>button.textContent).join();
       if (cursor && current !== labels) throw Error('different card menus: ' + current);
       labels = current;
-      if (favorites ? current !== '添加到播放列表...,播放,随机播放,加入播放队列,选择' :
+      if (favorites ? current !== '添加到播放列表...,播放,随机播放,加入播放队列' :
         !current.includes('编辑信息') || !current.includes('从资料库删除') || !current.includes('前往专辑,前往艺人')) throw Error('unexpected menu ' + current);
       if (cursor) window.dispatchEvent(new CustomEvent('app:close-cursor-menus'));
       else target.querySelector('button[aria-label="更多"]').click();

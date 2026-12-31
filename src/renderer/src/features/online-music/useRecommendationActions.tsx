@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n/index';
 import type { SongMetadata } from '@/types';
 import { useState } from 'react';
-import { IoCheckmarkCircle, IoEllipseOutline, IoPlay, IoTrashOutline } from 'react-icons/io5';
+import { IoPlay, IoTrashOutline } from 'react-icons/io5';
 import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import { AddToPlaylistIcon, AddToQueueIcon } from '@/components/common/PlaylistActionIcons';
 import toast from 'react-hot-toast';
@@ -40,11 +40,7 @@ export function useCollectionActions() {
     ).catch((reason) => toast.error(errorMessage(reason)));
   };
 }
-export function useHighlightMenu(options?: {
-  onRemove?: () => void;
-  onSelect?: () => void;
-  isSelected?: boolean;
-}) {
+export function useHighlightMenu(options?: { onRemove?: () => void }) {
   const { t } = useTranslation();
   const [highlightMenu, setHighlightMenu] = useState<{
     item: Highlight;
@@ -92,18 +88,6 @@ export function useHighlightMenu(options?: {
                 onClick: () => highlightMenu.item.play('add'),
               },
             ],
-        ...(options?.onSelect
-          ? [
-              [
-                {
-                  id: 'select',
-                  label: options.isSelected ? t('menu.deselect') : t('common.select'),
-                  icon: options.isSelected ? IoCheckmarkCircle : IoEllipseOutline,
-                  onClick: options.onSelect,
-                },
-              ],
-            ]
-          : []),
         ...(options?.onRemove
           ? [
               [

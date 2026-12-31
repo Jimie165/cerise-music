@@ -65,7 +65,6 @@ export default function SongShelf({
                 <SmartMusicContextMenu
                   items={song}
                   context={subtitle === 'album' ? 'artist_detail' : 'other'}
-                  hideSelect
                   onPlay={() => onPlay(index)}
                   variant="clean"
                   buttonClassName="w-8 h-8 [&_svg]:size-4 text-on-surface-variant! hover:text-primary! hover:opacity-100!"

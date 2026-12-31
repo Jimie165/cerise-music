@@ -8,7 +8,8 @@ export function isTextInput(target: EventTarget | null): boolean {
 
 /** 对话框或菜单打开时，跳转页面会丢掉其中的内容。 */
 export const hasOpenOverlay = () =>
-  document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]') !== null;
+  document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-menu-portal]') !==
+  null;
 
 /** 元素是否由键盘选中；鼠标点过的控件在按键或切回窗口后也会匹配 :focus-visible。 */
 export function isKeyboardFocused(element: Element) {

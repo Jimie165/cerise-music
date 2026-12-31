@@ -622,7 +622,6 @@ export default function PlaylistDetail({
       ) : (
         <div className="page-content-inset relative z-10">
           <SortableSongList
-            active={isActive}
             songs={filteredSongs}
             onPlay={(song, index, options) => {
               void handlePlaySong(song, index, options).catch(console.error);

@@ -12,7 +12,6 @@ import EmptyState from '@/features/home/components/EmptyState';
 import RecentGrid from '@/features/home/components/RecentGrid';
 import RecentShelf from '@/features/home/components/RecentShelf';
 import { useLibraryStore } from '@/store/useLibraryStore';
-import { useNavigationStore } from '@/store/useNavigationStore';
 import { useRecentPlayback } from '@/features/home/hooks/useRecentPlayback';
 
 type RecentPlayback = ReturnType<typeof useRecentPlayback>;
@@ -38,7 +37,6 @@ function HomeRecentShelf({ playback, empty }: { playback: RecentPlayback; empty:
 
 function HomeRecentGrid({ playback, empty }: { playback: RecentPlayback; empty: ReactNode }) {
   const { t } = useTranslation();
-  const active = useNavigationStore((state) => state.currentPage === 'home' && !state.hasOverlay);
   const recentHistory = useVisibleRecentHistory();
   return (
     <section>
@@ -51,7 +49,7 @@ function HomeRecentGrid({ playback, empty }: { playback: RecentPlayback; empty: 
       {recentHistory.length === 0 ? (
         empty
       ) : (
-        <RecentGrid items={recentHistory} playback={playback} active={active} />
+        <RecentGrid items={recentHistory} playback={playback} />
       )}
     </section>
   );

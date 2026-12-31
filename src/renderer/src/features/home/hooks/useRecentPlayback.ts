@@ -6,7 +6,6 @@ import { fileService } from '@/services/fileService';
 import { libraryService } from '@/services/libraryService';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useNavigationStore, type PlaylistDetailTarget } from '@/store/useNavigationStore';
-import { useSelectionStore } from '@/store/useSelectionStore';
 import { getSelectedPath } from '@/utils/dialogSelection';
 import { openGroupedArtist } from '@/features/library/libraryNavigation';
 import { songMatchesAlbum } from '@/features/library/utils/grouping';
@@ -332,11 +331,7 @@ export function useRecentPlayback() {
   };
 
   const handleItemClick = async (item: RecentItem, event: React.MouseEvent) => {
-    const { isSelectionMode, toggleSelection } = useSelectionStore.getState();
-    if (isSelectionMode) {
-      event.stopPropagation();
-      toggleSelection(item.id, item.type, item);
-    } else if (!openRecentDetail(item, event.currentTarget as HTMLElement)) {
+    if (!openRecentDetail(item, event.currentTarget as HTMLElement)) {
       await playItem(item);
     }
   };

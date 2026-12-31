@@ -6,7 +6,7 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import '@/features/online-music/OnlineDetailPage.css';
 
 /** Full recent history, opened from the home shelf's heading; laid out like online collections. */
-export default function RecentHistoryPage({ active }: { active: boolean }) {
+export default function RecentHistoryPage() {
   const { t } = useTranslation();
   const recentHistory = useLibraryStore((state) => state.recentHistory);
   const playback = useRecentPlayback();
@@ -17,7 +17,7 @@ export default function RecentHistoryPage({ active }: { active: boolean }) {
         <header className="online-collection-heading">
           <h1>{t('home.recentlyPlayed')}</h1>
         </header>
-        <RecentGrid items={recentHistory} playback={playback} active={active} />
+        <RecentGrid items={recentHistory} playback={playback} />
       </div>
     </div>
   );

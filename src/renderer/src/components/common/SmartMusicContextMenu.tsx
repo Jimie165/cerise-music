@@ -22,11 +22,7 @@ interface SmartMusicContextMenuProps {
   onDeleted?: () => void;
   onEdit?: () => void;
   onShuffle?: () => void;
-  onSelect?: () => void;
   onShowProperties?: () => void;
-  hideSelect?: boolean;
-  selectText?: string;
-  isSelected?: boolean;
 }
 
 function SmartMenuGroups({

@@ -24,6 +24,7 @@ import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
+import { clearSelectionOnBackgroundClick } from '@/hooks/useItemSelection';
 import { AnimatePresence, motion, useIsPresent } from 'framer-motion';
 
 import Sidebar from '@/components/layout/Sidebar';
@@ -58,7 +59,6 @@ import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useGlobalEvents } from '@/hooks/useGlobalEvents';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useImmersivePlayerTransition } from '@/features/player/hooks/useImmersivePlayerTransition';
-import SelectionMenuBar from '@/components/common/SelectionMenuBar';
 import AddToPlaylistSheet from '@/features/playlists/dialogs/AddToPlaylistSheet';
 import GlobalDialogLayer from '@/components/common/GlobalDialogLayer';
 import { Toaster } from 'react-hot-toast';
@@ -290,6 +290,15 @@ function App() {
         ? 'compact'
         : 'full';
 
+  // A selection belongs to the page it was made on.
+  const currentTab = useNavigationStore((state) => state.currentTab);
+  const activeOverlay = useNavigationStore((state) => state.activeOverlay);
+  const activePlaylistDetail = useNavigationStore((state) => state.activePlaylistDetail);
+  useEffect(
+    () => useSelectionStore.getState().clearSelection(),
+    [currentPage, currentTab, activeOverlay, activePlaylistDetail],
+  );
+
   const handleNavigate = (page: string, tab?: string, query?: string): void => {
     const target = page as PageId;
     useNavigationStore.getState().navigate(target, tab, query, true);
@@ -302,10 +311,6 @@ function App() {
       if (isFullScreen) {
         void closeFullScreenPlayer();
         return true;
-      }
-      if (useSelectionStore.getState().isSelectionMode) {
-        useSelectionStore.getState().clearSelection();
-        return false;
       }
       return false;
     });
@@ -344,6 +349,8 @@ function App() {
         } as CSSProperties
       }
       className="main-content-query flex flex-1 flex-col min-w-0 overflow-hidden relative z-0"
+      role="presentation"
+      onClick={clearSelectionOnBackgroundClick}
     >
       <ContentBackButton left={sidebarOffset - 6} onBack={handleBack} />
       <div
@@ -417,7 +424,6 @@ function App() {
         inert={isFullScreen}
       >
         <ContentTheme>
-          <SelectionMenuBar leftOffset={sidebarOffset} />
           <div className="app-shell-background absolute inset-0 flex">
             <ContentSurface>
               {isSidebarOverlay && !sidebarCollapsed && (

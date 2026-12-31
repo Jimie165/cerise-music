@@ -20,7 +20,7 @@ interface QueueRowMenuProps {
 }
 
 function QueueMenuGroups({
-  menu: { song, onRemove, onNavigate, onPlay, appearance },
+  menu: { song, onRemove, onNavigate, onPlay },
   render,
 }: {
   menu: QueueRowMenuProps;
@@ -32,7 +32,6 @@ function QueueMenuGroups({
     onDelete: onRemove,
     onNavigate,
     onPlay,
-    hideSelect: appearance === 'content',
   });
   return render(
     onRemove

@@ -4,10 +4,9 @@ import i18n from '@/i18n/index';
 import type { SongMetadata } from '@/types';
 import type { MusicProvider } from '@shared/music-catalog';
 
-export function getSongId(song: SongMetadata, index: number): string {
-  if (song.unique_id !== undefined && song.unique_id !== null) return song.unique_id.toString();
-  if (song.id !== undefined && song.id !== null) return `${song.id}-${index}`;
-  return song.path ? `${song.path}-${index}` : `temp-${index}`;
+export function getSongId(song: SongMetadata): string {
+  // Playlist entries can repeat a song. Favorites have one entry per song.
+  return song.unique_id?.toString() ?? song.id?.toString() ?? song.path!;
 }
 
 export const songSourceName = (provider: MusicProvider | undefined): string =>
@@ -46,44 +45,39 @@ export function createRestrictToViewportModifier(viewport: HTMLElement | null): 
 
 interface BuildReorderedSongsArgs {
   songs: SongMetadata[];
-  isSelectionMode: boolean;
-  selectedIds: Set<string>;
+  selectedIds: Pick<ReadonlySet<string>, 'has'>;
   activeIdStr: string;
   overIdStr: string;
 }
 
 export function buildReorderedSongs({
   songs,
-  isSelectionMode,
   selectedIds,
   activeIdStr,
   overIdStr,
 }: BuildReorderedSongsArgs): SongMetadata[] | null {
-  const isDraggingSelection = isSelectionMode && selectedIds.has(activeIdStr);
+  const isDraggingSelection = selectedIds.has(activeIdStr);
 
   if (isDraggingSelection) {
     if (selectedIds.has(overIdStr)) return null;
 
-    const activeIndex = songs.findIndex((s, i) => getSongId(s, i) === activeIdStr);
-    const overIndex = songs.findIndex((s, i) => getSongId(s, i) === overIdStr);
+    const activeIndex = songs.findIndex((s) => getSongId(s) === activeIdStr);
+    const overIndex = songs.findIndex((s) => getSongId(s) === overIdStr);
 
     if (activeIndex === -1 || overIndex === -1) return null;
 
     const selectedItems: SongMetadata[] = [];
     const unselectedItems: SongMetadata[] = [];
 
-    songs.forEach((s, i) => {
-      if (selectedIds.has(getSongId(s, i))) {
+    songs.forEach((s) => {
+      if (selectedIds.has(getSongId(s))) {
         selectedItems.push(s);
       } else {
         unselectedItems.push(s);
       }
     });
 
-    let insertAtIndex = unselectedItems.findIndex((s) => {
-      const originalIndex = songs.indexOf(s);
-      return getSongId(s, originalIndex) === overIdStr;
-    });
+    let insertAtIndex = unselectedItems.findIndex((s) => getSongId(s) === overIdStr);
 
     if (insertAtIndex === -1) return null;
 
@@ -97,8 +91,8 @@ export function buildReorderedSongs({
   }
 
   if (activeIdStr !== overIdStr) {
-    const oldIndex = songs.findIndex((s, i) => getSongId(s, i) === activeIdStr);
-    const newIndex = songs.findIndex((s, i) => getSongId(s, i) === overIdStr);
+    const oldIndex = songs.findIndex((s) => getSongId(s) === activeIdStr);
+    const newIndex = songs.findIndex((s) => getSongId(s) === overIdStr);
 
     if (oldIndex !== -1 && newIndex !== -1) {
       return arrayMove(songs, oldIndex, newIndex);

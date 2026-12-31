@@ -254,7 +254,7 @@ export default function OverflowMarquee({
           key={animationKey}
           style={marqueeStyle}
           className={clsx(
-            'flex w-max [&_:focus-visible]:-outline-offset-1',
+            'flex w-max **:focus-visible:-outline-offset-1',
             shouldAnimate && 'marquee-loop',
             // 末尾留出右侧渐隐的宽度。
             focusedLink && metrics.overflow && 'pr-4.5',

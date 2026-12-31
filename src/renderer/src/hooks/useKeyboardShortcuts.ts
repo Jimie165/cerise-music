@@ -2,6 +2,8 @@ import { useEffect, useInsertionEffect, useRef } from 'react';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { selectCanGoBack, useNavigationStore } from '@/store/useNavigationStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
+import { useSelectionStore } from '@/store/useSelectionStore';
+import { getSelectAll } from '@/hooks/useItemSelection';
 import { getShortcut, hasOpenOverlay, isTextInput } from '@/utils/keyboardShortcuts';
 
 const SEEK_STEP_SECONDS = 1;
@@ -68,7 +70,7 @@ export function useKeyboardShortcuts(actions: KeyboardShortcutActions) {
       }
     };
 
-    const getNavigationAction = (shortcut: string | null) => {
+    const getNavigationAction = (shortcut: string | null, event: KeyboardEvent) => {
       const { isPlayerOpen, onBack, onOpenSearch, onOpenSettings, onTogglePlayer, onToggleQueue } =
         actionsRef.current;
       switch (shortcut) {
@@ -84,10 +86,19 @@ export function useKeyboardShortcuts(actions: KeyboardShortcutActions) {
           return onTogglePlayer;
         case 'Ctrl+Shift+U':
           return isPlayerOpen ? undefined : onToggleQueue;
+        case 'Ctrl+A':
+          return isPlayerOpen || isTextInput(event.target) ? undefined : getSelectAll();
       }
     };
 
+    // 按住 Ctrl 或 Shift 时点击只会选中，样式据此去掉项目内链接的悬停效果。
+    const updateSelecting = (event: KeyboardEvent) => {
+      root.toggleAttribute('data-selecting', event.ctrlKey || event.shiftKey);
+    };
+    const stopSelecting = () => root.removeAttribute('data-selecting');
+
     const handleKeyDown = (event: KeyboardEvent) => {
+      updateSelecting(event);
       // 方向键只在滑块和菜单内算键盘操作；在别处用来滚动页面，不改变焦点来源。
       if (
         !event.ctrlKey &&
@@ -99,8 +110,19 @@ export function useKeyboardShortcuts(actions: KeyboardShortcutActions) {
       )
         root.removeAttribute('data-pointer-focus');
       const shortcut = getShortcut(event);
+      if (shortcut === 'Escape') {
+        // 拖动传感器和音量条也需要收到同一次 Escape。
+        if (
+          !event.repeat &&
+          !actionsRef.current.isPlayerOpen &&
+          !isTextInput(event.target) &&
+          !hasOpenOverlay()
+        )
+          useSelectionStore.getState().clearSelection();
+        return;
+      }
       const playbackAction = getPlaybackAction(shortcut, event);
-      const navigationAction = playbackAction ? undefined : getNavigationAction(shortcut);
+      const navigationAction = playbackAction ? undefined : getNavigationAction(shortcut, event);
       if (!playbackAction && (!navigationAction || hasOpenOverlay())) return;
       event.preventDefault();
       event.stopPropagation();
@@ -116,9 +138,14 @@ export function useKeyboardShortcuts(actions: KeyboardShortcutActions) {
 
     window.addEventListener('pointerdown', handlePointerDown, { capture: true });
     window.addEventListener('keydown', handleKeyDown, { capture: true });
+    window.addEventListener('keyup', updateSelecting, { capture: true });
+    window.addEventListener('blur', stopSelecting);
     return () => {
+      stopSelecting();
       window.removeEventListener('pointerdown', handlePointerDown, { capture: true });
       window.removeEventListener('keydown', handleKeyDown, { capture: true });
+      window.removeEventListener('keyup', updateSelecting, { capture: true });
+      window.removeEventListener('blur', stopSelecting);
     };
   }, [playNext, playPrev, seek, setVolume, togglePlayback]);
 }
