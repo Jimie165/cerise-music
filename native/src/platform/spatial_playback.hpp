@@ -12,7 +12,7 @@ class SpatialPlayback {
     enum class Status { ready, buffering, ended, failed };
     static void cleanupTemporaryFiles();
     enum class Mode { unavailable, off, sonic, dts, atmosHeadphones, atmosSpeakers };
-    static Mode mode(const std::wstring& endpoint);
+    static Mode mode(const std::string& endpoint);
     static bool supportsAtmos(Mode value) {
         return value == Mode::atmosHeadphones || value == Mode::atmosSpeakers;
     }
@@ -21,7 +21,7 @@ class SpatialPlayback {
     }
     // A null result leaves the stream on the player's PCM path.
     static std::unique_ptr<SpatialPlayback> open(const std::string& input,
-                                                 const std::wstring& device, double position,
+                                                 const std::string& device, double position,
                                                  float volume, bool waitForReady = true);
     SpatialPlayback();
     ~SpatialPlayback();

@@ -1,4 +1,5 @@
 #include "library/library.hpp"
+#include "platform/text.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -8,7 +9,6 @@
 #include <print>
 #include <ranges>
 #include <set>
-#include <windows.h>
 
 namespace cerise {
 namespace {
@@ -82,23 +82,17 @@ std::string normal(const fs::path& value) {
     return result;
 }
 // Tells artists apart as the interface does (artistNameKey): SQLite only folds ASCII letters.
-std::wstring artistKey(const std::string& name) {
-    const auto size = static_cast<int>(name.size());
-    std::wstring key(MultiByteToWideChar(CP_UTF8, 0, name.data(), size, nullptr, 0), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, name.data(), size, key.data(), static_cast<int>(key.size()));
+std::u16string artistKey(const std::string& name) {
+    auto key = toUtf16(name);
     // The whitespace that JavaScript trims.
-    constexpr std::wstring_view blank = L"\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004"
-                                        L"\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029"
-                                        L"\u202f\u205f\u3000\ufeff";
+    constexpr std::u16string_view blank = u"\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004"
+                                          u"\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029"
+                                          u"\u202f\u205f\u3000\ufeff";
     key.erase(key.find_last_not_of(blank) + 1);
     key.erase(0, key.find_first_not_of(blank));
-    if (key.empty())
-        return key;
-    std::wstring lower(key.size(), L'\0');
-    LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, key.data(), static_cast<int>(key.size()),
-                  lower.data(), static_cast<int>(lower.size()), nullptr, nullptr, 0);
+    auto lower = lowercase(key);
     // Lowercasing a capital sigma gives either form of the letter, so both count as one.
-    std::ranges::replace(lower, L'\u03c2', L'\u03c3');
+    std::ranges::replace(lower, u'\u03c2', u'\u03c3');
     return lower;
 }
 // A local file's loudness is valid only for the content it was measured from.
@@ -546,10 +540,10 @@ void Library::clearLocalMemberships(Json& item) {
 // An artist loved from the library goes once the user removes their last song there. A song that a
 // scan misses may come back to its folder, so it still counts. One loved online stays.
 void Library::forgetArtists(const std::set<std::string>& names) {
-    std::set<std::wstring> removed;
+    std::set<std::u16string> removed;
     for (const auto& name : names)
         removed.insert(artistKey(name));
-    std::multimap<std::wstring, Json> lost;
+    std::multimap<std::u16string, Json> lost;
     if (!removed.empty())
         for (const auto& row : query("SELECT name FROM favorite_artists WHERE artist_id IS NULL"))
             if (auto key = artistKey(row.at("name").get<std::string>()); removed.contains(key))

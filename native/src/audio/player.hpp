@@ -1,16 +1,16 @@
 #pragma once
 #include "audio/audio_decoder.hpp"
-#include "audio/headphone_output.hpp"
 #include "audio/mix_bands.hpp"
 #include "audio/mix_clock.hpp"
 #include "audio/output_limiter.hpp"
 #include "audio/pcm_queue.hpp"
 #include "audio/prepared_audio.hpp"
 #include "audio/pulse_analysis.hpp"
-#include "audio/spatial_playback.hpp"
 #include "audio/spatial_pulse.hpp"
 #include "audio/volume_balance.hpp"
 #include "core/common.hpp"
+#include "platform/headphone_output.hpp"
+#include "platform/spatial_playback.hpp"
 #include "platform/system_media.hpp"
 #include <array>
 #include <atomic>
@@ -124,7 +124,7 @@ class Player {
     SpatialPlayback::Mode outputMode_ = SpatialPlayback::Mode::off;
     bool reportedVirtualRoute_ = false;
     bool ignoreFormatCheck_ = false;
-    std::wstring endpoint() const;
+    std::string endpoint() const;
     bool ensureOutput(unsigned channels);
     static void render(Player& player, float* samples, unsigned channels, ma_uint32 frameCount,
                        bool headphones) noexcept;
@@ -145,7 +145,7 @@ class Player {
     std::atomic_bool volumeBalance_{false};
     PreparedAudio prepared_;
     std::unique_ptr<SpatialPlayback> spatial_, spatialNext_, spatialTail_;
-    std::wstring spatialEndpoint_;
+    std::string spatialEndpoint_;
     struct SpatialMix {
         double cue, entry, duration, fadeIn;
     };

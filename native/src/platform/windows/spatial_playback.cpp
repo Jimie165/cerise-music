@@ -1,4 +1,4 @@
-#include "audio/spatial_playback.hpp"
+#include "platform/spatial_playback.hpp"
 #include "core/common.hpp"
 #include "core/ffmpeg.hpp"
 #include <atomic>
@@ -75,7 +75,7 @@ std::wstring lower(std::wstring id) {
     return id;
 }
 
-winrt::Windows::Devices::Enumeration::DeviceInformation findDevice(const std::wstring& endpoint) {
+winrt::Windows::Devices::Enumeration::DeviceInformation findDevice(const std::string& endpoint) {
     using namespace winrt::Windows::Devices::Enumeration;
     const auto selector = activationFactory<Devices::MediaDevice, Devices::IMediaDeviceStatics>()
                               .GetAudioRenderSelector();
@@ -84,7 +84,7 @@ winrt::Windows::Devices::Enumeration::DeviceInformation findDevice(const std::ws
     if (!enumeration)
         return nullptr;
     const auto devices = enumeration.get();
-    const auto match = lower(endpoint);
+    const auto match = lower(std::wstring(winrt::to_hstring(endpoint)));
     for (const auto& device : devices) {
         if (lower(std::wstring(device.Id())).find(match) == std::wstring::npos)
             continue;
@@ -252,7 +252,7 @@ void SpatialPlayback::cleanupTemporaryFiles() {
         std::println(stderr, "[audio-spatial] {}", error.what());
     }
 }
-SpatialPlayback::Mode SpatialPlayback::mode(const std::wstring& endpoint) {
+SpatialPlayback::Mode SpatialPlayback::mode(const std::string& endpoint) {
     try {
         const Apartment apartment;
         if (endpoint.empty())
@@ -269,9 +269,8 @@ SpatialPlayback::Mode SpatialPlayback::mode(const std::wstring& endpoint) {
 }
 
 std::unique_ptr<SpatialPlayback> SpatialPlayback::open(const std::string& input,
-                                                       const std::wstring& endpoint,
-                                                       double position, float volume,
-                                                       bool waitForReady) {
+                                                       const std::string& endpoint, double position,
+                                                       float volume, bool waitForReady) {
     try {
         auto playback = std::make_unique<SpatialPlayback>();
         auto& s = *playback->state_;

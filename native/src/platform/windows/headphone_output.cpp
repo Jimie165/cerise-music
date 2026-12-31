@@ -1,4 +1,4 @@
-#include "audio/headphone_output.hpp"
+#include "platform/headphone_output.hpp"
 #include "audio/headphone_buffer.hpp"
 #define _XM_NO_INTRINSICS_
 #include <array>
@@ -37,7 +37,7 @@ struct AudioPriority {
     }
 };
 
-void run(std::stop_token stop, const std::wstring& endpoint, unsigned mixRate,
+void run(std::stop_token stop, const std::string& endpoint, unsigned mixRate,
          const HeadphoneOutput::Render& render, std::promise<bool>& ready, bool& started) {
     const Apartment apartment;
     using winrt::check_hresult;
@@ -46,7 +46,7 @@ void run(std::stop_token stop, const std::wstring& endpoint, unsigned mixRate,
     if (endpoint.empty())
         check_hresult(devices->GetDefaultAudioEndpoint(eRender, eConsole, device.put()));
     else
-        check_hresult(devices->GetDevice(endpoint.c_str(), device.put()));
+        check_hresult(devices->GetDevice(winrt::to_hstring(endpoint).c_str(), device.put()));
     winrt::com_ptr<ISpatialAudioClient> client;
     check_hresult(
         device->Activate(__uuidof(ISpatialAudioClient), CLSCTX_ALL, nullptr, client.put_void()));
@@ -102,7 +102,7 @@ void run(std::stop_token stop, const std::wstring& endpoint, unsigned mixRate,
 }
 } // namespace
 
-std::unique_ptr<HeadphoneOutput> HeadphoneOutput::open(std::wstring endpoint, unsigned mixRate,
+std::unique_ptr<HeadphoneOutput> HeadphoneOutput::open(std::string endpoint, unsigned mixRate,
                                                        Render render) {
     auto output = std::make_unique<HeadphoneOutput>();
     std::promise<bool> ready;

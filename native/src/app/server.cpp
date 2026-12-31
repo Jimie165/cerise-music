@@ -3,6 +3,7 @@
 #include "audio/volume_balance.hpp"
 #include "core/common.hpp"
 #include "library/library.hpp"
+#include "platform/system.hpp"
 #include <array>
 #include <chrono>
 #include <condition_variable>
@@ -13,8 +14,6 @@
 #include <mutex>
 #include <optional>
 #include <print>
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
 
 namespace cerise {
 namespace {
@@ -56,7 +55,7 @@ int serve(int argc, char* argv[]) {
     // RPC responses use their own inherited pipe (fd 3). System media transforms write
     // diagnostics through stdout handles cached by other CRTs, so stdout is never closed or
     // redirected: a closed handle value can be reused by the database file.
-    auto* const pipe = _fdopen(3, "w");
+    auto* const pipe = openDescriptor(3);
     if (!pipe)
         throw Error("PROTOCOL", "Native response pipe (fd 3) is unavailable");
     const std::unique_ptr<FILE, decltype(&std::fclose)> protocol(pipe, &std::fclose);
@@ -550,7 +549,7 @@ int serve(int argc, char* argv[]) {
     // Saves playback measurements, and measures library songs ahead of playback while volume
     // balance is on.
     std::jthread loudness([&](std::stop_token stop) {
-        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+        enterBackgroundMode();
         // Waits, but wakes early for a measurement to save.
         const auto rest = [&](std::chrono::seconds duration) {
             std::unique_lock lock(loudnessWrites.mutex);

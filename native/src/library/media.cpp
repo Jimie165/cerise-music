@@ -1,7 +1,8 @@
 #include "library/media.hpp"
-#define WIN32_LEAN_AND_MEAN
 #include "core/ffmpeg.hpp"
-#include "library/artwork.hpp"
+#include "platform/artwork.hpp"
+#include "platform/system.hpp"
+#include "platform/text.hpp"
 extern "C" {
 #include <libavcodec/avcodec.h>
 }
@@ -17,7 +18,6 @@ extern "C" {
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <windows.h>
 
 namespace cerise {
 namespace {
@@ -54,26 +54,6 @@ double number(const Json& value) {
         return 0;
     }
 }
-bool validUtf8(std::string_view text) {
-    return text.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
-                                               static_cast<int>(text.size()), nullptr, 0) > 0;
-}
-std::string fromCodePage(std::string_view text, UINT codePage) {
-    const auto size = static_cast<int>(text.size());
-    std::wstring wide(MultiByteToWideChar(codePage, 0, text.data(), size, nullptr, 0), L'\0');
-    MultiByteToWideChar(codePage, 0, text.data(), size, wide.data(), static_cast<int>(wide.size()));
-    std::string result(WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
-                                           nullptr, 0, nullptr, nullptr),
-                       '\0');
-    WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), result.data(),
-                        static_cast<int>(result.size()), nullptr, nullptr);
-    return result;
-}
-// 标签字节按原样保存。WAV 的 RIFF INFO 等标签没有编码声明，写入工具通常使用系统 ANSI
-// 代码页，因此非 UTF-8 的字符串按该代码页解码，避免显示成替换字符或覆盖同名的 UTF-8 标签。
-std::string legacyText(std::string_view text) {
-    return validUtf8(text) ? std::string(text) : fromCodePage(text, CP_ACP);
-}
 struct Probe {
     Json tags = Json::object();
     double duration = 0, size = 0, bitrate = 0;
@@ -90,11 +70,13 @@ Probe probe(const std::string& input) {
     const auto* stream = format->streams[index];
     const auto* parameters = stream->codecpar;
     Probe result;
+    // 标签字节按原样保存。WAV 的 RIFF INFO 等标签没有编码声明，写入工具通常使用系统的旧式编码，
+    // 因此非 UTF-8 的字符串按该编码解码，避免显示成替换字符或覆盖同名的 UTF-8 标签。
     // Stream tags override container tags of the same name.
     for (const auto* dictionary : {format->metadata, stream->metadata})
         for (const AVDictionaryEntry* entry = nullptr;
              (entry = av_dict_iterate(dictionary, entry)) != nullptr;)
-            result.tags[lower(legacyText(entry->key))] = legacyText(entry->value);
+            result.tags[lower(decodeLegacy(entry->key))] = decodeLegacy(entry->value);
     if (format->duration != AV_NOPTS_VALUE)
         result.duration = static_cast<double>(format->duration) / AV_TIME_BASE;
     if (format->pb)
@@ -155,23 +137,11 @@ std::string Media::embeddedLyrics(const fs::path& file) {
 }
 Json Media::metadata(const fs::path& file) const {
     localFile(file);
-    const auto handle =
-        CreateFileW(file.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (handle == INVALID_HANDLE_VALUE)
-        throw Error("FILESYSTEM", "Cannot inspect file identity");
-    BY_HANDLE_FILE_INFORMATION identity{};
-    const bool identified = GetFileInformationByHandle(handle, &identity) != 0;
-    CloseHandle(handle);
-    if (!identified)
-        throw Error("FILESYSTEM", "Cannot read file identity");
+    const auto identity = fileIdentity(file);
     const auto media = probe(utf8(file));
     const auto& tags = media.tags;
     Json result{{"path", utf8(file)},
-                {"file_identity", std::format("{}:{}:{}:{}:{}", identity.dwVolumeSerialNumber,
-                                              identity.nFileIndexHigh, identity.nFileIndexLow,
-                                              identity.ftCreationTime.dwHighDateTime,
-                                              identity.ftCreationTime.dwLowDateTime)},
+                {"file_identity", identity},
                 {"file_modified_ticks", fs::last_write_time(file).time_since_epoch().count()},
                 {"release_date", tags.value("date", "")},
                 {"language", tags.value("language", "")},
@@ -243,9 +213,8 @@ fs::path Media::videoCoverCopy(const fs::path& source) const {
                              }))
         throw Error("INVALID_INPUT", "Artwork requires an MP4 video stream");
     fs::create_directories(target.parent_path());
-    const auto temporary =
-        target.parent_path() /
-        (utf8(target.stem()) + "-tmp-" + std::to_string(GetCurrentProcessId()) + ".mp4.part");
+    const auto temporary = target.parent_path() / (utf8(target.stem()) + "-tmp-" +
+                                                   std::to_string(processId()) + ".mp4.part");
     try {
         fs::copy_file(source, temporary, fs::copy_options::overwrite_existing);
         fs::rename(temporary, target);
@@ -290,20 +259,16 @@ std::string Media::text(const fs::path& file) {
         data.erase(0, 3);
     if (data.starts_with("\xff\xfe") || data.starts_with("\xfe\xff")) {
         const bool little = static_cast<unsigned char>(data[0]) == 0xff;
-        std::wstring wide;
+        std::u16string wide;
         for (std::size_t i = 2; i + 1 < data.size(); i += 2) {
             const auto a = static_cast<unsigned char>(data[i]),
                        b = static_cast<unsigned char>(data[i + 1]);
-            wide += static_cast<wchar_t>(little ? a | (b << 8) : (a << 8) | b);
+            wide += static_cast<char16_t>(little ? a | (b << 8) : (a << 8) | b);
         }
-        const auto length =
-            WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(),
-                                static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
-        if (length == 0 && !wide.empty())
+        auto converted = toUtf8(wide);
+        if (!converted)
             throw Error("INVALID_INPUT", "Invalid UTF-16 lyrics");
-        data.resize(static_cast<std::size_t>(length));
-        WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(),
-                            static_cast<int>(wide.size()), data.data(), length, nullptr, nullptr);
+        data = std::move(*converted);
     }
     return data;
 }

@@ -86,10 +86,9 @@ endif()
 cerise_configure_target(cerise_decoding)
 
 add_executable(cerise-core
-  src/app/main.cpp src/app/server.cpp
-  src/audio/player.cpp src/audio/headphone_output.cpp src/audio/pulse_analysis.cpp src/audio/tempo_processor.cpp src/audio/spatial_playback.cpp src/audio/spatial_pulse.cpp src/audio/volume_balance.cpp
-  src/library/library.cpp src/library/media.cpp src/library/artwork.cpp src/library/synced_lyrics.cpp
-  src/platform/system_media.cpp)
+  src/app/server.cpp
+  src/audio/player.cpp src/audio/pulse_analysis.cpp src/audio/tempo_processor.cpp src/audio/spatial_pulse.cpp src/audio/volume_balance.cpp
+  src/library/library.cpp src/library/media.cpp src/library/synced_lyrics.cpp)
 target_link_libraries(cerise-core PRIVATE cerise_decoding cerise_sqlite cerise_audio_device "${FFMPEG_DIR}/lib/avfilter.lib")
 foreach(dll avformat-63 avcodec-63 avutil-61 swresample-7 avfilter-12 swscale-10)
   add_custom_command(TARGET cerise-core POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -98,9 +97,13 @@ endforeach()
 target_compile_definitions(cerise-core PRIVATE MA_NO_DECODING MA_NO_ENCODING MA_NO_ENGINE MA_NO_RESOURCE_MANAGER)
 if(WIN32)
   enable_language(RC)
-  target_sources(cerise-core PRIVATE src/platform/app_icon.rc)
+  target_sources(cerise-core PRIVATE
+    src/platform/windows/main.cpp src/platform/windows/artwork.cpp src/platform/windows/audio_output.cpp
+    src/platform/windows/headphone_output.cpp src/platform/windows/spatial_playback.cpp
+    src/platform/windows/system.cpp src/platform/windows/system_media.cpp src/platform/windows/text.cpp
+    src/platform/windows/app_icon.rc)
   target_include_directories(cerise-core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../resources")
-  set_property(SOURCE src/platform/app_icon.rc APPEND PROPERTY OBJECT_DEPENDS
+  set_property(SOURCE src/platform/windows/app_icon.rc APPEND PROPERTY OBJECT_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/../resources/icon.ico")
   target_link_libraries(cerise-core PRIVATE ole32 uuid winmm avrt windowsapp shcore shell32 shlwapi windowscodecs)
 endif()

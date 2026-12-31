@@ -149,7 +149,11 @@ if (command === 'format' || command === 'format-check') {
   // Validate the style even before the first C++ source file is added.
   execFileSync(
     executable,
-    ['--style=file', `--assume-filename=${join(nativeRoot, 'src/app/main.cpp')}`, '--dump-config'],
+    [
+      '--style=file',
+      `--assume-filename=${join(nativeRoot, 'src/app/server.cpp')}`,
+      '--dump-config',
+    ],
     { cwd: root },
   );
   if (files.length)

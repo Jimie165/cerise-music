@@ -1,9 +1,9 @@
 #include "library/media.hpp"
+#include "platform/text.hpp"
 #include <array>
 #include <fstream>
 #include <span>
 #include <vector>
-#include <windows.h>
 namespace cerise {
 namespace {
 using Bytes = std::span<const unsigned char>;
@@ -24,7 +24,7 @@ std::vector<unsigned char> unsync(Bytes input) {
     return result;
 }
 std::string text(Bytes bytes, unsigned char encoding, bool& little) {
-    std::wstring wide;
+    std::u16string wide;
     if (encoding == 1 || encoding == 2) {
         if (bytes.size() % 2 != 0)
             throw Error("INVALID_INPUT", "Invalid UTF-16 SYLT text");
@@ -35,27 +35,19 @@ std::string text(Bytes bytes, unsigned char encoding, bool& little) {
         } else if (encoding == 2)
             little = false;
         for (std::size_t i = 0; i + 1 < bytes.size(); i += 2)
-            wide += static_cast<wchar_t>(little ? bytes[i] | bytes[i + 1] << 8
-                                                : bytes[i] << 8 | bytes[i + 1]);
+            wide += static_cast<char16_t>(little ? bytes[i] | bytes[i + 1] << 8
+                                                 : bytes[i] << 8 | bytes[i + 1]);
+    } else if (encoding == 3) {
+        wide = toUtf16(
+            {static_cast<const char*>(static_cast<const void*>(bytes.data())), bytes.size()});
     } else {
-        const auto codepage = encoding == 3 ? CP_UTF8 : 28591U;
-        const auto* source = static_cast<const char*>(static_cast<const void*>(bytes.data()));
-        const auto size = static_cast<int>(bytes.size());
-        const auto count = MultiByteToWideChar(codepage, 0, source, size, nullptr, 0);
-        if (count == 0 && !bytes.empty())
-            throw Error("INVALID_INPUT", "Invalid SYLT text");
-        wide.resize(static_cast<std::size_t>(count));
-        MultiByteToWideChar(codepage, 0, source, size, wide.data(), count);
+        // Latin-1 bytes are the first 256 code points.
+        wide.assign(bytes.begin(), bytes.end());
     }
-    const auto count =
-        WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(),
-                            static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
-    if (count == 0 && !wide.empty())
+    auto result = toUtf8(wide);
+    if (!result)
         throw Error("INVALID_INPUT", "Invalid SYLT Unicode");
-    std::string result(static_cast<std::size_t>(count), '\0');
-    WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(), static_cast<int>(wide.size()),
-                        result.data(), count, nullptr, nullptr);
-    return result;
+    return std::move(*result);
 }
 std::string terminated(Bytes frame, std::size_t& offset, unsigned char encoding, bool& little) {
     const auto start = offset;

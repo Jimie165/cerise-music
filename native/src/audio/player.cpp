@@ -2,10 +2,10 @@
 #include "audio/audio_timing.hpp"
 #include "audio/tempo_processor.hpp"
 #include "audio/volume_balance.hpp"
+#include "platform/audio_output.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <combaseapi.h>
 #include <cstdio>
 #include <cstring>
 #include <format>
@@ -13,7 +13,6 @@
 #include <print>
 #include <ranges>
 #include <utility>
-#include <windows.h>
 namespace cerise {
 namespace {
 // 5.1 uses a single surround pair. On a 7.1 bed it belongs at the sides.
@@ -635,9 +634,8 @@ void Player::discardDevice() noexcept {
     deviceReady_ = false;
     deviceStale_ = false;
 }
-std::wstring Player::endpoint() const {
-    return preference_ && device_.playback.pID ? std::wstring(device_.playback.pID->wasapi)
-                                               : std::wstring{};
+std::string Player::endpoint() const {
+    return preference_ && device_.playback.pID ? outputEndpoint(device_) : std::string{};
 }
 bool Player::ensureOutput(unsigned channels) {
     if (channels <= device_.playback.channels || headphones_)
@@ -658,7 +656,7 @@ Player::OutputChange Player::checkOutput(bool poll) {
     if (nullOutput_)
         return std::exchange(nullOutputFormatChanged_, false) ? OutputChange::pcm
                                                               : OutputChange::none;
-    if (context_.backend != ma_backend_wasapi)
+    if (!managedOutput(context_))
         return OutputChange::none;
     if (headphones_ && headphones_->failed())
         return OutputChange::pcm;
@@ -672,7 +670,7 @@ Player::OutputChange Player::checkOutput(bool poll) {
     if (!poll)
         return OutputChange::none;
     // Snapshot the endpoint. A discarded device invalidates the result without
-    // waiting for an outstanding Windows device enumeration.
+    // waiting for an outstanding system device enumeration.
     const bool native = spatial_ != nullptr;
     const bool spatial = native || spatialNext_ || quality_ == dolbyAudioQuality ||
                          (next_ && next_->args.value("quality", "") == dolbyAudioQuality) ||
@@ -693,23 +691,9 @@ Player::OutputChange Player::checkOutput(bool poll) {
             }
             if (!checkDevice)
                 return OutputChange::none;
-            // WASAPI property changes are not reported by miniaudio.
-            ma_device_info info{};
-            const auto apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-            const auto result = ma_context_get_device_info(context, ma_device_type_playback,
-                                                           id ? &*id : nullptr, &info);
-            if (SUCCEEDED(apartment))
-                CoUninitialize();
-            if (result != MA_SUCCESS)
-                return OutputChange::pcm;
-            for (ma_uint32 i = 0; i < info.nativeDataFormatCount; ++i) {
-                const auto& format = info.nativeDataFormats[i];
-                if (!(format.flags & MA_DATA_FORMAT_FLAG_EXCLUSIVE_MODE))
-                    return format.sampleRate != rate || format.channels != channels
-                               ? OutputChange::pcm
-                               : OutputChange::none;
-            }
-            return OutputChange::none;
+            return outputFormatChanged(*context, id ? &*id : nullptr, rate, channels)
+                       ? OutputChange::pcm
+                       : OutputChange::none;
         });
     return OutputChange::none;
 }
@@ -719,12 +703,11 @@ void Player::createDevice(bool start) {
     outputs();
     auto config = ma_device_config_init(ma_device_type_playback);
     config.playback.format = ma_format_f32;
-    config.playback.channels = nullOutput_                             ? nullOutputChannels_
-                               : context_.backend == ma_backend_wasapi ? 0U
-                                                                       : 2U;
+    config.playback.channels = nullOutput_               ? nullOutputChannels_
+                               : managedOutput(context_) ? 0U
+                                                         : 2U;
     config.sampleRate = nullOutput_ ? nullOutputRate_ : 0;
-    config.wasapi.noAutoConvertSRC = MA_TRUE;
-    config.wasapi.noAutoStreamRouting = !start;
+    useSystemFormat(config, start);
     config.dataCallback = callback;
     config.pUserData = this;
     config.notificationCallback = [](const ma_device_notification* notification) noexcept {
@@ -762,9 +745,8 @@ void Player::createDevice(bool start) {
         maChecked(ma_device_init(&context_, &config, &device_));
     }
     outputChannels_ = device_.playback.channels;
-    outputMode_ = context_.backend == ma_backend_wasapi && !nullOutput_
-                      ? SpatialPlayback::mode(endpoint())
-                      : SpatialPlayback::Mode::off;
+    outputMode_ = managedOutput(context_) && !nullOutput_ ? SpatialPlayback::mode(endpoint())
+                                                          : SpatialPlayback::Mode::off;
     if (outputChannels_ == 2 && SpatialPlayback::usesHeadphones(outputMode_))
         outputChannels_ = 8;
     if (captureReady_ && ma_pcm_rb_get_channels(&captureRing_) != outputChannels_) {
@@ -988,7 +970,7 @@ void Player::startDecoder(double position, bool allowSpatial) {
     assignLoudness(*current_, joc);
     if (joc) {
         quality_ = dolbyAudioQuality;
-        if (allowSpatial && !nullOutput_ && context_.backend == ma_backend_wasapi) {
+        if (allowSpatial && !nullOutput_ && managedOutput(context_)) {
             spatialEndpoint_ = endpoint();
             spatial_ = SpatialPlayback::open(inputPath_, spatialEndpoint_, position,
                                              volume_.load() * current_->spatialBalance);
@@ -1804,8 +1786,7 @@ std::optional<Player::Outcome> Player::tick() {
         headphones_.reset();
     bool nativeChanged = false;
     if ((deviceReady_ || spatial_) && !path_.empty() && !rerouted_.load()) {
-        const bool poll =
-            context_.backend == ma_backend_wasapi && outputCheckTime - lastOutputCheck_ >= 1000;
+        const bool poll = managedOutput(context_) && outputCheckTime - lastOutputCheck_ >= 1000;
         const auto change = checkOutput(poll);
         const auto epoch = callbackEpoch_.load();
         const bool stalled = deviceReady_ && poll && epoch == lastOutputEpoch_;
@@ -2220,9 +2201,9 @@ Json Player::dispatch(std::string_view method, const Json& args, std::uint64_t l
         findDeckLoudness(*deck);
         assignLoudness(*deck, joc);
         if (joc) {
-            if (!spatial_)
-                spatialEndpoint_ = endpoint();
-            if (overlap && !nullOutput_ && context_.backend == ma_backend_wasapi) {
+            if (overlap && !nullOutput_ && managedOutput(context_)) {
+                if (!spatial_)
+                    spatialEndpoint_ = endpoint();
                 spatialNextQueuedAt_ = steadyMilliseconds();
                 spatialNext_ = SpatialPlayback::open(input, spatialEndpoint_, 0, 0, false);
             }
