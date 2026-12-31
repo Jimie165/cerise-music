@@ -1034,7 +1034,10 @@ window.runScenario = async () => {
   check(created() === 1 && !menu(), 'pointing at a button prepares its menu');
   button('a').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, pointerType: 'mouse', button: 0}));
   await settle();
-  check(menu(), 'pressing it opens the menu');
+  check(!menu(), 'pressing it does not open the menu yet');
+  button('a').click();
+  await settle();
+  check(menu(), 'releasing it opens the menu');
   menu().querySelector('[role="menuitem"]').click();
   await settle(400);
   check(played === 1 && !menu(), 'choosing an entry runs it and closes the menu');
