@@ -4,10 +4,10 @@ import type { RefObject } from 'react';
 
 import type { PulseFrame } from '@/features/player/now-playing/background/audioResponse';
 import { FluidRenderer } from '@/features/player/now-playing/background/fluidRenderer';
-import { IsolationRenderer } from '@/features/player/now-playing/background/isolationRenderer';
+import { RotatingArtworkRenderer } from '@/features/player/now-playing/background/rotatingArtworkRenderer';
 import { useThemeStore } from '@/store/useThemeStore';
 
-type BackgroundRenderer = FluidRenderer | IsolationRenderer;
+type BackgroundRenderer = FluidRenderer | RotatingArtworkRenderer;
 
 function BackgroundCanvas({
   src,
@@ -19,7 +19,7 @@ function BackgroundCanvas({
   src: string;
   active: boolean;
   releaseBuffer: boolean;
-  variant: 'fluid' | 'isolation';
+  variant: 'fluid' | 'rotating-artwork';
   pulseRef?: RefObject<PulseFrame>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -32,9 +32,11 @@ function BackgroundCanvas({
     let renderer: BackgroundRenderer;
     try {
       renderer =
-        variant === 'fluid' ? new FluidRenderer(canvas, pulseRef) : new IsolationRenderer(canvas);
+        variant === 'fluid'
+          ? new FluidRenderer(canvas, pulseRef)
+          : new RotatingArtworkRenderer(canvas);
     } catch (error) {
-      console.error(`${variant === 'fluid' ? '网格' : 'Isolation'}背景初始化失败`, error);
+      console.error(`${variant === 'fluid' ? '网格' : '旋转封面'}背景初始化失败`, error);
       return;
     }
     rendererRef.current = renderer;
@@ -51,7 +53,7 @@ function BackgroundCanvas({
   }, [pulseRef, variant]);
 
   useEffect(() => {
-    if (rendererRef.current instanceof FluidRenderer) rendererRef.current.setDark(isDark);
+    rendererRef.current?.setDark(isDark);
   }, [isDark]);
 
   useEffect(() => {
@@ -76,7 +78,7 @@ export const PlayerBackground = memo(
     pulseRef,
   }: {
     src: string | null;
-    variant?: 'fluid' | 'isolation';
+    variant?: 'fluid' | 'rotating-artwork';
     active?: boolean;
     releaseBuffer?: boolean;
     pulseRef?: RefObject<PulseFrame>;
@@ -102,10 +104,6 @@ export const PlayerBackground = memo(
           </motion.div>
         )}
       </AnimatePresence>
-      {/* 深色模式压暗背景，前景内容不受影响；流体背景在调色时自行压暗。 */}
-      {variant === 'isolation' && (
-        <div className="absolute inset-0 hidden bg-black/20 dark:block" />
-      )}
     </div>
   ),
 );

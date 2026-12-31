@@ -27,46 +27,16 @@ const clamp01 = (value: number) => clamp(value, 0, 1);
 // 短加速、长减速：极值处速度连续归零，长尾自然形成停顿感。
 const breathEasing = cubicBezier(0.1, 0, 0.35, 1);
 
-interface InterludeDotsMotion {
-  enterFadeMs: number;
-  enterStaggerMs: number;
-  enterEasing: (progress: number) => number;
-  /** 退场先放大，再边收缩边淡出。 */
-  exitGrowthMs: number;
-  exitGrowthEasing: (progress: number) => number;
-  exitFadeMs: number;
-  exitShrinkMs: number;
-  exitShrinkRatio: number;
-  exitCollapseEasing: (progress: number) => number;
-  transformOrigin: string;
-}
-
-// 淡出先于收缩结束，圆点还没缩成小点就已消失。
-const animationDotsMotion: InterludeDotsMotion = {
-  enterFadeMs: 800,
-  enterStaggerMs: 60,
-  enterEasing: (progress) => progress,
-  exitGrowthMs: 1000,
-  exitGrowthEasing: cubicBezier(0.16, 0, 0.25, 1),
-  exitFadeMs: 300,
-  exitShrinkMs: 500,
-  exitShrinkRatio: 1 / 6,
-  exitCollapseEasing: cubicBezier(0.42, 0, 1, 1),
-  transformOrigin: 'center',
-};
-// 以左侧为原点缩放，收缩和淡出集中在最后一瞬。
-const performanceDotsMotion: InterludeDotsMotion = {
-  enterFadeMs: 750,
-  enterStaggerMs: 50,
-  enterEasing: (progress) => progress * progress,
-  exitGrowthMs: 750,
-  exitGrowthEasing: cubicBezier(0.25, 0.1, 0.25, 1),
-  exitFadeMs: 250,
-  exitShrinkMs: 250,
-  exitShrinkRatio: 0.5 / 1.2,
-  exitCollapseEasing: cubicBezier(0.25, 0, 1, 0.2),
-  transformOrigin: 'left center',
-};
+const ENTER_FADE_MS = 800;
+const ENTER_STAGGER_MS = 60;
+const ENTER_TOTAL_MS = ENTER_FADE_MS + ENTER_STAGGER_MS * (dotIndexes.length - 1);
+// 退场先放大，再边收缩边淡出。淡出先于收缩结束，圆点还没缩成小点就已消失。
+const EXIT_GROWTH_MS = 1000;
+const EXIT_FADE_MS = 300;
+const EXIT_SHRINK_MS = 500;
+const EXIT_SHRINK_RATIO = 1 / 6;
+const exitGrowthEasing = cubicBezier(0.16, 0, 0.25, 1);
+const exitCollapseEasing = cubicBezier(0.42, 0, 1, 1);
 
 interface InterludeItemProps {
   isActive: boolean;
@@ -78,7 +48,6 @@ interface InterludeItemProps {
   currentMs: number;
   preciseMsRef: RefObject<number>;
   isPlaying?: boolean;
-  animatedMotion?: boolean;
   startMs: number;
   dotsStartMs: number;
   endMs: number;
@@ -94,13 +63,11 @@ export default function InterludeItem({
   currentMs,
   preciseMsRef,
   isPlaying,
-  animatedMotion = false,
   startMs,
   dotsStartMs,
   endMs,
 }: InterludeItemProps) {
   const frameRegistry = useLyricsFrameTaskRegistry();
-  const dotsMotion = animatedMotion ? animationDotsMotion : performanceDotsMotion;
   const lyricLineBlendEnabled = useThemeStore((state) => state.lyricLineBlendEnabled);
   const dotsContainerRef = useRef<HTMLSpanElement | null>(null);
   const dotRefs = useRef<Array<HTMLSpanElement | null>>([]);
@@ -147,10 +114,7 @@ export default function InterludeItem({
     }
     const entryStartedAt = entryRef.current.startedAt;
     const interludeDurationMs = Math.max(1, animationEndMs - startMs);
-    const exitStartDurationMs = Math.max(
-      0,
-      interludeDurationMs - dotsMotion.exitFadeMs - dotsMotion.exitGrowthMs,
-    );
+    const exitStartDurationMs = Math.max(0, interludeDurationMs - EXIT_FADE_MS - EXIT_GROWTH_MS);
     // 退场放大从最小值处开始，因此周期终点对齐到退场起点之后。
     const breathSpanMs = exitStartDurationMs + BREATH_EXIT_LEAD_MS;
     const breathCycleMs =
@@ -173,8 +137,6 @@ export default function InterludeItem({
       : DOT_RESTING_OPACITY;
     const exitStartScale = getBreathScale(exitStartDurationMs);
     const exitScaleDistance = EXIT_SCALE_MAX - exitStartScale;
-    const enterTotalMs =
-      dotsMotion.enterFadeMs + dotsMotion.enterStaggerMs * (dotIndexes.length - 1);
     let frame: number | null = null;
 
     const tick = () => {
@@ -188,20 +150,18 @@ export default function InterludeItem({
       if (currentDurationMs >= exitStartDurationMs) {
         const exitElapsedMs = currentDurationMs - exitStartDurationMs;
 
-        const exitProgress = clamp01(exitElapsedMs / dotsMotion.exitGrowthMs);
-        const easedExitProgress = dotsMotion.exitGrowthEasing(exitProgress);
+        const exitProgress = clamp01(exitElapsedMs / EXIT_GROWTH_MS);
+        const easedExitProgress = exitGrowthEasing(exitProgress);
 
         scale = exitStartScale + exitScaleDistance * easedExitProgress;
       }
 
-      if (remainingMs < dotsMotion.exitFadeMs) {
-        const collapseElapsedMs = dotsMotion.exitFadeMs - remainingMs;
-        const shrinkProgress = dotsMotion.exitCollapseEasing(
-          collapseElapsedMs / dotsMotion.exitShrinkMs,
-        );
+      if (remainingMs < EXIT_FADE_MS) {
+        const collapseElapsedMs = EXIT_FADE_MS - remainingMs;
+        const shrinkProgress = exitCollapseEasing(collapseElapsedMs / EXIT_SHRINK_MS);
 
-        scale *= 1 - (1 - dotsMotion.exitShrinkRatio) * shrinkProgress;
-        exitOpacity = 1 - dotsMotion.exitCollapseEasing(collapseElapsedMs / dotsMotion.exitFadeMs);
+        scale *= 1 - (1 - EXIT_SHRINK_RATIO) * shrinkProgress;
+        exitOpacity = 1 - exitCollapseEasing(collapseElapsedMs / EXIT_FADE_MS);
       }
 
       container.style.transform = `scale(${scale})`;
@@ -215,13 +175,13 @@ export default function InterludeItem({
             whiteningWindowMs,
         );
         const dotOpacity = restingOpacity + dotWhiteningProgress * (1 - restingOpacity);
-        const entryOpacity = dotsMotion.enterEasing(
-          clamp01((entryElapsedMs - dotIndex * dotsMotion.enterStaggerMs) / dotsMotion.enterFadeMs),
+        const entryOpacity = clamp01(
+          (entryElapsedMs - dotIndex * ENTER_STAGGER_MS) / ENTER_FADE_MS,
         );
         dot.style.opacity = `${exitOpacity * dotOpacity * entryOpacity}`;
       });
 
-      if (!frameRegistry || (isPlaying === false && entryElapsedMs < enterTotalMs)) {
+      if (!frameRegistry || (isPlaying === false && entryElapsedMs < ENTER_TOTAL_MS)) {
         frame = requestAnimationFrame(tick);
       }
     };
@@ -238,7 +198,6 @@ export default function InterludeItem({
   }, [
     animationEndMs,
     canAnimateDots,
-    dotsMotion,
     dotsStartMs,
     forceExiting,
     playbackSyncKey,
@@ -262,7 +221,6 @@ export default function InterludeItem({
     >
       <motion.span
         data-force-exit-key={forceExitKey}
-        className="origin-left"
         aria-hidden
         initial={false}
         style={{ opacity }}
@@ -276,8 +234,7 @@ export default function InterludeItem({
             so the spacing stays proportional at every window size. */}
         <span
           ref={dotsContainerRef}
-          className="flex items-center gap-[0.18em] text-(length:--np-lyric-font-size,clamp(1.76rem,4.73vmin,3.26rem))"
-          style={{ transformOrigin: dotsMotion.transformOrigin }}
+          className="flex origin-center items-center gap-[0.18em] text-(length:--np-lyric-font-size,clamp(1.76rem,4.73vmin,3.26rem))"
         >
           {dotIndexes.map((dotIndex) => (
             <span

@@ -7,6 +7,15 @@ import {
   type PulseFrame,
 } from '@/features/player/now-playing/background/audioResponse';
 import {
+  compileProgram,
+  createArtworkTexture,
+  createTarget,
+  loadArtwork,
+  QUAD_VERTEX_SHADER,
+  type ProgramInfo,
+  type RenderTarget,
+} from '@/features/player/now-playing/background/backgroundGl';
+import {
   createPinchGeometry,
   PINCH_VERTEX_FLOATS,
 } from '@/features/player/now-playing/background/pinchMesh';
@@ -21,8 +30,6 @@ const MATERIAL_SIZE = 128;
 // 深色模式把封面压得更暗，暗部随后同样抬起，不会发黑。
 const LIGHT_EXPOSURE = 0.65;
 const DARK_EXPOSURE = 0.5;
-const ARTWORK_TEXTURE_SIZE = 128;
-
 const MESH_VERTEX_SHADER = `
 precision highp float;
 attribute vec2 a_from;
@@ -75,15 +82,6 @@ void main() {
     color += vec3(dither);
 
     gl_FragColor = vec4(color, u_alpha);
-}
-`;
-
-const QUAD_VERTEX_SHADER = `
-attribute vec2 a_position;
-varying vec2 v_uv;
-void main() {
-    gl_Position = vec4(a_position, 0.0, 1.0);
-    v_uv = a_position * 0.5 + 0.5;
 }
 `;
 
@@ -160,19 +158,6 @@ void main() {
 }
 `;
 
-interface ProgramInfo {
-  program: WebGLProgram;
-  attributes: Record<string, number>;
-  uniforms: Record<string, WebGLUniformLocation | null>;
-}
-
-interface RenderTarget {
-  width: number;
-  height: number;
-  framebuffer: WebGLFramebuffer;
-  texture: WebGLTexture;
-}
-
 interface PinchBuffers {
   vertexBuffer: WebGLBuffer;
   indexBuffer: WebGLBuffer;
@@ -188,51 +173,6 @@ interface ArtworkState {
 
 // 换封面时新背景先快速盖上大半（约 0.45s 达 85%），再平缓收尾。
 const artworkEasing = cubicBezier(0, 0, 0.3, 1);
-
-function compileProgram(
-  gl: WebGLRenderingContext,
-  vertexSource: string,
-  fragmentSource: string,
-  attributeNames: string[],
-  uniformNames: string[],
-): ProgramInfo {
-  const compileShader = (type: number, source: string) => {
-    const shader = gl.createShader(type);
-    if (!shader) throw new Error('无法创建背景着色器');
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-      const message = gl.getShaderInfoLog(shader);
-      gl.deleteShader(shader);
-      throw new Error(`背景着色器编译失败：${message ?? '未知错误'}`);
-    }
-    return shader;
-  };
-
-  const vertexShader = compileShader(gl.VERTEX_SHADER, vertexSource);
-  const fragmentShader = compileShader(gl.FRAGMENT_SHADER, fragmentSource);
-  const program = gl.createProgram();
-  if (!program) throw new Error('无法创建背景渲染程序');
-  gl.attachShader(program, vertexShader);
-  gl.attachShader(program, fragmentShader);
-  gl.linkProgram(program);
-  gl.deleteShader(vertexShader);
-  gl.deleteShader(fragmentShader);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    const message = gl.getProgramInfoLog(program);
-    gl.deleteProgram(program);
-    throw new Error(`背景渲染程序链接失败：${message ?? '未知错误'}`);
-  }
-  return {
-    program,
-    attributes: Object.fromEntries(
-      attributeNames.map((name) => [name, gl.getAttribLocation(program, name)]),
-    ),
-    uniforms: Object.fromEntries(
-      uniformNames.map((name) => [name, gl.getUniformLocation(program, name)]),
-    ),
-  };
-}
 
 export class FluidRenderer {
   private readonly canvas: HTMLCanvasElement;
@@ -355,38 +295,9 @@ export class FluidRenderer {
     this.gl.deleteBuffer(pinch.indexBuffer);
   }
 
-  private configureArtworkTexture() {
-    const gl = this.gl;
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  }
-
   private createArtworkState(artwork?: ImageBitmap): ArtworkState {
-    const gl = this.gl;
-    const texture = gl.createTexture();
-    if (!texture) throw new Error('无法创建背景封面纹理');
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-    if (artwork) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, artwork);
-    } else {
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        gl.RGBA,
-        1,
-        1,
-        0,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        new Uint8Array([76, 82, 88, 255]),
-      );
-    }
-    this.configureArtworkTexture();
     return {
-      texture,
+      texture: createArtworkTexture(this.gl, artwork),
       alpha: 1,
       portraitPinch: this.createPinchBuffers(true),
       landscapePinch: this.createPinchBuffers(false),
@@ -397,31 +308,6 @@ export class FluidRenderer {
     this.gl.deleteTexture(state.texture);
     this.deletePinchBuffers(state.portraitPinch);
     this.deletePinchBuffers(state.landscapePinch);
-  }
-
-  private createTarget(width: number, height: number): RenderTarget {
-    const gl = this.gl;
-    const texture = gl.createTexture();
-    const framebuffer = gl.createFramebuffer();
-    if (!texture || !framebuffer) {
-      if (texture) gl.deleteTexture(texture);
-      if (framebuffer) gl.deleteFramebuffer(framebuffer);
-      throw new Error('无法创建网格背景离屏缓冲区');
-    }
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-      gl.deleteTexture(texture);
-      gl.deleteFramebuffer(framebuffer);
-      throw new Error('网格背景离屏缓冲区不完整');
-    }
-    return { width, height, framebuffer, texture };
   }
 
   private deleteTargets() {
@@ -452,8 +338,8 @@ export class FluidRenderer {
     const materialHeight = Math.max(1, Math.round(height * materialScale));
     if (this.target?.width !== materialWidth || this.target.height !== materialHeight) {
       this.deleteTargets();
-      this.target = this.createTarget(materialWidth, materialHeight);
-      this.blurTarget = this.createTarget(materialWidth, materialHeight);
+      this.target = createTarget(this.gl, materialWidth, materialHeight);
+      this.blurTarget = createTarget(this.gl, materialWidth, materialHeight);
     }
     this.canvas.width = width;
     this.canvas.height = height;
@@ -672,29 +558,12 @@ export class FluidRenderer {
 
   async setArtwork(src: string) {
     const request = ++this.artworkRequest;
-    const decode = (source: ImageBitmapSource) =>
-      createImageBitmap(source, {
-        resizeWidth: ARTWORK_TEXTURE_SIZE,
-        resizeHeight: ARTWORK_TEXTURE_SIZE,
-        resizeQuality: 'high',
-      });
     let artwork: ImageBitmap;
     try {
-      const response = await fetch(src);
-      if (!response.ok) throw new Error(`封面读取失败：${response.status}`);
-      artwork = await decode(await response.blob());
+      artwork = await loadArtwork(src);
     } catch (error) {
-      try {
-        const image = new Image();
-        image.crossOrigin = 'anonymous';
-        image.src = src;
-        await image.decode();
-        artwork = await decode(image);
-      } catch (fallbackError) {
-        if (request !== this.artworkRequest) return;
-        console.error('网格背景封面加载失败', error, fallbackError);
-        return;
-      }
+      if (request === this.artworkRequest) console.error(error);
+      return;
     }
     if (!this.disposed && request === this.artworkRequest) this.addArtworkState(artwork);
     artwork.close();

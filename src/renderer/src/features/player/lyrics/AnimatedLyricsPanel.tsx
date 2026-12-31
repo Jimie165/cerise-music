@@ -713,7 +713,6 @@ function AnimatedLyricsPanel({
                             currentMs={renderCurrentMs}
                             preciseMsRef={preciseMsRef}
                             isPlaying={isPlaying}
-                            animatedMotion
                             startMs={item.startMs}
                             dotsStartMs={item.dotsStartMs}
                             endMs={item.endMs}

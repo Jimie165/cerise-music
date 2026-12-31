@@ -241,7 +241,7 @@ export default function NowPlayingView({
         src={artwork.src}
         active={isOpen}
         releaseBuffer={!isCovering}
-        variant={playerEffectMode === 'animation' ? 'fluid' : 'isolation'}
+        variant={playerEffectMode === 'animation' ? 'fluid' : 'rotating-artwork'}
         pulseRef={pulseRef}
       />
 
