@@ -8,14 +8,6 @@ export interface RecommendationDecision {
   feature_version: string;
   configuration_version: string;
   seeds: string[];
-  candidates: {
-    entity_ref: string;
-    retrieval_source: string;
-    score: number | null;
-    rank: number | null;
-    selected: boolean;
-    selection_probability?: number;
-  }[];
   exploration: boolean;
   experiment?: string;
 }

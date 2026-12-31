@@ -207,13 +207,5 @@ export async function recordRecommendationDecision(
   decision: RecommendationDecision,
 ): Promise<void> {
   const record = await activityRecorder();
-  const { candidates, ...header } = decision;
-  await record('recommendation', { ...header, phase: 'decision' }, decision.decision_id);
-  for (let index = 0; index < candidates.length; index++) {
-    await record(
-      'recommendation',
-      { decision_id: decision.decision_id, index, candidate: candidates[index] },
-      `${decision.decision_id}:${index}`,
-    );
-  }
+  await record('recommendation', { ...decision, phase: 'decision' }, decision.decision_id);
 }

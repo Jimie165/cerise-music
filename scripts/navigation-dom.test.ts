@@ -1870,6 +1870,7 @@ window.runScenario = async () => {
   await flushActivities();
   const decision = events.find(e => e.type === 'recommendation' && e.data.phase === 'decision');
   check(decision?.data.algorithm_version === 'home-3-hybrid-mmr', 'home decisions identify the updated radio algorithm');
+  check(events.filter(e => e.type === 'recommendation').length === 1, 'a decision is one record, without its songs');
   check(decision.data.recommendation_kind === 'replayMix', 'decision history distinguishes mixes from stations');
   check(decisionId && decisionId === decision.data.decision_id && decisionId === useNavigationStore.getState().activeOverlay.data.id,
     'the playlist, recorded decision and training features share the decision id');

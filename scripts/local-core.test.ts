@@ -1929,9 +1929,15 @@ await test('expiry removes old activity detail but keeps listens, decisions and 
     `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1500)
     INSERT INTO activity_events SELECT 'old'||i,1,?,'catalog','{}' FROM n`,
   ).run(old);
-  const event = db.prepare("INSERT INTO activity_events VALUES(?,1,?,?,'{}')");
-  event.run('recent', recent, 'operation');
-  event.run('decision', old, 'recommendation');
+  const event = db.prepare('INSERT INTO activity_events VALUES(?,1,?,?,?)');
+  event.run('recent', recent, 'operation', '{}');
+  for (const [id, time] of [
+    ['old-decision', old],
+    ['decision', recent],
+  ] as const) {
+    event.run(id, time, 'recommendation', '{"phase":"decision"}');
+    event.run(`${id}:0`, time, 'recommendation', '{"index":0,"candidate":{}}');
+  }
   const listen =
     db.prepare(`INSERT INTO play_events(id,run_id,session_id,media_path,started_at,ended_at,
     tz_offset_min,start_position_ms,max_position_ms,listened_ms,seek_count,pause_count,
@@ -1949,14 +1955,19 @@ await test('expiry removes old activity detail but keeps listens, decisions and 
   total.run('mix:year', now - 364 * day);
   total.run('mix:expired', now - 366 * day);
   assert.equal(await invoke('history.expire'), 1002, 'one batch at a time');
-  assert.equal(await invoke('history.expire'), 500);
+  assert.equal(await invoke('history.expire'), 501);
   assert.equal(await invoke('history.expire'), 0);
   const all = (sql: string) =>
     db
       .prepare(sql)
       .all()
       .map((row) => Object.values(row)[0]);
-  assert.deepEqual(all('SELECT event_id FROM activity_events ORDER BY 1'), ['decision', 'recent']);
+  assert.deepEqual(all('SELECT event_id FROM activity_events ORDER BY 1'), [
+    'decision',
+    'decision:0',
+    'old-decision',
+    'recent',
+  ]);
   assert.deepEqual(all('SELECT id FROM play_events ORDER BY 1'), [1, 2]);
   assert.deepEqual(all('SELECT play_event_id FROM play_observations'), [2]);
   assert.deepEqual(all('SELECT target FROM home_activity'), ['mix:year']);

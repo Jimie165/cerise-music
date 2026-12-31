@@ -282,16 +282,6 @@ export default function PersonalHome({ recent, empty }: { recent: ReactNode; emp
       configuration_version: '2',
       exploration: kind === 'discoveryRadio' || kind === 'discoveryMix',
       seeds,
-      candidates: item.songs.map((s, i) => {
-        const info = s.path ? item.meta?.[s.path] : undefined;
-        return {
-          entity_ref: s.path!,
-          retrieval_source: info?.source ?? s.online?.provider ?? 'library',
-          rank: i + 1,
-          score: info ? info.score : null,
-          selected: true,
-        };
-      }),
     }).catch(console.error);
 
     return id;

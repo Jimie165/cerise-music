@@ -986,7 +986,8 @@ Json Library::history(std::string_view method, const Json& a) {
     }
     if (method == "history.expire") {
         // Removes one small batch, so other connections never wait long for the writer lock.
-        // Listens, feedback and recommendation decisions stay; the rest is only detail.
+        // Decisions stay, so listens can be compared by algorithm version. The songs that older
+        // versions logged for each decision expire with the other activity detail.
         constexpr auto day = 86400000LL;
         const auto month = nowMs() - 30 * day;
         std::int64_t removed = 0;
@@ -995,7 +996,8 @@ Json Library::history(std::string_view method, const Json& a) {
             removed += sqlite3_changes(db_.get());
         };
         expire("DELETE FROM activity_events WHERE rowid IN (SELECT rowid FROM activity_events "
-               "WHERE created_at<? AND type<>'recommendation' LIMIT 1000)",
+               "WHERE created_at<? AND (type<>'recommendation' OR "
+               "json_extract(data,'$.phase') IS NOT 'decision') LIMIT 1000)",
                month);
         expire("DELETE FROM play_observations WHERE rowid IN (SELECT o.rowid FROM "
                "play_observations o JOIN play_events e ON e.id=o.play_event_id "
