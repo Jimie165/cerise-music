@@ -1,3 +1,5 @@
+**中文** | [English](README.en.md)
+
 <div align="center">
   <img src="resources/icon.png" alt="Cerise Music" width="108" />
 
