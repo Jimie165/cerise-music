@@ -3,6 +3,10 @@ import { toast } from 'react-hot-toast';
 import { useMemo, useCallback } from 'react';
 import type { ElementType, ReactNode } from 'react';
 import { addSongsToLibrary } from '@/features/online-music/addSongsToLibrary';
+import {
+  isPersonalizedActive,
+  useOnlineMusicSettings,
+} from '@/features/online-music/useOnlineMusicSettings';
 import { onlinePlaylistSource } from '@/features/playlists/playlistSorting';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
@@ -159,6 +163,7 @@ export function useSongOperations(options: UseSongOperationsOptions) {
   const recentOnlineArtist =
     recentCollection && isOnlineArtistItem(recentCollection) ? recentCollection : undefined;
 
+  const personalized = useOnlineMusicSettings(isPersonalizedActive);
   const isAllDisliked = useLibraryStore((state) => {
     // Library songs (including recent-playback entries) and online tracks can be marked; a loose
     // local file cannot.
@@ -166,7 +171,9 @@ export function useSongOperations(options: UseSongOperationsOptions) {
     const markable = (item: MusicItem) =>
       typeof pathOf(item) === 'string' && (hasLibraryIdentity(item) || 'online' in item);
     if (items.length === 0 || !items.every(markable)) return undefined;
-    return items.every((item) => state.dislikedPaths.has(pathOf(item) as string));
+    const marked = items.every((item) => state.dislikedPaths.has(pathOf(item) as string));
+    // Without personalized recommendations a new mark has no visible effect, but can be undone.
+    return marked || personalized ? marked : undefined;
   });
   const favoriteArtistName =
     isSingle && firstType === 'artist' ? toFavoriteArtist(firstItem).name : undefined;

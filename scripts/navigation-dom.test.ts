@@ -1155,6 +1155,49 @@ window.runScenario = async () => {
   });
 });
 
+await test('songs can only be suggested less while recommendations are personalized', async (t) => {
+  await runDomScenario(t, {
+    name: 'suggest-less-menu',
+    source: `import 'fixture:bridge';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import SongListView from '@/features/library/components/SongListView';
+import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
+import { useLibraryStore } from '@/store/useLibraryStore';
+
+window.runScenario = async () => {
+  const settle = (time = 60) => new Promise(resolve => setTimeout(resolve, time));
+  const songs = [1, 2].map(id => ({id, path: 'p' + id, title: 'T' + id, artist: 'A', album: 'B', duration: 60}));
+  useLibraryStore.setState({dislikedPaths: new Set(['p2'])});
+  const root = createRoot(document.getElementById('root'));
+  for (const [listeningHistory, personalized, expected] of [
+    [true, true, '减少推荐|取消减少推荐'],
+    [true, false, '|取消减少推荐'],
+    [false, true, '|取消减少推荐'],
+  ]) {
+    useOnlineMusicSettings.setState({listeningHistory, personalized});
+    const labels = [];
+    for (const {title} of songs) {
+      flushSync(() => root.render(createElement('div', {key: expected + personalized + title, 'data-scroll-viewport': true, style: {height: 500, overflow: 'auto'}},
+        createElement(SongListView, {songs, onPlay() {}, context: 'library', disableSort: true}))));
+      await settle(200);
+      const row = [...document.querySelectorAll('[data-history-target]')].find(item => item.textContent.includes(title));
+      row.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: 50, clientY: 50}));
+      await settle();
+      const items = [...document.querySelectorAll('[data-menu-portal] button')].map(item => item.textContent);
+      if (!items.includes('播放')) throw Error('the menu did not open: ' + items);
+      labels.push(items.find(label => label.includes('减少推荐')) ?? '');
+      flushSync(() => root.render(null));
+      await settle(300);
+    }
+    if (labels.join('|') !== expected) throw Error([listeningHistory, personalized, labels.join('|')].join());
+  }
+};`,
+    plugin: bridgedSources,
+  });
+});
+
 await test('the playlist source column fits its labels in every language', async (t) => {
   await runDomScenario(t, {
     name: 'source-column',
