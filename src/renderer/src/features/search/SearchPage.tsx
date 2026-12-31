@@ -55,7 +55,15 @@ export default function SearchPage() {
     setSearchQuery(value);
     useSelectionStore.getState().clearSelection();
   };
-  useEffect(() => inputRef.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    const focusSearch = () => {
+      inputRef.current?.focus({ preventScroll: true });
+      inputRef.current?.select();
+    };
+    focusSearch();
+    window.addEventListener('focus-search', focusSearch);
+    return () => window.removeEventListener('focus-search', focusSearch);
+  }, []);
   const [results, setResults] = useState<SongMetadata[]>([]);
   const [completedQuery, setCompletedQuery] = useState<string | null>(null);
   const loading = Boolean(query.trim()) && completedQuery !== query;

@@ -1,25 +1,14 @@
 import { useEffect } from 'react';
 import { listenDesktopEvent } from '@/services/eventService';
 import { useLibraryStore } from '@/store/useLibraryStore';
-import { usePlayerStore } from '@/store/usePlayerStore';
-import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import i18n from '@/i18n/index';
 import toast from 'react-hot-toast';
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tagName = target.tagName;
-  if (tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT') return true;
-  if (target.isContentEditable) return true;
-  return false;
-}
 
 export function useGlobalEvents() {
   // Select the actions alone: the whole store would re-render App on every library change.
   const refreshFavorites = useLibraryStore((state) => state.refreshFavorites);
   const refreshLibrarySnapshots = useLibraryStore((state) => state.refreshLibrarySnapshots);
   const triggerLibraryUpdate = useLibraryStore((state) => state.triggerLibraryUpdate);
-  const { togglePlayback } = usePlaybackActions();
 
   useEffect(() => {
     let disposed = false;
@@ -55,22 +44,4 @@ export function useGlobalEvents() {
       if (unlistenLibrary) unlistenLibrary();
     };
   }, [refreshFavorites, refreshLibrarySnapshots, triggerLibraryUpdate]);
-
-  useEffect(() => {
-    const handleGlobalSpace = (event: KeyboardEvent) => {
-      if (event.code !== 'Space') return;
-      if (event.repeat) return;
-      if (isEditableTarget(event.target)) return;
-
-      const { metadata } = usePlayerStore.getState();
-      if (!metadata) return;
-
-      event.preventDefault();
-      event.stopPropagation();
-      void togglePlayback();
-    };
-
-    window.addEventListener('keydown', handleGlobalSpace, { capture: true });
-    return () => window.removeEventListener('keydown', handleGlobalSpace, { capture: true });
-  }, [togglePlayback]);
 }

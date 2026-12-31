@@ -64,7 +64,7 @@ export default function VolumeSlider({
           拉伸用 left/right 而非 transform：每帧按像素重绘，动画中与结束时同样清晰，结束时不会跳动。 */}
       <div
         className={clsx(
-          'absolute inset-y-0 transition-[left,right]',
+          'focus-ring-within absolute inset-y-0 rounded-full transition-[left,right]',
           isDragging
             ? 'inset-x-[-2.5%] duration-240 ease-(--spring-bar-in)'
             : 'inset-x-0 duration-650 ease-(--spring-bar-out)',

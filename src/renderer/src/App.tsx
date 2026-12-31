@@ -56,6 +56,7 @@ import PlaylistsRoot, { PlaylistDetailOverlay } from '@/features/playlists/Playl
 import { useQueuePersistence } from '@/hooks/playback/useQueuePersistence';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useGlobalEvents } from '@/hooks/useGlobalEvents';
+import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useImmersivePlayerTransition } from '@/features/player/hooks/useImmersivePlayerTransition';
 import SelectionMenuBar from '@/components/common/SelectionMenuBar';
 import AddToPlaylistSheet from '@/features/playlists/dialogs/AddToPlaylistSheet';
@@ -298,17 +299,40 @@ function App() {
 
   const handleBack = (): void => {
     useNavigationStore.getState().goBack(() => {
-      if (useSelectionStore.getState().isSelectionMode) {
-        useSelectionStore.getState().clearSelection();
-        return false;
-      }
       if (isFullScreen) {
         void closeFullScreenPlayer();
         return true;
       }
+      if (useSelectionStore.getState().isSelectionMode) {
+        useSelectionStore.getState().clearSelection();
+        return false;
+      }
       return false;
     });
   };
+
+  const openSearch = async () => {
+    const { currentPage: page, hasOverlay } = useNavigationStore.getState();
+    if (page !== 'search' || hasOverlay)
+      useNavigationStore.getState().navigate('search', undefined, undefined, true);
+    useSelectionStore.getState().clearSelection();
+    // 播放页关闭前，下面的页面不能获得焦点。
+    if (isFullScreen) await closeFullScreenPlayer();
+    requestAnimationFrame(() => window.dispatchEvent(new Event('focus-search')));
+  };
+
+  const toggleQueue = () => setIsQueueOpen((open) => !open);
+
+  useKeyboardShortcuts({
+    isPlayerOpen: isFullScreen,
+    onBack: handleBack,
+    onOpenSearch: () => void openSearch(),
+    onOpenSettings: () => handleNavigate('settings'),
+    onTogglePlayer: toggleFullScreenPlayer,
+    onToggleQueue: () => {
+      if (canShowQueue) toggleQueue();
+    },
+  });
 
   const mainContent = (
     <div
@@ -384,8 +408,8 @@ function App() {
   );
 
   return (
-    // Positioned so it clips the closed player below the window; otherwise a drag can scroll to it.
-    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-background text-on-surface font-sans">
+    // Positioned so it clips the closed player below the window; `clip` also keeps a drag or focus from scrolling to it.
+    <div className="relative flex h-screen w-screen flex-col overflow-clip bg-background text-on-surface font-sans">
       <PlaybackRuntime />
 
       <div
@@ -466,7 +490,7 @@ function App() {
                   mode={playerMode}
                   isQueueOpen={isQueueOpen}
                   canShowQueue={canShowQueue}
-                  onToggleQueue={() => setIsQueueOpen((open) => !open)}
+                  onToggleQueue={toggleQueue}
                 />
               </div>
             </ContentSurface>

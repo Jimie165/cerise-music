@@ -419,7 +419,7 @@ export function SettingsSlider({
       onPointerUp={() => drag.current && release()}
       onPointerCancel={() => drag.current && release()}
       onLostPointerCapture={() => drag.current && release()}
-      className="relative shrink-0 touch-none rounded-full has-focus-visible:ring-2 has-focus-visible:ring-primary/60"
+      className="relative shrink-0 focus-ring-within touch-none rounded-full"
       style={{ width: sliderWidth, height: thumbHeight }}
     >
       {/* The native range keeps focus, keys and accessibility; the liquid track is drawn over it. */}

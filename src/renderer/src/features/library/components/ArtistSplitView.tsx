@@ -173,7 +173,7 @@ export default function ArtistSplitView({
           className={clsx(
             // Positioned, so the rows' visually hidden text scrolls here and not in the page.
             !isNarrow &&
-              'relative h-full overflow-y-auto overscroll-contain pr-2 pb-24 scrollbar-hidden',
+              'relative h-full scroll-pb-24 overflow-y-auto overscroll-contain pr-2 pb-24 scrollbar-hidden',
           )}
         >
           <ArtistRows
@@ -196,7 +196,7 @@ export default function ArtistSplitView({
                     setContextMenu({ x: e.clientX, y: e.clientY, artist, loved });
                   }}
                   className={clsx(
-                    'flex h-full w-full items-center gap-3 rounded-md pl-2 text-left transition-colors',
+                    'flex h-full w-full items-center gap-3 rounded-md pl-2 text-left transition-colors focus-visible:-outline-offset-2',
                     isNarrow && 'cursor-pointer',
                     isActive
                       ? 'bg-black/[0.07] dark:bg-white/9'

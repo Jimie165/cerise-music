@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, FocusEvent, ReactNode } from 'react';
 import clsx from 'clsx';
 
 interface OverflowMarqueeProps {
@@ -30,6 +30,8 @@ export default function OverflowMarquee({
 }: OverflowMarqueeProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
   const lastAutoMetricsRef = useRef('');
   const [metrics, setMetrics] = useState({
@@ -43,6 +45,8 @@ export default function OverflowMarquee({
   >('idle');
   const [animationKey, setAnimationKey] = useState(0);
   const [autoRequestKey, setAutoRequestKey] = useState(0);
+  // 键盘选中的链接；选中期间停止滚动动画，并把它移到可见位置。
+  const [focusedLink, setFocusedLink] = useState<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -87,6 +91,8 @@ export default function OverflowMarquee({
 
     if (behavior === 'auto-then-hover') {
       frame = requestAnimationFrame(() => {
+        // 换歌移除链接时不会触发 blur。
+        setFocusedLink((link) => (link?.isConnected ? link : null));
         setPhase('initial-delay');
         setAutoRequestKey((v) => v + 1);
       });
@@ -132,7 +138,7 @@ export default function OverflowMarquee({
   ]);
 
   useLayoutEffect(() => {
-    if (!metrics.overflow) return;
+    if (!metrics.overflow || focusedLink) return;
 
     if (phase === 'initial-delay') {
       const timer = window.setTimeout(() => {
@@ -149,7 +155,30 @@ export default function OverflowMarquee({
       }, startDelaySec * 1000);
       return () => window.clearTimeout(timer);
     }
-  }, [autoRequestKey, phase, metrics.overflow, startDelaySec]);
+  }, [autoRequestKey, focusedLink, phase, metrics.overflow, startDelaySec]);
+
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    scroller.scrollLeft = focusedLink
+      ? scroller.scrollLeft +
+        focusedLink.getBoundingClientRect().left -
+        scroller.getBoundingClientRect().left -
+        parseFloat(getComputedStyle(scroller).paddingLeft)
+      : 0;
+  }, [focusedLink, metrics, resetToken]);
+
+  const handleFocus = (event: FocusEvent<HTMLElement>) => {
+    if (document.documentElement.hasAttribute('data-pointer-focus')) return;
+    const content = contentRef.current;
+    if (content && !content.contains(event.target)) {
+      // 反向 Tab 会先进入滚动时的副本，副本随动画停止而移除，因此转到原内容的最后一个链接。
+      [...content.querySelectorAll<HTMLElement>('button:not(:disabled)')].at(-1)?.focus();
+      return;
+    }
+    setPhase('finished');
+    setFocusedLink(event.target);
+  };
 
   const marqueeStyle = metrics.overflow
     ? ({
@@ -178,8 +207,8 @@ export default function OverflowMarquee({
     ...(metrics.overflow && { maskImage: fadeMask, WebkitMaskImage: fadeMask }),
   };
 
-  const shouldAnimate = metrics.overflow && (behavior === 'loop' || phase === 'animating');
-  const shouldShowDuplicate = metrics.overflow && (behavior === 'loop' || phase === 'animating');
+  const shouldAnimate =
+    metrics.overflow && !focusedLink && (behavior === 'loop' || phase === 'animating');
   const repeatedContent = duplicateContent ?? children;
 
   const startHoverAnimation = () => {
@@ -206,7 +235,11 @@ export default function OverflowMarquee({
       onMouseLeave={stopHoverAnimation}
     >
       {/* 上下内边距给下行字形和悬停下划线留出裁剪/遮罩空间，负外边距抵消其布局高度。 */}
-      <div className="relative my-[-0.15em] overflow-hidden py-[0.15em]" style={containerMaskStyle}>
+      <div
+        ref={scrollerRef}
+        className="relative my-[-0.15em] overflow-hidden py-[0.15em]"
+        style={containerMaskStyle}
+      >
         <div
           ref={measureRef}
           aria-hidden="true"
@@ -220,7 +253,14 @@ export default function OverflowMarquee({
         <div
           key={animationKey}
           style={marqueeStyle}
-          className={clsx('flex w-max', shouldAnimate && 'marquee-loop')}
+          className={clsx(
+            'flex w-max [&_:focus-visible]:-outline-offset-1',
+            shouldAnimate && 'marquee-loop',
+            // 末尾留出右侧渐隐的宽度。
+            focusedLink && metrics.overflow && 'pr-4.5',
+          )}
+          onFocus={handleFocus}
+          onBlur={() => setFocusedLink(null)}
           onAnimationEnd={() => {
             if (behavior === 'hover-once' || behavior === 'auto-then-hover') {
               setPhase('finished');
@@ -228,11 +268,12 @@ export default function OverflowMarquee({
           }}
         >
           <div
+            ref={contentRef}
             className={clsx('min-w-0', shouldAnimate && 'inline-flex shrink-0', contentClassName)}
           >
             {children}
           </div>
-          {shouldShowDuplicate && (
+          {shouldAnimate && (
             <div
               aria-hidden="true"
               className={clsx('inline-flex shrink-0', contentClassName)}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -19,6 +19,7 @@ import { usePlayerFullscreen } from '@/features/player/hooks/usePlayerFullscreen
 import { useImmersivePlaybackControls } from '@/features/player/now-playing/hooks/useImmersivePlaybackControls';
 import { useNarrowPanelControls } from '@/features/player/now-playing/hooks/useNarrowPanelControls';
 import { usePulseLevel } from '@/features/player/now-playing/hooks/usePulseLevel';
+import { getShortcut, hasOpenOverlay } from '@/utils/keyboardShortcuts';
 import { NARROW_CONTENT_WIDTH } from '@/utils/sidebarLayout';
 
 export default function NowPlayingView({
@@ -83,6 +84,8 @@ export default function NowPlayingView({
     handleNarrowControlsPointerEnter,
     handleNarrowControlsPointerMove,
     handleNarrowControlsPointerLeave,
+    handleNarrowControlsFocus,
+    handleNarrowControlsBlur,
   } = useNarrowPanelControls({
     isOpen,
     isNarrowPanelLayout,
@@ -147,6 +150,38 @@ export default function NowPlayingView({
     });
 
   const { isFullscreen, toggleFullscreen } = usePlayerFullscreen(isOpen);
+  // 从主界面按全屏快捷键时，等播放页完全展开再进入全屏。
+  const fullscreenAfterOpenRef = useRef(false);
+  const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
+    const actions: Record<string, (() => void) | false> = {
+      F11: () => {
+        if (!isOpen) {
+          fullscreenAfterOpenRef.current = true;
+          window.dispatchEvent(new Event('open-fullscreen-player'));
+        } else if (fullscreenAfterOpenRef.current) {
+          fullscreenAfterOpenRef.current = false;
+        } else {
+          void toggleFullscreen();
+        }
+      },
+      // 与歌词按钮相同：没有歌词时只能取消选中。
+      'Ctrl+Shift+L':
+        isOpen &&
+        (isLyricsOpen || (lyricsStatus !== 'empty' && lyricsStatus !== 'error')) &&
+        handleToggleLyrics,
+      'Ctrl+Shift+U': isOpen && handleToggleQueue,
+    };
+    const action = actions[getShortcut(event) ?? ''];
+    if (!action || hasOpenOverlay()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) action();
+  });
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => handleShortcut(event);
+    window.addEventListener('keydown', listener, { capture: true });
+    return () => window.removeEventListener('keydown', listener, { capture: true });
+  }, []);
   const handlePlayPrev = useCallback(() => {
     void playPrev(usePlayerStore.getState().currentTime);
   }, [playPrev]);
@@ -218,6 +253,8 @@ export default function NowPlayingView({
 
   return (
     <motion.div
+      // 关闭时仍在窗口下方，Tab 选中其中的按钮会把它滚进画面。
+      inert={!isOpen}
       initial={{ y: '100%' }}
       animate={{
         y: isOpen ? 0 : '100%',
@@ -227,9 +264,11 @@ export default function NowPlayingView({
       onAnimationComplete={() => {
         if (isOpen) onOpened();
         else onClosed();
+        if (isOpen && fullscreenAfterOpenRef.current) void toggleFullscreen();
+        fullscreenAfterOpenRef.current = false;
       }}
       style={{ willChange: isOpen ? 'transform' : 'auto', backfaceVisibility: 'hidden' }}
-      className="absolute inset-0 z-200 flex flex-col overflow-hidden bg-neutral-900"
+      className="absolute inset-0 z-200 flex flex-col overflow-clip bg-neutral-900"
       onPointerDown={handleNarrowPointerMove}
       data-now-playing-root
       data-narrow={isNarrowLayout ? '' : undefined}
@@ -273,6 +312,8 @@ export default function NowPlayingView({
             handleNarrowControlsPointerEnter={handleNarrowControlsPointerEnter}
             handleNarrowControlsPointerMove={handleNarrowControlsPointerMove}
             handleNarrowControlsPointerLeave={handleNarrowControlsPointerLeave}
+            handleNarrowControlsFocus={handleNarrowControlsFocus}
+            handleNarrowControlsBlur={handleNarrowControlsBlur}
           />
         ) : (
           <NowPlayingStandardLayout

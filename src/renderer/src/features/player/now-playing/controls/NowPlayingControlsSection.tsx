@@ -18,6 +18,9 @@ export type { NowPlayingControlsSectionProps } from '@/features/player/now-playi
 export { NowPlayingNarrowHeader } from '@/features/player/now-playing/controls/NowPlayingNarrowHeader';
 export { NowPlayingNarrowBottomControls } from '@/features/player/now-playing/controls/NowPlayingNarrowBottomControls';
 
+const linkClass =
+  'transition-colors enabled:cursor-pointer enabled:hover:underline enabled:hover:opacity-75 enabled:active:opacity-50 disabled:cursor-default';
+
 export default function NowPlayingControlsSection({
   controlsRef,
   metadata,
@@ -72,48 +75,42 @@ export default function NowPlayingControlsSection({
             className="mt-[calc(var(--np-control-base)*0.009)] text-[max(0.75rem,calc(var(--np-control-base)*0.045))] font-medium leading-tight text-white opacity-45 mix-blend-plus-lighter"
             contentClassName="flex w-max items-center gap-1 whitespace-nowrap"
           >
-            <span
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!metadata?.online?.artists?.length) handleOpenArtist();
-              }}
-              className={clsx(
-                'transition-colors',
-                canNavigate && !metadata?.online?.artists?.length
-                  ? 'hover:underline hover:opacity-75 active:opacity-50 cursor-pointer'
-                  : 'cursor-default',
-              )}
-              role="presentation"
-            >
-              {metadata?.online?.artists?.length ? (
+            {metadata?.online?.artists?.length ? (
+              <span>
                 <OnlineArtistLinks
                   artists={metadata.online.artists}
                   provider={metadata.online.provider}
                   onNavigate={onClose}
                   linkClassName="hover:underline hover:opacity-75 active:opacity-50"
                 />
-              ) : (
-                metadata?.artist || t('common.unknownArtist')
-              )}
-            </span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={!canNavigate}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleOpenArtist();
+                }}
+                className={linkClass}
+              >
+                {metadata?.artist || t('common.unknownArtist')}
+              </button>
+            )}
             {metadata?.album && (
               <>
                 <span>—</span>
-                <span
+                <button
+                  type="button"
+                  disabled={!canNavigate}
                   onClick={(e) => {
                     e.stopPropagation();
                     handleOpenAlbum();
                   }}
-                  className={clsx(
-                    'transition-colors',
-                    canNavigate
-                      ? 'hover:underline hover:opacity-75 active:opacity-50 cursor-pointer'
-                      : 'cursor-default',
-                  )}
-                  role="presentation"
+                  className={linkClass}
                 >
                   {metadata.album}
-                </span>
+                </button>
               </>
             )}
           </OverflowMarquee>

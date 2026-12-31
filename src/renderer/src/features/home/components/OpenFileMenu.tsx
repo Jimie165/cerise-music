@@ -43,7 +43,7 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
               disabled={disabled}
               type="button"
               onClick={onOpenFile}
-              className="inline-flex items-center gap-1.5 pl-3.5 pr-3 text-[13px] font-semibold transition-colors hover:bg-on-surface/4 focus:outline-none"
+              className="inline-flex items-center gap-1.5 rounded-l-full pl-3.5 pr-3 text-[13px] font-semibold transition-colors hover:bg-on-surface/4 focus-visible:-outline-offset-2"
             >
               <IoDocumentOutline className="text-[16px] text-primary" aria-hidden="true" />
               <span>{t('home.open')}</span>
@@ -56,7 +56,7 @@ export default function OpenFileMenu({ onOpenFile, onOpenFolder }: OpenFileMenuP
               disabled={disabled}
               ref={triggerRef}
               aria-label={t('home.chooseOpen')}
-              className="group grid w-8 place-items-center pr-0.5 text-on-surface-variant transition-colors hover:bg-on-surface/4 hover:text-on-surface focus:outline-none"
+              className="group grid w-8 place-items-center rounded-r-full pr-0.5 text-on-surface-variant transition-colors hover:bg-on-surface/4 hover:text-on-surface focus-visible:-outline-offset-2"
             >
               <IoChevronDown
                 className={clsx(

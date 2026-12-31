@@ -433,6 +433,8 @@ function LyricsLineItem({
       <button
         ref={rowRef}
         type="button"
+        // 选中视野外的行时浏览器会自行滚动歌词，因此不参与 Tab。
+        tabIndex={-1}
         onPointerDown={() => pressAnimationRef.current?.cancel()}
         onClick={handleClick}
         disabled={!canSeek}
@@ -450,6 +452,7 @@ function LyricsLineItem({
     <button
       ref={rowRef}
       type="button"
+      tabIndex={-1}
       onPointerDown={() => pressAnimationRef.current?.cancel()}
       onClick={handleClick}
       disabled={!canSeek}

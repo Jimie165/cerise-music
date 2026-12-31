@@ -106,7 +106,7 @@ function SongRow({
       {...(isDraggable ? dragListeners : {})}
       onDoubleClick={isContent ? onPlay : undefined}
       className={clsx(
-        'group flex items-center rounded-md transition-colors select-none',
+        'group flex items-center rounded-md transition-colors select-none focus-visible:-outline-offset-2',
         isContent
           ? 'min-h-17 gap-3 px-2 py-2 hover:bg-on-surface/5'
           : 'min-h-[clamp(3.3rem,5.1vw,5.1rem)] gap-[clamp(0.5rem,1.5vw,1rem)] px-[clamp(0.5rem,1.5vw,1rem)] py-[clamp(0.2rem,0.4vw,0.45rem)]',

@@ -65,7 +65,7 @@ function SidebarEntry({ icon, label, isActive, collapsed, onClick }: SidebarEntr
         type="button"
         onClick={onClick}
         className={clsx(
-          'group flex items-center w-full h-9 rounded-full transition-colors duration-150 select-none',
+          'group flex items-center w-full h-9 rounded-full transition-colors duration-150 select-none focus-visible:-outline-offset-2',
           'overflow-hidden px-2 gap-2',
           isActive
             ? 'bg-on-surface/8 text-primary font-semibold'

@@ -47,7 +47,7 @@ export function PlaybackProgressBar({
       )}
       data-dragging={isDragging || undefined}
     >
-      <div className="playback-progress-interactive group relative flex h-5 flex-1 items-center">
+      <div className="playback-progress-interactive focus-ring-within group relative flex h-5 flex-1 items-center rounded-full -outline-offset-4">
         {/* 悬停上移、按住时向两端拉伸 1%，两侧时间随两端外移。位移用 top/left/right 而非 transform：
             每帧按像素重绘，不经合成层缩放取样，动画中与结束时都同样清晰，结束时不会跳动。 */}
         <span

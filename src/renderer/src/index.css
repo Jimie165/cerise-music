@@ -30,6 +30,11 @@
 }
 
 /* Keep the viewport and artwork full bleed; only inset the readable page content. */
+.main-content-query [data-scroll-viewport] {
+  /* 键盘选中的控件滚入视野时，避开顶部的页面标题和列表表头，以及底部的播放栏。 */
+  scroll-padding-block: calc(var(--compact-header-bottom, 3rem) + 2.25rem) 96px;
+}
+
 .main-content-query [data-scroll-viewport] > .relative {
   padding-left: var(--navigation-inset, 0px);
   padding-right: var(--queue-inset, 0px);
@@ -636,10 +641,40 @@ body {
   }
 }
 
-:where(button:not(.settings-control), [role='button']:not(.settings-control)):focus,
-:where(button:not(.settings-control), [role='button']:not(.settings-control)):focus-visible {
-  outline: none;
-  box-shadow: none;
+@layer base {
+  /* 颜色在未选中时就要设好：transition-colors 包含 outline-color，否则选中时会从文字颜色渐变过来。 */
+  * {
+    outline-color: var(--color-primary);
+  }
+
+  :where([data-now-playing-root] *) {
+    outline-color: rgb(255 255 255 / 70%);
+  }
+
+  :where(button, [role='button'], a, summary):focus-visible,
+  :root:not([data-pointer-focus]) .focus-ring-within:has(:focus-visible) {
+    outline-width: 2px;
+    outline-style: solid;
+    outline-offset: 2px;
+  }
+
+  /* 截断文字的容器会裁掉伸出去的焦点框。 */
+  :where(.truncate) :focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+/* Virtuoso 在滚动容器上内联了 outline: none。 */
+[data-virtuoso-scroller]:focus-visible,
+[data-scroll-viewport]:focus-visible {
+  outline: 2px solid !important;
+  outline-color: inherit !important;
+  outline-offset: -2px;
+}
+
+/* 鼠标点过的控件在按下任意键后也会匹配 :focus-visible，此时不显示焦点框。 */
+:root[data-pointer-focus] :not(input, textarea):focus-visible {
+  outline-style: none !important;
 }
 
 .am-fluid-canvas {

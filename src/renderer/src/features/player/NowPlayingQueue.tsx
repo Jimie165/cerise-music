@@ -770,6 +770,8 @@ export default function NowPlayingQueue({
       )}
     </div>
   );
+  const bottomSpace =
+    variant === 'side' ? '6rem' : narrowControlsVisible ? 'var(--np-controls-fade)' : '2rem';
   return (
     <div
       data-history-root
@@ -848,12 +850,9 @@ export default function NowPlayingQueue({
               }}
               style={{
                 overflowAnchor: 'none',
-                paddingBottom:
-                  variant === 'side'
-                    ? '6rem'
-                    : narrowControlsVisible
-                      ? 'var(--np-controls-fade)'
-                      : '2rem',
+                paddingBottom: bottomSpace,
+                // 键盘选中的行滚到底部渐隐区域之上。
+                scrollPaddingBottom: bottomSpace,
                 // 渐变遮罩不影响命中测试，裁掉完全透明的区域以阻止隐藏行交互。
                 ...(variant === 'narrow' && {
                   clipPath: narrowControlsClipPath,

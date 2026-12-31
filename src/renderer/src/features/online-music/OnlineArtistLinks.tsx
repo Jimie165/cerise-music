@@ -23,7 +23,7 @@ export default function OnlineArtistLinks({
             <button
               data-history-target={`${provider}:artist:${artist.id}`}
               type="button"
-              className={`cursor-pointer transition-colors focus-visible:outline-primary ${linkClassName}`}
+              className={`cursor-pointer transition-colors ${linkClassName}`}
               onDoubleClick={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation();

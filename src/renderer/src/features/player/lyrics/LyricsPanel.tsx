@@ -572,6 +572,7 @@ export default function LyricsPanel({
           <Virtuoso
             ref={virtuosoRef}
             scrollerRef={setScroller}
+            tabIndex={-1}
             totalListHeightChanged={handleTotalListHeightChanged}
             className="h-full [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-none]"
             data={displayItems}

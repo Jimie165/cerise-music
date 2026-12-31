@@ -29,7 +29,7 @@ export default function CardPlayButton({
         aria-label={t('common.play')}
         className={
           compact
-            ? 'pointer-events-auto grid size-8 place-items-center rounded-full focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset'
+            ? 'pointer-events-auto grid size-8 place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset'
             : 'cover-card-button'
         }
       >

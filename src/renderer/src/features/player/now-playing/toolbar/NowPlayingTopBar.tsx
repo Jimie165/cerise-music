@@ -16,6 +16,7 @@ import SectionChevron from '@/components/common/SectionChevron';
 import VolumeIcon from '@/components/common/VolumeIcon';
 import { SettingsSlider } from '@/features/settings/components/SettingsControls';
 import { nowPlayingGlassTone } from '@/features/player/now-playing/shared/glass';
+import { isKeyboardFocused } from '@/utils/keyboardShortcuts';
 
 interface NowPlayingTopBarProps {
   isFullscreen: boolean;
@@ -117,7 +118,7 @@ export default function NowPlayingTopBar({
       leaveTimerRef.current = window.setTimeout(() => setPointerInside(false), POINTER_LEAVE_DELAY);
     },
     onFocus: (event: FocusEvent<HTMLDivElement>) =>
-      setKeyboardFocused(event.target.matches(':focus-visible')),
+      setKeyboardFocused(isKeyboardFocused(event.target)),
     onBlur: () => setKeyboardFocused(false),
   };
 

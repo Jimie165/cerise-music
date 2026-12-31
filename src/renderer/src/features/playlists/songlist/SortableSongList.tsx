@@ -128,7 +128,7 @@ const SortableItem = (props: SortableItemProps) => {
     <div
       ref={setNodeRef}
       style={style}
-      className={isDragging ? 'opacity-0' : undefined}
+      className={clsx('rounded-xl focus-visible:-outline-offset-2', isDragging && 'opacity-0')}
       {...attributes}
       {...listeners}
     >

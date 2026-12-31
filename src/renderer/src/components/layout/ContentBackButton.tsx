@@ -3,16 +3,11 @@ import { IoChevronBack } from 'react-icons/io5';
 import { usePageAppearance } from '@/hooks/usePageAppearance';
 import { pageGlassTone } from '@/utils/liquidGlass';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
-import { useNavigationStore } from '@/store/useNavigationStore';
+import { selectCanGoBack, useNavigationStore } from '@/store/useNavigationStore';
 
 export default function ContentBackButton({ left, onBack }: { left: number; onBack: () => void }) {
   const { t } = useTranslation();
-  const canGoBack = useNavigationStore(
-    ({ mainHistory, hasOverlay, activePlaylistDetail }) =>
-      mainHistory.length > 0 ||
-      hasOverlay ||
-      (activePlaylistDetail !== null && !activePlaylistDetail.root),
-  );
+  const canGoBack = useNavigationStore(selectCanGoBack);
   const appearance = usePageAppearance();
   if (!canGoBack) return null;
   return (

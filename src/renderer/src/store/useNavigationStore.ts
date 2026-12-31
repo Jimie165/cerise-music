@@ -116,6 +116,16 @@ interface NavigationState {
   _lastPushedAt: number;
 }
 
+/** 当前是否显示返回按钮。 */
+export const selectCanGoBack = ({
+  mainHistory,
+  hasOverlay,
+  activePlaylistDetail,
+}: Pick<NavigationState, 'mainHistory' | 'hasOverlay' | 'activePlaylistDetail'>): boolean =>
+  mainHistory.length > 0 ||
+  hasOverlay ||
+  (activePlaylistDetail !== null && !activePlaylistDetail.root);
+
 export function getCurrentPlaylistDetail({
   activeOverlay,
   activePlaylistDetail,

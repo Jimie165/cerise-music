@@ -58,7 +58,7 @@ export default function MusicSlider({
   return (
     <div
       className={clsx(
-        'playback-progress-interactive relative w-full group flex items-center h-4',
+        'playback-progress-interactive focus-ring-within relative w-full group flex items-center h-4 rounded-full',
         disabled && !loading && 'pointer-events-none',
         disabled && !loading && dimWhenDisabled && 'opacity-40',
         className,

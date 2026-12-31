@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type FocusEvent,
   type RefObject,
 } from 'react';
 import clsx from 'clsx';
@@ -121,6 +122,8 @@ export function NowPlayingNarrowLayout({
   handleNarrowControlsPointerEnter,
   handleNarrowControlsPointerMove,
   handleNarrowControlsPointerLeave,
+  handleNarrowControlsFocus,
+  handleNarrowControlsBlur,
 }: BaseLayoutProps & {
   narrowControlsVisible: boolean;
   narrowControlsRef: RefObject<HTMLDivElement | null>;
@@ -128,6 +131,8 @@ export function NowPlayingNarrowLayout({
   handleNarrowControlsPointerEnter: () => void;
   handleNarrowControlsPointerMove: () => void;
   handleNarrowControlsPointerLeave: () => void;
+  handleNarrowControlsFocus: (event: FocusEvent<HTMLDivElement>) => void;
+  handleNarrowControlsBlur: (event: FocusEvent<HTMLDivElement>) => void;
 }) {
   const isPanelOpen = isQueueOpen || isLyricsOpen;
   const coverAreaRef = useRef<HTMLDivElement>(null);
@@ -367,6 +372,8 @@ export function NowPlayingNarrowLayout({
             onPointerEnter={handleNarrowControlsPointerEnter}
             onPointerMove={handleNarrowControlsPointerMove}
             onPointerLeave={handleNarrowControlsPointerLeave}
+            onFocus={handleNarrowControlsFocus}
+            onBlur={handleNarrowControlsBlur}
             // 用 --glass-fade 逐层淡化而非整体 opacity，否则胶囊的玻璃在过渡中会失去背景变黑。
             data-glass-fade-group
             // --np-controls-shift：0 显示、1 隐藏，各行按它分别下沉，越靠上的行位移越大，出现和消失时

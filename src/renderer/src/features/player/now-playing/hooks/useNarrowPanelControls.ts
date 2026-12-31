@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type PointerEvent,
+} from 'react';
+import { isKeyboardFocused } from '@/utils/keyboardShortcuts';
 
 const NARROW_UPWARD_REVEAL_THRESHOLD = 96;
 
@@ -19,6 +27,7 @@ export function useNarrowPanelControls({
   const narrowControlsHideTimeoutRef = useRef<number | null>(null);
   const narrowControlsRef = useRef<HTMLDivElement | null>(null);
   const isPointerInsideNarrowControlsRef = useRef(false);
+  const isKeyboardInsideNarrowControlsRef = useRef(false);
   const upwardScrollRevealDistanceRef = useRef(0);
   const isPointerOnScrollbarRef = useRef(false);
   const isScrollbarDraggingRef = useRef(false);
@@ -40,7 +49,7 @@ export function useNarrowPanelControls({
   const hideNarrowControlsLater = useCallback(() => {
     clearNarrowControlsHideTimer();
     narrowControlsHideTimeoutRef.current = window.setTimeout(() => {
-      if (isPointerInsideNarrowControlsRef.current) {
+      if (isPointerInsideNarrowControlsRef.current || isKeyboardInsideNarrowControlsRef.current) {
         narrowControlsHideTimeoutRef.current = null;
         return;
       }
@@ -145,6 +154,18 @@ export function useNarrowPanelControls({
     if (narrowControlsVisible) hideNarrowControlsLater();
   };
 
+  // 用键盘选中控件时唤出，并保持显示到焦点离开。
+  const handleNarrowControlsFocus = (event: FocusEvent<HTMLDivElement>) => {
+    isKeyboardInsideNarrowControlsRef.current = isKeyboardFocused(event.target);
+    if (isKeyboardInsideNarrowControlsRef.current) revealNarrowControls(false);
+  };
+
+  const handleNarrowControlsBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    isKeyboardInsideNarrowControlsRef.current = false;
+    if (isNarrowPanelLayout && narrowControlsVisible) hideNarrowControlsLater();
+  };
+
   useEffect(() => {
     isPointerOnScrollbarRef.current = false;
     isScrollbarDraggingRef.current = false;
@@ -157,6 +178,7 @@ export function useNarrowPanelControls({
       narrowControlsHideTimeoutRef.current = null;
     }
     isPointerInsideNarrowControlsRef.current = false;
+    isKeyboardInsideNarrowControlsRef.current = false;
     const frame = requestAnimationFrame(() => setNarrowControlsVisible(true));
     return () => cancelAnimationFrame(frame);
   }, [isOpen, isNarrowPanelLayout, isQueueOpen, isLyricsOpen, revealNarrowControls]);
@@ -171,5 +193,7 @@ export function useNarrowPanelControls({
     handleNarrowControlsPointerEnter,
     handleNarrowControlsPointerMove,
     handleNarrowControlsPointerLeave,
+    handleNarrowControlsFocus,
+    handleNarrowControlsBlur,
   };
 }
