@@ -22,7 +22,10 @@ import {
   useAnimatedLyricsLayout,
   useAnimatedLyricsMeasurements,
 } from '@/features/player/lyrics/useAnimatedLyricsLayout';
-import { useAnimatedLyricsAnimator } from '@/features/player/lyrics/useAnimatedLyricsAnimator';
+import {
+  buildVisualIndices,
+  useAnimatedLyricsAnimator,
+} from '@/features/player/lyrics/useAnimatedLyricsAnimator';
 import { usePrecisePlaybackTime } from '@/features/player/lyrics/usePrecisePlaybackTime';
 import {
   interludeFocusOffsetRatio,
@@ -185,6 +188,10 @@ function AnimatedLyricsPanel({
     });
     return map;
   }, [displayItems]);
+  const visualIndices = useMemo(
+    () => buildVisualIndices(displayItems.length, parentDisplayIndexMap),
+    [displayItems, parentDisplayIndexMap],
+  );
 
   const {
     snapshot: measurements,
@@ -509,6 +516,7 @@ function AnimatedLyricsPanel({
     pausedScroll,
     variant,
     parentDisplayIndexMap,
+    visualIndices,
     frameScheduler,
     itemTops,
     itemHeights,
@@ -692,7 +700,6 @@ function AnimatedLyricsPanel({
                   const interludeShift = visualInterludeShifts[displayIndex] ?? 0;
                   const isActive = activeIndices.has(displayIndex);
                   const isKaraokeActive = karaokeActiveIndices.has(displayIndex);
-                  const parentIndex = parentDisplayIndexMap.get(displayIndex) ?? displayIndex;
 
                   return (
                     <AnimatedLyricsLayoutItem
@@ -757,7 +764,9 @@ function AnimatedLyricsPanel({
                           hasDuetLine={hasDuetLine}
                           staticInactiveKaraoke={
                             staticKaraokeIndex >= 0 &&
-                            Math.abs(staticKaraokeIndex - parentIndex) > 1
+                            Math.abs(
+                              visualIndices[staticKaraokeIndex] - visualIndices[displayIndex],
+                            ) > 1
                           }
                         />
                       )}

@@ -72,6 +72,7 @@ interface AnimatedLyricsAnimatorArgs {
   pausedScroll: boolean;
   variant: 'side' | 'narrow';
   parentDisplayIndexMap?: Map<number, number>;
+  visualIndices: readonly number[];
   frameScheduler: LyricsFrameScheduler;
   itemTops: readonly number[];
   itemHeights: readonly number[];
@@ -134,7 +135,7 @@ const getScaleTarget = (
     : INACTIVE_SCALE;
 
 // 和声与主行共用逻辑行号，包括排在主行上方的和声。
-function buildVisualIndices(rowCount: number, parents?: ReadonlyMap<number, number>) {
+export function buildVisualIndices(rowCount: number, parents?: ReadonlyMap<number, number>) {
   const indices = new Array<number>(rowCount);
   let next = 0;
   for (let index = 0; index < rowCount; index++) {
@@ -855,6 +856,7 @@ export function useAnimatedLyricsAnimator({
   pausedScroll,
   variant,
   parentDisplayIndexMap,
+  visualIndices,
   frameScheduler,
   itemTops,
   itemHeights,
@@ -866,10 +868,6 @@ export function useAnimatedLyricsAnimator({
 }: AnimatedLyricsAnimatorArgs) {
   const [animator] = useState(() => new AnimatedLyricsAnimator(frameScheduler));
   const positionedRevealRef = useRef(0);
-  const visualIndices = useMemo(
-    () => buildVisualIndices(rowCount, parentDisplayIndexMap),
-    [rowCount, parentDisplayIndexMap],
-  );
   const getRowVisual = useMemo(() => {
     // 重叠演唱时从选中区间的两端计算距离；首句开始前只用焦点定位。
     let first = Infinity;
