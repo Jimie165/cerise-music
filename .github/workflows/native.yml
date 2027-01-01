@@ -1,0 +1,50 @@
+name: Native
+
+on:
+  pull_request:
+    paths:
+      - native/**
+      - scripts/native.ts
+      - scripts/native-deps.ts
+      - scripts/automix-fp16.py
+      - scripts/audio-pipeline.test.ts
+      - .clang-tidy
+      - .github/workflows/native.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      SKIP_INSTALL_SIMPLE_GIT_HOOKS: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: '0.14.0'
+      # The native build runs clang-tidy.
+      - name: Install clang-tidy with uv
+        run: |
+          uv tool install --managed-python --python 3.14 clang-tidy==23.1.8
+          uv tool dir --bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - uses: actions/cache@v6
+        with:
+          path: build/deps
+          key: native-deps-${{ hashFiles('scripts/native-deps.ts', 'scripts/automix-fp16.py') }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm native:build release
+        env:
+          CLANG_TIDY: clang-tidy
+      - run: node --test scripts/audio-pipeline.test.ts

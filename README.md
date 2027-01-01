@@ -122,13 +122,13 @@ pnpm dev
 
 ### 常用命令
 
-| 命令                                | 说明                                              |
-| :---------------------------------- | :------------------------------------------------ |
-| `pnpm check`                        | 格式检查、Oxlint（含类型检查）与 clang-tidy       |
-| `pnpm format`                       | 使用 Oxfmt 与 clang-format 格式化代码             |
-| `pnpm native:build [release\|asan]` | 单独构建 C++ 核心，默认为 Debug                   |
-| `pnpm local:test`、`playback:test`  | 本地核心与播放逻辑测试，其余测试见 `package.json` |
-| `pnpm package:win`                  | 构建 Windows x64 安装包，输出至 `dist/`           |
+| 命令                                | 说明                                          |
+| :---------------------------------- | :-------------------------------------------- |
+| `pnpm check`                        | 格式检查、Oxlint（含类型检查）与 clang-tidy   |
+| `pnpm format`                       | 使用 Oxfmt 与 clang-format 格式化代码         |
+| `pnpm native:build [release\|asan]` | 单独构建 C++ 核心，默认为 Debug               |
+| `pnpm test`、`dom:test`             | 逻辑测试与界面测试，其余测试见 `package.json` |
+| `pnpm package:win`                  | 构建 Windows x64 安装包，输出至 `dist/`       |
 
 ### 项目结构
 

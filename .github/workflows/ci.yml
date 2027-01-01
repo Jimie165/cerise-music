@@ -1,20 +1,26 @@
 name: CI
 
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A push does not cancel a package that was started by hand.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  SKIP_INSTALL_SIMPLE_GIT_HOOKS: 1
 
 jobs:
   check:
     runs-on: windows-latest
-    env:
-      SKIP_INSTALL_SIMPLE_GIT_HOOKS: 1
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -25,25 +31,59 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: '0.14.0'
-      - name: Install native analysis tools with uv
+      - name: Install clang-format with uv
         run: |
-          uv python install 3.14
           uv tool install --managed-python --python 3.14 clang-format==23.1.8
+          uv tool dir --bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+        env:
+          CLANG_FORMAT: clang-format
+      - run: pnpm lint
+      - run: pnpm test
+
+  dom:
+    if: github.event_name != 'push'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm dom:test
+
+  package:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: '0.14.0'
+      # The native build runs clang-tidy.
+      - name: Install clang-tidy with uv
+        run: |
           uv tool install --managed-python --python 3.14 clang-tidy==23.1.8
           uv tool dir --bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-        env:
-          CLANG_FORMAT: clang-format
-          CLANG_TIDY: clang-tidy
-      - run: pnpm native:configure
-        env:
-          CLANG_TIDY: clang-tidy
       - run: pnpm native:build
+        env:
+          CLANG_TIDY: clang-tidy
       - run: pnpm native:asan
         env:
           CLANG_TIDY: clang-tidy
       - run: pnpm package:dir
+        env:
+          CLANG_TIDY: clang-tidy
       - uses: actions/upload-artifact@v7
         with:
           name: cerise-music-windows-x64

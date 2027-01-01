@@ -36,7 +36,7 @@ Commit 消息建议遵循 Conventional Commits 格式，简明记录每次改动
 
 ## 4. 代码风格与工具链
 
-- **格式化**：前端及配置文件使用 **Oxfmt**（2 空格、单引号、分号），C++ 使用 **clang-format 22**（4 空格、100 列）。
+- **格式化**：前端及配置文件使用 **Oxfmt**（2 空格、单引号、分号），C++ 使用 **clang-format 23**（4 空格、100 列）。
 - **静态分析**：使用 **Oxlint** 进行 TS 类型感知与代码检查。
 - **Python 工具**：统一使用 [uv](https://docs.astral.sh/uv/)（如 `uv run`、`uv tool run`），避免污染全局 Python 环境。
 
@@ -46,7 +46,7 @@ Git Hooks 保持轻量：
 - `commit-msg`：检查 Conventional Commits 提交格式。
 - 不设置 `pre-push`，提交和推送时不自动运行全量类型检查、clang-tidy、构建或 ASan。
 
-完整检查通过 `pnpm check` 主动执行，也可以手动触发 CI。快速规则继承主 Oxlint 配置，类型错误和类型感知规则由完整检查负责。
+完整检查通过 `pnpm check` 主动执行，提交 PR 后 CI 也会运行（见第 6 节）。快速规则继承主 Oxlint 配置，类型错误和类型感知规则由完整检查负责。
 
 ## 5. 本地常用命令
 
@@ -54,6 +54,10 @@ Git Hooks 保持轻量：
 # 代码检查与格式化
 pnpm format       # 自动格式化前端与 C++ 代码
 pnpm check        # 运行格式检查、TS 类型感知检查与 C++ clang-tidy
+
+# 测试
+pnpm test         # 逻辑测试，不需要构建原生模块
+pnpm dom:test     # 在 Electron 中运行的界面测试，耗时数分钟
 
 # 应用构建
 pnpm build        # 构建 Electron 主进程、preload 与前端产物
@@ -63,7 +67,26 @@ pnpm native:build # 构建 Debug 原生模块
 pnpm native:asan  # 构建启用了 AddressSanitizer 的版本进行内存安全自测
 ```
 
-## 6. 发布新版本
+## 6. 提交 PR 与测试
+
+提交前请运行 `pnpm format`、`pnpm lint` 和 `pnpm test`，改动界面时再运行 `pnpm dom:test`。
+
+| CI 任务          | 触发条件                         | 内容                                   |
+| :--------------- | :------------------------------- | :------------------------------------- |
+| `CI / check`     | 每个 PR，以及推送到 `main`       | 格式、Oxlint（含类型检查）、逻辑测试   |
+| `CI / dom`       | 每个 PR，或手动运行              | 界面测试                               |
+| `Native / build` | 改动 `native/` 或其构建脚本的 PR | clang-tidy、Release 构建、PCM 管线测试 |
+| `CI / package`   | 在 Actions 页面手动运行          | Debug 与 ASan 构建、打包应用           |
+
+`pnpm local:test` 和 `pnpm automix:test` 需要构建好的原生核心和可用的音频输出设备，CI 不运行。改动播放核心时，请先执行 `pnpm native:build release`，再在本地运行它们。
+
+编写测试时：
+
+- 测试用户能感受到的行为和必须成立的规则，不绑定内部实现。例如验证混音不切断人声，而不是验证它从第 48 秒开始。
+- 精确数值只用于规则本身就是该数值的情况，或少数有代表性的例子。
+- 测试失败时，先判断行为是否有意改变：是则更新测试，否则修复代码。
+
+## 7. 发布新版本
 
 应用从 GitHub Release 检查和下载更新。
 

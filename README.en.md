@@ -122,13 +122,13 @@ pnpm dev
 
 ### Common Commands
 
-| Command                             | Description                                                    |
-| :---------------------------------- | :------------------------------------------------------------- |
-| `pnpm check`                        | Format check, Oxlint (with type checking) and clang-tidy       |
-| `pnpm format`                       | Format code with Oxfmt and clang-format                        |
-| `pnpm native:build [release\|asan]` | Build the C++ core alone; Debug by default                     |
-| `pnpm local:test`, `playback:test`  | Local core and playback tests; see `package.json` for the rest |
-| `pnpm package:win`                  | Build the Windows x64 installer into `dist/`                   |
+| Command                             | Description                                                |
+| :---------------------------------- | :--------------------------------------------------------- |
+| `pnpm check`                        | Format check, Oxlint (with type checking) and clang-tidy   |
+| `pnpm format`                       | Format code with Oxfmt and clang-format                    |
+| `pnpm native:build [release\|asan]` | Build the C++ core alone; Debug by default                 |
+| `pnpm test`, `dom:test`             | Logic and interface tests; see `package.json` for the rest |
+| `pnpm package:win`                  | Build the Windows x64 installer into `dist/`               |
 
 ### Project Structure
 
