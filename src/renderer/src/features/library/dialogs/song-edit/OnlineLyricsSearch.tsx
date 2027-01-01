@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { IoArrowBack, IoChevronForward, IoClose, IoSearch } from 'react-icons/io5';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { onlineLyricsService, orderedLyricsProviders } from '@/services/onlineLyricsService';
 import type { OnlineLyricsCandidate } from '@/services/onlineLyricsService';
 import type { LyricsProvider } from '@shared/online-api';
@@ -18,6 +18,7 @@ import { SettingsPopup } from '@/features/settings/components/SettingsControls';
 import { rankOnlineLyrics } from '@/features/library/dialogs/song-edit/rankOnlineLyrics';
 import { useOnlineLyricsSettingsStore } from '@/features/settings/useOnlineLyricsSettingsStore';
 import { errorMessage } from '@/utils/errorMessage';
+import { useThemeStore } from '@/store/useThemeStore';
 
 interface Props {
   title: string;
@@ -42,7 +43,7 @@ export default function OnlineLyricsSearch({
     .map((value) => value.trim())
     .filter(Boolean)
     .join(' ');
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useThemeStore((state) => state.reducedMotion);
   const [query, setQuery] = useState(originalQuery);
   const [provider, setProvider] = useState('all');
   const [results, setResults] = useState<OnlineLyricsCandidate[]>([]);

@@ -7,7 +7,6 @@ import clsx from 'clsx';
 import { afterMountSettles, detailTransition, getCoverFrame } from '@/utils/viewTransition';
 import type { CoverTransitionFrame, CoverTransitionSource } from '@/utils/viewTransition';
 import { useNavigationStore } from '@/store/useNavigationStore';
-import { useThemeStore } from '@/store/useThemeStore';
 
 type SharedCoverProps = Omit<HTMLMotionProps<'div'>, 'children'> & {
   source?: CoverTransitionSource;
@@ -27,7 +26,6 @@ export default function SharedCover({
   const contentRef = useRef<HTMLDivElement>(null);
   const decodedImages = useRef(new WeakMap<HTMLImageElement, string>());
   const isPresent = useIsPresent();
-  const moreTransitionsEnabled = useThemeStore((state) => state.moreTransitionsEnabled);
   const coverId = source?.coverId ?? layoutId;
   const transition = useNavigationStore((state) => {
     const snapshot = state.coverTransition;
@@ -37,22 +35,19 @@ export default function SharedCover({
   });
   const from = transition?.flight?.from;
   const direction = transition?.flight?.direction;
-  const receiving =
-    moreTransitionsEnabled &&
-    isPresent &&
-    (source ? direction === 'enter' : direction === 'return');
+  const receiving = isPresent && (source ? direction === 'enter' : direction === 'return');
 
   useLayoutEffect(() => {
     const cover = coverRef.current;
     const viewport = cover?.closest<HTMLElement>('[data-scroll-viewport]');
-    if (!moreTransitionsEnabled || !source || !isPresent || !cover || !viewport) return;
+    if (!source || !isPresent || !cover || !viewport) return;
     const frame = getCoverFrame(cover);
     if (frame.width <= 0 || frame.height <= 0) return;
     useNavigationStore.getState().startCoverEnter(source, frame, {
       top: viewport.scrollTop,
       left: viewport.scrollLeft,
     });
-  }, [source, isPresent, moreTransitionsEnabled]);
+  }, [source, isPresent]);
 
   useLayoutEffect(() => {
     if (!receiving || !coverId || !from) return;
@@ -106,7 +101,7 @@ export default function SharedCover({
       style={{
         ...props.style,
         visibility:
-          receiving || (moreTransitionsEnabled && source && !isPresent && direction === 'return')
+          receiving || (source && !isPresent && direction === 'return')
             ? 'hidden'
             : props.style?.visibility,
       }}
@@ -154,7 +149,6 @@ function CoverSnapshot({ images }: Pick<CoverTransitionSource, 'images'>) {
 /** Like AMLL's measured cover frame, this node survives entry, idle and return. */
 export function CoverTransitionOverlay() {
   const source = useNavigationStore((state) => state.coverTransition);
-  const moreTransitionsEnabled = useThemeStore((state) => state.moreTransitionsEnabled);
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const targetLayerRef = useRef<HTMLDivElement>(null);
@@ -165,13 +159,7 @@ export function CoverTransitionOverlay() {
   const to = source?.flight?.to;
   const direction = source?.flight?.direction;
   const scroll = source?.flight?.scroll;
-  const active = moreTransitionsEnabled && !!source?.flight && !source.flight.handedOff;
-
-  useLayoutEffect(() => {
-    if (!moreTransitionsEnabled && useNavigationStore.getState().coverTransition) {
-      useNavigationStore.getState().clearCoverTransition();
-    }
-  }, [moreTransitionsEnabled]);
+  const active = !!source?.flight && !source.flight.handedOff;
 
   useLayoutEffect(() => {
     const layer = rootRef.current;
@@ -371,7 +359,7 @@ export function CoverTransitionOverlay() {
     };
   }, [source]);
 
-  if (!moreTransitionsEnabled || !source?.flight) return null;
+  if (!source?.flight) return null;
   return createPortal(
     <div
       ref={rootRef}

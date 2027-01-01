@@ -4,7 +4,7 @@ import { useThemeStore } from '@/store/useThemeStore';
 import { createPortal } from 'react-dom';
 import { IoAdd, IoTrashOutline, IoVideocamOutline } from 'react-icons/io5';
 import clsx from 'clsx';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { openFileDialog } from '@/services/dialogService';
 import CoverImage from '@/components/common/CoverImage';
 import CursorContextMenu from '@/components/common/CursorContextMenu';
@@ -98,7 +98,7 @@ export default function ArtworkEditor({
     video: useMediaUrl(artwork.video.path),
     portrait: useMediaUrl(artwork.portrait.path),
   };
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useThemeStore((state) => state.reducedMotion);
   const videoCoversEnabled = useThemeStore((state) => state.videoCoversEnabled);
   const showVideoPages = videoCoversEnabled && Boolean(artwork.static.path);
   const kinds = showVideoPages ? ARTWORK_KINDS : (['static'] as const);

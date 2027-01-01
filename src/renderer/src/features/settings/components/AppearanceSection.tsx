@@ -28,9 +28,10 @@ export default function AppearanceSection() {
     setLyricLineBlendEnabled,
     artworkBackgroundEnabled,
     setArtworkBackgroundEnabled,
-    moreTransitionsEnabled,
-    setMoreTransitionsEnabled,
   } = useTheme();
+
+  const reducedMotionMode = useThemeStore((state) => state.reducedMotionMode);
+  const setReducedMotionMode = useThemeStore((state) => state.setReducedMotionMode);
 
   const lyricsScrollbarEnabled = useThemeStore((state) => state.lyricsScrollbarEnabled);
   const setLyricsScrollbarEnabled = useThemeStore((state) => state.setLyricsScrollbarEnabled);
@@ -61,7 +62,7 @@ export default function AppearanceSection() {
             options={[
               { value: 'light', label: t('settings.appearance.light') },
               { value: 'dark', label: t('settings.appearance.dark') },
-              { value: 'system', label: t('settings.appearance.auto') },
+              { value: 'system', label: t('settings.appearance.system') },
             ]}
           />
         </SettingsRow>
@@ -83,11 +84,16 @@ export default function AppearanceSection() {
             onChange={setVideoCoversEnabled}
           />
         </SettingsRow>
-        <SettingsRow label={t('settings.appearance.moreTransitions')}>
-          <SettingsSwitch
-            label={t('settings.appearance.moreTransitions')}
-            checked={moreTransitionsEnabled}
-            onChange={setMoreTransitionsEnabled}
+        <SettingsRow label={t('settings.appearance.reduceMotion')}>
+          <SettingsPopup
+            label={t('settings.appearance.reduceMotion')}
+            value={reducedMotionMode}
+            onChange={setReducedMotionMode}
+            options={[
+              { value: 'system', label: t('settings.appearance.reduceMotionSystem') },
+              { value: 'on', label: t('settings.appearance.reduceMotionOn') },
+              { value: 'off', label: t('settings.appearance.reduceMotionOff') },
+            ]}
           />
         </SettingsRow>
       </SettingsGroup>

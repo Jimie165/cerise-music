@@ -6,6 +6,7 @@ import type { LanguageSetting } from '@/i18n/index';
 import { generateThemeVariables, PRESET_COLORS } from '@/utils/themeColors';
 
 type ThemeMode = 'light' | 'dark' | 'system';
+type ReducedMotionMode = 'system' | 'on' | 'off';
 export type PlayerEffectMode = 'performance' | 'animation';
 export type LyricFloatMode = 'character' | 'word';
 export type LyricFloatAmplitude = 'low' | 'medium' | 'high';
@@ -16,6 +17,9 @@ interface ThemeState {
   sourceColor: string;
   isCustomColor: boolean;
   isDark: boolean;
+  reducedMotionMode: ReducedMotionMode;
+  /** The mode resolved with the system preference. Styles read it from the root class. */
+  reducedMotion: boolean;
   playerEffectMode: PlayerEffectMode;
   lyricFloatMode: LyricFloatMode;
   lyricFloatAmplitude: LyricFloatAmplitude;
@@ -35,7 +39,6 @@ interface ThemeState {
   lyricsTranslationLanguage: string;
   lyricsRomanizationVisible: boolean;
   artworkBackgroundEnabled: boolean;
-  moreTransitionsEnabled: boolean;
   backgroundPlaybackSync: boolean;
   /** Sidebar destinations reopen where they were last scrolled. */
   keepScrollPosition: boolean;
@@ -44,6 +47,7 @@ interface ThemeState {
 
   setLanguage: (language: LanguageSetting) => void;
   setThemeMode: (mode: ThemeMode) => void;
+  setReducedMotionMode: (mode: ReducedMotionMode) => void;
   setPlayerEffectMode: (mode: PlayerEffectMode) => void;
   setLyricFloatMode: (mode: LyricFloatMode) => void;
   setLyricFloatAmplitude: (amplitude: LyricFloatAmplitude) => void;
@@ -59,14 +63,16 @@ interface ThemeState {
   setGpuLyricsEnabled: (enabled: boolean) => void;
   setArtworkBackgroundEnabled: (enabled: boolean) => void;
   setBackgroundPlaybackSync: (enabled: boolean) => void;
-  setMoreTransitionsEnabled: (enabled: boolean) => void;
   setKeepScrollPosition: (enabled: boolean) => void;
   setPlaylistSourceColumn: (enabled: boolean) => void;
   setSourceColor: (hex: string, isCustom?: boolean) => void;
 
   applyTheme: () => void;
+  applyReducedMotion: () => void;
   init: () => () => void;
 }
+
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 export const useThemeStore = create<ThemeState>()(
   persist(
@@ -76,6 +82,8 @@ export const useThemeStore = create<ThemeState>()(
       sourceColor: PRESET_COLORS[0].value,
       isCustomColor: false,
       isDark: false,
+      reducedMotionMode: 'system',
+      reducedMotion: false,
       playerEffectMode: 'animation',
       lyricFloatMode: 'word',
       lyricFloatAmplitude: 'medium',
@@ -92,7 +100,6 @@ export const useThemeStore = create<ThemeState>()(
       lyricsTranslationLanguage: 'auto',
       lyricsRomanizationVisible: false,
       artworkBackgroundEnabled: true,
-      moreTransitionsEnabled: true,
       backgroundPlaybackSync: true,
       keepScrollPosition: true,
       playlistSourceColumn: false,
@@ -104,6 +111,10 @@ export const useThemeStore = create<ThemeState>()(
       setThemeMode: (mode) => {
         set({ themeMode: mode });
         get().applyTheme();
+      },
+      setReducedMotionMode: (mode) => {
+        set({ reducedMotionMode: mode });
+        get().applyReducedMotion();
       },
 
       setPlayerEffectMode: (mode) => {
@@ -129,7 +140,6 @@ export const useThemeStore = create<ThemeState>()(
       setGpuLyricsEnabled: (enabled) => set({ gpuLyricsEnabled: enabled }),
       setArtworkBackgroundEnabled: (enabled) => set({ artworkBackgroundEnabled: enabled }),
       setBackgroundPlaybackSync: (enabled) => set({ backgroundPlaybackSync: enabled }),
-      setMoreTransitionsEnabled: (enabled) => set({ moreTransitionsEnabled: enabled }),
       setKeepScrollPosition: (enabled) => set({ keepScrollPosition: enabled }),
       setPlaylistSourceColumn: (enabled) => set({ playlistSourceColumn: enabled }),
 
@@ -167,6 +177,16 @@ export const useThemeStore = create<ThemeState>()(
         if (get().isDark !== isDark) set({ isDark });
       },
 
+      applyReducedMotion: () => {
+        const { reducedMotionMode } = get();
+        const reducedMotion =
+          reducedMotionMode === 'system'
+            ? window.matchMedia(REDUCED_MOTION_QUERY).matches
+            : reducedMotionMode === 'on';
+        document.documentElement.classList.toggle('reduced-motion', reducedMotion);
+        set({ reducedMotion });
+      },
+
       init: () => {
         const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
         const { applyTheme } = get();
@@ -180,8 +200,13 @@ export const useThemeStore = create<ThemeState>()(
           }
         };
 
+        const motionQuery = window.matchMedia(REDUCED_MOTION_QUERY);
         mediaQuery.addEventListener('change', handleChange);
-        return () => mediaQuery.removeEventListener('change', handleChange);
+        motionQuery.addEventListener('change', get().applyReducedMotion);
+        return () => {
+          mediaQuery.removeEventListener('change', handleChange);
+          motionQuery.removeEventListener('change', get().applyReducedMotion);
+        };
       },
     }),
     {
@@ -189,6 +214,7 @@ export const useThemeStore = create<ThemeState>()(
       partialize: (state) => ({
         language: state.language,
         themeMode: state.themeMode,
+        reducedMotionMode: state.reducedMotionMode,
         sourceColor: state.sourceColor,
         isCustomColor: state.isCustomColor,
         playerEffectMode: state.playerEffectMode,
@@ -206,7 +232,6 @@ export const useThemeStore = create<ThemeState>()(
         lyricsTranslationLanguage: state.lyricsTranslationLanguage,
         lyricsRomanizationVisible: state.lyricsRomanizationVisible,
         artworkBackgroundEnabled: state.artworkBackgroundEnabled,
-        moreTransitionsEnabled: state.moreTransitionsEnabled,
         backgroundPlaybackSync: state.backgroundPlaybackSync,
         keepScrollPosition: state.keepScrollPosition,
         playlistSourceColumn: state.playlistSourceColumn,
@@ -250,8 +275,6 @@ export const useThemeStore = create<ThemeState>()(
           lyricsRomanizationVisible: persistedState?.lyricsRomanizationVisible === true,
           artworkBackgroundEnabled:
             persistedState?.artworkBackgroundEnabled ?? current.artworkBackgroundEnabled,
-          moreTransitionsEnabled:
-            persistedState?.moreTransitionsEnabled ?? current.moreTransitionsEnabled,
           backgroundPlaybackSync:
             persistedState?.backgroundPlaybackSync ?? current.backgroundPlaybackSync,
           keepScrollPosition: persistedState?.keepScrollPosition !== false,

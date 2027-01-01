@@ -11,6 +11,7 @@ i18n.on('languageChanged', (language) => {
   document.documentElement.lang = language;
 });
 applyLanguage(useThemeStore.getState().language);
+useThemeStore.getState().applyReducedMotion();
 createRoot(root).render(
   <StrictMode>
     <App />

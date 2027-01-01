@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useCallback, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import { IoChevronUp, IoChevronDown, IoChevronForward, IoSwapVertical } from 'react-icons/io5';
 import type { IconType } from 'react-icons';
@@ -17,6 +17,7 @@ import {
   MenuGlass,
 } from '@/components/common/MenuSurface';
 import { openOnRelease } from '@/hooks/menu/openOnRelease';
+import { useThemeStore } from '@/store/useThemeStore';
 
 const sources = [
   { value: 'all', label: 'sort.allMusic' },
@@ -59,7 +60,7 @@ export default function SortMenu<T extends string>({
     setShowSort(false);
     setMenuSession((session) => session + 1);
   }, []);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useThemeStore((state) => state.reducedMotion);
   const sortButton = useRef<HTMLButtonElement>(null);
   const submenu = useRef<HTMLDivElement>(null);
   // With filters in the menu, sorting moves into a submenu.

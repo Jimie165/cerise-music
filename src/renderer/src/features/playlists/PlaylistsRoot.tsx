@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { coveredPageExit, getDetailMotion, pageMotion } from '@/utils/viewTransition';
+import { coveredPageExit, getDetailMotion, getPageMotion } from '@/utils/viewTransition';
 import { AnimatePresence, motion as m } from 'framer-motion';
 import ArtworkThemeLayer from '@/components/layout/ArtworkThemeLayer';
 import ScrollArea from '@/components/common/ScrollArea';
 import PlaylistDetail from '@/features/playlists/detail/PlaylistDetail';
 import PlaylistList from '@/features/playlists/PlaylistList';
 import { useNavigationStore } from '@/store/useNavigationStore';
-import { useThemeStore } from '@/store/useThemeStore';
 
 export default function PlaylistsRoot({ isPageVisible }: { isPageVisible: boolean }) {
   const activePlaylistDetail = useNavigationStore((state) => state.activePlaylistDetail);
@@ -19,6 +18,7 @@ export default function PlaylistsRoot({ isPageVisible }: { isPageVisible: boolea
 
   // Suppress the covered list's paint while retaining measurable return targets.
   const covered = !!activePlaylistDetail && (entered || sidebarDetail);
+  const pageMotion = getPageMotion();
   return (
     <m.div
       className="min-h-full"
@@ -57,11 +57,9 @@ export function PlaylistDetailOverlay({
   const ready = pageEntered && !behindRestoring;
   const detail = ready ? activeDetail : null;
   const coverTransition = useNavigationStore((state) => state.coverTransition);
-  const moreTransitionsEnabled = useThemeStore((state) => state.moreTransitionsEnabled);
+  const pageMotion = getPageMotion();
   // Without a source cover the detail was opened from the sidebar: use the shared page motion.
-  const motion = detail?.transitionSource
-    ? getDetailMotion(detail.transitionSource, undefined, moreTransitionsEnabled)
-    : pageMotion;
+  const motion = detail?.transitionSource ? getDetailMotion(detail.transitionSource) : pageMotion;
   // Like page changes, a sidebar-opened detail enters only after what it replaces has faded out:
   // another detail (AnimatePresence waits), the previous page, or the playlist list (delayed).
   const pageSwap = !!detail && !detail.transitionSource;
@@ -107,11 +105,7 @@ export function PlaylistDetailOverlay({
                       transition: pageMotion.transition,
                     }
                   : detail.transitionSource
-                    ? getDetailMotion(
-                        detail.transitionSource,
-                        context.coverTransition,
-                        moreTransitionsEnabled,
-                      ).exit
+                    ? getDetailMotion(detail.transitionSource, context.coverTransition).exit
                     : pageMotion.exit,
           }}
           exit="exit"

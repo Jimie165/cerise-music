@@ -22,7 +22,7 @@ interface Navigation {
   goBack: () => void;
 }
 
-const theme = { keepScrollPosition: true, moreTransitionsEnabled: true };
+const theme = { keepScrollPosition: true };
 (globalThis as unknown as Record<string, unknown>)['__navigationTheme'] = theme;
 
 registerHooks({

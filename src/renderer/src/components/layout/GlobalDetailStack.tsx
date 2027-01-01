@@ -6,7 +6,6 @@ import {
   useNavigationStore,
   type PlaylistDetailTarget,
 } from '@/store/useNavigationStore';
-import { useThemeStore } from '@/store/useThemeStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { libraryService } from '@/services/libraryService';
 import AlbumDetailView from '@/features/library/components/AlbumDetailView';
@@ -46,7 +45,7 @@ import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
 import ArtworkThemeLayer from '@/components/layout/ArtworkThemeLayer';
 import RecentHistoryPage from '@/features/home/RecentHistoryPage';
 import ListeningStatsPage from '@/features/settings/ListeningStatsPage';
-import { getDetailMotion, getDetailStackExitMotion, pageMotion } from '@/utils/viewTransition';
+import { getDetailMotion, getDetailStackExitMotion, getPageMotion } from '@/utils/viewTransition';
 import type { CoverTransitionSource, DetailStackExitContext } from '@/utils/viewTransition';
 
 type OverlayTransitionDirection = 'push' | 'pop' | 'idle';
@@ -55,11 +54,10 @@ interface OverlayTransitionContext extends DetailStackExitContext {
 }
 
 // The exit slides or shrinks a detail, so it needs a resting x to start from.
-const restoredMotion = {
-  initial: { ...pageMotion.initial, x: '0%' },
-  animate: { ...pageMotion.animate, x: '0%' },
-  transition: pageMotion.transition,
-};
+function getRestoredMotion() {
+  const { initial, animate, transition } = getPageMotion();
+  return { initial: { ...initial, x: '0%' }, animate: { ...animate, x: '0%' }, transition };
+}
 
 function GlobalDetailStack({
   suspendAlbumVideo,
@@ -72,7 +70,6 @@ function GlobalDetailStack({
   const destination = useNavigationStore(getStackDestination);
   const overlayStack = useNavigationStore((state) => state.overlayStack);
   const coverTransition = useNavigationStore((state) => state.coverTransition);
-  const moreTransitionsEnabled = useThemeStore((state) => state.moreTransitionsEnabled);
   const push = useNavigationStore((state) => state.push);
   const { playSong, playList, shufflePlay } = usePlaybackActions();
   const playCollection: OverlayProps['onPlayCollection'] = (params, shuffle = false) => {
@@ -102,7 +99,6 @@ function GlobalDetailStack({
     destination,
     direction: transitionDirection,
     coverTransition,
-    moreTransitionsEnabled,
   };
   // Keep the immediately covered detail mounted so back navigation restores its
   // data and scroll position. Older detail layers can still be unmounted.
@@ -189,8 +185,8 @@ function GlobalDetailStack({
         {visibleOverlays.map((activeView, visibleIndex) => {
           const index = firstVisibleOverlayIndex + visibleIndex;
           const detailMotion = activeView.restored
-            ? restoredMotion
-            : getDetailMotion(activeView.transitionSource, undefined, moreTransitionsEnabled);
+            ? getRestoredMotion()
+            : getDetailMotion(activeView.transitionSource);
           const isTopOverlay = index === overlayStack.length - 1;
           const isFrozenOverlay = !isTopOverlay && transitionDirection !== 'push';
           const canLoadLocalDetails = isTopOverlay && transitionDirection === 'idle';

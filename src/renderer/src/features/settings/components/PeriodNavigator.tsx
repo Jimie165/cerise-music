@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useState, type ReactNode } from 'react';
 import clsx from 'clsx';
-import { AnimatePresence, motion, useReducedMotion, type Variants } from 'framer-motion';
+import { AnimatePresence, motion, type Variants } from 'framer-motion';
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
 import { IoChevronBack, IoChevronDown, IoChevronForward } from 'react-icons/io5';
 import AnimatedMenuBody from '@/components/common/AnimatedMenuBody';
@@ -13,6 +13,7 @@ import {
   periodLabel,
   type Period,
 } from '@/features/settings/listeningPeriods';
+import { useThemeStore } from '@/store/useThemeStore';
 
 const CURRENT = {
   week: 'listeningStats.thisWeek',
@@ -128,7 +129,7 @@ function PeriodCalendar({
   // Weeks can zoom out to months, so a distant one doesn't take a click per month.
   const [zoomedOut, setZoomedOut] = useState(false);
   const [move, setMove] = useState<Move>('next');
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useThemeStore((state) => state.reducedMotion);
   const motionMove = reducedMotion ? null : move;
   const turn = (direction: Move, to: number) => {
     setMove(direction);

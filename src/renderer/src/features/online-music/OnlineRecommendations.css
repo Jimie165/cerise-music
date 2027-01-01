@@ -201,10 +201,8 @@
   :is([data-cover-loading], img[data-cover-image]:not([data-cover-loaded]))
   + .cover-shimmer {
   visibility: visible;
-  @media (prefers-reduced-motion: no-preference) {
-    &::after {
-      animation: cover-shimmer 1.6s ease-in-out infinite;
-    }
+  :where(:root:not(.reduced-motion)) &::after {
+    animation: cover-shimmer 1.6s ease-in-out infinite;
   }
 }
 .cover-shimmer::after {
@@ -227,7 +225,7 @@
     transform: translateX(12%);
   }
 }
-@media (prefers-reduced-motion: reduce) {
+:where(.reduced-motion) {
   .recommendation-skeleton span {
     animation: none;
   }

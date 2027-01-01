@@ -1,4 +1,5 @@
 import type { HTMLMotionProps, Transition } from 'framer-motion';
+import { useThemeStore } from '@/store/useThemeStore';
 
 export function getLoadedCoverPreview(
   container: HTMLElement | null | undefined,
@@ -28,9 +29,21 @@ export const pageMotion = {
   transition: { duration: 0.2, ease: 'easeOut' },
 } satisfies HTMLMotionProps<'div'>;
 
+const reducedPageMotion = {
+  ...pageMotion,
+  initial: { ...pageMotion.initial, y: 0 },
+  exit: { ...pageMotion.exit, y: 0 },
+};
+
+/** Page motion for the current setting: with reduced motion, pages only fade. */
+export function getPageMotion() {
+  return useThemeStore.getState().reducedMotion ? reducedPageMotion : pageMotion;
+}
+
 /**
  * Exit of a page that a detail covers: it takes as long as any page change, but is never seen
- * through the detail fading out above it.
+ * through the detail fading out above it. Its unseen movement is what takes that time, so it
+ * stays with reduced motion.
  */
 export const coveredPageExit = {
   ...pageMotion.exit,
@@ -42,8 +55,6 @@ export const detailTransition: Transition = {
   duration: 0.4,
   ease: [0.22, 1, 0.36, 1],
 };
-
-const legacyDetailTransition: Transition = { type: 'spring', stiffness: 300, damping: 30 };
 
 const SMOOTH_FRAME_MS = 34;
 const MAX_MOUNT_WAIT_MS = 150;
@@ -162,7 +173,8 @@ export function getCoverFrame(element: HTMLElement): CoverTransitionFrame {
 
 /** Capture native cover bounds and loaded artwork before navigation removes the detail. */
 export function captureReturnCover(source?: CoverTransitionSource): CoverTransitionSource | null {
-  if (!source || typeof document === 'undefined') return null;
+  if (!source || typeof document === 'undefined' || useThemeStore.getState().reducedMotion)
+    return null;
   const covers = Array.from(
     document.querySelectorAll<HTMLElement>('[data-transition-cover]'),
   ).filter((element) => element.dataset.transitionCover === source.coverId);
@@ -222,17 +234,8 @@ export function captureReturnCover(source?: CoverTransitionSource): CoverTransit
 export function getDetailMotion(
   source?: CoverTransitionSource,
   returnSource?: CoverTransitionSource | null,
-  moreTransitionsEnabled = true,
 ) {
-  if (!moreTransitionsEnabled) {
-    const clipPath = 'inset(0% 0% 0% 0% round 0px)';
-    return {
-      initial: { x: '100%', clipPath },
-      animate: { x: '0%', clipPath },
-      exit: { x: '100%', clipPath, transition: legacyDetailTransition },
-      transition: legacyDetailTransition,
-    };
-  }
+  if (useThemeStore.getState().reducedMotion) return viewMotion;
   // Match the source silhouette so circular avatars don't reveal rectangular page corners.
   const radius = source?.frame?.borderRadius ?? 16;
   const closed = source
@@ -258,7 +261,6 @@ export function getDetailMotion(
 export interface DetailStackExitContext {
   destination: string;
   coverTransition: CoverTransitionSource | null;
-  moreTransitionsEnabled: boolean;
 }
 
 export function getDetailStackExitMotion(
@@ -271,7 +273,7 @@ export function getDetailStackExitMotion(
   if (covered) return { opacity: 0, transition: { duration: 0 } };
   if (context.destination !== destination) {
     return {
-      ...pageMotion.exit,
+      ...getPageMotion().exit,
       x: '0%',
       clipPath: 'inset(0% 0% 0% 0% round 0px)',
       transition: pageMotion.transition,
@@ -281,7 +283,6 @@ export function getDetailStackExitMotion(
   const motion = getDetailMotion(
     returnSource?.coverId === source?.coverId ? source : undefined,
     returnSource,
-    context.moreTransitionsEnabled,
   );
   return { ...motion.exit, transition: motion.transition };
 }

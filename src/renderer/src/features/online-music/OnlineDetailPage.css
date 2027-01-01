@@ -227,7 +227,7 @@
   opacity: 0;
 }
 @supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) {
+  :where(:root:not(.reduced-motion)) {
     /* Progress runs from the header's top edge leaving the viewport to its bottom edge. */
     .online-artist-banner {
       view-timeline: --online-artist-banner block;

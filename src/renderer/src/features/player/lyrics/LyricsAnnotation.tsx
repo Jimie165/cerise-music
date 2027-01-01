@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion } from 'framer-motion';
+import { useThemeStore } from '@/store/useThemeStore';
 
 /** Keep clipping and opacity animation out of the steady playback render tree. */
 export default function LyricsAnnotation({
@@ -11,12 +12,14 @@ export default function LyricsAnnotation({
   children: ReactElement;
   onBeforeHide?: (() => void) | undefined;
 }) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useThemeStore((state) => state.reducedMotion);
   const [state, setState] = useState({ target: visible, animating: false });
   const changing = state.target !== visible;
-  if (changing) setState({ target: visible, animating: true });
+  // Reduced motion unmounts the transition before it completes, so it must not stay pending.
+  const animating = !reducedMotion && (changing || state.animating);
+  if (changing || animating !== state.animating) setState({ target: visible, animating });
 
-  if (reducedMotion || (!changing && !state.animating)) return visible ? children : null;
+  if (!animating) return visible ? children : null;
 
   return (
     <motion.span

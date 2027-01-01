@@ -68,7 +68,7 @@
     pointer-events: auto;
   }
 }
-@media (prefers-reduced-motion: reduce) {
+:where(.reduced-motion) {
   .horizontal-shelf-arrow {
     transition: none;
   }

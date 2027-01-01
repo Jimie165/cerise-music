@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { IoCheckmark, IoChevronBack } from 'react-icons/io5';
 import { useId, useCallback, useState, type CSSProperties } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Menu, MenuButton, MenuItems } from '@headlessui/react';
 import i18n from '@/i18n/index';
 import type { LyricsDocument } from '@/types';
@@ -247,7 +247,7 @@ export default function NowPlayingPanelToggles({
     setLanguageMenuOpen(false);
     setMenuSession((session) => session + 1);
   }, []);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useThemeStore((state) => state.reducedMotion);
   const menuDirection = languageMenuOpen ? 1 : -1;
   const menuVariants = {
     enter: (direction: number) => ({ opacity: 0, x: reducedMotion ? 0 : direction * 16 }),

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, RefObject } from 'react';
-import { useReducedMotion } from 'framer-motion';
 import {
   getOverlayScrollbarGeometry,
   getWheelDelta,
 } from '@/components/common/overlayScrollbarGeometry';
 import { OverlayScrollbarScroll } from '@/components/common/overlayScrollbarScroll';
 import { blendOverlayScrollbar } from '@/components/common/overlayScrollbarBlend';
+import { useThemeStore } from '@/store/useThemeStore';
 
 interface OverlayScrollbarProps {
   enabled?: boolean;
@@ -45,7 +45,7 @@ export default function OverlayScrollbar({
   appearance = 'immersive',
   revealOnScroll = true,
 }: OverlayScrollbarProps) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useThemeStore((state) => state.reducedMotion);
   const hasVirtualSource = virtual !== undefined;
   const [trackScroll] = useState(() => new OverlayScrollbarScroll());
   const barRef = useRef<HTMLDivElement>(null);

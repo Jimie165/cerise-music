@@ -1,5 +1,6 @@
 import { Component, createRef, type ComponentPropsWithoutRef } from 'react';
 import { BeforeRomanizationUnmount } from '@/features/player/lyrics/karaokeWordReflowContext';
+import { useThemeStore } from '@/store/useThemeStore';
 
 type WordPositions = Map<HTMLElement, { x: number; y: number }>;
 type Props = ComponentPropsWithoutRef<'span'> & { romanizationVisible?: boolean };
@@ -59,7 +60,7 @@ export default class KaraokeWordReflow extends Component<Props, object, WordPosi
 
   getSnapshotBeforeUpdate(previous: Props): WordPositions | null {
     if (previous.romanizationVisible === this.props.romanizationVisible) return null;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+    if (useThemeStore.getState().reducedMotion) return null;
     return this.readPositions();
   }
 

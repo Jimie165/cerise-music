@@ -132,6 +132,20 @@ window.runScenario = async () => {
   check(getComputedStyle(document.querySelector('.karaoke-dim-layer .karaoke-word-romanization')).color === 'rgba(255, 255, 255, 0.18)', 'unsung pronunciation is as bright as the lyrics');
   check(document.querySelector('[data-lyrics-annotation="translation"]').textContent === 'Voice and picture', 'translation remains visible');
   check(document.querySelector('[data-lyrics-annotation="romanization"]').textContent === 'tsuki', 'line-level pronunciation still renders');
+  const reduceMotion = mode => flushSync(() => useThemeStore.getState().setReducedMotionMode(mode));
+  const transitions = () => document.querySelectorAll('.lyrics-annotation-transition').length;
+  reduceMotion('on');
+  toggle(false);
+  check(!transitions() && !pronunciation().length, 'reduced motion hides pronunciation at once');
+  reduceMotion('off');
+  check(!transitions(), 'a change made with reduced motion does not replay once it is off');
+  toggle(true);
+  check(transitions() > 0, 'pronunciation animates again with reduced motion off');
+  reduceMotion('on');
+  check(!transitions() && pronunciation().length > 0, 'reduced motion ends a running transition');
+  reduceMotion('off');
+  check(!transitions(), 'an interrupted transition does not replay');
+  await waitFor(() => !isReflowing(lastBrightWord), 'the word reflow settles');
 
   // Character mode only changes who floats; pronunciation still rides the word mask.
   flushSync(() => useThemeStore.getState().setLyricFloatMode('character'));

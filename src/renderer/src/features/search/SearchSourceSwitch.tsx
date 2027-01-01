@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useId, useRef } from 'react';
 import clsx from 'clsx';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import { IoCheckmark } from 'react-icons/io5';
 import CustomTooltip from '@/components/common/CustomTooltip';
@@ -18,6 +18,7 @@ import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSe
 import { useNavigationStore } from '@/store/useNavigationStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { openOnRelease } from '@/hooks/menu/openOnRelease';
+import { useThemeStore } from '@/store/useThemeStore';
 
 const sources = [
   { value: 'online', label: 'common.onlineMusic' },
@@ -100,7 +101,7 @@ export default function SearchSourceSwitch() {
   const { t } = useTranslation();
   const source = useNavigationStore((state) => state.searchSource);
   const setSource = useNavigationStore((state) => state.setSearchSource);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useThemeStore((state) => state.reducedMotion);
   const id = useId();
 
   return (

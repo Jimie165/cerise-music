@@ -4,15 +4,16 @@ import { motion } from 'framer-motion';
 import ScrollArea from '@/components/common/ScrollArea';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import { useCoveredPage } from '@/hooks/useCoveredPage';
-import { afterMountSettles, coveredPageExit, pageMotion } from '@/utils/viewTransition';
+import { afterMountSettles, coveredPageExit, getPageMotion } from '@/utils/viewTransition';
 
 // `inert` already blocks input. The inherited pointer-events of pageMotion would restyle every
 // element of the retained page a second time.
-const { pointerEvents: _enter, ...enter } = pageMotion.animate;
-const { pointerEvents: _leave, ...leave } = pageMotion.exit;
 const { pointerEvents: _leaveCovered, ...leaveCovered } = coveredPageExit;
-const wait = { ...pageMotion.initial, transition: { duration: 0 } };
-const variants = { wait, enter, leave, leaveCovered };
+function getVariants({ initial, animate, exit }: ReturnType<typeof getPageMotion>) {
+  const { pointerEvents: _enter, ...enter } = animate;
+  const { pointerEvents: _leave, ...leave } = exit;
+  return { wait: { ...initial, transition: { duration: 0 } }, enter, leave, leaveCovered };
+}
 
 export default function RetainedMediaPage({
   active,
@@ -56,12 +57,13 @@ export default function RetainedMediaPage({
   }, [visited]);
   if (!visited) return null;
 
+  const pageMotion = getPageMotion();
   return (
     <motion.div
       data-history-root
       data-retained-media-page
       initial={pageMotion.initial}
-      variants={variants}
+      variants={getVariants(pageMotion)}
       animate={active ? (settled ? 'enter' : 'wait') : covered ? 'leaveCovered' : 'leave'}
       transition={pageMotion.transition}
       onAnimationComplete={(definition) => {

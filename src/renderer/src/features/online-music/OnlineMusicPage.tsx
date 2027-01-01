@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n/index';
 import { clearPersonalHome } from '@/features/home/usePersonalHome';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   IoCheckmark,
   IoClose,
@@ -52,6 +52,7 @@ import MusicPlatformIcon from '@/features/online-music/MusicPlatformIcon';
 import LoadingRing from '@/components/common/LoadingRing';
 import RefreshButton from '@/components/common/RefreshButton';
 import { errorMessage } from '@/utils/errorMessage';
+import { useThemeStore } from '@/store/useThemeStore';
 
 function PlatformPanel({
   provider,
@@ -69,7 +70,7 @@ function PlatformPanel({
   onProviderChange: (provider: MusicProvider) => void;
 }) {
   const { t } = useTranslation();
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useThemeStore((state) => state.reducedMotion);
   const [playlists, setPlaylists] = useState<OnlinePlaylist[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);

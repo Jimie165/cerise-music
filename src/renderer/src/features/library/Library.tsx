@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useLoad } from '@/hooks/useLoad';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
-import { pageMotion } from '@/utils/viewTransition';
+import { getPageMotion } from '@/utils/viewTransition';
 import { useState, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import clsx from 'clsx';
@@ -298,7 +298,7 @@ export default function Library() {
         <div className="flex-1 min-h-0 relative">
           {/* No exit animation: the new tab must be in place when its scroll position is restored. */}
           {activeTab === 'songs' && (
-            <motion.div key="songs" {...pageMotion} className="h-full">
+            <motion.div key="songs" {...getPageMotion()} className="h-full">
               <SongListView
                 songs={shownSongs}
                 onPlay={(song, index, options, songs) => {
@@ -312,7 +312,7 @@ export default function Library() {
             </motion.div>
           )}
           {activeTab === 'albums' && (
-            <motion.div key="albums" {...pageMotion} className="h-full">
+            <motion.div key="albums" {...getPageMotion()} className="h-full">
               <AlbumGridView
                 albums={albums}
                 hideYear={true}
@@ -324,7 +324,7 @@ export default function Library() {
             </motion.div>
           )}
           {activeTab === 'artists' && (
-            <motion.div key="artists" {...pageMotion} className="h-full">
+            <motion.div key="artists" {...getPageMotion()} className="h-full">
               <ArtistSplitView
                 artists={artists}
                 onPlayArtist={(artist) => playArtist(artist, false)}

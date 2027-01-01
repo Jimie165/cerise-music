@@ -7,6 +7,7 @@ import { OverlayScrollbarScroll } from '@/components/common/overlayScrollbarScro
 import { shelfContextMenus } from '@/hooks/menu/shelfContextMenus';
 import '@/components/common/HorizontalShelf.css';
 import '@/components/common/ShelfItems.css';
+import { useThemeStore } from '@/store/useThemeStore';
 
 // The previous arrow never goes closer than this to the sidebar.
 const ARROW_EDGE = 6;
@@ -15,7 +16,7 @@ const ARROW_EDGE = 6;
 const shelfPositions = new Map<string, number>();
 
 function shelfScrollBehavior(): ScrollBehavior {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+  return useThemeStore.getState().reducedMotion ? 'instant' : 'smooth';
 }
 
 // Measure all dirty shelves before writing CSS variables for any of them.

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import clsx from 'clsx';
 import SharedCover from '@/components/common/SharedCover';
 import CoverImage from '@/components/common/CoverImage';
@@ -14,6 +14,7 @@ import type { SongMetadata } from '@/types';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
 import { NARROW_CONTENT_WIDTH } from '@/utils/sidebarLayout';
 import { useNavigationStore } from '@/store/useNavigationStore';
+import { useThemeStore } from '@/store/useThemeStore';
 
 const coverFade = {
   hidden: { '--album-cover-opacity': 0 },
@@ -49,7 +50,7 @@ export default function AlbumDetailHeader({
   onBackdropColor,
   ...header
 }: AlbumDetailHeaderProps) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useThemeStore((state) => state.reducedMotion);
   const [loadedCover, setLoadedCover] = useState<{ path: string; src: string } | null>(null);
   const [displayedCover, setDisplayedCover] = useState(loadedCover);
   const coverPath = cover || song?.cover_path;

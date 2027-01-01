@@ -689,6 +689,7 @@ await test('a retained page resumes behind the previous one and only then fades 
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import RetainedMediaPage from ${component('layout/RetainedMediaPage')};
+import { useThemeStore } from '@/store/useThemeStore';
 
 // Resuming a hidden page runs its layout effects again, as a page full of shelves does.
 let resumes = 0;
@@ -706,10 +707,22 @@ window.runScenario = async () => {
   const render = (state) => flushSync(() => root.render(createElement(RetainedMediaPage, {
     active: state === 'active', upcoming: state === 'upcoming', scrollKey: 1, onExitComplete: () => { exited++; },
   }, createElement(SlowPage))));
-  const opacity = () => Number(getComputedStyle(document.querySelector('[data-retained-media-page]')).opacity);
+  const style = () => getComputedStyle(document.querySelector('[data-retained-media-page]'));
+  const opacity = () => Number(style().opacity);
+  // How far the page is moved at each frame in which it is seen.
+  const shifts = [];
+  const sample = () => {
+    if (opacity() > 0) shifts.push(Math.abs(new DOMMatrix(style().transform).m42));
+    return opacity();
+  };
   const enter = async () => {
     const seen = [];
-    for (const start = performance.now(); performance.now() - start < 1500 && !(seen.at(-1) >= 1); await frame()) seen.push(opacity());
+    for (const start = performance.now(); performance.now() - start < 1500 && !(seen.at(-1) >= 1); await frame()) seen.push(sample());
+    return seen;
+  };
+  const leave = async () => {
+    const seen = [];
+    for (const start = performance.now(); performance.now() - start < 500; await frame()) seen.push(sample());
     return seen;
   };
 
@@ -743,12 +756,29 @@ window.runScenario = async () => {
   render('hidden');
   await wait(600);
   check(exited === 1, 'leaving before the entry has started still lets the next page in: ' + exited);
+
+  check(Math.max(...shifts) > 1, 'pages move while they fade: ' + shifts);
+  useThemeStore.getState().setReducedMotionMode('on');
+  shifts.length = 0;
+  render('active');
+  const faded = await enter();
+  check(faded.filter(value => value > 0 && value < 1).length > 3, 'reduced motion still fades pages in: ' + faded);
+  exited = 0;
+  render('hidden');
+  const left = await leave();
+  check(left.filter(value => value > 0 && value < 1).length > 3 && exited === 1, 'and out: ' + left);
+  check(Math.max(...shifts) === 0, 'reduced motion keeps pages in place: ' + shifts);
+  exited = 0;
+  render('active');
+  render('hidden');
+  await wait(600);
+  check(exited === 1, 'leaving early also completes with reduced motion: ' + exited);
 };`,
     plugin: sourceAliases,
   });
 });
 
-async function runDetailRestore(t: TestContext, scenario: string) {
+async function runDetailRestore(t: TestContext, scenario: string, reducedMotion = false) {
   await runDomScenario(t, {
     name: 'restored-detail',
     source: `import { createElement, useState } from 'react';
@@ -804,7 +834,7 @@ window.runScenario = async () => {
   const detail = name => ({type: 'personal_grid', data: {id: name, name}});
   const playlist = (id) => store.openPlaylistDetail({id, name: 'p' + id, root: true}, true);
 
-  useThemeStore.setState({keepScrollPosition: true});
+  useThemeStore.setState({keepScrollPosition: true, reducedMotion: ${reducedMotion}});
   store.navigate('home', undefined, undefined, true);
   createRoot(document.getElementById('root')).render(createElement(Host));
   await wait(300);
@@ -875,6 +905,31 @@ await test('returning to a detail never shows the page under it', async (t) => {
   const deeper = await open(() => playlist(1));
   check(deeper.at(-1).detail === 1 && document.querySelectorAll('[data-stub="PersonalDetail"]').length === 1, 'only the saved detail is back');
 `,
+  );
+});
+
+await test('with reduced motion a detail still returns only after the page before it has left', async (t) => {
+  await runDetailRestore(
+    t,
+    `
+  playlist(1);
+  await wait(900);
+  store.push(detail('a'));
+  await wait(900);
+  store.navigate('home', undefined, undefined, true);
+  await wait(900);
+  const seen = await open(() => playlist(1));
+  check(seen.filter(value => value.detail > 0 && value.detail < 1).length > 3, 'the detail fades in');
+  check(most(seen, 'home') < 0.01 && most(seen, 'playlist') < 0.01, 'nothing under it is seen: ' + most(seen, 'home') + ' ' + most(seen, 'playlist'));
+
+  // Leaving a covered page takes as long as the detail above it.
+  const left = [];
+  store.navigate('home', undefined, undefined, true);
+  for (const start = performance.now(); performance.now() - start < 900; await frame())
+    left.push(Math.min(page(0), layer('PersonalDetail')));
+  check(page(0) === 1 && Math.max(...left) < 0.01, 'home waits for the detail to leave: ' + Math.max(...left));
+`,
+    true,
   );
 });
 
@@ -1722,7 +1777,6 @@ window.runScenario = async () => {
   const nav = useNavigationStore.getState;
   window.cerise = {local: {onEvent: () => () => {}, invoke: async () => []}};
   useOnlineMusicSettings.setState({personalized: true, enabled: false});
-  useThemeStore.setState({moreTransitionsEnabled: true});
   useNavigationStore.setState({currentPage: 'home'});
   let cards = ['a', 'b', 'c'], ranked;
   window.Worker = class {
@@ -1764,7 +1818,7 @@ window.runScenario = async () => {
     nav().pop();
     await new Promise(requestAnimationFrame);
     const {coverTransition} = nav();
-    const exit = getDetailStackExitMotion(false, 'home', source, {destination: 'home', coverTransition, moreTransitionsEnabled: true});
+    const exit = getDetailStackExitMotion(false, 'home', source, {destination: 'home', coverTransition});
     if (order.includes('b')) {
       const left = target().getBoundingClientRect().left;
       check(coverTransition?.flight?.direction === 'return' && coverTransition.flight.to.left === left,
@@ -1775,6 +1829,24 @@ window.runScenario = async () => {
       check(!target() && !coverTransition && exit.x === '100%', 'a removed card uses the normal slide exit');
     }
     await wait(500);
+  }
+  useThemeStore.getState().setReducedMotionMode('on');
+  const source = getCoverTransitionSource(document.querySelector('[data-transition-cover="a"]'));
+  flushSync(() => nav().push({type: 'personal_playlist', data: {id: 'reduced'}, transitionSource: source}));
+  check(!nav().coverTransition, 'reduced motion opens a detail without moving its cover');
+  nav().pop();
+  const exit = getDetailStackExitMotion(false, 'home', source, {destination: 'home', coverTransition: nav().coverTransition});
+  check(!nav().coverTransition && exit.opacity === 0 && !('x' in exit) && !('clipPath' in exit),
+    'reduced motion only fades the detail out');
+  const matchMedia = window.matchMedia.bind(window);
+  for (const system of [true, false]) {
+    window.matchMedia = query => query.includes('reduced-motion') ? {matches: system} : matchMedia(query);
+    for (const [mode, expected] of [['system', system], ['on', true], ['off', false]]) {
+      useThemeStore.getState().setReducedMotionMode(mode);
+      check(useThemeStore.getState().reducedMotion === expected &&
+        document.documentElement.classList.contains('reduced-motion') === expected,
+        'the setting overrides the system: ' + mode + ' ' + system);
+    }
   }
 };`,
     plugin: {

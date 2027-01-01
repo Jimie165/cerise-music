@@ -17,7 +17,6 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
-import { useReducedMotion } from 'framer-motion';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import {
   DndContext,
@@ -62,6 +61,7 @@ import {
   splitQueueEntries,
   VIRTUOSO_OVERSCAN,
 } from '@/features/player/queue/queueHelpers';
+import { useThemeStore } from '@/store/useThemeStore';
 
 function CurrentQueueRow({
   song,
@@ -207,7 +207,7 @@ export default function NowPlayingQueue({
     allQueueEntriesRef.current = allQueueEntries;
   }, [allQueueEntries]);
 
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useThemeStore((state) => state.reducedMotion);
   // 新加入队列的项及加入时间，用于播放进入动画。
   const [enterTimes, setEnterTimes] = useState<ReadonlyMap<string, number>>(() => new Map());
   // 正在播放退出动画、动画结束后才从队列中删除的项。

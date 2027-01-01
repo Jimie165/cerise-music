@@ -632,12 +632,15 @@ export default {
       theme: 'Appearance',
       light: 'Light',
       dark: 'Dark',
-      auto: 'Auto',
+      system: 'System',
       artworkBackground: 'Match Background to Artwork',
       artworkBackgroundInfo:
         'Automatically adjusts the background of album and playlist pages to the colors of the artwork.',
       animatedArt: 'Animated Art',
-      moreTransitions: 'More Transition Animations',
+      reduceMotion: 'Reduce Motion',
+      reduceMotionSystem: 'System',
+      reduceMotionOn: 'Always On',
+      reduceMotionOff: 'Always Off',
       nowPlaying: 'Now Playing',
       backgroundUpdates: 'Keep Updating When Minimized',
       backgroundUpdatesInfo:

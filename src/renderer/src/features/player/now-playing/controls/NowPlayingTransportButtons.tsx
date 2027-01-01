@@ -1,8 +1,9 @@
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { transportIcons } from '@/features/player/now-playing/controls/transportIconPaths';
+import { useThemeStore } from '@/store/useThemeStore';
 
 // 播放/暂停：旧图标先缩小淡出，新图标随后放大并带轻微回弹。
 const GLYPH_EXIT = { duration: 0.07, ease: 'easeIn' } as const;
@@ -47,7 +48,7 @@ export function PlayPauseGlyph({
   /** 播放三角形的视觉居中偏移（占图标宽度的百分比）。 */
   playOffset?: number;
 }) {
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useThemeStore((state) => state.reducedMotion);
   const icon = isPlaying ? 'pause' : 'play';
   const artwork = transportIcons[icon];
   // 按压缩放与播放/暂停切换均在 SVG 内部 <g> 上完成，不触发 HTML 合成层升降级：
@@ -134,7 +135,7 @@ export function SkipGlyph({
   className: string;
   ref: React.Ref<SkipGlyphHandle>;
 }) {
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useThemeStore((state) => state.reducedMotion);
   const iconRef = useRef<HTMLSpanElement>(null);
   const trackRef = useRef<HTMLSpanElement>(null);
   const backRef = useRef<HTMLSpanElement>(null);

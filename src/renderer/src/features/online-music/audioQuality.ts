@@ -13,7 +13,7 @@ export const audioQualityLabel = (quality: string): string =>
     : quality);
 
 // Outgoing badge shrinks slightly on exit; incoming badge fades in at full size.
-export function badgeMotion(reduced: boolean | null) {
+export function badgeMotion(reduced: boolean) {
   const scale = reduced ? 0 : 1;
   return {
     initial: { opacity: 0, scale: 1 },

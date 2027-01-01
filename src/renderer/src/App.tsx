@@ -7,7 +7,7 @@ import {
   usePersonalHome,
 } from '@/features/home/usePersonalHome';
 import ContentBackButton from '@/components/layout/ContentBackButton';
-import { coveredPageExit, pageMotion } from '@/utils/viewTransition';
+import { coveredPageExit, getPageMotion } from '@/utils/viewTransition';
 import { pageGlassTone } from '@/utils/liquidGlass';
 import { Activity, memo, useState, useEffect, useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
@@ -111,6 +111,7 @@ function RetainedHomePage({
 
 function RoutedPage({ children }: { children: ReactNode }) {
   const covered = useCoveredPage(useIsPresent());
+  const pageMotion = getPageMotion();
   return (
     <motion.div
       {...pageMotion}

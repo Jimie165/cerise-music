@@ -85,7 +85,6 @@ interface NavigationState {
   releaseCoverTransition: (coverId: string, from: CoverTransitionFrame) => void;
   completeCoverTransition: (coverId: string, from: CoverTransitionFrame) => void;
   finishCoverTransition: (coverId: string) => void;
-  clearCoverTransition: () => void;
 
   overlayStack: ViewState[];
   homeOverlayEntered: boolean;
@@ -291,7 +290,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
         ? state.activeOverlay?.transitionSource
         : state.activePlaylistDetail?.transitionSource;
       if (
-        !useThemeStore.getState().moreTransitionsEnabled ||
+        useThemeStore.getState().reducedMotion ||
         activeSource !== source ||
         !source.frame ||
         !source.images?.length ||
@@ -344,7 +343,6 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
           }
         : state;
     }),
-  clearCoverTransition: () => set({ coverTransition: null }),
   overlayStack: [],
   homeOverlayEntered: false,
   completeHomeOverlayEnter: (overlay) =>
@@ -522,9 +520,7 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
     ),
 
   closePlaylistDetail: () => {
-    const coverTransition = useThemeStore.getState().moreTransitionsEnabled
-      ? captureReturnCover(get().activePlaylistDetail?.transitionSource)
-      : null;
+    const coverTransition = captureReturnCover(get().activePlaylistDetail?.transitionSource);
     set((state) => ({
       activePlaylistDetail: null,
       playlistDetailEntered: false,
@@ -573,20 +569,17 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
   pop: () => {
     const { overlayStack, homeOverlayEntered, activeOverlay } = get();
     if (overlayStack.length === 0) return;
-    const useCoverMotion = useThemeStore.getState().moreTransitionsEnabled;
     if (
       homeOverlayEntered &&
       overlayStack.length === 1 &&
-      useCoverMotion &&
-      activeOverlay?.transitionSource
+      activeOverlay?.transitionSource &&
+      !useThemeStore.getState().reducedMotion
     ) {
       // The shared cover needs the restored viewport's live geometry, including after a resize.
       flushSync(() => set({ homeOverlayEntered: false }));
     }
     set((state) => {
-      const coverTransition = useCoverMotion
-        ? captureReturnCover(state.activeOverlay?.transitionSource)
-        : null;
+      const coverTransition = captureReturnCover(state.activeOverlay?.transitionSource);
       const newStack = state.overlayStack.slice(0, -1);
       return {
         overlayStack: newStack,

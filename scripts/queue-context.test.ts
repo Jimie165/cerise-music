@@ -33,6 +33,8 @@ await test('queue source links accept concrete album and playlist pages but keep
           shortCircuit: true,
           url: 'data:text/javascript,export const onlineMusicService = {};',
         };
+      if (specifier === '@/store/useThemeStore')
+        return { shortCircuit: true, url: 'data:text/javascript,export const useThemeStore = {};' };
       if (specifier === '@shared/errors')
         return next(pathToFileURL(resolve('src/shared/errors.ts')).href, context);
       if (specifier.startsWith('@/'))

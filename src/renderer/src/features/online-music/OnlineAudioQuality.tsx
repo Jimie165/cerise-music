@@ -1,10 +1,11 @@
 import { useTranslation } from 'react-i18next';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import clsx from 'clsx';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { SiDolby } from 'react-icons/si';
 import { audioQualityLabel, badgeMotion, dolbyName } from '@/features/online-music/audioQuality';
 import losslessIcon from '@/assets/lossless-icon.png';
+import { useThemeStore } from '@/store/useThemeStore';
 
 export function LosslessIcon({ className }: { className: string }) {
   return (
@@ -26,7 +27,7 @@ export default function OnlineAudioQuality({
   variant?: 'text' | 'badge';
 }) {
   const { t } = useTranslation();
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useThemeStore((state) => state.reducedMotion);
   const quality = usePlayerStore((state) =>
     state.playbackPath === path ? state.audioQuality : null,
   );

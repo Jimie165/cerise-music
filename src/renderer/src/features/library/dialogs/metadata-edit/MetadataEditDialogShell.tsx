@@ -3,8 +3,9 @@ import { DialogBackdrop, DialogPanel } from '@/components/common/DialogSurface';
 import { Fragment } from 'react';
 import type React from 'react';
 import { Dialog, DialogTitle, Transition, TransitionChild } from '@headlessui/react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { IoClose } from 'react-icons/io5';
+import { useThemeStore } from '@/store/useThemeStore';
 
 export interface MetadataEditTab<T extends string> {
   id: T;
@@ -51,7 +52,7 @@ export default function MetadataEditDialogShell<T extends string>({
   replacementView,
 }: MetadataEditDialogShellProps<T>) {
   const { t } = useTranslation();
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useThemeStore((state) => state.reducedMotion);
   const button =
     'rounded-lg border border-(--dialog-outline-color) px-4 py-2 text-sm font-medium transition-colors disabled:opacity-40';
   return (

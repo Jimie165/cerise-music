@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
 import { SiDolby } from 'react-icons/si';
 import CustomTooltip from '@/components/common/CustomTooltip';
@@ -13,6 +13,7 @@ import { fileService } from '@/services/fileService';
 import { useDialogStore } from '@/store/useDialogStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import type { SongMetadata } from '@/types';
+import { useThemeStore } from '@/store/useThemeStore';
 
 /** Same curve as the tail in `.quality-bubble`, whose hairline it draws. */
 const TAIL = 'M22 0c-3 0-4.5 1.5-6 3.5l-2.6 3.7c-1.1 1.9-3.7 1.9-4.8 0L6 3.5C4.5 1.5 3 0 0 0';
@@ -100,7 +101,7 @@ export default function AudioQualityButton({
   className?: string;
 }) {
   const { t } = useTranslation();
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useThemeStore((state) => state.reducedMotion);
   // The bubble leaves the bar's DOM, so it takes the bar's sampled appearance along.
   const tone = useContext(GlassBackdropContext)?.appearance;
   const quality = usePlayerStore((state) =>

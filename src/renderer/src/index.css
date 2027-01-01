@@ -91,6 +91,9 @@
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* The setting may differ from the system, so these replace the media query variants. */
+@custom-variant motion-reduce (&:where(.reduced-motion, .reduced-motion *));
+@custom-variant motion-safe (&:not(:where(.reduced-motion, .reduced-motion *)));
 /* 列表项目里的链接；按住 Ctrl 或 Shift 时点击只会选中，不显示悬停效果。 */
 @custom-variant item-link-hover {
   &:hover:not(:where(:root[data-selecting] [data-selectable] *)) {
@@ -744,7 +747,7 @@ body {
       opacity 250ms ease;
   }
 
-  @media (prefers-reduced-motion: reduce) {
+  :where(.reduced-motion) {
     .overlay-scrollbar {
       transition: opacity 250ms ease;
     }
@@ -1183,11 +1186,9 @@ body {
   opacity: var(--cover-reveal);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  @layer components {
-    .cover-reveal {
-      --cover-reveal-duration: 0ms;
-    }
+@layer components {
+  :where(.reduced-motion) .cover-reveal {
+    --cover-reveal-duration: 0ms;
   }
 }
 
@@ -1920,7 +1921,7 @@ body[data-cursor-menu-open] {
   animation-play-state: running;
 }
 
-@media (prefers-reduced-motion: reduce) {
+:where(.reduced-motion) {
   .glass-panel,
   .glass-panel[data-leave],
   .glass-panel.select-panel {

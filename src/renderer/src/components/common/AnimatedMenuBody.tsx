@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion } from 'framer-motion';
+import { useThemeStore } from '@/store/useThemeStore';
 
 /** Follows the height of its content with a transition. */
 export default function AnimatedMenuBody({ children }: { children: ReactNode }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState<number>();
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useThemeStore((state) => state.reducedMotion);
   useLayoutEffect(() => {
     const content = contentRef.current;
     if (!content) return;
