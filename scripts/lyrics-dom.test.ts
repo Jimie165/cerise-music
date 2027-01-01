@@ -620,6 +620,8 @@ window.runScenario = async () => {
 for (const name of ['userData','sessionData','crashDumps']) app.setPath(name, ${JSON.stringify(directory)});
 app.setAppLogsPath(${JSON.stringify(directory)});
 app.disableHardwareAcceleration();
+// CI machines may ask for reduced motion, which skips the word reflow checked here.
+app.commandLine.appendSwitch('force-prefers-no-reduced-motion');
 app.whenReady().then(async()=>{
   const window = new BrowserWindow({show:false,webPreferences:{backgroundThrottling:false,offscreen:true}});
   window.webContents.on('console-message', event => console.error(event.message));
