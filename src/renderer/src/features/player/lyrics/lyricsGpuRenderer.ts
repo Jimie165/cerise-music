@@ -19,6 +19,8 @@ const ROW_ATTRIBUTE = 'data-lyrics-gpu';
 const LIVE_HOLD_MS = lineLiftReleaseMs;
 // A mutated or resized row is rasterized only once its own transitions have settled.
 const SETTLE_MS = 600;
+// A commit (line change, rows mounting) fills its own frames; rasterizing a row waits this long.
+const COMMIT_QUIET_MS = 250;
 // Room around the row box for the widest blur (3σ of 5.4px) and glyph overflow, in CSS px.
 const RASTER_PAD = 24;
 // DOM/canvas cross-fade, both ways; keep in sync with the row-shell child opacity transition.
@@ -178,14 +180,51 @@ void main() {
   outColor = mix(texture(uFrom, vUv), texture(uTo, vUv), uMix) * uAlpha;
 }`;
 
+const BLUR_VERTEX_SHADER = `#version 300 es
+in vec2 aUnit;
+out vec2 vUv;
+void main() {
+  vUv = aUnit;
+  gl_Position = vec4(aUnit * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+// One axis of a Gaussian cut at 3σ. Linear filtering reads two texels per sample.
+const BLUR_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+uniform float uSigma;
+out vec4 outColor;
+float weight(float offset) {
+  return exp(-0.5 * offset * offset / (uSigma * uSigma));
+}
+void main() {
+  vec4 sum = texture(uSource, vUv);
+  float total = 1.0;
+  for (float offset = 1.0; offset <= 3.0 * uSigma; offset += 2.0) {
+    float near = weight(offset);
+    float far = weight(offset + 1.0);
+    float pair = near + far;
+    vec2 shift = uTexel * (offset + far / pair);
+    sum += (texture(uSource, vUv + shift) + texture(uSource, vUv - shift)) * pair;
+    total += 2.0 * pair;
+  }
+  outColor = sum / total;
+}`;
+
 interface GlResources {
   gl: WebGL2RenderingContext;
   program: WebGLProgram;
+  blurProgram: WebGLProgram;
+  framebuffer: WebGLFramebuffer;
   buffer: WebGLBuffer;
   rect: WebGLUniformLocation;
   size: WebGLUniformLocation;
   mix: WebGLUniformLocation;
   alpha: WebGLUniformLocation;
+  blurTexel: WebGLUniformLocation;
+  blurSigma: WebGLUniformLocation;
 }
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string) {
@@ -198,21 +237,28 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string) {
   return shader;
 }
 
-function createResources(gl: WebGL2RenderingContext): GlResources {
+function link(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string) {
   const program = gl.createProgram();
-  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX_SHADER));
-  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER));
+  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vertexSource));
+  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragmentSource));
+  // Both programs draw the same unit quad.
+  gl.bindAttribLocation(program, 0, 'aUnit');
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS))
     throw new Error(`歌词着色器链接失败：${gl.getProgramInfoLog(program)}`);
+  return program;
+}
+
+function createResources(gl: WebGL2RenderingContext): GlResources {
+  const program = link(gl, VERTEX_SHADER, FRAGMENT_SHADER);
+  const blurProgram = link(gl, BLUR_VERTEX_SHADER, BLUR_FRAGMENT_SHADER);
   gl.useProgram(program);
 
   const buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
-  const unit = gl.getAttribLocation(program, 'aUnit');
-  gl.enableVertexAttribArray(unit);
-  gl.vertexAttribPointer(unit, 2, gl.FLOAT, false, 0, 0);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   gl.uniform1i(gl.getUniformLocation(program, 'uFrom'), 0);
   gl.uniform1i(gl.getUniformLocation(program, 'uTo'), 1);
 
@@ -221,19 +267,23 @@ function createResources(gl: WebGL2RenderingContext): GlResources {
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   gl.clearColor(0, 0, 0, 0);
 
-  const uniform = (name: string) => {
-    const location = gl.getUniformLocation(program, name);
+  const uniform = (name: string, owner = program) => {
+    const location = gl.getUniformLocation(owner, name);
     if (!location) throw new Error(`歌词着色器缺少 ${name}`);
     return location;
   };
   return {
     gl,
     program,
+    blurProgram,
+    framebuffer: gl.createFramebuffer(),
     buffer,
     rect: uniform('uRect'),
     size: uniform('uSize'),
     mix: uniform('uMix'),
     alpha: uniform('uAlpha'),
+    blurTexel: uniform('uTexel', blurProgram),
+    blurSigma: uniform('uSigma', blurProgram),
   };
 }
 
@@ -338,18 +388,14 @@ export class LyricsGpuRenderer {
     hover: null,
     focus: null,
   };
-  // The row being rasterized: one texture per idle frame, as a full row costs several frames.
+  // The row being rasterized: one texture per frame.
   private job: RasterJob | null = null;
+  private committedAt = -Infinity;
   private canvasSize = { width: 0, height: 0, dpr: 1 };
   // Reading the canvas box each frame would force style recalc whenever a frame dirtied styles.
   private canvasBox = { width: 0, height: 0 };
-  // CPU-backed scratch canvases: new or GPU-backed ones each cost a synchronous GPU round trip.
-  private readonly scratch = [0, 1].map(() => {
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d', { willReadFrequently: true });
-    if (!context) throw new Error('Canvas 2D 不可用');
-    return { canvas, context };
-  });
+  // A CPU-backed scratch canvas: a new or GPU-backed one costs a synchronous GPU round trip.
+  private readonly scratch: CanvasRenderingContext2D;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -366,6 +412,9 @@ export class LyricsGpuRenderer {
       stencil: false,
     });
     if (!gl) throw new Error('WebGL2 不可用');
+    const scratch = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    if (!scratch) throw new Error('Canvas 2D 不可用');
+    this.scratch = scratch;
     this.canvas = canvas;
     this.scheduler = scheduler;
     this.forEachRow = forEachRow;
@@ -407,6 +456,7 @@ export class LyricsGpuRenderer {
       this.rows.forEach((row) => (row.dirtyAt = now));
     }
     this.context = context;
+    this.committedAt = performance.now();
     this.wake();
   }
 
@@ -436,9 +486,11 @@ export class LyricsGpuRenderer {
     // StrictMode replays the effect on the same canvas, so the context must survive: losing it
     // here would hand the next renderer a dead context, shown as the broken-canvas placeholder.
     if (this.resources) {
-      const { gl, program, buffer } = this.resources;
+      const { gl, program, blurProgram, framebuffer, buffer } = this.resources;
       gl.deleteBuffer(buffer);
+      gl.deleteFramebuffer(framebuffer);
       gl.deleteProgram(program);
+      gl.deleteProgram(blurProgram);
       gl.clear(gl.COLOR_BUFFER_BIT);
     }
     this.resources = null;
@@ -530,15 +582,40 @@ export class LyricsGpuRenderer {
     return row;
   }
 
-  private upload(gl: WebGL2RenderingContext, source: HTMLCanvasElement) {
+  private createTexture(gl: WebGL2RenderingContext) {
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return texture;
+  }
+
+  private upload(gl: WebGL2RenderingContext, source: HTMLCanvasElement) {
+    const texture = this.createTexture(gl);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     return texture;
+  }
+
+  /** Blurs `source` along one axis, by the current σ in its pixels, into a new texture. */
+  private blurAxis(
+    resources: GlResources,
+    source: WebGLTexture,
+    width: number,
+    height: number,
+    texelX: number,
+    texelY: number,
+  ) {
+    const { gl } = resources;
+    const target = this.createTexture(gl);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+    gl.bindTexture(gl.TEXTURE_2D, source);
+    gl.viewport(0, 0, width, height);
+    gl.uniform2f(resources.blurTexel, texelX, texelY);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return target;
   }
 
   private dropJob() {
@@ -569,7 +646,8 @@ export class LyricsGpuRenderer {
       .transformOrigin.split(' ')
       .map((value) => Number.parseFloat(value));
 
-    const [{ canvas: sharp, context }] = this.scratch;
+    const context = this.scratch;
+    const sharp = context.canvas;
     // Resizing also clears the canvas and resets its state.
     sharp.width = Math.ceil((width + RASTER_PAD * 2) * dpr);
     sharp.height = Math.ceil((height + RASTER_PAD * 2) * dpr);
@@ -597,17 +675,30 @@ export class LyricsGpuRenderer {
     this.finishJobIfComplete();
   }
 
-  /** Blurs the job's sharp scratch canvas into its next blur step and uploads it. */
-  private continueRaster(gl: WebGL2RenderingContext, job: RasterJob) {
-    const [{ canvas: sharp }, { canvas: blurred, context: blurContext }] = this.scratch;
-    const blur = job.raster.blurs[job.raster.textures.length];
+  /** Blurs the job's sharp texture into its next blur step. */
+  private continueRaster(resources: GlResources, job: RasterJob) {
+    const { gl } = resources;
+    const { textures, blurs } = job.raster;
+    const { width, height } = this.scratch.canvas;
+    const sigma = blurs[textures.length] * job.dpr;
     // Blurred copies need far fewer pixels; keep at least ~2.5 device px of σ per texel.
-    const reduction = Math.min(1, Math.max(0.25, 2.5 / (blur * job.dpr)));
-    blurred.width = Math.max(1, Math.round(sharp.width * reduction));
-    blurred.height = Math.max(1, Math.round(sharp.height * reduction));
-    blurContext.filter = `blur(${blur * job.dpr * reduction}px)`;
-    blurContext.drawImage(sharp, 0, 0, blurred.width, blurred.height);
-    job.raster.textures.push(this.upload(gl, blurred));
+    const reduction = Math.min(1, Math.max(0.25, 2.5 / sigma));
+    const blurredWidth = Math.max(1, Math.round(width * reduction));
+    const blurredHeight = Math.max(1, Math.round(height * reduction));
+
+    gl.useProgram(resources.blurProgram);
+    gl.uniform1f(resources.blurSigma, sigma);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, resources.framebuffer);
+    gl.disable(gl.BLEND);
+    gl.activeTexture(gl.TEXTURE0);
+    // Each pass reduces only the axis it blurs, so nothing is sampled below its detail.
+    const across = this.blurAxis(resources, textures[0], blurredWidth, height, 1 / width, 0);
+    textures.push(this.blurAxis(resources, across, blurredWidth, blurredHeight, 0, 1 / height));
+    gl.deleteTexture(across);
+    gl.enable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.useProgram(resources.program);
     this.finishJobIfComplete();
   }
 
@@ -685,13 +776,11 @@ export class LyricsGpuRenderer {
     const key = `${this.epoch}`;
     const job = this.job;
     if (job && (job.key !== key || job.row.dirtyAt > job.startedAt)) this.dropJob();
-    // Rasterizing forces layout and draws on the main thread: at most one texture per frame, and
-    // only in frames that move no rows, typically after a line change brought a new row in.
-    let rasterBudget = woken ? 0 : 1;
-    if (this.job && rasterBudget > 0) {
-      rasterBudget--;
-      this.continueRaster(resources.gl, this.job);
-    }
+    // At most one texture per frame. Rows may still be moving: with quick lines they never rest
+    // before the next change. Only painting a row's text costs main-thread time, so that part
+    // stays clear of commits.
+    let canStartRaster = !this.job && now - this.committedAt >= COMMIT_QUIET_MS;
+    if (this.job) this.continueRaster(resources, this.job);
     const context = this.context;
     const { hover, focus } = this.interacting;
 
@@ -712,8 +801,8 @@ export class LyricsGpuRenderer {
         element !== focus;
 
       if (wantsCanvas && row.rasterKey !== key) {
-        if (!this.job && rasterBudget > 0 && now - row.dirtyAt >= SETTLE_MS) {
-          rasterBudget--;
+        if (canStartRaster && now - row.dirtyAt >= SETTLE_MS) {
+          canStartRaster = false;
           this.startRaster(resources.gl, row, key, element, scaleElement, dpr, now);
         }
         if (row.rasterKey !== key) busy = true;

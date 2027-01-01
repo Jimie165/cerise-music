@@ -190,9 +190,10 @@
   --radius-cover-lg: 10px;
 }
 
+/* Changes every frame: not inherited, or each step would restyle the glyphs inside the word. */
 @property --kf {
   syntax: '<number>';
-  inherits: true;
+  inherits: false;
   initial-value: -100;
 }
 
@@ -1057,12 +1058,13 @@ body {
 }
 
 /* Drawn by the GPU lyrics canvas; the row stays for layout, input and accessibility.
-   It cross-fades with the canvas both ways (HANDOFF_MS). */
-.animated-lyrics-row-shell > * {
+   It cross-fades with the canvas both ways (HANDOFF_MS). Named by class: with `> *`, toggling the
+   attribute restyles every glyph of the row, right at the line change. */
+.animated-lyrics-row-shell > .lyrics-motion-row {
   transition: opacity 250ms linear;
 }
 
-.animated-lyrics-row-shell[data-lyrics-gpu] > * {
+.animated-lyrics-row-shell[data-lyrics-gpu] > .lyrics-motion-row {
   opacity: 0;
 }
 
@@ -1357,12 +1359,11 @@ body[data-cursor-menu-open] {
   padding: 0.5em;
   margin: -0.5em;
   /* A 0.75em wide linear gradient centred on the fill head; `fillFeatherEm` mirrors the width. */
-  --kw-head: calc(0.5em + (100% - 1em) * var(--kf, -100) / 100);
   --kw-max: var(--kw-mask-head, 1);
   mask-image: linear-gradient(
     to right,
-    rgb(0 0 0 / var(--kw-max)) calc(var(--kw-head) - 0.375em),
-    rgb(0 0 0 / var(--kw-tail)) calc(var(--kw-head) + 0.375em)
+    rgb(0 0 0 / var(--kw-max)) calc(0.125em + (100% - 1em) * var(--kf) / 100),
+    rgb(0 0 0 / var(--kw-tail)) calc(0.875em + (100% - 1em) * var(--kf) / 100)
   );
 }
 
@@ -1409,7 +1410,7 @@ body[data-cursor-menu-open] {
   mask-image: none;
 }
 
-.karaoke-text-word-float.karaoke-text-exiting .karaoke-char {
+.karaoke-text-word-float.karaoke-text-exiting .karaoke-char-word-lift {
   transition:
     transform var(--lyric-lift-release),
     --kg 250ms ease-in-out;
