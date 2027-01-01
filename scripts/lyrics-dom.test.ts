@@ -39,11 +39,12 @@ import '@/index.css';
 window.runScenario = async () => {
   const check = (condition, message) => { if (!condition) throw Error(message); };
   const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  // The reading must be wider than its glyph across fallback fonts to trigger word reflow.
   const { lines } = parseLyrics({ offsetMs: 100, rawText: \`
 <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
     xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word">
   <head><metadata><itunes:iTunesMetadata><transliterations><transliteration xml:lang="ja-Latn">
-    <text for="L1"><span begin="1" end="1.4">gyang</span> <span begin="1.4" end="2">é</span><span ttm:role="x-bg"><span begin="2" end="2.4">(hi)</span></span></text>
+    <text for="L1"><span begin="1" end="1.4">gyanggyang</span> <span begin="1.4" end="2">é</span><span ttm:role="x-bg"><span begin="2" end="2.4">(hi)</span></span></text>
   </transliteration></transliterations></itunes:iTunesMetadata></metadata></head>
   <body><div>
     <p begin="1" end="2" itunes:key="L1"><span begin="1" end="1.4">声</span><span begin="1.4" end="1.41">、</span><span begin="1.4" end="2">絵</span><span ttm:role="x-translation">Voice and picture</span><span ttm:role="x-bg"><span begin="2" end="2.4">(火)</span></span></p>
@@ -51,8 +52,8 @@ window.runScenario = async () => {
   </div></body>
 </tt>\` });
   const [main, background, lineOnly] = lines;
-  check(main.words.map(word => word.romanization ?? '').join('/') === 'gyang//é', 'match both timing endpoints');
-  check(main.words[0].start_time_ms === 1100 && main.romanization === 'gyang é', 'preserve offset and full pronunciation');
+  check(main.words.map(word => word.romanization ?? '').join('/') === 'gyanggyang//é', 'match both timing endpoints');
+  check(main.words[0].start_time_ms === 1100 && main.romanization === 'gyanggyang é', 'preserve offset and full pronunciation');
   check(background.words[0].romanization === 'hi', 'associate background pronunciation');
   const spacedLine = parseLyrics({ rawText: '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word"><body><div><p begin="1" end="2"><span begin="1" end="1.3">When </span><span begin="1.3" end="1.6">the </span><span begin="1.6" end="2">hands</span></p></div></body></tt>' }).lines[0];
   check(spacedLine.words.map(word => word.text).join('') === 'When the hands', 'spaces inside timed spans survive parsing');
@@ -93,7 +94,8 @@ window.runScenario = async () => {
   const hiddenLeft = lastBrightWord.offsetLeft;
   check(firstPronunciation.getAttribute('aria-hidden') === 'true' && firstPronunciation.offsetHeight === 0, 'pronunciation starts hidden and takes up no height');
   toggle(true);
-  check(lastBrightWord.offsetLeft > hiddenLeft && isReflowing(lastBrightWord), 'the following lyric word glides into the space reserved for pronunciation');
+  check(lastBrightWord.offsetLeft > hiddenLeft, 'pronunciation should move the next word right: ' + hiddenLeft + ' -> ' + lastBrightWord.offsetLeft);
+  check(isReflowing(lastBrightWord), 'the following lyric word glides into the space reserved for pronunciation');
   const opening = transition(firstPronunciation);
   const lineAnnotation = document.querySelector('[data-lyrics-annotation="romanization"]');
   check(opening && lineAnnotation.closest('.lyrics-annotation-transition'), 'word and line pronunciation use the same transition');
@@ -101,7 +103,7 @@ window.runScenario = async () => {
   await waitFor(() => opening.offsetHeight > 0 && opacity(opening) > 0 && opacity(opening) < 1, 'pronunciation expands vertically and fades in');
   await waitFor(() => !transition(firstPronunciation), 'pronunciation finishes its entrance');
   check(bright() === firstPronunciation && bright().offsetWidth === openingWidth, 'pronunciation width stays fixed on entry');
-  check(bright().textContent === 'gyang', 'the first annotation sits with its source word');
+  check(bright().textContent === 'gyanggyang', 'the first annotation sits with its source word');
   const glyph = bright().previousElementSibling.getBoundingClientRect();
   const annotation = bright().getBoundingClientRect();
   check(annotation.top >= glyph.top + glyph.height * 0.7 && Math.abs(annotation.left - glyph.left) < 8, 'the annotation sits below the source word');
@@ -141,7 +143,7 @@ window.runScenario = async () => {
   await frame();
   check(document.querySelector('.karaoke-bright-layer'), 'a released row keeps its karaoke text while it fades out');
   await waitFor(() => !document.querySelector('.karaoke-bright-layer'), 'a released row becomes static after its fade-out');
-  check(pronunciation().map(node => node.textContent).join('/') === 'gyang/é', 'inactive rows keep aligned annotations');
+  check(pronunciation().map(node => node.textContent).join('/') === 'gyanggyang/é', 'inactive rows keep aligned annotations');
   const staticPronunciation = pronunciation()[0];
   const lastStaticWord = pronunciation().at(-1).closest('[data-lyrics-word-group]');
   await frame();

@@ -943,7 +943,6 @@ const Section = ({ id }) =>
 window.runScenario = async () => {
   const check = (condition, message) => { if (!condition) throw Error(message); };
   const settle = () => new Promise(resolve => setTimeout(resolve, 120));
-  const idle = () => new Promise(resolve => setTimeout(resolve, 1200));
   const root = createRoot(document.getElementById('root'));
   let width = 40;
   const render = (mode) => flushSync(() => root.render(createElement(Activity, {mode},
@@ -966,7 +965,8 @@ window.runScenario = async () => {
   render('hidden');
   await settle();
   const partial = shown();
-  await idle();
+  // Stay hidden past the idle queue's initial delay to catch work that escaped cancellation.
+  await new Promise(resolve => setTimeout(resolve, 1200));
   check(shown() === partial && !document.querySelector('#s11 [data-content]'), 'leaving cancels pending work');
   render('visible');
   viewport().scrollTop = 1200;
@@ -975,9 +975,11 @@ window.runScenario = async () => {
   viewport().scrollTop = 0;
   await settle();
 
-  await idle();
-  const all = shown();
-  check(all === '0,1,2,3,4,5,6,7,8,9,10,11', 'the others follow once the page has entered: ' + all);
+  // Each remaining shelf gets a separate idle callback, which may be delayed on CI.
+  const all = '0,1,2,3,4,5,6,7,8,9,10,11';
+  const deadline = performance.now() + 5000;
+  while (shown() !== all && performance.now() < deadline) await settle();
+  check(shown() === all, 'the others follow once the page has entered: ' + shown());
 
   viewport().scrollTop = 780;
   await settle();
