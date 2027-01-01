@@ -102,6 +102,7 @@ function SongListRowImpl({
       data-selectable
       data-history-target={song.path}
       data-history-position={index}
+      data-selected={selected}
       key={id || index}
       role="presentation"
       onDoubleClick={() => onPlay(song, index, { restartIfCurrent: true })}
@@ -134,6 +135,7 @@ function SongListRowImpl({
           placement="top"
         >
           <button
+            aria-pressed={isFav}
             onClick={(e) => {
               e.stopPropagation();
               toggleFavorite(song);

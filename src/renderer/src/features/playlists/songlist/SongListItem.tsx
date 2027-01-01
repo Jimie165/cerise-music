@@ -175,6 +175,7 @@ export const SongListItem = memo(
         data-selectable
         data-history-target={song.path}
         data-history-position={index}
+        data-selected={selected}
         role="presentation"
         style={gridStyle}
         className={clsx(
@@ -212,6 +213,7 @@ export const SongListItem = memo(
             placement="top"
           >
             <button
+              aria-pressed={isFav}
               onClick={(e) => {
                 e.stopPropagation();
                 toggleFavorite?.(song);

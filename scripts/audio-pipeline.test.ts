@@ -1,4 +1,3 @@
-import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,10 +28,9 @@ await test('native sample rates, PCM queue and lookahead limiter invariants', (t
     writeFileSync(input, wav);
     return input;
   });
-  const result = execFileSync(join(directory, 'cerise-audio-tests.exe'), inputs, {
+  // A failed check exits with an error, which throws here.
+  execFileSync(join(directory, 'cerise-audio-tests.exe'), inputs, {
     windowsHide: true,
-    encoding: 'utf8',
     timeout: 30000,
   });
-  assert.match(result, /PCM growth\/wrap and lookahead tests passed/);
 });

@@ -4751,12 +4751,17 @@ await test('gapless backend replaces mismatched online streams and reuses matchi
   const hooks = registerHooks({
     resolve(specifier, context, next) {
       const names = mocked.get(specifier);
-      return names
-        ? {
-            url: `data:text/javascript,${encodeURIComponent(names.map((name) => `export const ${name} = globalThis.__gaplessBackend.${name};`).join('\n'))}`,
-            shortCircuit: true,
-          }
-        : next(specifier, context);
+      if (!names) return next(specifier, context);
+      const source = names.map(
+        (name) => `export const ${name} = globalThis.__gaplessBackend.${name};`,
+      );
+      // Everything not replaced keeps its real export, except in Electron, which Node cannot load.
+      if (specifier !== 'electron')
+        source.push(`export * from ${JSON.stringify(next(specifier, context).url)};`);
+      return {
+        url: `data:text/javascript,${encodeURIComponent(source.join('\n'))}`,
+        shortCircuit: true,
+      };
     },
   });
   t.mock.method(globalThis, 'fetch', () =>

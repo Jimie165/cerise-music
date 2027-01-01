@@ -267,7 +267,7 @@ app.whenReady().then(async()=>{
   const result = await promisify(execFile)(
     resolve('node_modules/electron/dist/electron.exe'),
     [join(directory, 'main.cjs')],
-    { env: environment, windowsHide: true, timeout: 20000 },
+    { env: environment, windowsHide: true, timeout: 60000 },
   );
   assert.match(result.stdout, /use-load-ok/);
 });

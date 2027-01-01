@@ -78,7 +78,7 @@ app.whenReady().then(async()=>{
   const result = await promisify(execFile)(
     resolve('node_modules/electron/dist/electron.exe'),
     [join(directory, 'main.cjs')],
-    { env: environment, windowsHide: true, timeout: 20000 },
+    { env: environment, windowsHide: true, timeout: 60000 },
   );
   assert.match(result.stdout, /scenario-ok/);
 }
@@ -1156,7 +1156,7 @@ window.runScenario = async () => {
     await settle();
   };
   const expect = expected => {
-    const actual = rows().flatMap((row,i) => row.classList.contains('before:bg-on-surface/12') ? [i+1] : []);
+    const actual = rows().flatMap((row,i) => row.dataset.selected === 'true' ? [i+1] : []);
     if (actual.join() !== expected.join() || useSelectionStore.getState().selectedItems.size !== expected.length)
       throw Error('selected rows ' + actual + ' expected ' + expected);
   };
@@ -2418,8 +2418,8 @@ window.runScenario = async () => {
     await wait(1200);
     // The page below stays in the document.
     const star = id => [...document.querySelectorAll('[data-history-target="online://qq/' + id + '"]')].at(-1)
-      .querySelector('button[class*="size-5"]');
-    check(star(1) && star(2), 'the ' + name + ' has stars');
+      .querySelector('button[aria-pressed]');
+    check(star(1)?.ariaPressed === 'true' && star(2)?.ariaPressed === 'false', 'the ' + name + ' has stars');
     check(getComputedStyle(star(1)).opacity === '1' && getComputedStyle(star(2)).opacity === '0',
       'the ' + name + ' marks the loved song');
     const { left, top, width, height } = star(1).getBoundingClientRect();

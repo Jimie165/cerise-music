@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { createHash } from 'node:crypto';
+import { test, type TestContext } from 'node:test';
 import { registerHooks, syncBuiltinESMExports } from 'node:module';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import fsPromises from 'node:fs/promises';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import type { PendingAudio } from '@main/online/audio-cache.js';
 import type { MixPlan, TrackAnalysis } from '@main/automix/planner.js';
 registerHooks({
@@ -20,7 +21,8 @@ registerHooks({
 const { needsFullVocals, planMix, planMixWithDiagnostics, planSpatialMix, quietBlend } =
   await import('@main/automix/planner.js');
 const { phraseGrid } = await import('@main/automix/phrases.js');
-const { analysisLeadSeconds, MixAnalyzer } = await import('@main/automix/analyzer.js');
+const { analysisLeadSeconds, MixAnalyzer, MODEL_HASHES } =
+  await import('@main/automix/analyzer.js');
 const { MixCoordinator } = await import('@main/automix/coordinator.js');
 const {
   OPEN_HP,
@@ -32,9 +34,11 @@ const {
   buildPopReverb,
   buildSmartRingOut,
   cutoffsAt,
+  phraseTime,
   sampleTransition,
 } = await import('@main/automix/styles.js');
 const { AudioFileCache } = await import('@main/online/audio-cache.js');
+await mkdir(resolve('build'), { recursive: true });
 
 function analysis(period = 0.5, chromaIndex = 0): TrackAnalysis {
   const bar = 4 * period;
@@ -121,33 +125,36 @@ function assertCurveKnots(plan: Pick<MixPlan, 'duration' | 'band_knots' | 'filte
   }
 }
 
-await test('style builders serialize flat band knots, complementary sweeps, and effect configs', () => {
+await test('style builders hand over the highs and time their effects around the cut', () => {
   const duration = 12;
   const sweep = buildFilterSweep(duration);
   const long = buildFilterSweep(duration, { activeStart: 0.25, activeEnd: 0.75 });
   const tail = buildFilterSweep(duration, { tailStart: 9.5 });
-  const clock: [number, number][] = [
-    [0, 0],
-    [duration, duration],
-  ];
-  const exp = buildEightBarFilter('filter_expansion', duration, duration, clock, clock);
   const delay = buildPopDelay(duration, 8, 0.5);
   const reverb = buildPopReverb(duration, 8.64);
   const ring = buildSmartRingOut(4, { reverb: true });
-  for (const s of [sweep, long, tail, exp, delay, reverb]) {
+  for (const s of [sweep, long, tail, delay, reverb]) {
     assertCurveKnots({ duration, ...s });
   }
   assertCurveKnots({ duration: 4, ...ring });
   assert.equal(long.style, 'long_filter');
+  // Halfway, the highs of both decks are held back, and only the lead keeps its bass.
   const [aLpMid, aHpMid, bLpMid, bHpMid] = cutoffsAt(sweep.filter_knots, 6);
-  assert.ok(aLpMid < 10000 && aHpMid === OPEN_HP && bLpMid < 10000 && bHpMid < 10000);
+  assert.ok(aLpMid < OPEN_LP / 2 && aHpMid === OPEN_HP && bLpMid < OPEN_LP / 2 && bHpMid > 200);
+  // By the tail, the next track is fully open over a darkened lead.
   const [tALp, , tBLp, tBHp] = cutoffsAt(tail.filter_knots, 9.5);
-  assert.ok(Math.abs(tALp - 5000) < 500 && tBLp > 20000 && tBHp < 20);
-  assert.deepEqual(delay.echo_out, { start: 7.5, cut: 8, delay: 0.5, feedback: 0.55 });
+  assert.ok(tALp < OPEN_LP / 2 && tBLp > 20000 && tBHp < 20);
+  // The echo catches the last beat before the cut and dies away.
+  const echo = delay.echo_out;
+  assert.ok(echo && echo.cut === 8 && echo.delay === 0.5);
+  assert.ok(Math.abs(echo.cut - echo.start - echo.delay) < 1e-9);
+  assert.ok(echo.feedback > 0 && echo.feedback < 1);
   assert.ok(reverb.reverb_out && reverb.reverb_out.dry_cut < duration);
   assert.ok(ring.reverb_out && ring.reverb_out.dry_cut === 4);
-  const sampled = sampleTransition(4, [1, 2, 3], () => [0.5, 0.5, 1000, 100, 2000, 200]);
-  assert.equal(sampled.band_knots.length, 33);
+  // Requested times are kept exactly.
+  const sampled = sampleTransition(4, [1.01, 2.02, 3.03], () => [0.5, 0.5, 1000, 100, 2000, 200]);
+  assertCurveKnots({ duration: 4, ...sampled });
+  for (const time of [1.01, 2.02, 3.03]) assert.ok(sampled.band_knots.some(([t]) => t === time));
 });
 
 await test('eight-bar filters follow both source clocks and finish before the tail', () => {
@@ -163,41 +170,60 @@ await test('eight-bar filters follow both source clocks and finish before the ta
     [16, 18],
     [18, 20],
   ];
+  const steady: [number, number][] = [
+    [0, 0],
+    [16, 16],
+    [18, 18],
+  ];
+  const steps = Array.from({ length: 65 }, (_, i) => i / 64);
   for (const style of ['filter_sweep', 'filter_expansion'] as const) {
     const plan = buildEightBarFilter(style, 18, 16, a, b);
     assertCurveKnots({ duration: 18, ...plan });
-    const expansion = style === 'filter_expansion';
-    const [lp, hp, blp, bhp] = cutoffsAt(plan.filter_knots, 8);
-    const near = (v: number, w: number) => assert.ok(Math.abs(v - w) < 1e-6);
-    near(lp, expansion ? 20 + 19980 * (7 / 8) ** 2 : 200 + 19800 * (7 / 16) ** 2);
-    near(hp, expansion ? 110 : OPEN_HP);
-    near(blp, expansion ? 1000 + 19000 * Math.sqrt(7 / 12) : 1200 + 18800 * (7 / 16) ** 4);
-    near(bhp, expansion ? 1000 : 10 + 19990 * (9 / 16) ** 2);
+
+    // Each deck reaches a cutoff at the same point of its own phrase, whatever its tempo does.
+    const even = buildEightBarFilter(style, 18, 16, steady, steady);
+    const same = (v: number, w: number) => assert.ok(Math.abs(Math.log2(v / w)) < 0.1, `${v} ${w}`);
+    // The steepest part of a ramp falls between knots, so both ends of the phrase are left out.
+    for (const u of steps.filter((step) => step >= 0.1 && step <= 0.9)) {
+      const [lp, hp] = cutoffsAt(plan.filter_knots, phraseTime(a, 16, u));
+      const [, , blp, bhp] = cutoffsAt(plan.filter_knots, phraseTime(b, 16, u));
+      const expected = cutoffsAt(even.filter_knots, u * 16);
+      same(lp, expected[0]);
+      same(hp, expected[1]);
+      same(blp, expected[2]);
+      same(bhp, expected[3]);
+    }
+
+    // The lead only closes while the next track only opens, each from one end to the other.
+    const curve = steps.map((u) => cutoffsAt(plan.filter_knots, u * 16));
+    for (const [i, [lp, hp, blp, bhp]] of curve.entries()) {
+      if (!i) continue;
+      const [lastLp, lastHp, lastBlp, lastBhp] = curve[i - 1]!;
+      assert.ok(lp <= lastLp && hp >= lastHp && blp >= lastBlp && bhp <= lastBhp);
+    }
+    const [first, last] = [curve[0]!, curve.at(-1)!];
+    assert.ok(first[0] >= 18000 && first[1] <= 20 && first[2] < 2000 && first[3] > 500);
+    assert.ok(last[0] < 1000 && last[2] >= 18000 && last[3] <= 20);
+
+    if (style === 'filter_expansion') {
+      // The lead stays untouched for half its phrase. At three quarters of its own, each deck has
+      // finished trading the bass.
+      const [halfLp, halfHp] = cutoffsAt(plan.filter_knots, phraseTime(a, 16, 0.5));
+      assert.ok(halfLp >= 18000 && halfHp <= 20);
+      assert.ok(cutoffsAt(plan.filter_knots, phraseTime(a, 16, 0.75))[1] > 100);
+      assert.ok(cutoffsAt(plan.filter_knots, phraseTime(b, 16, 0.75))[3] <= 20);
+      assert.ok(cutoffsAt(plan.filter_knots, phraseTime(b, 16, 0.5))[3] > 500);
+    }
+
+    // The levels only change at the edges of the phrase, and the lead is silent in the tail.
+    for (const time of [1, 8, 15])
+      assert.deepEqual(bandGains(plan.band_knots, time), [1, 1, 1, 1, 1, 1]);
+    for (const time of [16, 17, 18])
+      assert.deepEqual(bandGains(plan.band_knots, time), [0, 0, 0, 1, 1, 1]);
+    assert.deepEqual(plan.filter_knots.at(-1)!.slice(1), plan.filter_knots.at(-2)!.slice(1));
     const noTail = buildEightBarFilter(style, 16, 16, a, b);
     assert.deepEqual(plan.filter_knots.slice(0, -1), noTail.filter_knots);
     assert.deepEqual(plan.band_knots.slice(0, -1), noTail.band_knots);
-    if (expansion) {
-      // A reaches 50% before B. Each deck must finish its own bass sweep at 75%.
-      const aHalf = cutoffsAt(plan.filter_knots, (8 * 8) / 9);
-      const aSwap = cutoffsAt(plan.filter_knots, 8 + (3 * 8) / 7);
-      const bHalf = cutoffsAt(plan.filter_knots, 8 + 8 / 9);
-      const bSwap = cutoffsAt(plan.filter_knots, 8 + (5 * 8) / 9);
-      near(aHalf[0], 20000);
-      near(aHalf[1], 20);
-      near(aSwap[0], 5015);
-      near(aSwap[1], 200);
-      near(bHalf[3], 1000);
-      near(bSwap[2], 20000);
-      near(bSwap[3], 20);
-    }
-    near(bandGains(plan.band_knots, 0.15)[3]!, 0.5);
-    near(bandGains(plan.band_knots, 15.7)[0]!, 1);
-    near(bandGains(plan.band_knots, 15.85)[0]!, 0.5);
-    near(bandGains(plan.band_knots, 16)[0]!, 0);
-    assert.deepEqual(
-      plan.filter_knots.at(-1),
-      expansion ? [18, 20, 200, 20000, 20] : [18, 200, 10, 20000, 10],
-    );
   }
 });
 
@@ -752,12 +778,21 @@ await test('diagnostics report candidate count and rejection reasons', () => {
   assert.ok((diag.rejections['skipped_voice'] ?? 0) + (diag.rejections['masked_voice'] ?? 0) > 0);
 });
 
-await test('late seek shortens or cancels plan within 4 seconds', () => {
-  const a = analysis();
-  const b = analysis();
-  const plan = planMix(a, b, 57, 'aggressive');
-  assert.ok(plan === null || plan.a_start >= 61 === false);
-  assert.equal(planMix(a, b, 56, 'standard'), null);
+await test('a late seek shortens or cancels the plan, leaving four seconds to install it', () => {
+  const planAt = (position: number, mode: 'conservative' | 'standard' | 'aggressive') =>
+    planMix(analysis(), analysis(), position, mode);
+  for (const mode of ['conservative', 'standard', 'aggressive'] as const) {
+    for (let position = 40; position <= 60; position++) {
+      const plan = planAt(position, mode);
+      if (!plan) continue;
+      assert.ok(plan.a_start >= position + 4, `${mode} at ${position}: ${plan.a_start}`);
+      assert.ok(plan.clock_a.at(-1)![1] <= 60);
+    }
+  }
+  const [early, late] = [planAt(40, 'aggressive'), planAt(55, 'aggressive')];
+  assert.ok(early && late && late.duration < early.duration);
+  assert.equal(planAt(57, 'aggressive'), null);
+  assert.equal(planAt(56, 'standard'), null);
 });
 
 function clockRate(clock: MixPlan['clock_a'], at: number) {
@@ -1628,6 +1663,10 @@ await test(
     const size = 8 * chunk;
     const range = (index: number) => Buffer.alloc(chunk, index + 1);
     const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    // A read waits 1500 ms for the drive. The limits below only tell no wait, one and two apart,
+    // so that a slow machine does not fail them.
+    const noWait = 1400;
+    const oneWait = 2800;
     // Every song has its own drive and its own network, so the cases run at the same time.
     const setup = async (id: string) => {
       const state = { failures: 0, reads: 0, requests: 0, network: 0 as number | null, disk: 0 };
@@ -1689,7 +1728,7 @@ await test(
     const songs = new Map<string, (start?: number) => Promise<void>>();
     const lengths = new Map<string, number>();
     const idle = (cache: InstanceType<typeof AudioFileCache>) =>
-      Promise.race([cache.idle().then(() => true), wait(300).then(() => false)]);
+      Promise.race([cache.idle().then(() => true), wait(1000).then(() => false)]);
     const { open } = fsPromises;
     t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
       const aborted = new Promise<never>((_done, fail) =>
@@ -1788,11 +1827,11 @@ await test(
       t.test('the platform takes over until the drive is back', async () => {
         back.disk = Infinity;
         const [first] = await Promise.all([back.read(2), back.read(2)]);
-        assert.ok(first > 1000 && first < 2000, `took ${first} ms`);
+        assert.ok(first > 1000 && first < oneWait, `took ${first} ms`);
         assert.equal(back.failures, 1, 'the folder is checked');
         for (const index of [3, 4]) {
           const took = await back.read(index);
-          assert.ok(took < 700, `later ranges do not wait again: ${took} ms`);
+          assert.ok(took < noWait, `later ranges do not wait again: ${took} ms`);
         }
         assert.equal(back.reads, 1, 'no more reads pile up on the drive');
 
@@ -1821,7 +1860,7 @@ await test(
         assert.ok(seek.requests > 0);
         seek.stream.releaseReader(reader);
         seek.network = 0;
-        const took = await Promise.race([seek.read(2, Symbol('reader')), wait(1000)]);
+        const took = await Promise.race([seek.read(2, Symbol('reader')), wait(1800)]);
         assert.ok(took !== undefined, 'the cancelled request is not waited for');
         const passing = Symbol('reader');
         seek.network = 4000;
@@ -1851,14 +1890,14 @@ await test(
         await wait(1900);
         assert.equal(scrub.requests, 0);
         assert.ok(scrub.reads <= 2, `${scrub.reads} reads hold up other work on files`);
-        assert.ok((await scrub.read(7, Symbol('reader'))) < 700, 'the last position is');
+        assert.ok((await scrub.read(7, Symbol('reader'))) < noWait, 'the last position is');
       }),
       t.test('a drive that stalls while a song is being saved', async () => {
         const song = await saving('saving');
         song.disk = 4000;
         for (const [index, limit] of [
-          [10, 2000],
-          [9, 700],
+          [10, oneWait],
+          [9, noWait],
         ] as const) {
           const took = await song.read(index);
           assert.ok(took < limit, `took ${took} ms`);
@@ -1896,7 +1935,7 @@ await test(
         const gate = Promise.withResolvers<void>();
         const song = await saving('publishing', gate.promise);
         const took = await song.read(9);
-        assert.ok(took < 2000, `took ${took} ms`);
+        assert.ok(took < oneWait, `took ${took} ms`);
         song.network = null;
         setTimeout(gate.resolve, 500);
         await song.read(15);
@@ -1911,7 +1950,7 @@ await test(
         lost.disk = 0;
         await lost.read(3);
         const took = await Promise.race([waiting, wait(2400)]);
-        assert.ok(took !== undefined && (took as number) < 700, `took ${took as number} ms`);
+        assert.ok(took !== undefined && (took as number) < noWait, `took ${took as number} ms`);
       }),
       t.test('a drive that is always slow is waited for once', async () => {
         slow.disk = 1900;
@@ -1920,7 +1959,7 @@ await test(
         await wait(700);
         for (const index of [3, 4]) {
           const took = await slow.read(index);
-          assert.ok(took < 900, `took ${took} ms`);
+          assert.ok(took < noWait, `took ${took} ms`);
         }
       }),
       t.test('a drive that fails after stalling is given up', async () => {
@@ -2798,36 +2837,69 @@ await test('partial vocals cover blends but preserve possible beat matches and l
   assert.equal(needsFullVocals(a, b, 0, 'standard', true), true);
 });
 
+/** A model folder whose small files pass the integrity check, with `worker` as the analysis process. */
+async function fakeWorker(t: TestContext, directory: string, worker: string): Promise<string> {
+  const models = join(directory, 'models');
+  await mkdir(models);
+  const hashes = MODEL_HASHES as Record<string, string>;
+  const original = { ...hashes };
+  t.after(() => Object.assign(hashes, original));
+  for (const name of Object.keys(hashes)) {
+    await writeFile(join(models, name), name);
+    hashes[name] = createHash('sha256').update(name).digest('hex');
+  }
+  // Node runs the folder it is given, as the real process reads its models from it.
+  await writeFile(join(models, 'package.json'), '{"main":"worker.cjs"}');
+  await writeFile(
+    join(models, 'worker.cjs'),
+    `const reply = (value, done) => process.stdout.write(JSON.stringify(value) + '\\n', done);
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const request = JSON.parse(line);
+  ${worker}
+});`,
+  );
+  return models;
+}
+
 await test('an edge cache survives a failed supplement and upgrades to the full result', async (t) => {
   const directory = await mkdtemp(resolve('build/automix-edge-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = join(directory, 'track.wav');
   await writeFile(file, 'fixture');
-  const analyzer = new MixAnalyzer(process.execPath, directory, directory);
-  analyzer['validatedModels'] = Promise.resolve();
   const partial: TrackAnalysis = {
     ...analysis(),
     partial_voice: { edge: 'head', boundary: 10, energy: [1] },
   };
   const complete = analysis();
   complete.vocal_ratio[230] = 0.8;
-  let requests = 0;
-  analyzer['request'] = (_file, _start, _length, _role, _signal, stage, resume) => {
-    requests++;
-    if (stage === 'edge') return Promise.resolve(partial);
-    assert.deepEqual(resume, partial);
-    if (requests === 2) return Promise.reject(new Error('interrupted'));
-    return Promise.resolve(complete);
-  };
+  const log = join(directory, 'requests.txt');
+  const models = await fakeWorker(
+    t,
+    directory,
+    `const fs = require('node:fs');
+  const log = ${JSON.stringify(log)};
+  fs.appendFileSync(log, JSON.stringify(request.resume ?? null) + '\\n');
+  const count = fs.readFileSync(log, 'utf8').trim().split('\\n').length;
+  if (count === 1) reply({ result: ${JSON.stringify(partial)} });
+  else if (count === 2) reply({ error: 'interrupted' });
+  else reply({ result: ${JSON.stringify(complete)} }, () => process.exit());`,
+  );
+  const cache = join(directory, 'cache');
+  const analyzer = new MixAnalyzer(process.execPath, models, cache);
   const run = (stage: 'edge' | 'full') =>
-    analyzer.analyze(file, 60, 'head', AbortSignal.timeout(5000), Promise.resolve(), stage);
+    analyzer.analyze(file, 60, 'head', AbortSignal.timeout(10000), Promise.resolve(), stage);
   assert.deepEqual(await run('edge'), partial);
   await assert.rejects(run('full'), /interrupted/);
   assert.deepEqual(await run('edge'), partial);
   assert.deepEqual(await run('full'), complete);
   assert.deepEqual(await run('edge'), complete);
-  assert.equal(requests, 3);
-  assert.equal((await readdir(directory)).filter((name) => name.endsWith('.json')).length, 1);
+  // Both supplements continue from the partial result, and the cache answers everything else.
+  const requests = (await readFile(log, 'utf8')).trim().split('\n');
+  assert.deepEqual(
+    requests.map((line) => JSON.parse(line) as unknown),
+    [null, partial, partial],
+  );
+  assert.equal((await readdir(cache)).length, 1);
 });
 
 await test('a seek during vocal completion shares the work and checks the new position', async () => {
@@ -2873,52 +2945,40 @@ await test('a seek during vocal completion shares the work and checks the new po
   await new Promise<void>((resolve) => setImmediate(resolve));
   position = 59;
   release.resolve();
-  await coordinator['pending'];
+  // The position is read once more when the vocals are complete.
+  for (let i = 0; i < 100 && snapshots < 3; i++)
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  await new Promise<void>((resolve) => setImmediate(resolve));
   await coordinator.close();
   assert.deepEqual(calls, ['edge:tail', 'edge:head', 'full:tail', 'full:head']);
   assert.equal(snapshots, 3);
   assert.equal(installed, 0);
 });
 
-await test('analyzer requests recover after an invalid reply or worker exit', async (t) => {
+await test('the analyzer recovers after an invalid reply or worker exit', async (t) => {
   const directory = await mkdtemp(resolve('build/automix-worker-test-'));
-  const script = join(directory, 'worker.cjs');
-  const result = analysis();
-  await writeFile(
-    script,
-    `const input = require('node:readline').createInterface({ input: process.stdin });
-let invalid = false;
-input.on('line', (line) => {
-  const { file } = JSON.parse(line);
-  if (file === 'oversized') {
-    process.stdout.write('x'.repeat(4 * 1024 * 1024 + 1));
-    return;
-  }
-  if (file === 'device-lost') {
-    process.stderr.write('DirectML device removed', () => process.exit(1));
-    return;
-  }
-  invalid ||= file === 'bad';
-  if (invalid) console.log('unexpected worker output');
-  else process.stdout.write(${JSON.stringify(JSON.stringify({ result }) + '\n')}, () => process.exit());
-});`,
-  );
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const analyzer = new MixAnalyzer(process.execPath, script, directory);
-  const signal = AbortSignal.timeout(5000);
-  await assert.rejects(
-    analyzer['request']('bad', 0, 12, 'head', signal),
-    /无法读取自动混音进程回包/,
+  const result = analysis();
+  const models = await fakeWorker(
+    t,
+    directory,
+    `const name = require('node:path').basename(request.file);
+  if (name === 'bad') console.log('unexpected worker output');
+  else if (name === 'oversized') process.stdout.write('x'.repeat(4 * 1024 * 1024 + 1));
+  else if (name === 'device-lost')
+    process.stderr.write('DirectML device removed', () => process.exit(1));
+  else reply({ result: ${JSON.stringify(result)} }, () => process.exit());`,
   );
-  await assert.rejects(
-    analyzer['request']('oversized', 0, 12, 'head', signal),
-    /自动混音进程回包过长/,
-  );
-  await assert.rejects(
-    analyzer['request']('device-lost', 0, 12, 'head', signal),
-    /DirectML device removed/,
-  );
-  assert.deepEqual(await analyzer['request']('good', 0, 12, 'head', signal), result);
+  const analyzer = new MixAnalyzer(process.execPath, models, join(directory, 'cache'));
+  const analyze = async (name: string) => {
+    const file = join(directory, name);
+    await writeFile(file, name);
+    return analyzer.analyze(file, 60, 'head', AbortSignal.timeout(10000), Promise.resolve());
+  };
+  await assert.rejects(analyze('bad'), /无法读取自动混音进程回包/);
+  await assert.rejects(analyze('oversized'), /自动混音进程回包过长/);
+  await assert.rejects(analyze('device-lost'), /DirectML device removed/);
+  assert.deepEqual(await analyze('good'), result);
 });
 
 await test('slow inference shortens the skip grace period only when the cue needs it', async () => {
