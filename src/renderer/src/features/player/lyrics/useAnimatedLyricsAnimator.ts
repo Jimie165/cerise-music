@@ -1036,7 +1036,8 @@ export function useAnimatedLyricsAnimator({
       fallbackVisibleIndices,
       onVisibleIndicesChange,
     );
-    if (positionedRevealRef.current !== revealRevision) {
+    // 首次测量前没有可用的目标位置，等视口有高度后再定位。
+    if (viewportHeight > 0 && positionedRevealRef.current !== revealRevision) {
       positionedRevealRef.current = revealRevision;
       if (!(manualScrollRef?.current ?? isUserScrolling) && !pausedScroll) animator.snapToTargets();
     }
