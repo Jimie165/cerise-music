@@ -4,6 +4,7 @@ import { useMainContentWidth } from '@/hooks/useMainContentWidth';
 import { getSparseGridBreakpoints, getSparseGridStyle } from '@/utils/gridLayout';
 import RecentCard, { RecentContextMenu } from '@/features/home/components/RecentCard';
 import { useItemSelection } from '@/hooks/useItemSelection';
+import { useRecentAlbumCounts } from '@/features/home/hooks/useRecentAlbumCounts';
 import type { useRecentPlayback } from '@/features/home/hooks/useRecentPlayback';
 import type { RecentItem } from '@/types';
 
@@ -17,6 +18,7 @@ export default function RecentGrid({
   items: RecentItem[];
   playback: ReturnType<typeof useRecentPlayback>;
 }) {
+  useRecentAlbumCounts(items);
   const hostRef = useRef<HTMLDivElement>(null);
   const contentWidth = useMainContentWidth(
     getSparseGridBreakpoints(items.length, 'large'),

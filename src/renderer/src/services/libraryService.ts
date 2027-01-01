@@ -82,6 +82,9 @@ export interface ScopedIgnoredDirNames {
   music: string[];
 }
 
+/** How many library songs carry the same album and artist tags. */
+export type AlbumSongCount = Partial<Pick<SongMetadata, 'album' | 'artist'>> & { count: number };
+
 type SnapshotSong = Pick<
   SongMetadata,
   | 'path'
@@ -124,6 +127,10 @@ export const libraryService = {
   addOnlineSongs: (ids: number[]): Promise<void> => invokeLocal('library.addOnlineSongs', { ids }),
   getLibrarySongs: (): Promise<SongMetadata[]> =>
     invokeLocal<SongMetadata[]>('library.getLibrarySongs', {}).then(visibleSongs),
+  getAlbumSongCounts: (): Promise<AlbumSongCount[]> =>
+    invokeLocal('library.getAlbumSongCounts', {
+      includeOnline: useOnlineMusicSettings.getState().enabled,
+    }),
   getSnapshotSongs: (paths: string[]): Promise<SnapshotSong[]> =>
     invokeLocal('library.getSnapshotSongs', { paths }),
   getArchivedSongs: (): Promise<SongMetadata[]> => invokeLocal('library.getArchivedSongs', {}),

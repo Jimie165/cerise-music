@@ -111,6 +111,11 @@ interface Song {
   artist: string;
   album: string;
 }
+interface AlbumSongCount {
+  album: string;
+  artist: string;
+  count: number;
+}
 const invoke = async <T>(
   method: LocalMethod | InternalLocalMethod,
   args: Record<string, unknown> = {},
@@ -654,6 +659,16 @@ await test('local library: real scanning, identity, edits, duplicates and restar
   const edited = (await songs()).find((item) => item.id === song.id)!;
   assert.equal('lyrics_text' in edited, false);
   assert.equal('embedded_lyrics' in edited, false);
+  const counts = await invoke<AlbumSongCount[]>('library.getAlbumSongCounts');
+  assert.equal(
+    counts.find(({ album, artist }) => album === '编辑专辑' && artist === '编辑艺人')?.count,
+    1,
+  );
+  assert.equal(
+    counts.reduce((total, { count }) => total + count, 0),
+    (await songs()).length,
+    'every library song is counted once',
+  );
   assert.equal(await invoke('lyrics.getCustom', { id: song.id }), '[00:00.00]覆盖歌词');
   const snapshots = await invoke<Partial<Song>[]>('library.getSnapshotSongs', {
     paths: [
@@ -1756,9 +1771,14 @@ await test('online favorites and playlist membership survive scans and registrat
   await invoke('library.batchRemoveFromPlaylist', { playlistId: playlist.id, songIds: [saved.id] });
   assert.equal((await songs())[0]?.id, saved.id);
   await invoke('library.deleteSong', { id: saved.id });
+  assert.deepEqual(await invoke('library.getAlbumSongCounts'), []);
   await invoke('library.addOnlineSongs', { ids: [saved.id, saved.id] });
   assert.equal((await songs()).length, 1);
-  const before = (await songs())[0];
+  const before = (await songs())[0]!;
+  assert.deepEqual(await invoke('library.getAlbumSongCounts'), [
+    { album: before.album, artist: before.artist, count: 1 },
+  ]);
+  assert.deepEqual(await invoke('library.getAlbumSongCounts', { includeOnline: false }), []);
   await invoke('library.updateAlbumDetails', {
     request: { ids: [], updates: [{ id: saved.id, year: { value: 2003 } }] },
   });

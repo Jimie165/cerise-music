@@ -3353,3 +3353,228 @@ window.runScenario = async () => {
     styled: true,
   });
 });
+
+await test('recent playlists and albums show their current song count', async (t) => {
+  await runDomScenario(t, {
+    name: 'recent-song-count',
+    source: `import '@/index.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import ScrollArea from '@/components/common/ScrollArea';
+import RecentGrid from '@/features/home/components/RecentGrid';
+import RecentShelf from '@/features/home/components/RecentShelf';
+import { useLibraryStore } from '@/store/useLibraryStore';
+
+window.runScenario = async () => {
+  let library = [];
+  // The spellings and track artists of one album are counted apart by the library.
+  const album = count => Array.from({length: count}, (_, id) => ({album: id ? 'Album' : ' ALBUM', artist: 'a' + id, count: 1}));
+  window.cerise = {local: {resourceUrl: async () => null, invoke: async method => {
+    if (method === 'library.getLibrarySongs') throw Error('counting reads every song');
+    return method === 'library.getAlbumSongCounts' ? library : [];
+  }}, online: {catalog: async () => ({items: []})}};
+  const playback = {contextMenu: null, setContextMenu() {}, handleItemClick() {}, handleContextMenu() {}, playItem() {}};
+  const items = [['playlist:12', 'playlist', 'Mine'], ['playlist:favorites', 'playlist', 'Loved'], ['album:Album', 'album', 'Album']].map(([id, type, title]) =>
+    ({id, type, title, artist: 'a0', description: '', songCount: 2, path: 'p', cover_path: null}));
+  const Recent = ({list}) => createElement(list, {items: useLibraryStore(state => state.recentHistory), playback, empty: null});
+  const expectCounts = async (step, ...counts) => {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    for (const [index, {id}] of items.entries()) {
+      const text = document.querySelector('[data-history-target="' + id + '"]').textContent;
+      if (!text.endsWith(counts[index] + ' 首歌曲')) throw Error(step + ': ' + text);
+    }
+  };
+  const playlist = song_count => ({userPlaylists: new Map([[12, {id: 12, name: 'Mine', song_count}]])});
+  const root = createRoot(document.getElementById('root'));
+  for (const list of [RecentGrid, RecentShelf]) {
+    library = album(2);
+    useLibraryStore.setState({userPlaylists: null, favoritesLoaded: false, recentHistory: items});
+    flushSync(() => root.render(
+      createElement('div', {key: list.name, className: 'main-content-query relative', 'data-main-content-query': '', style: {width: 1100, height: 900}},
+        createElement(ScrollArea, {className: 'h-full'}, createElement(Recent, {list})))));
+    await expectCounts('before the library loads', 2, 2, 2);
+    library = album(5);
+    useLibraryStore.getState().triggerLibraryUpdate();
+    useLibraryStore.setState({...playlist(3), favoritesLoaded: true, favoriteSet: new Set([1, 2, 3, 4])});
+    await expectCounts('after adding songs', 3, 4, 5);
+    library = [];
+    useLibraryStore.getState().triggerLibraryUpdate();
+    useLibraryStore.setState({...playlist(0), favoriteSet: new Set()});
+    await expectCounts('after removing every song', 0, 0, 0);
+  }
+};`,
+    plugin: sourceAliases,
+    styled: true,
+  });
+});
+
+await test('an open album page follows the songs of its album', async (t) => {
+  await runDomScenario(t, {
+    name: 'album-page-songs',
+    source: `import '@/index.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import GlobalDetailStack from '@/components/layout/GlobalDetailStack';
+import { useLibraryStore } from '@/store/useLibraryStore';
+import { useNavigationStore } from '@/store/useNavigationStore';
+
+window.runScenario = async () => {
+  const song = (id, album) => ({id, path: 'p' + id, title: 'song-' + id, artist: 'Star', album, track_number: id, duration: 60});
+  let library = [song(1, 'Album'), song(2, 'Album'), song(8, 'Other'), song(9, 'Other')];
+  window.cerise = {local: {resourceUrl: async () => null, invoke: async method => method === 'library.getLibrarySongs' ? library : []},
+    online: {catalog: async () => ({items: []})}};
+  createRoot(document.getElementById('root')).render(
+    createElement('div', {className: 'main-content-query relative h-screen', 'data-main-content-query': ''},
+      createElement(GlobalDetailStack, {suspendAlbumVideo: false, pageEntered: true})));
+  const expectPage = async (step, title, ...ids) => {
+    const expected = title + ': ' + ids.map(id => 'song-' + id);
+    let shown;
+    const deadline = performance.now() + 5000;
+    do {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      shown = document.querySelector('h1')?.textContent + ': ' + [...new Set(document.body.textContent.match(/song-[0-9]/g))].sort();
+    } while (shown !== expected && performance.now() < deadline);
+    if (shown !== expected) throw Error(step + ': ' + shown);
+  };
+  const update = songs => { library = songs; useLibraryStore.getState().triggerLibraryUpdate(); };
+  useNavigationStore.getState().push({type: 'album_detail', data: {name: 'Album', artist: 'Star', songs: library.slice(0, 2)}});
+  await expectPage('opened', 'Album', 1, 2);
+  update([...library, song(3, 'Album')]);
+  await expectPage('a song was added', 'Album', 1, 2, 3);
+  update(library.map(each => each.id === 1 ? song(1, 'Other') : each));
+  await expectPage('a song moved to another album', 'Album', 2, 3);
+  update(library.map(each => each.album === 'Album' ? song(each.id, 'Renamed') : each));
+  await expectPage('the album was renamed', 'Renamed', 2, 3);
+  update([...library, song(4, 'Renamed')]);
+  await expectPage('a song was added after renaming', 'Renamed', 2, 3, 4);
+  // Another page below must stay when the album loses its last song.
+  useNavigationStore.getState().pop();
+  useNavigationStore.getState().push({type: 'album_detail', data: {name: 'Other', artist: 'Star', songs: library.filter(each => each.album === 'Other')}});
+  useNavigationStore.getState().push({type: 'album_detail', data: {name: 'Renamed', artist: 'Star', songs: library.filter(each => each.album === 'Renamed')}});
+  await new Promise(resolve => setTimeout(resolve, 600));
+  update(library.filter(each => each.album !== 'Renamed'));
+  await new Promise(resolve => setTimeout(resolve, 600));
+  const stack = useNavigationStore.getState().overlayStack.map(view => view.data.name).join();
+  if (stack !== 'Other') throw Error('the page of an empty album stays or takes another along: ' + stack);
+};`,
+    plugin: sourceAliases,
+    styled: true,
+  });
+});
+
+await test('editing tags moves the history entry of a renamed album', async (t) => {
+  await runDomScenario(t, {
+    name: 'renamed-album-history',
+    source: `import '@/index.css';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import EditAlbumDialog from '@/features/library/dialogs/album-edit/EditAlbumDialog';
+import EditSongDialog from '@/features/library/dialogs/song-edit/EditSongDialog';
+import { followRenamedAlbum } from '@/features/library/followRenamedAlbum';
+import { buildAlbums } from '@/features/library/utils/grouping';
+import { useLibraryStore } from '@/store/useLibraryStore';
+import { albumRecentItem } from '@/utils/musicItemUtils';
+
+window.runScenario = async () => {
+  let counted = 0;
+  const song = (id, album) => ({id, path: 'C:/p' + id + '.flac', title: 't' + id, artist: 'Star', album, duration: 60, lyrics_offset_ms: 0});
+  let library = [];
+  const save = (id, patch) => {
+    library = library.map(each => each.id === id ? {...each, ...patch} : each);
+    return library.find(each => each.id === id);
+  };
+  window.cerise = {local: {resourceUrl: async () => null, invoke: async (method, {request} = {}) => {
+    if (method === 'library.getAlbumSongCounts') {
+      counted++;
+      return Object.values(Object.groupBy(library, each => each.album)).map(group => ({album: group[0].album, artist: 'Star', count: group.length}));
+    }
+    if (method === 'library.updateAlbumDetails') {
+      for (const {id, album} of request.updates) save(id, album ? {album: album.value} : {});
+      return library.filter(each => request.ids.includes(each.id));
+    }
+    if (method === 'library.updateSongDetails') return save(request.id, {title: request.title, artist: request.artist, album: request.album});
+    if (method === 'file.originalMetadata') return {};
+    if (method === 'lyrics.getCustom') return null;
+    return [];
+  }}, online: {catalog: async () => ({items: []})}};
+  const root = createRoot(document.getElementById('root'));
+  const until = async (done, step) => {
+    const deadline = performance.now() + 5000;
+    while (!done()) {
+      if (performance.now() > deadline) throw Error(step);
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  };
+  const rename = async (element, from, to) => {
+    let closed = false;
+    flushSync(() => root.render(element(() => { closed = true; flushSync(() => root.render(null)); })));
+    const field = () => [...document.querySelectorAll('form input')].find(input => input.value === from);
+    const submit = () => document.querySelector('form button[type=submit]');
+    await until(() => field() && submit() && !submit().disabled, 'no editable album field: ' + from);
+    const input = field();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, to);
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+    await until(() => field() === undefined && !submit().disabled, 'the field kept ' + from);
+    submit().click();
+    await until(() => closed, 'saving did not finish: ' + document.querySelector('form')?.textContent);
+  };
+  const albumOf = name => buildAlbums(library, 'name').find(each => each.name === name);
+  const editAlbum = (from, to) => {
+    const album = albumOf(from);
+    return rename(onClose => createElement(EditAlbumDialog, {key: from + to, isOpen: true, album, onClose}), from, to);
+  };
+  const editSong = (id, to, field = 'album') => {
+    const target = library.find(each => each.id === id);
+    return rename(onClose => createElement(EditSongDialog, {key: id + to, isOpen: true, song: target, initialTab: 'details', onClose}), target[field], to);
+  };
+  const start = (songs, ...names) => {
+    library = songs;
+    useLibraryStore.setState({recentHistory: names.map((name, i) => {
+      const album = albumOf(name);
+      return {...albumRecentItem(name, album.artist, album.songs), lastPlayed: 100 - i};
+    })});
+  };
+  const expect = (step, expected) => {
+    const shown = useLibraryStore.getState().recentHistory.map(item => [item.id, item.title, item.songCount, item.lastPlayed].join('|')).join(' ');
+    if (shown !== expected) throw Error(step + ': ' + shown);
+  };
+  start([song(1, 'A'), song(2, 'A'), song(3, 'C')], 'C', 'A');
+  await editAlbum('A', 'B');
+  expect('renamed', 'album:C|C|1|100 album:B|B|2|99');
+  await editAlbum('B', 'b');
+  expect('renamed in case only', 'album:C|C|1|100 album:b|b|2|99');
+  await editAlbum('b', 'C');
+  expect('merged into a played album', 'album:C|C|3|100');
+
+  start([song(1, 'A'), song(2, 'A')], 'A');
+  await editSong(1, 'B');
+  expect('a song left the album', 'album:A|A|2|100');
+  await editSong(2, 'B');
+  expect('the last song left the album', 'album:B|B|2|100');
+
+  start([song(1, 'Album'), song(2, 'ALBUM')], 'Album');
+  await editSong(1, 'Other');
+  expect('another spelling of the album is left', 'album:Album|Album|2|100');
+
+  start([song(1, 'A'), song(2, 'A')], 'A');
+  const [before] = library;
+  library = [song(1, 'C'), song(2, 'B')];
+  await followRenamedAlbum(before, library);
+  expect('split into several albums', 'album:A|A|2|100');
+
+  // Untagged songs are kept apart by their own artist, whatever their album artist.
+  start([{...song(1, 'Unknown Album'), album_artist: 'Band'}], 'Unknown Album');
+  expect('untagged', 'album:Unknown Album:Star|Unknown Album|1|100');
+  await editSong(1, 'Tagged');
+  expect('tagged later', 'album:Tagged|Tagged|1|100');
+
+  counted = 0;
+  await editSong(1, 'New title', 'title');
+  if (counted) throw Error('an edit that keeps the album counts the library');
+};`,
+    plugin: sourceAliases,
+    styled: true,
+  });
+});

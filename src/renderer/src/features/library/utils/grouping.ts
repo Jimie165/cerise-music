@@ -1,4 +1,5 @@
 import type { FavoriteArtist, SongMetadata } from '@/types';
+import type { AlbumSongCount } from '@/services/libraryService';
 import type { AlbumData } from '@/features/library/components/AlbumGridView';
 
 export interface ArtistData {
@@ -41,7 +42,15 @@ export function findOnlineArtistTrack(songs: SongMetadata[], artist: string) {
   return albumTrack;
 }
 
+type AlbumTags = Partial<Pick<SongMetadata, 'album' | 'artist'>>;
+
+export const albumName = ({ album }: AlbumTags): string => album?.trim() || UNKNOWN_ALBUM;
+
+/** The artist of the `songs` of one album. */
 export function getAlbumDisplayArtist(songs: SongMetadata[]): string {
+  // Untagged songs are grouped by their own artist, so their album is found by that one alone.
+  if (songs.length && albumName(songs[0]) === UNKNOWN_ALBUM)
+    return songs[0].artist?.trim() || UNKNOWN_ARTIST;
   const albumArtists = new Set(songs.map((song) => song.album_artist?.trim()).filter(Boolean));
   const trackArtists = new Set(songs.map((song) => song.artist?.trim()).filter(Boolean));
   if (albumArtists.size === 1) return Array.from(albumArtists)[0]!;
@@ -62,21 +71,35 @@ export function songMatchesAlbum(
   );
 }
 
+/**
+ * Identifies the album of a song. Track artists commonly differ on compilations and
+ * collaborations, so a named album is identified by its name alone. Untagged tracks are kept apart
+ * by artist, so that they do not all collapse into one giant album.
+ */
+export function albumKey(song: AlbumTags): string {
+  const name = albumName(song);
+  return name === UNKNOWN_ALBUM
+    ? `${name}\0${normalize(song.artist?.trim() || UNKNOWN_ARTIST)}`
+    : normalize(name);
+}
+
+/** Song counts by `albumKey`. */
+export function countAlbumSongs(groups: readonly AlbumSongCount[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const group of groups) {
+    const key = albumKey(group);
+    counts.set(key, (counts.get(key) ?? 0) + group.count);
+  }
+  return counts;
+}
+
 export function buildAlbums(
   librarySongs: SongMetadata[],
   albumSortKey: 'name' | 'artist',
 ): AlbumData[] {
   const map = new Map<string, SongMetadata[]>();
   librarySongs.forEach((song) => {
-    const albumName = song.album?.trim() || UNKNOWN_ALBUM;
-    // Track artists commonly differ on compilations and collaborations. A
-    // named album is therefore identified by its album name, not by each
-    // track's artist. Keep untagged tracks separated by artist so every
-    // unknown song is not collapsed into one giant album.
-    const key =
-      albumName === UNKNOWN_ALBUM
-        ? `${albumName}\0${normalize(song.artist?.trim() || UNKNOWN_ARTIST)}`
-        : normalize(albumName);
+    const key = albumKey(song);
     const songs = map.get(key) ?? [];
     songs.push(song);
     map.set(key, songs);

@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import HorizontalShelf from '@/components/common/HorizontalShelf';
 import SectionTitleButton from '@/components/common/SectionTitleButton';
 import RecentCard, { RecentContextMenu } from '@/features/home/components/RecentCard';
+import { useRecentAlbumCounts } from '@/features/home/hooks/useRecentAlbumCounts';
 import type { useRecentPlayback } from '@/features/home/hooks/useRecentPlayback';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import type { RecentItem } from '@/types';
@@ -21,6 +22,7 @@ export default function RecentShelf({
 }) {
   const { t } = useTranslation();
   const shown = items.slice(0, SHELF_LIMIT);
+  useRecentAlbumCounts(shown);
   return (
     <section aria-labelledby="recent-shelf-title">
       <header className="recommendation-heading">

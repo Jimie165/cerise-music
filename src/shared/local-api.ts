@@ -73,6 +73,7 @@ export const LOCAL_METHODS = [
   'library.getScopedIgnoredDirNames',
   'library.setScopedIgnoredDirNames',
   'library.getLibrarySongs',
+  'library.getAlbumSongCounts',
   'library.getOnlineLibraryEntries',
   'library.addOnlineSongs',
   'library.getSnapshotSongs',

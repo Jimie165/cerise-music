@@ -268,10 +268,17 @@ export default function RecentCard({
   /** Files and folders have no page of their own: a click plays them. */
   const opensDetail = item.type !== 'file' && item.type !== 'folder';
   const { t } = useTranslation();
+  const savedCount = useLibraryStore((state) =>
+    item.id === 'playlist:favorites' && state.favoritesLoaded
+      ? state.favoriteSet.size
+      : playlist?.song_count,
+  );
+  // The library knows the current count of its playlists; the history only the one last played.
+  const songCount = savedCount ?? item.songCount;
   const description =
-    item.songCount === undefined
+    songCount === undefined
       ? `${item.description}${item.album ? ` · ${item.album}` : ''}`
-      : t('common.songCount', { count: item.songCount });
+      : t('common.songCount', { count: songCount });
   const coverSong = useMemo<SongMetadata>(
     () => ({
       title: item.title,

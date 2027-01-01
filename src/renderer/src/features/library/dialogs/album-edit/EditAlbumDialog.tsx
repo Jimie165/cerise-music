@@ -19,6 +19,7 @@ import type { ArtworkFieldValues } from '@/features/library/dialogs/metadata-edi
 import MetadataEditDialogShell from '@/features/library/dialogs/metadata-edit/MetadataEditDialogShell';
 import { onlineTrackMetadata } from '@/features/online-music/onlineMusicService';
 import { fileService } from '@/services/fileService';
+import { followRenamedAlbum } from '@/features/library/followRenamedAlbum';
 import { libraryService } from '@/services/libraryService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -154,6 +155,10 @@ export default function EditAlbumDialog({ isOpen, album, onClose }: EditAlbumDia
     try {
       const updatedSongs = await libraryService.updateAlbumDetails(request);
       updatedSongs.forEach(updateSongInQueues);
+      await followRenamedAlbum(
+        album.songs.find((song) => song.id === updatedSongs[0].id)!,
+        updatedSongs,
+      ).catch(console.error);
       triggerLibraryUpdate();
       triggerPlaylistUpdate();
       await refreshLibrarySnapshots();

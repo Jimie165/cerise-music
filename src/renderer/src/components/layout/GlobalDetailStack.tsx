@@ -1,5 +1,5 @@
 import { sortAlbumSongs } from '@/utils/songSort';
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useLoad } from '@/hooks/useLoad';
 import {
   getStackDestination,
@@ -402,7 +402,10 @@ function AlbumOverlay({
   const libraryVersion = useLibraryStore((state) => state.libraryVersion);
   const pop = useNavigationStore((state) => state.pop);
   const pushView = useNavigationStore((state) => state.push);
-  const resolvedSongIdsRef = useRef<Set<number> | null>(null);
+  // Deleting the album also refreshes the library, so either may find the page already closed.
+  const close = () => {
+    if (useNavigationStore.getState().activeOverlay?.data === initialData) pop();
+  };
   const [artistSongs, setArtistSongs] = useState<SongMetadata[]>([]);
   const albumInitialData = useMemo<AlbumData>(() => {
     const data = initialData as Partial<AlbumData>;
@@ -432,12 +435,16 @@ function AlbumOverlay({
       : null,
     async () => {
       const allSongs = await libraryService.getLibrarySongs();
-      const resolvedIds = resolvedSongIdsRef.current;
-      const albumSongs = resolvedIds
-        ? allSongs.filter((song) => typeof song.id === 'number' && resolvedIds.has(song.id))
-        : allSongs.filter((song) =>
-            songMatchesAlbum(song, albumInitialData.name, albumInitialData.artist),
-          );
+      const findSongs = (name: string, artist?: string) =>
+        allSongs.filter((song) => songMatchesAlbum(song, name, artist));
+      let albumSongs = findSongs(albumData.name, albumData.artist);
+      if (!albumSongs.length) {
+        // The album may have been renamed while its page was open: follow its songs to the new name.
+        const ids = new Set(albumData.songs.map((song) => song.id));
+        const renamed = allSongs.find((song) => song.id !== undefined && ids.has(song.id));
+        if (renamed)
+          albumSongs = findSongs(renamed.album?.trim() || 'Unknown Album', renamed.artist);
+      }
       const artist = getAlbumDisplayArtist(albumSongs);
       return {
         albumSongs,
@@ -448,11 +455,11 @@ function AlbumOverlay({
     },
     ({ albumSongs, artistSongs }) => {
       const [firstSong] = albumSongs;
-      if (!firstSong) return;
+      if (!firstSong) {
+        if (albumData.songs.length) close();
+        return;
+      }
       setArtistSongs(artistSongs);
-      resolvedSongIdsRef.current = new Set(
-        albumSongs.flatMap((song) => (typeof song.id === 'number' ? [song.id] : [])),
-      );
       const coverPath = albumSongs.find((song) => song.cover_path)?.cover_path ?? null;
       setAlbumData({
         ...albumInitialData,
@@ -514,7 +521,7 @@ function AlbumOverlay({
       onShuffle={() => playAlbum(true)}
       onOpenAlbumByName={() => {}}
       onOpenArtistByName={onOpenArtistByName}
-      onAlbumDeleted={pop}
+      onAlbumDeleted={close}
       moreAlbums={moreAlbums.slice(0, MORE_BY_ARTIST_LIMIT)}
       onOpenAlbum={(album, source) => {
         useSelectionStore.getState().clearSelection();

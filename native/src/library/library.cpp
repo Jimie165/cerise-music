@@ -1348,6 +1348,12 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
     }
     if (method == "library.getLibrarySongs")
         return songs("SELECT * FROM library_songs ORDER BY id");
+    // Grouped by the stored tags: the interface decides which spellings are one album.
+    if (method == "library.getAlbumSongCounts")
+        return query("SELECT json_extract(data,'$.album') AS album,"
+                     "json_extract(data,'$.artist') AS artist,count(*) AS count FROM library_songs "
+                     "WHERE ? OR path NOT LIKE 'online://%' GROUP BY 1,2",
+                     {a.value("includeOnline", true)});
     if (method == "library.getOnlineLibraryEntries")
         return query("SELECT id,path FROM online_library JOIN songs ON id=song_id");
     if (method == "library.addOnlineSongs")

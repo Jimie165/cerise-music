@@ -7,6 +7,7 @@ import type { SongMetadata } from '@/types';
 import CoverImage from '@/components/common/CoverImage';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import MetadataEditDialogShell from '@/features/library/dialogs/metadata-edit/MetadataEditDialogShell';
+import { followRenamedAlbum } from '@/features/library/followRenamedAlbum';
 import { libraryService } from '@/services/libraryService';
 import { fileService } from '@/services/fileService';
 import { onlineMusicService } from '@/features/online-music/onlineMusicService';
@@ -248,6 +249,7 @@ export default function EditSongDialog({ isOpen, song, initialTab, onClose }: Ed
     try {
       const updated = await libraryService.updateSongDetails(request);
       updateSongInQueues({ ...updated, lyrics_text: null });
+      await followRenamedAlbum(song, [updated]).catch(console.error);
       triggerLibraryUpdate();
       triggerPlaylistUpdate();
       await refreshLibrarySnapshots();
