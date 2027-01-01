@@ -24,6 +24,8 @@ import {
 import LyricsLineItem from '@/features/player/lyrics/LyricsLineItem';
 import {
   buildDisplayItems,
+  getDisplayLineGroupStartIndex,
+  getLeadingBackgroundHeight,
   getLineKaraokeEndMs,
   getLineCompressionHandoffStartMs,
   getLineEndMsByIndex,
@@ -34,6 +36,7 @@ import { performanceLyricsTimingStrategy } from '@/features/player/lyrics/timing
 import {
   getLineSlideDelayMs,
   getLineSlideMs,
+  getLyricsAutoScrollOffset,
   getRowOpacity,
   lineChangeEasing,
   PerformanceLyricsScroll,
@@ -362,16 +365,19 @@ export default function LyricsPanel({
       const visualShift = getVisualInterludeShift(displayIndex);
       const interludeFocusOffset =
         item?.type === 'interlude' ? -getInterludeFocusOffsetPx() * interludeFocusOffsetRatio : 0;
-
-      const baseOffset = Math.round(visualShift + interludeFocusOffset);
-      if (viewportSizeRef.current) {
-        const alpha = variant === 'narrow' ? narrowLyricsFocusAlpha : sideLyricsFocusAlpha;
-        const shiftUp = Math.round(viewportSizeRef.current.height * (0.5 - alpha));
-        return baseOffset + shiftUp;
-      }
-      return baseOffset;
+      const leadingBackgroundHeight =
+        variant === 'narrow'
+          ? getLeadingBackgroundHeight(displayItems, displayIndex, activeIndices, backgroundHeights)
+          : 0;
+      return getLyricsAutoScrollOffset({
+        variant,
+        viewportHeight: viewportSizeRef.current?.height ?? null,
+        visualShift,
+        interludeFocusOffset,
+        leadingBackgroundHeight,
+      });
     },
-    [displayItems, getVisualInterludeShift, variant],
+    [activeIndices, backgroundHeights, displayItems, getVisualInterludeShift, variant],
   );
 
   useEffect(() => {
@@ -441,7 +447,11 @@ export default function LyricsPanel({
     if (isUserScrolling) return;
     const snapOnReveal = pendingRevealRevision !== null;
     // 强制退场时先保留间奏位置，等三点收起再滚向歌词的最终焦点。
-    if (!snapOnReveal && exitingInterludeIndex === activeDisplayIndex - 1) return;
+    if (
+      !snapOnReveal &&
+      exitingInterludeIndex === getDisplayLineGroupStartIndex(displayItems, activeDisplayIndex) - 1
+    )
+      return;
     const offset = getAutoScrollOffset(activeDisplayIndex);
     // 间奏退场收起后，焦点行索引可能不变，但可见位置会随偏移改变。
     if (

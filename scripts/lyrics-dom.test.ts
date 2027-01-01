@@ -61,6 +61,13 @@ window.runScenario = async () => {
     const line = parseLyrics({ rawText: '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word"><body><div><p begin="1" end="2"><span begin="1" end="1.5">hel</span>' + empty + '<span begin="1.5" end="2">lo</span></p></div></body></tt>' }).lines[0];
     check(line.words.map(word => word.text).join('') === 'hello', 'empty elements do not split syllables');
   }
+  const timingTtml = timing => '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" itunes:timing="' + timing + '"><body><div><p begin="1.5" end="3"><span begin="2" end="2.5">Main</span><span ttm:role="x-bg"><span begin="1" end="1.8">(Background)</span></span></p></div></body></tt>';
+  const wordTiming = parseLyrics({ rawText: timingTtml('Word') }).lines;
+  check(wordTiming[0].start_time_ms === 1000, 'word timing starts the group with its leading background');
+  check(wordTiming[0].words[0].start_time_ms === 2000, 'word timing keeps the main line word starts');
+  check(wordTiming[0].end_time_ms === 3000, 'word timing keeps the main line end');
+  const lineTiming = parseLyrics({ rawText: timingTtml('Line') }).lines;
+  check(lineTiming[0].start_time_ms === 1500, 'line timing keeps its original line start');
 
   const root = createRoot(document.getElementById('root'));
   const clock = { current: 1300 };

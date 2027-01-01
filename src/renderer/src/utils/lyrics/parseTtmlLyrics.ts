@@ -538,6 +538,31 @@ function parseBody(
   return { lines, hasWords };
 }
 
+/**
+ * 逐词歌词中，紧跟在主行后的非空和声可能比主行更早开始。仅当主行有逐词时间时，
+ * 才把主行的行起点同步到两者中较早的起点，让整组在最早的声音出现时激活并结束前置间奏；
+ * 逐词时间与行尾保持不变。逐行歌词、空和声和无逐词时间的主行不调整。
+ */
+export function synchronizeWordTimingLineStarts(
+  lines: LyricsLine[],
+  timingMode: LyricsTimingMode,
+): LyricsLine[] {
+  if (timingMode !== 'word') return lines;
+  let synchronized = false;
+  const nextLines = lines.map((line, index) => {
+    if (line.role !== 'main' || line.words.length === 0) return line;
+    // 背景行总是紧跟主行输出；不要按可能重复的 itunes:key 关联其他主行。
+    const background = lines[index + 1];
+    if (background?.role !== 'background' || background.text.length === 0) return line;
+    const backgroundStart = background.start_time_ms ?? background.words[0]?.start_time_ms ?? null;
+    if (backgroundStart === null) return line;
+    if (line.start_time_ms !== null && backgroundStart >= line.start_time_ms) return line;
+    synchronized = true;
+    return { ...line, start_time_ms: backgroundStart };
+  });
+  return synchronized ? nextLines : lines;
+}
+
 export function parseTtmlLyrics(
   rawText: string,
   options: ParseTtmlLyricsOptions = {},
@@ -611,6 +636,8 @@ export function parseTtmlLyrics(
         ? 'line'
         : 'none';
   }
+
+  lines = synchronizeWordTimingLineStarts(lines, timingMode);
 
   // itunes:timing 是权威模式。逐行/无时间文档即使包含用于排版的 timed span，
   // 也不能让渲染层误判成逐字卡拉 OK。
