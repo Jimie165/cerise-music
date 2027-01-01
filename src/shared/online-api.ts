@@ -5,8 +5,14 @@ export interface OnlineLyricsCandidate {
   id: string;
   numeric_id?: string | null;
   title: string;
+  /** Every name the source lists for the song, when `title` joins several of them. */
+  titles?: string[];
   artist: string;
+  /** The source lists other spellings of an artist as further artists, in no useful order. */
+  artistAliases?: boolean;
   album: string;
+  /** Every name the source lists for the album, when `album` joins several of them. */
+  albums?: string[];
   duration_ms: number;
 }
 export interface OnlineLyricsPayload {
@@ -61,8 +67,16 @@ export interface OnlineApi {
     albumId: string,
     shape: VideoCoverShape,
   ): Promise<string | null>;
-  searchLyrics(keyword: string, provider: string): Promise<LyricsSearchResult>;
-  fetchLyrics(candidate: OnlineLyricsCandidate): Promise<OnlineLyricsPayload>;
+  /** `githubFallback` lets AMLL DB requests use GitHub when AMLL Hub fails. */
+  searchLyrics(
+    keyword: string,
+    provider: string,
+    githubFallback?: boolean,
+  ): Promise<LyricsSearchResult>;
+  fetchLyrics(
+    candidate: OnlineLyricsCandidate,
+    githubFallback?: boolean,
+  ): Promise<OnlineLyricsPayload>;
   accounts(): Promise<OnlineAccount[]>;
   login(provider: MusicProvider, web: boolean): Promise<OnlineLogin>;
   checkLogin(provider: MusicProvider, key: string): Promise<string>;

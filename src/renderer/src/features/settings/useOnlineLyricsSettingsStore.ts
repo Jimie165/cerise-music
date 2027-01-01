@@ -7,6 +7,8 @@ interface OnlineLyricsSettings {
   setAutoFetchEnabled: (enabled: boolean) => void;
   searchOnOpenEnabled: boolean;
   setSearchOnOpenEnabled: (enabled: boolean) => void;
+  amllGithubFallback: boolean;
+  setAmllGithubFallback: (enabled: boolean) => void;
   providerOrder: string[];
   setProviderOrder: (order: string[]) => void;
 }
@@ -18,6 +20,8 @@ export const useOnlineLyricsSettingsStore = create<OnlineLyricsSettings>()(
       setAutoFetchEnabled: (autoFetchEnabled) => set({ autoFetchEnabled }),
       searchOnOpenEnabled: false,
       setSearchOnOpenEnabled: (searchOnOpenEnabled) => set({ searchOnOpenEnabled }),
+      amllGithubFallback: true,
+      setAmllGithubFallback: (amllGithubFallback) => set({ amllGithubFallback }),
       providerOrder: orderedLyricsProviders([]),
       setProviderOrder: (order) => set({ providerOrder: orderedLyricsProviders(order) }),
     }),
@@ -27,6 +31,7 @@ export const useOnlineLyricsSettingsStore = create<OnlineLyricsSettings>()(
         providerOrder: state.providerOrder,
         autoFetchEnabled: state.autoFetchEnabled,
         searchOnOpenEnabled: state.searchOnOpenEnabled,
+        amllGithubFallback: state.amllGithubFallback,
       }),
     },
   ),

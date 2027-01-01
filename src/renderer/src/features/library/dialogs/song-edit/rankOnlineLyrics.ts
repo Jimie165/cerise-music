@@ -36,44 +36,114 @@ const MAXIMUM_DURATION_DIFFERENCE_MS = 10000;
 function versionKey(text: string): string {
   const value = foldLyricsMatchText(text).toLocaleLowerCase();
   return [
-    /\blive\b|现场|演唱会/,
-    /\binstrumental\b|\boff[\s-]*vocal\b|\bkaraoke\b|伴奏/,
+    // Not the end of another word, such as ドライブ.
+    /\blive\b|现场|演唱会|(?<![ァ-ヶー])ライブ/,
+    /\binst(?:rumental)?\b|\boff[\s-]*vocal\b|\bkaraoke\b|カラオケ|伴奏/,
     /\bremix\b|重混/,
     /\bacoustic\b|不插电/,
     /\bradio[\s-]*edit\b/,
     /\bsped[\s-]*up\b|\bslowed\b/,
+    // Character folding turns 翻 into 飜.
+    /\bcover(?:ed)?\b|飜唱|(?<![ァ-ヶー])カバー/,
+    /\btv[\s\p{Pd}]*(?:size|ver|edit|版|サイズ)/u,
+    /\bshort[\s\p{Pd}]*(?:ver|size|edit)/u,
+    /(?:\bgame|ゲーム|游戏)[\s\p{Pd}]*(?:size|ver|版|サイズ)/u,
+    /(?:中文|国语|中国语|chinese|mandarin|\bcn)\s*(?:版|ver)/,
+    /(?:粤语|cantonese)\s*(?:版|ver)/,
+    /(?:英文|英语|english|\ben)\s*(?:版|ver)/,
+    /(?:日文|日语|日本语|japanese|\bjp)\s*(?:版|ver)/,
+    /(?:韩文|韩语|korean|\bkr)\s*(?:版|ver)/,
   ]
     .map((pattern, index) => (pattern.test(value) ? String(index) : ''))
     .filter(Boolean)
     .join(',');
 }
 
-function artistIdentities(text: string): string[] {
-  return text
-    .normalize('NFKC')
-    .split(/, | \/ |、|; /)
-    .map((name) => {
-      // QQ appends kana pronunciations, e.g. 前島亜美 (まえしまあみ).
-      // Ignore only that annotation, not arbitrary artist names or cover credits.
-      const reading = /\s*\(([\p{Script=Hiragana}\p{Script=Katakana}\s・ー]+)\)\s*$/u.exec(name);
-      if (reading && !/カバー|トリビュート|ライブ|カラオケ/u.test(reading[1])) {
-        const base = name.slice(0, reading.index).trim();
-        if (base) return normalize(base);
-      }
-      return normalize(name);
-    })
-    .filter(Boolean);
+function artistIdentity(name: string): string {
+  // QQ appends kana pronunciations, e.g. 前島亜美 (まえしまあみ).
+  // Ignore only that annotation, not arbitrary artist names or cover credits.
+  const reading = /\s*\(([\p{Script=Hiragana}\p{Script=Katakana}\s・ー]+)\)\s*$/u.exec(name);
+  if (reading && !/カバー|トリビュート|ライブ|カラオケ/u.test(reading[1])) {
+    const base = name.slice(0, reading.index).trim();
+    if (base) return normalize(base);
+  }
+  return normalize(name);
 }
 
+const separateArtists = (text: string): string[] => text.normalize('NFKC').split(/, | \/ |、|;/);
+const artistParts = (name: string): string[] =>
+  name.split(/[,/]/).map(artistIdentity).filter(Boolean);
+
+/** A bare slash or comma separates artists only if the other side knows every part: AC/DC is one. */
+function artistIdentities(names: string[], others: string[]): string[] {
+  const known = new Set(others.flatMap(artistParts));
+  const identities = names.flatMap((name) => {
+    const parts = artistParts(name);
+    return parts.every((part) => known.has(part)) ? parts : [artistIdentity(name)];
+  });
+  return [...new Set(identities.filter(Boolean))];
+}
+
+// Names are compared whole: a slash can be part of a title or an album.
+const titlesOf = (item: OnlineLyricsCandidate): string[] => item.titles ?? [item.title];
+// Credits and uses of a song, which sources add or leave out. Other notes may name a version.
+const TITLE_NOTES =
+  /[([【](?:\s*(?:feat|ft|with|prod)\b[^)\]】]*|[^)\]】]*(?:主题[曲歌]|片[头尾]曲|插曲)[^)\]】]*)[)\]】]|\s(?:feat|ft)\b.*$/gu;
+const ANY_NOTES = /[([【][^)\]】]*[)\]】]/gu;
+const bareTitle = (title: string, notes: RegExp): string =>
+  normalize(foldLyricsMatchText(title).toLocaleLowerCase().replace(notes, ''));
+const sameBareTitle = (a: string, b: string, notes: RegExp): boolean => {
+  const bare = bareTitle(a, notes);
+  return bare !== '' && bare === bareTitle(b, notes);
+};
+/** Each title has a note that the other lacks, such as (Part I) and (Part II). */
+function notesConflict(a: string, b: string): boolean {
+  const notesOf = (title: string) =>
+    (foldLyricsMatchText(title).toLocaleLowerCase().replace(TITLE_NOTES, '').match(ANY_NOTES) ?? [])
+      // Versions are compared on their own: (Live) and (Live版) are the same.
+      .filter((note) => !versionKey(note))
+      .map(normalize)
+      .filter(Boolean);
+  const [left, right] = [notesOf(a), notesOf(b)];
+  return left.some((note) => !right.includes(note)) && right.some((note) => !left.includes(note));
+}
+
+/** One title is the other with words in another script added, which is usually a translation. */
+function addsTranslation(a: string, b: string): boolean {
+  const [short, long] = [normalize(a), normalize(b)].sort((x, y) => x.length - y.length);
+  if (!short || !long.includes(short)) return false;
+  const added = long.replace(short, '');
+  const latin = (text: string) => /\p{Script=Latin}/u.test(text);
+  const other = (text: string) => /(?!\p{Script=Latin})\p{L}/u.test(text);
+  return (
+    (latin(short) && !other(short) && other(added) && !latin(added)) ||
+    (other(short) && !latin(short) && latin(added) && !other(added))
+  );
+}
+
+const bestSimilarity = (text: string, names: string[]): number =>
+  Math.max(0, ...names.map((name) => similarity(text, name)));
+
 function evaluateMatch(item: OnlineLyricsCandidate, track: MatchTrack) {
-  const title = similarity(track.title, item.title);
-  const trackArtists = artistIdentities(track.artist);
-  const candidateArtists = artistIdentities(item.artist);
-  const artist = similarity(trackArtists.join(' / '), candidateArtists.join(' / '));
+  const version = versionKey(track.title);
+  const titles = titlesOf(item);
+  const sameVersion = titles.filter((name) => versionKey(name) === version);
+  const title = bestSimilarity(track.title, sameVersion.length ? sameVersion : titles);
+  const trackNames = separateArtists(track.artist);
+  const candidateNames = separateArtists(item.artist);
+  const trackArtists = artistIdentities(trackNames, candidateNames);
+  const candidateArtists = artistIdentities(candidateNames, trackNames);
+  const allListed = trackArtists.every((name) => candidateArtists.includes(name));
+  const noneAdded = candidateArtists.every((name) => trackArtists.includes(name));
+  const artist =
+    allListed && (noneAdded || item.artistAliases)
+      ? 1
+      : similarity(trackArtists.join(' / '), candidateArtists.join(' / '));
   let total = title * 40 + artist * 30;
   let weight = 70;
+  const album = bestSimilarity(track.album, item.albums ?? [item.album]);
   if (track.album.trim() && item.album.trim()) {
-    total += similarity(track.album, item.album) * 10;
+    total += album * 10;
     weight += 10;
   }
   const knownDuration = track.durationMs > 0 && item.duration_ms > 0;
@@ -86,12 +156,33 @@ function evaluateMatch(item: OnlineLyricsCandidate, track: MatchTrack) {
   // a different performer or recording version to enter the automatic tier.
   const score = total / weight;
   const primaryArtist = trackArtists[0];
-  const sameArtist = Boolean(primaryArtist && candidateArtists.includes(primaryArtist));
+  const samePrimary =
+    primaryArtist !== undefined &&
+    (item.artistAliases
+      ? candidateArtists.includes(primaryArtist)
+      : candidateArtists[0] === primaryArtist);
+  const sameDuration = knownDuration && delta <= 3000;
+  const corroborated = album === 1 || sameDuration;
+  // One title inside another proves little: "Cruel Summer" contains "ME!" from the same album.
+  const sameTitle =
+    title === 1 ||
+    sameVersion.some(
+      (name) =>
+        sameBareTitle(name, track.title, TITLE_NOTES) ||
+        (sameDuration &&
+          ((sameBareTitle(name, track.title, ANY_NOTES) && !notesConflict(name, track.title)) ||
+            addsTranslation(name, track.title))),
+    );
+  // Artists that differ on both sides mean another performance, whatever the score.
+  const sameArtist =
+    trackArtists.length > 0 &&
+    ((allListed && noneAdded) ||
+      ((allListed || noneAdded) && samePrimary && title === 1 && corroborated));
   const eligible =
     score >= MINIMUM_MATCH_SCORE &&
-    title >= 0.6 &&
+    sameTitle &&
     sameArtist &&
-    versionKey(track.title) === versionKey(item.title) &&
+    sameVersion.length > 0 &&
     (!knownDuration || delta <= MAXIMUM_DURATION_DIFFERENCE_MS);
   return { score, eligible };
 }
@@ -124,14 +215,16 @@ export function rankOnlineLyrics(
           0,
         ) /
           Math.max(1, terms.length) +
-          Math.max(
-            similarity(query, item.title),
-            similarity(query, `${item.title} ${item.artist}`),
+          bestSimilarity(
+            query,
+            titlesOf(item).flatMap((name) => [name, `${name} ${item.artist}`]),
           )) /
         2;
       return {
         score,
-        eligible: score >= MINIMUM_MATCH_SCORE && versionKey(query) === versionKey(item.title),
+        eligible:
+          score >= MINIMUM_MATCH_SCORE &&
+          titlesOf(item).some((name) => versionKey(name) === versionKey(query)),
       };
     }
     return evaluateMatch(item, track);

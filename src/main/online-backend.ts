@@ -26,14 +26,20 @@ export async function setupOnlineBackend(): Promise<OnlineAccounts> {
     if (typeof value !== 'string' || !value || value.length > 500) throw new Error('无效登录标识');
     return value;
   };
-  ipcMain.handle('online:search-lyrics', (event, keyword: string, provider: string) => {
-    sender(event);
-    return searchLyrics(keyword, provider);
-  });
-  ipcMain.handle('online:fetch-lyrics', (event, candidate: OnlineLyricsCandidate) => {
-    sender(event);
-    return fetchLyrics(candidate);
-  });
+  ipcMain.handle(
+    'online:search-lyrics',
+    (event, keyword: string, provider: string, githubFallback: unknown) => {
+      sender(event);
+      return searchLyrics(keyword, provider, githubFallback === true);
+    },
+  );
+  ipcMain.handle(
+    'online:fetch-lyrics',
+    (event, candidate: OnlineLyricsCandidate, githubFallback: unknown) => {
+      sender(event);
+      return fetchLyrics(candidate, githubFallback === true);
+    },
+  );
   ipcMain.handle(
     'online:catalog',
     async (event, method: keyof CatalogResults, provider: unknown, value: string, page: number) => {

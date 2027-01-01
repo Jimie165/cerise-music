@@ -718,6 +718,8 @@ export default {
       autoLyricsInfo: '歌曲没有自定义歌词时，自动查找并保存合适的歌词',
       searchOnOpen: '打开搜索时立即检索',
       searchOnOpenInfo: '在歌曲编辑中打开歌词搜索时，立即检索并显示结果',
+      amllGithubFallback: 'AMLL Hub 不可用时使用 GitHub',
+      amllGithubFallbackInfo: '需要能访问 GitHub，首次使用时会下载歌词索引',
       lyricsSources: '歌词来源优先级',
       lyricsSourcesInfo: '拖动调整顺序，越靠上越优先。',
       reorderSource: '拖动调整{{source}}优先级',

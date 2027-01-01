@@ -2305,14 +2305,80 @@ await test('one failed lyrics source does not hide other results', async (t) => 
   assert.deepEqual(result.candidates, [{ ...candidate, numeric_id: null }]);
   assert.equal(result.errors.length, 4);
 });
-await test('AMLL normalization matches punctuation and ranks exact titles', async (t) => {
-  t.mock.method(globalThis, 'fetch', () =>
-    textReply(
+await test('AMLL search uses the AMLL Hub interface', async (t) => {
+  const requested: URL[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    requested.push(new URL(input instanceof Request ? input.url : String(input)));
+    return reply({
+      status: 200,
+      data: {
+        items: [
+          {
+            filename: '1.ttml',
+            musicNames: ['Idol', 'アイドル'],
+            artistNames: ['YOASOBI', 'Guest'],
+            albumNames: ['Album'],
+          },
+        ],
+      },
+    });
+  });
+  const result = await lyrics.searchLyrics('Idol YOASOBI', 'amll', true);
+  assert.deepEqual(result, {
+    candidates: [
+      {
+        provider: 'amll',
+        id: '1.ttml',
+        title: 'Idol / アイドル',
+        titles: ['Idol', 'アイドル'],
+        artist: 'YOASOBI / Guest',
+        artistAliases: true,
+        album: 'Album',
+        albums: ['Album'],
+        duration_ms: 0,
+      },
+    ],
+    errors: [],
+  });
+  assert.equal(requested.length, 1);
+  assert.equal(requested[0]?.pathname, '/v1/lyrics/search');
+  assert.equal(requested[0]?.searchParams.get('q'), 'Idol YOASOBI');
+});
+await test('AMLL uses GitHub after AMLL Hub fails only when allowed', async (t) => {
+  const hosts: string[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const { host } = new URL(input instanceof Request ? input.url : String(input));
+    hosts.push(host);
+    return host === 'raw.githubusercontent.com'
+      ? textReply('<tt/>')
+      : textReply('Unavailable', { status: 503 });
+  });
+  const item = { ...candidate, provider: 'amll' as const, id: '1.ttml' };
+  const search = await lyrics.searchLyrics('Idol', 'amll', false);
+  assert.equal(search.errors.length, 1);
+  await assert.rejects(lyrics.fetchLyrics(item, false));
+  assert.ok(!hosts.includes('raw.githubusercontent.com'));
+  assert.equal((await lyrics.fetchLyrics(item, true)).content, '<tt/>');
+});
+await test('the AMLL index from GitHub matches punctuation and is downloaded once', async (t) => {
+  let downloads = 0;
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const { host } = new URL(input instanceof Request ? input.url : String(input));
+    if (host !== 'raw.githubusercontent.com') return textReply('Unavailable', { status: 503 });
+    downloads++;
+    return textReply(
       [
+        {
+          rawLyricFile: '3.ttml',
+          metadata: [
+            ['musicName', ['Idol Festival']],
+            ['artists', ['Someone']],
+          ],
+        },
         {
           rawLyricFile: '1.ttml',
           metadata: [
-            ['musicName', ['Idol']],
+            ['musicName', ['アイドル', 'Idol']],
             ['artists', ['YOASOBI']],
             ['album', ['Album']],
           ],
@@ -2327,11 +2393,59 @@ await test('AMLL normalization matches punctuation and ranks exact titles', asyn
       ]
         .map((v) => JSON.stringify(v))
         .join('\n'),
-    ),
-  );
-  const result = await lyrics.searchLyrics('Idol / YOASOBI', 'amll');
+    );
+  });
+  const [result] = await Promise.all([
+    lyrics.searchLyrics('Idol / YOASOBI', 'amll', true),
+    lyrics.searchLyrics('Unrelated', 'amll', true),
+  ]);
   assert.equal(result.candidates.length, 1);
   assert.equal(result.candidates[0]?.id, '1.ttml');
+  // A song that has exactly this name among its names comes first.
+  const byTitle = await lyrics.searchLyrics('Idol', 'amll', true);
+  assert.deepEqual(
+    byTitle.candidates.map((item) => item.id),
+    ['1.ttml', '3.ttml'],
+  );
+  assert.equal(downloads, 1);
+});
+await test('a failing AMLL Hub is left alone for a while', async (t) => {
+  // Past the pause that earlier failures started.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 60 * 60 * 1000 });
+  let hubStatus = 404;
+  let githubStatus = 200;
+  let hubRequests = 0;
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+    const { host } = new URL(input instanceof Request ? input.url : String(input));
+    if (host === 'raw.githubusercontent.com') return textReply('<tt/>', { status: githubStatus });
+    hubRequests++;
+    return textReply('Unavailable', { status: hubStatus });
+  });
+  const item = { ...candidate, provider: 'amll' as const, id: '1.ttml' };
+  const load = async () => assert.equal((await lyrics.fetchLyrics(item, true)).content, '<tt/>');
+  // A missing file is no outage, so the next request asks AMLL Hub again.
+  await load();
+  hubStatus = 503;
+  await load();
+  assert.equal(hubRequests, 2);
+  await load();
+  assert.equal(hubRequests, 2);
+  t.mock.timers.tick(11 * 60 * 1000);
+  await load();
+  assert.equal(hubRequests, 3);
+  // A file missing on GitHub does not end the pause.
+  githubStatus = 404;
+  await assert.rejects(lyrics.fetchLyrics(item, true));
+  githubStatus = 200;
+  await load();
+  assert.equal(hubRequests, 3);
+  // Without GitHub there is nothing to gain from leaving AMLL Hub out.
+  githubStatus = 503;
+  await assert.rejects(lyrics.fetchLyrics(item, true));
+  assert.equal(hubRequests, 3);
+  await assert.rejects(lyrics.fetchLyrics(item, true));
+  await assert.rejects(lyrics.fetchLyrics(item, true));
+  assert.equal(hubRequests, 5);
 });
 await test('YRC lyrics retain translation and romanization', async (t) => {
   t.mock.method(globalThis, 'fetch', () =>

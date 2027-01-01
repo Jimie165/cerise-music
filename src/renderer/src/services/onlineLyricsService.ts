@@ -19,8 +19,10 @@ export function orderedLyricsProviders(order: readonly string[]) {
 export const onlineLyricsService = {
   saveIfMissing: (id: number, path: string, lyrics: string): Promise<boolean> =>
     invokeLocal('lyrics.saveIfMissing', { id, path, lyrics }),
-  search: (keyword: string, provider: string) =>
-    window.cerise.online.searchLyrics(keyword, provider),
-  fetch: (candidate: OnlineLyricsCandidate): Promise<OnlineLyricsPayload> =>
-    window.cerise.online.fetchLyrics(candidate),
+  search: (keyword: string, provider: string, githubFallback: boolean) =>
+    window.cerise.online.searchLyrics(keyword, provider, githubFallback),
+  fetch: (
+    candidate: OnlineLyricsCandidate,
+    githubFallback: boolean,
+  ): Promise<OnlineLyricsPayload> => window.cerise.online.fetchLyrics(candidate, githubFallback),
 };

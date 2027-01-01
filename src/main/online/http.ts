@@ -31,8 +31,11 @@ export async function request(endpoint: string, init: RequestInit = {}): Promise
       ? AbortSignal.any([init.signal, AbortSignal.timeout(18000)])
       : AbortSignal.timeout(18000),
   });
-  if (!response.ok)
-    throw requestError(`平台请求失败（HTTP ${response.status}）`, response.status === 429);
+  if (!response.ok) {
+    const error = requestError(`平台请求失败（HTTP ${response.status}）`, response.status === 429);
+    error.cause = response.status;
+    throw error;
+  }
   return response;
 }
 export async function json(endpoint: string, init?: RequestInit): Promise<Json> {

@@ -28,18 +28,162 @@ const get = (endpoint: string, params: Record<string, string> = {}): Promise<Jso
         ? { Referer: 'https://music.163.com/' }
         : {},
   });
-async function amllText(path: string): Promise<string> {
-  try {
-    return await (await request(`https://amlldb.bikonoo.com/${path}`)).text();
-  } catch {
-    return (
-      await request(`https://raw.githubusercontent.com/amll-dev/amll-ttml-db/main/${path}`)
-    ).text();
+const AMLL_HUB = 'https://api.amllhub.bikonoo.com';
+const AMLL_GITHUB = 'https://raw.githubusercontent.com/amll-dev/amll-ttml-db/main';
+const AMLL_HUB_TIMEOUT_MS = 5000;
+const AMLL_GITHUB_TIMEOUT_MS = 10000;
+const AMLL_HUB_COOLDOWN_MS = 10 * 60 * 1000;
+const AMLL_INDEX_LIFETIME_MS = 3 * 60 * 60 * 1000;
+const AMLL_RESULT_LIMIT = 60;
+/** A missing file says nothing about the service. */
+const isMissing = (error: unknown): boolean => error instanceof Error && error.cause === 404;
+let amllHubRetryAt = 0;
+/** While GitHub stands in for a failing AMLL Hub, requests skip AMLL Hub for a while. */
+async function withAmllFallback<T>(
+  hub: () => Promise<T>,
+  github: () => Promise<T>,
+  githubFallback: boolean,
+): Promise<T> {
+  if (!githubFallback) return hub();
+  let hubFailed = false;
+  if (Date.now() >= amllHubRetryAt) {
+    try {
+      return await hub();
+    } catch (error) {
+      hubFailed = !isMissing(error);
+    }
   }
+  let githubFailed = false;
+  try {
+    return await github();
+  } catch (error) {
+    githubFailed = !isMissing(error);
+    throw error;
+  } finally {
+    if (githubFailed) amllHubRetryAt = 0;
+    else if (hubFailed) amllHubRetryAt = Date.now() + AMLL_HUB_COOLDOWN_MS;
+  }
+}
+async function amllGithubText(path: string): Promise<string> {
+  const response = await request(`${AMLL_GITHUB}/${path}`, {
+    signal: AbortSignal.timeout(AMLL_GITHUB_TIMEOUT_MS),
+  });
+  return response.text();
+}
+function amllLyrics(file: string, githubFallback: boolean): Promise<string> {
+  return withAmllFallback(
+    async () => {
+      const response = await request(`${AMLL_HUB}/api/v1/lyrics/raw-lyrics/${file}`, {
+        signal: AbortSignal.timeout(AMLL_HUB_TIMEOUT_MS),
+      });
+      return response.text();
+    },
+    () => amllGithubText(`raw-lyrics/${file}`),
+    githubFallback,
+  );
+}
+const amllCandidate = (
+  id: string,
+  titles: string[],
+  artists: string[],
+  albums: string[],
+): OnlineLyricsCandidate => ({
+  provider: 'amll',
+  id,
+  title: titles.join(' / '),
+  titles,
+  artist: artists.join(' / '),
+  artistAliases: true,
+  album: albums.join(' / '),
+  albums,
+  duration_ms: 0,
+});
+async function searchAmllHub(keyword: string): Promise<OnlineLyricsCandidate[]> {
+  const v = await json(
+    url(`${AMLL_HUB}/v1/lyrics/search`, { q: keyword, pageSize: String(AMLL_RESULT_LIMIT) }),
+    { signal: AbortSignal.timeout(AMLL_HUB_TIMEOUT_MS) },
+  );
+  const items = field(v, 'data', 'items');
+  if (!Array.isArray(items)) throw new Error('AMLL Hub 返回结构异常');
+  const names = (x: Json, key: string) => list(field(x, key)).map(str);
+  return items.map((x) =>
+    amllCandidate(
+      str(field(x, 'filename')),
+      names(x, 'musicNames'),
+      names(x, 'artistNames'),
+      names(x, 'albumNames'),
+    ),
+  );
+}
+interface AmllIndexEntry {
+  titles: string[];
+  title: string;
+  artist: string;
+  item: OnlineLyricsCandidate;
+}
+let amllIndex: { expires: number; entries: Promise<AmllIndexEntry[]> } | undefined;
+async function downloadAmllIndex(): Promise<AmllIndexEntry[]> {
+  const text = await amllGithubText('metadata/raw-lyrics-index.jsonl');
+  const entries: AmllIndexEntry[] = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    let v: Json;
+    try {
+      v = JSON.parse(line) as Json;
+    } catch {
+      continue;
+    }
+    const metadata = (key: string): string[] =>
+      list(field(v, 'metadata'))
+        .filter((entry) => field(entry, '0') === key)
+        .flatMap((entry) => list(field(entry, '1')))
+        .map(str);
+    const item = amllCandidate(
+      str(field(v, 'rawLyricFile')),
+      metadata('musicName'),
+      metadata('artists'),
+      metadata('album'),
+    );
+    entries.push({
+      titles: metadata('musicName').map(clean),
+      title: clean(item.title),
+      artist: clean(item.artist),
+      item,
+    });
+  }
+  return entries;
+}
+/** GitHub only offers the whole index, so searches share one download for a few hours. */
+function loadAmllIndex(): Promise<AmllIndexEntry[]> {
+  if (amllIndex && Date.now() < amllIndex.expires) return amllIndex.entries;
+  const loading = { expires: Date.now() + AMLL_INDEX_LIFETIME_MS, entries: downloadAmllIndex() };
+  amllIndex = loading;
+  loading.entries.catch(() => {
+    if (amllIndex === loading) amllIndex = undefined;
+  });
+  return loading.entries;
+}
+async function searchAmllIndex(keyword: string): Promise<OnlineLyricsCandidate[]> {
+  const query = clean(keyword);
+  const terms = query.split(' ').filter(Boolean);
+  const scored: { score: number; item: OnlineLyricsCandidate }[] = [];
+  for (const { titles, title, artist, item } of await loadAmllIndex()) {
+    const points = terms.map((term) => (title.includes(term) ? 3 : artist.includes(term) ? 2 : 0));
+    if (!points.length || points.includes(0)) continue;
+    scored.push({
+      score: points.reduce<number>((a, b) => a + b, 0) + (titles.includes(query) ? 10 : 0),
+      item,
+    });
+  }
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, AMLL_RESULT_LIMIT)
+    .map(({ item }) => item);
 }
 async function searchSource(
   keyword: string,
   provider: LyricsProvider,
+  githubFallback: boolean,
 ): Promise<OnlineLyricsCandidate[]> {
   let values: Json[];
   const candidate = (
@@ -181,57 +325,27 @@ async function searchSource(
           ),
         );
     }
-    case 'amll': {
-      const text = await amllText('metadata/raw-lyrics-index.jsonl');
-      const scored: { score: number; item: OnlineLyricsCandidate }[] = [];
-      for (const line of text.split('\n')) {
-        if (!line.trim()) continue;
-        let v: Json;
-        try {
-          v = JSON.parse(line) as Json;
-        } catch {
-          continue;
-        }
-        const metadata = (key: string): string =>
-          list(field(v, 'metadata'))
-            .filter((entry) => field(entry, '0') === key)
-            .flatMap((entry) => list(field(entry, '1')))
-            .map(str)
-            .join(' / ');
-        const title = metadata('musicName');
-        const artist = metadata('artists');
-        const terms = clean(keyword).split(' ').filter(Boolean);
-        const points = terms.map((term) =>
-          clean(title).includes(term) ? 3 : clean(artist).includes(term) ? 2 : 0,
-        );
-        if (!points.length || points.includes(0)) continue;
-        scored.push({
-          score:
-            points.reduce<number>((a, b) => a + b, 0) + (clean(title) === clean(keyword) ? 10 : 0),
-          item: {
-            provider,
-            id: str(field(v, 'rawLyricFile')),
-            title,
-            artist,
-            album: metadata('album'),
-            duration_ms: 0,
-          },
-        });
-      }
-      return scored
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 60)
-        .map(({ item }) => item);
-    }
+    case 'amll':
+      return withAmllFallback(
+        () => searchAmllHub(keyword),
+        () => searchAmllIndex(keyword),
+        githubFallback,
+      );
   }
 }
-export async function searchLyrics(keyword: string, provider: string): Promise<LyricsSearchResult> {
+export async function searchLyrics(
+  keyword: string,
+  provider: string,
+  githubFallback = false,
+): Promise<LyricsSearchResult> {
   if (typeof keyword !== 'string' || !keyword.trim() || Buffer.byteLength(keyword) > 500)
     throw new Error('请输入有效搜索关键词');
   if (provider !== 'all' && !providers.includes(provider as LyricsProvider))
     throw new Error('不支持的歌词来源');
   const selected = providers.filter((p) => provider === 'all' || p === provider);
-  const results = await Promise.allSettled(selected.map((p) => searchSource(keyword.trim(), p)));
+  const results = await Promise.allSettled(
+    selected.map((p) => searchSource(keyword.trim(), p, githubFallback)),
+  );
   const response: LyricsSearchResult = { candidates: [], errors: [] };
   results.forEach((result) => {
     if (result.status === 'fulfilled')
@@ -328,7 +442,10 @@ async function qqWordLyrics(id: string): Promise<OnlineLyricsPayload> {
     romanization: await extract('contentroma'),
   };
 }
-export async function fetchLyrics(item: OnlineLyricsCandidate): Promise<OnlineLyricsPayload> {
+export async function fetchLyrics(
+  item: OnlineLyricsCandidate,
+  githubFallback = false,
+): Promise<OnlineLyricsPayload> {
   if (
     !item ||
     typeof item.id !== 'string' ||
@@ -345,7 +462,7 @@ export async function fetchLyrics(item: OnlineLyricsCandidate): Promise<OnlineLy
   };
   switch (item.provider) {
     case 'amll':
-      p.content = await amllText(`raw-lyrics/${item.id}`);
+      p.content = await amllLyrics(item.id, githubFallback);
       p.format = 'ttml';
       break;
     case 'netease': {

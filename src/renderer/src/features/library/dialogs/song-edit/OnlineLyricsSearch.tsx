@@ -117,6 +117,7 @@ export default function OnlineLyricsSearch({
       const sources = orderedLyricsProviders(providerOrder).filter(
         (key) => source === 'all' || source === key,
       );
+      const { amllGithubFallback } = useOnlineLyricsSettingsStore.getState();
       const found = new Map<string, OnlineLyricsCandidate[]>();
       const statuses = new Map<string, string>(
         sources.map((key) => [key, t('lyricsSearch.searching')]),
@@ -141,20 +142,21 @@ export default function OnlineLyricsSearch({
         sources.map(async (key) => {
           try {
             const automatic = keyword === originalQuery;
-            // AMLL's index matches title/artist, not album; avoid a guaranteed empty first query.
+            // AMLL matches every term, so an album named differently there would hide the song.
             const sourceQuery =
               automatic && key === 'amll' ? [title, artist].filter(Boolean).join(' ') : keyword;
-            let result = await onlineLyricsService.search(sourceQuery, key);
+            let result = await onlineLyricsService.search(sourceQuery, key, amllGithubFallback);
             if (searchRevision.current !== id) return;
             if (
               automatic &&
               !result.candidates.length &&
+              !(key === 'amll' && result.errors.length) &&
               title.trim() &&
               title.trim() !== sourceQuery.trim()
             ) {
               statuses.set(key, t('lyricsSearch.searchingByTitle'));
               publish();
-              result = await onlineLyricsService.search(title.trim(), key);
+              result = await onlineLyricsService.search(title.trim(), key, amllGithubFallback);
               if (searchRevision.current !== id) return;
             }
             found.set(key, result.candidates);

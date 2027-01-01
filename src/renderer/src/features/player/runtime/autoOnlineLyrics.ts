@@ -11,6 +11,7 @@ import { parseLyrics } from '@/utils/lyrics/parseLyrics';
 export async function fetchAutomaticLyrics(
   song: SongMetadata,
   order: readonly string[],
+  githubFallback: boolean,
   isCurrent: () => boolean,
 ): Promise<string | null> {
   if (!song.title.trim() || !song.artist.trim() || !isCurrent()) return null;
@@ -28,13 +29,19 @@ export async function fetchAutomaticLyrics(
   const searches = orderedLyricsProviders(order).map(async (source) => {
     try {
       const query = source === 'amll' ? [song.title, song.artist].join(' ') : keyword;
-      const result = await onlineLyricsService.search(query, source);
+      const result = await onlineLyricsService.search(query, source, githubFallback);
       if (!isCurrent()) return [];
+      // An unreachable AMLL DB would fail again and keep the next sources waiting.
+      if (source === 'amll' && result.errors.length) return [];
       if (
         !result.candidates.some((item) => isEligibleOnlineLyricsMatch(item, track)) &&
         query !== song.title.trim()
       ) {
-        const fallback = await onlineLyricsService.search(song.title.trim(), source);
+        const fallback = await onlineLyricsService.search(
+          song.title.trim(),
+          source,
+          githubFallback,
+        );
         const combined = new Map(
           result.candidates.map((item) => [`${item.provider}:${item.id}`, item]),
         );
@@ -55,7 +62,7 @@ export async function fetchAutomaticLyrics(
     for (const candidate of candidates) {
       if (!isCurrent()) return null;
       try {
-        const text = onlineLyricsText(await onlineLyricsService.fetch(candidate));
+        const text = onlineLyricsText(await onlineLyricsService.fetch(candidate, githubFallback));
         if (!isCurrent()) return null;
         if (parseLyrics({ rawText: text }).lines.some((line) => line.text.trim())) return text;
       } catch {

@@ -14,9 +14,10 @@ const api = {
     cover: (url, cacheOnly) => ipcRenderer.invoke('online:cover', url, cacheOnly),
     videoCover: (provider, songId, albumId, shape) =>
       ipcRenderer.invoke('online:video-cover', provider, songId, albumId, shape),
-    searchLyrics: (keyword, provider) =>
-      ipcRenderer.invoke('online:search-lyrics', keyword, provider),
-    fetchLyrics: (candidate) => ipcRenderer.invoke('online:fetch-lyrics', candidate),
+    searchLyrics: (keyword, provider, githubFallback) =>
+      ipcRenderer.invoke('online:search-lyrics', keyword, provider, githubFallback),
+    fetchLyrics: (candidate, githubFallback) =>
+      ipcRenderer.invoke('online:fetch-lyrics', candidate, githubFallback),
     accounts: () => ipcRenderer.invoke('online:accounts'),
     login: (provider, web) => ipcRenderer.invoke('online:login', provider, web),
     checkLogin: (provider, key) => ipcRenderer.invoke('online:check-login', provider, key),

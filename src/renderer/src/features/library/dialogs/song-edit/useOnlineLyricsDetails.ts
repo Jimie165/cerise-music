@@ -3,6 +3,7 @@ import type { LyricsDocument } from '@/types';
 import { onlineLyricsService } from '@/services/onlineLyricsService';
 import type { OnlineLyricsCandidate } from '@/services/onlineLyricsService';
 import { onlineLyricsText } from '@/features/library/dialogs/song-edit/onlineLyricsText';
+import { useOnlineLyricsSettingsStore } from '@/features/settings/useOnlineLyricsSettingsStore';
 import { parseLyrics } from '@/utils/lyrics/parseLyrics';
 
 export interface OnlineLyricsDetails {
@@ -63,7 +64,10 @@ export function useOnlineLyricsDetails() {
           run: () => {
             void (async () => {
               try {
-                const payload = await onlineLyricsService.fetch(candidate);
+                const payload = await onlineLyricsService.fetch(
+                  candidate,
+                  useOnlineLyricsSettingsStore.getState().amllGithubFallback,
+                );
                 const text = onlineLyricsText(payload);
                 const document = parseLyrics({ rawText: text });
                 if (!document.lines.some((line) => line.text.trim()))

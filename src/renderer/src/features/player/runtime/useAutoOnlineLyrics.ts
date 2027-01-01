@@ -60,11 +60,8 @@ export function useAutoOnlineLyrics() {
         if (!song.online && (await libraryService.getCustomLyrics(song.id)) !== null) return;
         if (!isCurrent()) return;
         usePlayerStore.getState().setAutoLyricsSearchPath(path);
-        const text = await fetchAutomaticLyrics(
-          song,
-          useOnlineLyricsSettingsStore.getState().providerOrder,
-          isCurrent,
-        );
+        const { providerOrder, amllGithubFallback } = useOnlineLyricsSettingsStore.getState();
+        const text = await fetchAutomaticLyrics(song, providerOrder, amllGithubFallback, isCurrent);
         if (!text || !isCurrent()) return;
         // Recheck after the network wait in case a local lyric or user edit appeared.
         const existing = await audioService.getLyrics(path);

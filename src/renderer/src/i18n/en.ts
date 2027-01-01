@@ -770,6 +770,8 @@ export default {
       autoLyricsInfo: 'Finds and saves lyrics for songs without custom lyrics.',
       searchOnOpen: 'Search for Lyrics Right Away',
       searchOnOpenInfo: 'Shows results as soon as you open lyrics search while editing a song.',
+      amllGithubFallback: 'Use GitHub When AMLL Hub Is Unavailable',
+      amllGithubFallbackInfo: 'Requires access to GitHub. Downloads a lyrics index on first use.',
       lyricsSources: 'Lyrics Source Order',
       lyricsSourcesInfo: 'Drag to reorder. Sources at the top are preferred.',
       reorderSource: 'Drag to reorder {{source}}',

@@ -67,6 +67,10 @@ export default function OnlineLyricsSection() {
   const setSearchOnOpenEnabled = useOnlineLyricsSettingsStore(
     (state) => state.setSearchOnOpenEnabled,
   );
+  const amllGithubFallback = useOnlineLyricsSettingsStore((state) => state.amllGithubFallback);
+  const setAmllGithubFallback = useOnlineLyricsSettingsStore(
+    (state) => state.setAmllGithubFallback,
+  );
   const order = useOnlineLyricsSettingsStore((state) => state.providerOrder);
   const setOrder = useOnlineLyricsSettingsStore((state) => state.setProviderOrder);
   const ids = orderedLyricsProviders(order);
@@ -101,6 +105,16 @@ export default function OnlineLyricsSection() {
             label={t('settings.online.searchOnOpen')}
             checked={searchOnOpenEnabled}
             onChange={setSearchOnOpenEnabled}
+          />
+        </SettingsRow>
+        <SettingsRow
+          label={t('settings.online.amllGithubFallback')}
+          description={t('settings.online.amllGithubFallbackInfo')}
+        >
+          <SettingsSwitch
+            label={t('settings.online.amllGithubFallback')}
+            checked={amllGithubFallback}
+            onChange={setAmllGithubFallback}
           />
         </SettingsRow>
       </SettingsGroup>
