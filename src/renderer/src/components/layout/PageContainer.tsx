@@ -114,9 +114,8 @@ export default function PageContainer({
             className={clsx(
               'grid grid-cols-[1fr_auto] items-end pt-4 pb-2 mb-5 shrink-0 z-10',
               headerDivider && 'border-b border-black/10 dark:border-white/10',
-              // Up into the row of the window buttons, unless the compact navigation takes it.
-              isMac && !compactNavigation && '-mt-10',
-              isMac && canGoBack && !compactNavigation && '@max-[640px]:pl-4',
+              // The height of Apple Music's titles, below the row of the window buttons.
+              isMac && !compactNavigation && '-mt-1',
             )}
           >
             {title && (

@@ -249,7 +249,10 @@ app
     if (isMac) {
       ipcMain.handle('window:set-buttons-visible', (event, visible: unknown) => {
         if (typeof visible !== 'boolean') throw new Error('Invalid window button state');
-        senderWindow(event).setWindowButtonVisibility(visible);
+        const window = senderWindow(event);
+        window.setWindowButtonVisibility(visible);
+        // Buttons shown again are back at the system's position.
+        if (visible) window.setWindowButtonPosition(windowButtonPosition());
       });
       // The page gets no pointer events over the native buttons.
       ipcMain.handle('window:is-pointer-over-buttons', (event) => {
