@@ -26,25 +26,25 @@ for (let i = 0; i < frames; i++) {
   wav.writeInt16LE(v, 46 + i * 4);
 }
 writeFileSync(file, wav);
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => performance.now();
-const pulses: { t: number; n: number }[] = [];
+const pulses = [];
 const core = new LocalCore(
   resolve('build/native/release/cerise-core' + (win ? '.exe' : '')),
   join(root, 'db'),
-  (name: string, p: any) => {
+  (name, p) => {
     if (name === 'audio:pulse') pulses.push({ t: now(), n: p.reports.length });
   },
   true,
 );
-const call = (m: string, a = {}) => core.invoke(m, a) as Promise<any>;
-const fmt = (xs: number[]) => xs.map((x) => x.toFixed(0)).join(' ');
-const begun: number[] = [],
-  exportMs: number[] = [];
-const first: number[] = [],
-  firstMove: number[] = [],
-  off: number[] = [],
-  call1: number[] = [];
+const call = (m, a = {}) => core.invoke(m, a);
+const fmt = (xs) => xs.map((x) => x.toFixed(0)).join(' ');
+const begun = [],
+  exportMs = [];
+const first = [],
+  firstMove = [],
+  off = [],
+  call1 = [];
 for (let i = 0; i < 8; i++) {
   const session = await call('audio.beginLoad');
   await call('audio.load', {
@@ -79,7 +79,7 @@ for (let i = 0; i < 8; i++) {
   await wait(200);
   await call('history.setEnabled', { enabled: false });
   t = now();
-  let row: any;
+  let row;
   do {
     row = (await call('history.export')).play_events.at(-1);
     if (row?.end_reason !== 'history_off') await wait(2);
@@ -104,7 +104,7 @@ for (let i = 0; i < 8; i++) {
   await wait(1500);
   const q = (await call('audio.snapshot')).position;
   console.log('clock speed:', (((q - p) * 1000) / (now() - t)).toFixed(3));
-  const steps: number[] = [];
+  const steps = [];
   let last = q,
     at = now();
   while (steps.length < 30) {
@@ -120,7 +120,7 @@ for (let i = 0; i < 8; i++) {
 }
 console.log('history begun ms:', fmt(begun));
 console.log('history.export ms:', fmt(exportMs));
-const late: number[] = [];
+const late = [];
 for (let i = 0; i < 15; i++) {
   const t = now();
   await wait(30);

@@ -89,7 +89,7 @@ jobs:
       # TEMPORARY diagnosis
       - if: ${{ !cancelled() }}
         run: |
-          node native/probe.ts
+          node native/probe.mjs
           app=$(ls -d dist/mac*/*.app); codesign -dv "$app" 2>&1 | head; ls "$app/Contents/Resources/native"
           otool -L "$app/Contents/Resources/native/cerise-core" | head -20
           system_profiler SPAudioDataType | head -20
