@@ -22,7 +22,8 @@ func run(_ text: String, _ language: String?) -> CTFont {
 }
 for font in [run(chinese, nil), run(japanese, "ja")] {
   let url = CTFontCopyAttribute(font, kCTFontURLAttribute) as? URL
-  let tags = (CTFontCopyAvailableTables(font, []) as! [UInt32]?) ?? []
+  let tables = CTFontCopyAvailableTables(font, [])!
+  let tags = (0..<CFArrayGetCount(tables)).map { UInt32(UInt(bitPattern: CFArrayGetValueAtIndex(tables, $0))) }
   print("NATIVE FILE", url?.path ?? "-", tags.map { tag in String((0..<4).map { Character(UnicodeScalar(UInt8(tag >> (24 - 8 * $0) & 255))) }) })
 }
 var rows: [(String, CTLine)] = []
