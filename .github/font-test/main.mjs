@@ -1,4 +1,5 @@
 import { existsSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow } from 'electron';
 const chinese = '思念跟影子在傍晚一起被拉长';
@@ -37,7 +38,7 @@ app
       webPreferences: { offscreen: true },
     });
     window.webContents.on('console-message', ({ message }) => console.log('CHROMIUM', message));
-    await window.loadFile('font-test.html');
+    await window.loadFile(resolve('font-test.html'));
     console.log(
       'CHROMIUM',
       await window.webContents.executeJavaScript(
