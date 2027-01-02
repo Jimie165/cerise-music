@@ -88,10 +88,11 @@ jobs:
       - if: ${{ !cancelled() && runner.arch == 'ARM64' }}
         run: |
           brew install ffmpeg-full
-          export CERISE_MEDIA_TEST_DIR="$(brew --prefix ffmpeg-full)/bin"
-          pnpm local:test & local=$!
-          node --test scripts/automix-playback.test.ts
-          wait $local
+          echo "CERISE_MEDIA_TEST_DIR=$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_ENV"
+      - if: ${{ !cancelled() && runner.arch == 'ARM64' }}
+        run: pnpm local:test
+      - if: ${{ !cancelled() && runner.arch == 'ARM64' }}
+        run: node --test scripts/automix-playback.test.ts
       - uses: actions/upload-artifact@v7
         with:
           name: cerise-music-${{ matrix.os }}
