@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-hot-toast';
 import { IoLogoGithub, IoOpenOutline } from 'react-icons/io5';
-import { REPOSITORY_URL } from '@shared/desktop-api';
+import { RELEASES_URL, REPOSITORY_URL } from '@shared/desktop-api';
 import AppLogo from '@/components/common/AppLogo';
 import RefreshIcon from '@/components/common/RefreshIcon';
 import {
@@ -45,58 +45,55 @@ export default function AboutSection() {
           {t('settings.about.version', { version: import.meta.env.APP_VERSION })}
         </p>
       </div>
-      {!isMac && (
-        <SettingsGroup>
-          <SettingsRow label={t('settings.about.autoCheck')}>
-            <SettingsSwitch
-              label={t('settings.about.autoCheck')}
-              checked={autoCheckEnabled}
-              onChange={setAutoCheckEnabled}
-            />
-          </SettingsRow>
-          <SettingsRow label={t('settings.about.softwareUpdate')} description={statusText}>
-            {status === 'downloaded' ? (
-              <button
-                type="button"
-                onClick={() => {
-                  window.cerise.update
-                    .install()
-                    .catch((error: unknown) => toast.error(errorMessage(error)));
-                }}
-                className={buttonClassName}
-              >
-                {t('settings.about.install')}
-              </button>
-            ) : status === 'available' ||
-              status === 'downloading' ||
-              status === 'download-failed' ? (
-              <button
-                type="button"
-                disabled={status === 'downloading'}
-                onClick={() => {
-                  // The row shows a failure, here and below.
-                  downloadUpdate().catch(console.error);
-                }}
-                className={buttonClassName}
-              >
-                {t('settings.about.download')}
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={status === 'checking'}
-                onClick={() => {
-                  checkForUpdates().catch(console.error);
-                }}
-                className={buttonClassName}
-              >
-                <RefreshIcon spinning={status === 'checking'} className="text-base" />
-                {t('settings.about.check')}
-              </button>
-            )}
-          </SettingsRow>
-        </SettingsGroup>
-      )}
+      <SettingsGroup>
+        <SettingsRow label={t('settings.about.autoCheck')}>
+          <SettingsSwitch
+            label={t('settings.about.autoCheck')}
+            checked={autoCheckEnabled}
+            onChange={setAutoCheckEnabled}
+          />
+        </SettingsRow>
+        <SettingsRow label={t('settings.about.softwareUpdate')} description={statusText}>
+          {status === 'downloaded' ? (
+            <button
+              type="button"
+              onClick={() => {
+                window.cerise.update
+                  .install()
+                  .catch((error: unknown) => toast.error(errorMessage(error)));
+              }}
+              className={buttonClassName}
+            >
+              {t('settings.about.install')}
+            </button>
+          ) : status === 'available' || status === 'downloading' || status === 'download-failed' ? (
+            <button
+              type="button"
+              disabled={status === 'downloading'}
+              onClick={() => {
+                if (isMac) window.open(RELEASES_URL);
+                // The row shows a failure, here and below.
+                else downloadUpdate().catch(console.error);
+              }}
+              className={buttonClassName}
+            >
+              {t('settings.about.download')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={status === 'checking'}
+              onClick={() => {
+                checkForUpdates().catch(console.error);
+              }}
+              className={buttonClassName}
+            >
+              <RefreshIcon spinning={status === 'checking'} className="text-base" />
+              {t('settings.about.check')}
+            </button>
+          )}
+        </SettingsRow>
+      </SettingsGroup>
       <SettingsGroup>
         <a
           href={REPOSITORY_URL}

@@ -3,7 +3,6 @@ import { toast } from 'react-hot-toast';
 
 import i18n from '@/i18n/index';
 import { useUpdateStore } from '@/store/useUpdateStore';
-import { isMac } from '@/utils/platform';
 
 export function useAutoUpdateCheck() {
   const autoCheckEnabled = useUpdateStore((state) => state.autoCheckEnabled);
@@ -11,8 +10,7 @@ export function useAutoUpdateCheck() {
   const hasChecked = useRef(false);
 
   useEffect(() => {
-    // macOS only installs updates of signed apps.
-    if (isMac || !autoCheckEnabled || hasChecked.current) return;
+    if (!autoCheckEnabled || hasChecked.current) return;
     hasChecked.current = true;
     // Turned on after a manual check, whose result (or download) stays.
     if (useUpdateStore.getState().status !== 'idle') return;

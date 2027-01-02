@@ -22,6 +22,10 @@ export const systemService = {
     document.addEventListener('fullscreenchange', listener);
     return () => document.removeEventListener('fullscreenchange', listener);
   },
+  setWindowButtonsVisible: (visible: boolean): Promise<void> =>
+    window.cerise.windowControls.setButtonsVisible(visible),
+  isPointerOverWindowButtons: (): Promise<boolean> =>
+    window.cerise.windowControls.isPointerOverButtons(),
   setFullscreen: async (fullscreen: boolean): Promise<void> => {
     if (isMac) {
       await window.cerise.windowControls.setFullscreen(fullscreen);

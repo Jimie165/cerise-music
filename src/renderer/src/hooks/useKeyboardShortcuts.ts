@@ -11,10 +11,10 @@ import {
   isTextInput,
 } from '@/utils/keyboardShortcuts';
 
-const SEEK_STEP_SECONDS = 1;
-const VOLUME_STEP = 5;
+export const SEEK_STEP_SECONDS = 1;
+export const VOLUME_STEP = 5;
 
-interface KeyboardShortcutActions {
+export interface KeyboardShortcutActions {
   isPlayerOpen: boolean;
   onBack: () => void;
   onOpenSearch: () => void;

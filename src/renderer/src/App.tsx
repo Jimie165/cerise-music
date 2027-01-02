@@ -58,6 +58,7 @@ import PlaylistsRoot, { PlaylistDetailOverlay } from '@/features/playlists/Playl
 import { useQueuePersistence } from '@/hooks/playback/useQueuePersistence';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useGlobalEvents } from '@/hooks/useGlobalEvents';
+import { useAppMenu } from '@/hooks/useAppMenu';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useImmersivePlayerTransition } from '@/features/player/hooks/useImmersivePlayerTransition';
 import AddToPlaylistSheet from '@/features/playlists/dialogs/AddToPlaylistSheet';
@@ -337,7 +338,7 @@ function App() {
 
   const toggleQueue = () => setIsQueueOpen((open) => !open);
 
-  useKeyboardShortcuts({
+  const shortcutActions = {
     isPlayerOpen: isFullScreen,
     onBack: handleBack,
     onOpenSearch: () => void openSearch(),
@@ -346,7 +347,9 @@ function App() {
     onToggleQueue: () => {
       if (canShowQueue) toggleQueue();
     },
-  });
+  };
+  useKeyboardShortcuts(shortcutActions);
+  useAppMenu({ ...shortcutActions, isQueueOpen, canShowQueue });
 
   const mainContent = (
     <div

@@ -18,7 +18,8 @@ import type { IpcMainInvokeEvent, Rectangle } from 'electron';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPOSITORY_URL } from '@shared/desktop-api.js';
+import { RELEASES_URL, REPOSITORY_URL } from '@shared/desktop-api.js';
+import type { AppMenuItem } from '@shared/desktop-api.js';
 import lightIconPath from '@resources/icon.png?asset';
 import darkIconPath from '@resources/icon-dark.png?asset';
 
@@ -38,11 +39,14 @@ function senderWindow(event: IpcMainInvokeEvent): BrowserWindow {
 let localCore: LocalBackend | null = null;
 let onlineAccounts: OnlineAccounts | null = null;
 let quitting = false;
+/** Brings the window to the front, also after it was closed on macOS; null until it first shows. */
+let showWindow: (() => void) | null = null;
 app.on('before-quit', (event) => {
-  if (quitting || !localCore) return;
-  event.preventDefault();
+  const closed = quitting || !localCore;
   quitting = true;
-  void Promise.all([localCore.close(), onlineAccounts?.close()])
+  if (closed) return;
+  event.preventDefault();
+  void Promise.all([localCore?.close(), onlineAccounts?.close()])
     .catch(console.error)
     .finally(() => app.quit());
 });
@@ -124,12 +128,21 @@ async function createWindow(): Promise<void> {
   window.on('resize', () => {
     if (window.isNormal()) [width, height] = window.getContentSize() as [number, number];
   });
-  window.on('close', () => {
+  window.on('close', (event) => {
     const { x, y } = window.getNormalBounds();
     try {
       writeFileSync(windowStatePath, JSON.stringify({ x, y, width, height, maximized }));
     } catch (error) {
       console.warn('Unable to save window state:', error);
+    }
+    if (!isMac || quitting) return;
+    // Closing the window on macOS leaves the app running, so playback and the page stay as they are.
+    event.preventDefault();
+    if (window.isFullScreen()) {
+      window.once('leave-full-screen', () => window.hide());
+      window.setFullScreen(false);
+    } else {
+      window.hide();
     }
   });
   // The window and taskbar icon follows the system's light/dark appearance.
@@ -155,11 +168,14 @@ async function createWindow(): Promise<void> {
   window.once('ready-to-show', () => {
     if (state.maximized) window.maximize();
     window.show();
-    app.on('second-instance', focusWindow);
+    showWindow = focusWindow;
   });
-  window.once('closed', () => app.off('second-instance', focusWindow));
+  window.once('closed', () => {
+    showWindow = null;
+  });
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url === REPOSITORY_URL) shell.openExternal(url).catch(console.error);
+    if (url === REPOSITORY_URL || url === RELEASES_URL)
+      shell.openExternal(url).catch(console.error);
     return { action: 'deny' };
   });
   window.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -184,6 +200,24 @@ async function createWindow(): Promise<void> {
   }
 }
 
+function menuTemplate(
+  items: AppMenuItem[],
+  webContents: Electron.WebContents,
+): Electron.MenuItemConstructorOptions[] {
+  return items.map((item) => {
+    if ('submenu' in item) return { ...item, submenu: menuTemplate(item.submenu, webContents) };
+    if (!('command' in item)) return item;
+    const { command, showsWindow, ...options } = item;
+    return {
+      ...options,
+      click: () => {
+        if (showsWindow) showWindow?.();
+        webContents.send('menu:command', command);
+      },
+    };
+  });
+}
+
 // SMTC takes the app name and icon from the Start menu shortcut matching this ID (same as electron-builder's appId).
 app.setAppUserModelId('io.github.jimie165.cerise-music');
 
@@ -191,7 +225,7 @@ app
   .whenReady()
   .then(async () => {
     if (isMac)
-      // Editing shortcuts only work through a menu on macOS.
+      // Until the renderer sends the full menu; editing shortcuts only work through one on macOS.
       Menu.setApplicationMenu(
         Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]),
       );
@@ -211,6 +245,22 @@ app
     ipcMain.handle('window:set-fullscreen', (event, fullscreen: unknown) => {
       if (typeof fullscreen !== 'boolean') throw new Error('Invalid fullscreen state');
       senderWindow(event).setFullScreen(fullscreen);
+    });
+    if (isMac) {
+      ipcMain.handle('window:set-buttons-visible', (event, visible: unknown) => {
+        if (typeof visible !== 'boolean') throw new Error('Invalid window button state');
+        senderWindow(event).setWindowButtonVisibility(visible);
+      });
+      // The page gets no pointer events over the native buttons.
+      ipcMain.handle('window:is-pointer-over-buttons', (event) => {
+        const { x, y } = senderWindow(event).getContentBounds();
+        const pointer = screen.getCursorScreenPoint();
+        return pointer.x >= x && pointer.x < x + 80 && pointer.y >= y && pointer.y < y + 52;
+      });
+    }
+    ipcMain.handle('menu:set', (event, items: AppMenuItem[]) => {
+      const { webContents } = senderWindow(event);
+      Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(items, webContents)));
     });
     ipcMain.handle('update:check', (event) => {
       senderWindow(event);
@@ -249,15 +299,10 @@ app
     app.exit(1);
   });
 
-app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) {
-    createWindow().catch((error: unknown) => {
-      console.error('Unable to create window:', error);
-      app.exit(1);
-    });
-  }
+app.on('second-instance', () => showWindow?.());
+
+app.on('activate', (_event, hasVisibleWindows) => {
+  if (!hasVisibleWindows) showWindow?.();
 });
 
-app.on('window-all-closed', () => {
-  if (!isMac) app.quit();
-});
+app.on('window-all-closed', () => app.quit());
