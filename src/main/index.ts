@@ -144,6 +144,8 @@ async function createWindow(): Promise<void> {
   };
   window.on('maximize', () => notifyMaximized(true));
   window.on('unmaximize', () => notifyMaximized(false));
+  window.on('enter-full-screen', () => window.webContents.send('window:fullscreen-changed', true));
+  window.on('leave-full-screen', () => window.webContents.send('window:fullscreen-changed', false));
 
   const focusWindow = (): void => {
     if (window.isMinimized()) window.restore();
@@ -205,6 +207,11 @@ app
     });
     ipcMain.handle('window:close', (event) => senderWindow(event).close());
     ipcMain.handle('window:is-maximized', (event) => senderWindow(event).isMaximized());
+    ipcMain.handle('window:is-fullscreen', (event) => senderWindow(event).isFullScreen());
+    ipcMain.handle('window:set-fullscreen', (event, fullscreen: unknown) => {
+      if (typeof fullscreen !== 'boolean') throw new Error('Invalid fullscreen state');
+      senderWindow(event).setFullScreen(fullscreen);
+    });
     ipcMain.handle('update:check', (event) => {
       senderWindow(event);
       return checkForUpdate();

@@ -73,7 +73,7 @@ export default function PageContainer({
                 className={clsx(
                   'page-scroll-header-backdrop transition-opacity duration-300',
                   isMac
-                    ? 'window-scroll-edge -bottom-3 bg-background/80'
+                    ? 'window-scroll-edge -bottom-7'
                     : '-top-10 bg-surface/60 dark:bg-surface/35',
                   isScrolled ? 'opacity-100' : 'opacity-0',
                 )}
@@ -114,6 +114,9 @@ export default function PageContainer({
             className={clsx(
               'grid grid-cols-[1fr_auto] items-end pt-4 pb-2 mb-5 shrink-0 z-10',
               headerDivider && 'border-b border-black/10 dark:border-white/10',
+              // Up into the row of the window buttons, unless the compact navigation takes it.
+              isMac && !compactNavigation && '-mt-10',
+              isMac && canGoBack && !compactNavigation && '@max-[640px]:pl-4',
             )}
           >
             {title && (
@@ -121,7 +124,14 @@ export default function PageContainer({
                 {title}
               </h1>
             )}
-            {actions && <div className="flex items-center gap-2">{actions}</div>}
+            {actions && (
+              <div
+                data-tauri-drag-region={isMac ? 'false' : undefined}
+                className="flex items-center gap-2"
+              >
+                {actions}
+              </div>
+            )}
           </div>
         ))}
 

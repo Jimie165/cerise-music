@@ -87,11 +87,25 @@
 
 /* Content dissolves under the buttons instead of passing below a bar. */
 .window-scroll-edge {
-  mask-image: linear-gradient(#000 60%, transparent);
+  background: color-mix(in srgb, var(--color-background) 80%, transparent);
+  mask-image: linear-gradient(#000 30%, transparent);
+}
+
+[data-artwork-theme] .window-scroll-edge {
+  background: color-mix(in srgb, var(--color-surface) 70%, transparent);
 }
 
 [data-shared-song-header] > .window-scroll-edge {
   mask-image: none;
+}
+
+/* Kanji included, which Chromium would otherwise take from the Chinese system font. */
+[data-mac] :is([data-kana], [data-lyrics-panel]:lang(ja)) {
+  font-family: -apple-system, 'Hiragino Sans', sans-serif;
+}
+
+[data-mac] [data-lyrics-annotation='translation']:not([data-kana]) {
+  font-family: var(--font-sans);
 }
 
 /* The capsule is the surface of the buttons it groups. */

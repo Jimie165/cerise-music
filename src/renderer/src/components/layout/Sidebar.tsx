@@ -1,3 +1,4 @@
+import { useFullscreen } from '@/hooks/useFullscreen';
 import { useTranslation } from 'react-i18next';
 import { useState, useEffect, useMemo } from 'react';
 import { usePageAppearance } from '@/hooks/usePageAppearance';
@@ -143,6 +144,7 @@ export default function Sidebar({
   }, [collapsedTarget]);
   const collapsed = collapsedTarget && folded;
   const appearance = usePageAppearance();
+  const isFullscreen = useFullscreen();
   const onlineEnabled = useOnlineMusicSettings((state) => state.enabled);
   const currentTab = useNavigationStore((state) => state.currentTab);
   const activePlaylistDetail = useNavigationStore((state) => state.activePlaylistDetail);
@@ -186,6 +188,27 @@ export default function Sidebar({
     </button>
   );
 
+  const brand = (
+    <button
+      type="button"
+      onClick={() => handleNavigate('home')}
+      aria-label={t('sidebar.appHome')}
+      className="flex min-w-0 items-center gap-2 px-2 py-1 text-left rounded-md focus-visible:outline-2 focus-visible:outline-primary"
+    >
+      <span className="flex size-6 shrink-0 items-center justify-center">
+        <AppLogo alt="" className="size-5 object-contain" />
+      </span>
+      <span
+        className={clsx(
+          'truncate text-[14px] font-medium tracking-tight text-on-surface motion-safe:transition-opacity motion-safe:duration-150',
+          collapsedTarget && 'opacity-0',
+        )}
+      >
+        Cerise Music
+      </span>
+    </button>
+  );
+
   const layoutWidth = !isMac && (isOverlay || collapsedTarget) ? 'w-[64px]' : 'w-50';
 
   return (
@@ -214,9 +237,10 @@ export default function Sidebar({
       >
         <LiquidGlassSurface lens={false} blur={10} tone={pageGlassTone(appearance)} />
         {isMac ? (
-          // 与 macOS 自带应用一致：顶部只有窗口按钮，应用标识已在菜单栏和 Dock 中。
-          <div data-tauri-drag-region className="flex h-12 shrink-0 justify-end pt-1.5 pr-3">
-            {isOverlay && collapseButton}
+          // 与 macOS 自带应用一致：顶部只有窗口按钮；全屏时系统会隐藏它们，由应用标识代替。
+          <div data-tauri-drag-region className="flex h-12 shrink-0 items-start pt-1.5 pr-3 pl-3">
+            {isFullscreen && brand}
+            {isOverlay && <div className="ml-auto">{collapseButton}</div>}
           </div>
         ) : (
           /* 应用标识与窗口导航 */
@@ -232,24 +256,7 @@ export default function Sidebar({
           >
             {!collapsed ? (
               <>
-                <button
-                  type="button"
-                  onClick={() => handleNavigate('home')}
-                  aria-label={t('sidebar.appHome')}
-                  className="flex min-w-0 items-center gap-2 px-2 py-1 text-left rounded-md focus-visible:outline-2 focus-visible:outline-primary"
-                >
-                  <span className="flex size-6 shrink-0 items-center justify-center">
-                    <AppLogo alt="" className="size-5 object-contain" />
-                  </span>
-                  <span
-                    className={clsx(
-                      'truncate text-[14px] font-medium tracking-tight text-on-surface motion-safe:transition-opacity motion-safe:duration-150',
-                      collapsedTarget && 'opacity-0',
-                    )}
-                  >
-                    Cerise Music
-                  </span>
-                </button>
+                {brand}
                 <div className="flex items-center gap-0.5">{isOverlay && collapseButton}</div>
               </>
             ) : (

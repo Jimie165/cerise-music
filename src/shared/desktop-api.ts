@@ -32,6 +32,9 @@ export interface DesktopApi {
     close: () => Promise<void>;
     isMaximized: () => Promise<boolean>;
     onMaximizedChange: (callback: (maximized: boolean) => void) => () => void;
+    isFullscreen: () => Promise<boolean>;
+    setFullscreen: (fullscreen: boolean) => Promise<void>;
+    onFullscreenChange: (callback: (fullscreen: boolean) => void) => () => void;
   };
   readonly update: {
     check: () => Promise<UpdateCheckResult>;

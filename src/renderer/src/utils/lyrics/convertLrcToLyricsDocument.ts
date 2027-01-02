@@ -1,3 +1,4 @@
+import { hasKana } from '@/utils/japaneseText';
 import { createPlainLyricsDocument } from '@/utils/lyrics/createPlainLyricsDocument';
 import type {
   LyricsDocument,
@@ -51,12 +52,10 @@ const LRC_ROMANIZATION_RE = /^\[(\d{2,}):(\d{2})(?:[.:](\d{2,3}))?\]\[x-roman\](
  * 文字体系判断 —— 区分原文与中文翻译
  * ============================================================ */
 
-const KANA_RE = /[぀-ゟ゠-ヿ]/; // Hiragana + Katakana
 const HAN_RE = /[㐀-䶿一-鿿]/; // CJK Unified Ideographs
 const LATIN_RE = /[A-Za-z]/;
 const HANGUL_RE = /[가-힯ᄀ-ᇿ㄰-㆏]/;
 
-const hasKana = (s: string) => KANA_RE.test(s);
 const hasHan = (s: string) => HAN_RE.test(s);
 const hasLatin = (s: string) => LATIN_RE.test(s);
 const hasHangul = (s: string) => HANGUL_RE.test(s);

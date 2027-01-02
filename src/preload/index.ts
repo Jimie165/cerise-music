@@ -55,6 +55,16 @@ const api = {
         ipcRenderer.removeListener('window:maximized-changed', listener);
       };
     },
+    isFullscreen: () => ipcRenderer.invoke('window:is-fullscreen'),
+    setFullscreen: (fullscreen: boolean) => ipcRenderer.invoke('window:set-fullscreen', fullscreen),
+    onFullscreenChange: (callback: (fullscreen: boolean) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, fullscreen: boolean): void =>
+        callback(fullscreen);
+      ipcRenderer.on('window:fullscreen-changed', listener);
+      return () => {
+        ipcRenderer.removeListener('window:fullscreen-changed', listener);
+      };
+    },
   },
   update: {
     check: () => ipcRenderer.invoke('update:check'),

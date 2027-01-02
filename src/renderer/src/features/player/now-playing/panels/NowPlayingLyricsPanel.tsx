@@ -1,7 +1,8 @@
 import { sideLyricsPanelMaskStyle } from '@/features/player/now-playing/shared/panelMask';
 import clsx from 'clsx';
-import type { RefObject } from 'react';
+import { useMemo, type RefObject } from 'react';
 import { motion } from 'framer-motion';
+import { hasKana } from '@/utils/japaneseText';
 import { useTheme } from '@/hooks/useTheme';
 import AnimatedLyricsPanel from '@/features/player/lyrics/AnimatedLyricsPanel';
 import LyricsPanel from '@/features/player/lyrics/LyricsPanel';
@@ -55,6 +56,10 @@ export default function NowPlayingLyricsPanel({
 }: NowPlayingLyricsPanelProps) {
   const { playerEffectMode, lyricLineBlendEnabled } = useTheme();
   const hasTimestamps = (lyricsDocument?.timing_mode ?? 'none') !== 'none';
+  const isJapanese = useMemo(
+    () => lyricsDocument?.lines.some((line) => hasKana(line.text)),
+    [lyricsDocument],
+  );
   const blendLyrics = lyricLineBlendEnabled && hasTimestamps;
   const { isVisible, motionProps } = usePanelMotion(
     'lyrics',
@@ -69,6 +74,7 @@ export default function NowPlayingLyricsPanel({
     <div
       style={variant === 'side' ? sideLyricsPanelMaskStyle : undefined}
       data-lyrics-panel
+      lang={isJapanese ? 'ja' : undefined}
       aria-busy={lyricsStatus === 'loading'}
       className={clsx(
         variant === 'side'
