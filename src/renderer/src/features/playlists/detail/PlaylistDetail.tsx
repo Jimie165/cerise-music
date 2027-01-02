@@ -12,6 +12,7 @@ import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import { ContentBackground } from '@/components/layout/ContentSurface';
 import { useThemeStore } from '@/store/useThemeStore';
 import DetailHeader, {
+  DetailPlayButtons,
   DetailToolbar,
   detailCoverClassName,
   detailToolbarClearance,
@@ -46,6 +47,11 @@ import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { refreshFailedOnlineCovers } from '@/utils/mediaPath';
 import { errorMessage } from '@/utils/errorMessage';
 import { formatTotalDuration } from '@/utils/time';
+import ToolbarGroup from '@/components/layout/ToolbarGroup';
+import { isMac } from '@/utils/platform';
+import { useListSearch } from '@/hooks/useListSearch';
+import { ListSearchButton } from '@/components/layout/CompactNavigation';
+import { useCompactNavigation } from '@/hooks/useCompactNavigation';
 
 interface PlaylistDetailProps {
   id: number | 'favorites';
@@ -463,8 +469,70 @@ export default function PlaylistDetail({
   const playlistInfoReady = !!playlistInfo;
   useContentArtworkTheme(sortedSongs[0]?.cover_path, isActive);
 
+  const contentRef = useRef<HTMLDivElement>(null);
+  const compact = useCompactNavigation();
+  const searching = useListSearch({
+    active: isActive,
+    contentRef,
+    isOpen: isSearchOpen,
+    setIsOpen: setIsSearchOpen,
+    query: searchQuery,
+    setQuery: setSearchQuery,
+    placeholder: t('playlists.findIn'),
+  });
+  const search = compact ? (
+    <ListSearchButton label={t('playlists.findIn')} onClick={() => setIsSearchOpen(true)} />
+  ) : (
+    <PlaylistSearchControl
+      circle={!isMac}
+      isSearchOpen={isSearchOpen}
+      setIsSearchOpen={setIsSearchOpen}
+      searchQuery={searchQuery}
+      setSearchQuery={setSearchQuery}
+      suppressTooltip={suppressTooltip}
+      setSuppressTooltip={setSuppressTooltip}
+      resultCount={filteredSongs.length}
+    />
+  );
+  const sortMenu = (
+    <SortMenu
+      circleSize="size-8"
+      value={sortKey}
+      onChange={updateSortKey}
+      order={{ value: sortOrder, onChange: updateSortOrder }}
+      options={[
+        { value: 'manual', label: t('playlists.playlistOrder') },
+        { value: 'title', label: t('properties.title') },
+        { value: 'album', label: t('properties.album') },
+        { value: 'artist', label: t('properties.artist') },
+        { value: 'duration', label: t('properties.duration') },
+      ]}
+    />
+  );
+
   return (
-    <div data-history-root className="w-full min-h-full relative isolate">
+    <div ref={contentRef} data-history-root className="w-full min-h-full relative isolate">
+      {!searching && (
+        <DetailToolbar>
+          <ToolbarGroup>{search}</ToolbarGroup>
+          {isMac ? (
+            <ToolbarGroup>{sortMenu}</ToolbarGroup>
+          ) : (
+            <>
+              {/* An open search takes the whole row of a narrow page. */}
+              <div
+                className={clsx(
+                  'ml-1 w-8 shrink-0 transition-all duration-300 ease-[cubic-bezier(0.2,0,0,1)]',
+                  isSearchOpen &&
+                    '@max-[720px]:invisible @max-[720px]:ml-0 @max-[720px]:w-0 @max-[720px]:opacity-0',
+                )}
+              >
+                {sortMenu}
+              </div>
+            </>
+          )}
+        </DetailToolbar>
+      )}
       <DetailScrollHeader />
 
       <EditPlaylistDialog
@@ -504,114 +572,88 @@ export default function PlaylistDetail({
       )}
 
       {/* Header Section */}
-      <DetailToolbar>
-        <PlaylistSearchControl
-          circle
-          isSearchOpen={isSearchOpen}
-          setIsSearchOpen={setIsSearchOpen}
-          searchQuery={searchQuery}
-          setSearchQuery={setSearchQuery}
-          suppressTooltip={suppressTooltip}
-          setSuppressTooltip={setSuppressTooltip}
-          resultCount={filteredSongs.length}
-        />
-        {/* An open search takes the whole row of a narrow page. */}
-        <div
-          className={clsx(
-            'ml-1 w-8 shrink-0 transition-all duration-300 ease-[cubic-bezier(0.2,0,0,1)]',
-            isSearchOpen &&
-              '@max-[720px]:invisible @max-[720px]:ml-0 @max-[720px]:w-0 @max-[720px]:opacity-0',
-          )}
-        >
-          <SortMenu
-            circleSize="size-8"
-            value={sortKey}
-            onChange={updateSortKey}
-            order={{ value: sortOrder, onChange: updateSortOrder }}
-            options={[
-              { value: 'manual', label: t('playlists.playlistOrder') },
-              { value: 'title', label: t('properties.title') },
-              { value: 'album', label: t('properties.album') },
-              { value: 'artist', label: t('properties.artist') },
-              { value: 'duration', label: t('properties.duration') },
-            ]}
-          />
-        </div>
-      </DetailToolbar>
-
       <div className="page-content-inset relative z-20">
-        <DetailHeader
-          className={detailToolbarClearance}
-          cover={
-            <SharedCover source={transitionSource} className={detailCoverClassName}>
-              {isFavorites ? (
-                <img
-                  src={favoritesCover}
-                  alt=""
-                  loading="eager"
-                  decoding="sync"
-                  className="w-full h-full object-cover"
-                />
-              ) : !playlistInfoReady ? null : coverPath ? (
-                <CoverImage src={coverPath} className="w-full h-full object-cover" />
-              ) : loading ? null : (
-                <PlaylistCoverCollage songs={sortedSongs} className="w-full h-full" />
-              )}
-            </SharedCover>
-          }
-          title={displayName}
-          metadata={
-            (online || updatedLabel) && (
-              <>
-                {online && (
-                  <span>
-                    {t(`providers.${online.provider}`)} · {t('playlists.readOnly')}
-                  </span>
+        {searching ? (
+          <DetailPlayButtons
+            disabled={!filteredSongs.length}
+            onPlay={() => void handlePlayAll().catch(console.error)}
+            onShuffle={() => void handleShuffle().catch(console.error)}
+          />
+        ) : (
+          <DetailHeader
+            className={isMac ? undefined : detailToolbarClearance}
+            cover={
+              <SharedCover source={transitionSource} className={detailCoverClassName}>
+                {isFavorites ? (
+                  <img
+                    src={favoritesCover}
+                    alt=""
+                    loading="eager"
+                    decoding="sync"
+                    className="w-full h-full object-cover"
+                  />
+                ) : !playlistInfoReady ? null : coverPath ? (
+                  <CoverImage src={coverPath} className="w-full h-full object-cover" />
+                ) : loading ? null : (
+                  <PlaylistCoverCollage songs={sortedSongs} className="w-full h-full" />
                 )}
-                {updatedAt && updatedLabel ? (
-                  <CustomTooltip text={new Date(updatedAt).toLocaleString(i18n.language)}>
-                    <time dateTime={updatedAt}>{updatedLabel}</time>
-                  </CustomTooltip>
-                ) : null}
-              </>
-            )
-          }
-          description={displayDesc}
-          menu={
-            (playlistInfo || isFavorites) && (
-              <CollectionMenu
-                type="playlist"
-                songs={sortedSongs}
-                context={{ type: 'playlist_detail', name: displayName, id: String(id) }}
-                savedPlaylist={playlistInfo}
-                onEdit={editable ? () => setIsEditOpen(true) : undefined}
-                refresh={
-                  (online ? onlineEnabled : incompleteOnlineSongs.length > 0)
-                    ? {
-                        label: t(online ? 'playlists.sync' : 'playlists.completeInfo'),
-                        disabled: loading || refreshing,
-                        onClick: () => void (online ? syncPlaylist() : handleRefreshOnlineSongs()),
-                      }
-                    : undefined
-                }
-                onPlay={() => void handlePlayAll().catch(console.error)}
-                onShuffle={() => void handleShuffle().catch(console.error)}
-                onDeleted={() => {
-                  const navigation = useNavigationStore.getState();
-                  if (getCurrentPlaylistDetail(navigation)?.id !== id) return;
-                  if (navigation.activeOverlay?.type === 'playlist_detail') navigation.pop();
-                  else navigation.closePlaylistDetail();
-                }}
-              />
-            )
-          }
-          onPlay={() => {
-            void handlePlayAll().catch(console.error);
-          }}
-          onShuffle={() => {
-            void handleShuffle().catch(console.error);
-          }}
-        />
+              </SharedCover>
+            }
+            title={displayName}
+            metadata={
+              (online || updatedLabel) && (
+                <>
+                  {online && (
+                    <span>
+                      {t(`providers.${online.provider}`)} · {t('playlists.readOnly')}
+                    </span>
+                  )}
+                  {updatedAt && updatedLabel ? (
+                    <CustomTooltip text={new Date(updatedAt).toLocaleString(i18n.language)}>
+                      <time dateTime={updatedAt}>{updatedLabel}</time>
+                    </CustomTooltip>
+                  ) : null}
+                </>
+              )
+            }
+            description={displayDesc}
+            menu={
+              (playlistInfo || isFavorites) && (
+                <CollectionMenu
+                  type="playlist"
+                  songs={sortedSongs}
+                  context={{ type: 'playlist_detail', name: displayName, id: String(id) }}
+                  savedPlaylist={playlistInfo}
+                  onEdit={editable ? () => setIsEditOpen(true) : undefined}
+                  refresh={
+                    (online ? onlineEnabled : incompleteOnlineSongs.length > 0)
+                      ? {
+                          label: t(online ? 'playlists.sync' : 'playlists.completeInfo'),
+                          disabled: loading || refreshing,
+                          onClick: () =>
+                            void (online ? syncPlaylist() : handleRefreshOnlineSongs()),
+                        }
+                      : undefined
+                  }
+                  onPlay={() => void handlePlayAll().catch(console.error)}
+                  onShuffle={() => void handleShuffle().catch(console.error)}
+                  onDeleted={() => {
+                    const navigation = useNavigationStore.getState();
+                    if (getCurrentPlaylistDetail(navigation)?.id !== id) return;
+                    if (navigation.activeOverlay?.type === 'playlist_detail') navigation.pop();
+                    else navigation.closePlaylistDetail();
+                  }}
+                />
+              )
+            }
+            onPlay={() => {
+              void handlePlayAll().catch(console.error);
+            }}
+            onShuffle={() => {
+              void handleShuffle().catch(console.error);
+            }}
+          />
+        )}
       </div>
 
       {/* List */}

@@ -367,6 +367,7 @@ export default {
     removeArtwork: 'Remove Custom Artwork',
     search: 'Search Playlists',
     searchIn: 'Search in Playlist',
+    findIn: 'Find in Playlist',
     empty: 'No Playlists',
     dateAdded: 'Date Added',
     lastPlayed: 'Last Played',

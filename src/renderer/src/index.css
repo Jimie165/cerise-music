@@ -76,6 +76,41 @@
   top: var(--compact-header-bottom, 3rem);
 }
 
+/* Without window buttons on the right, macOS keeps every page's buttons in the top row, 3.25rem tall. */
+[data-mac] :is([data-compact-page], [data-compact-page] + .overlay-scrollbar) {
+  --compact-header-bottom: 3.25rem;
+}
+
+[data-mac] .song-list-sticky-header {
+  top: 3.25rem;
+}
+
+/* Content dissolves under the buttons instead of passing below a bar. */
+.window-scroll-edge {
+  mask-image: linear-gradient(#000 60%, transparent);
+}
+
+[data-shared-song-header] > .window-scroll-edge {
+  mask-image: none;
+}
+
+/* The capsule is the surface of the buttons it groups. */
+.toolbar-capsule .circle-button {
+  --color-primary: var(--color-on-surface);
+  width: 1.75rem;
+  height: 1.75rem;
+  box-shadow: none;
+}
+
+.toolbar-capsule .circle-button:not(:hover, [data-open]) {
+  background-color: transparent;
+}
+
+/* The top bar lines up with the window buttons. */
+[data-mac] [data-now-playing-root]:not([data-narrow]) {
+  --np-top-capsule-top: 8px;
+}
+
 .local-song-header-backdrop {
   visibility: hidden;
 }

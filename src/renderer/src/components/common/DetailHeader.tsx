@@ -6,6 +6,7 @@ import LoadingRing from '@/components/common/LoadingRing';
 import { circleButtonClassName, playButtonColors } from '@/components/common/circleButton';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
+import { isMac } from '@/utils/platform';
 
 /** The cover beside the title; every detail header draws its own artwork inside this frame. */
 export const detailCoverClassName =
@@ -15,6 +16,41 @@ export const detailCoverClassName =
 export const detailActionButtonClassName = `${circleButtonClassName} size-9 shrink-0 disabled:opacity-40 disabled:pointer-events-none`;
 
 const playButtonClassName = `${playButtonColors} flex items-center justify-center gap-1.5 h-9 whitespace-nowrap rounded-full text-[14px] font-semibold transition-all active:scale-97 disabled:opacity-40 disabled:pointer-events-none`;
+
+/** Play buttons above the results of a list search, which hides the rest of the header. */
+export function DetailPlayButtons({
+  disabled,
+  onPlay,
+  onShuffle,
+}: {
+  disabled: boolean;
+  onPlay: () => void;
+  onShuffle: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex gap-3 pt-6 pb-4">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onPlay}
+        className={clsx(playButtonClassName, 'flex-1')}
+      >
+        <IoPlay className="text-[18px]" />
+        {t('common.play')}
+      </button>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onShuffle}
+        className={clsx(playButtonClassName, 'flex-1')}
+      >
+        <ShuffleIcon className="text-[16px]" />
+        {t('common.shuffle')}
+      </button>
+    </div>
+  );
+}
 
 /** Cover, title and play buttons above a song list, laid out alike for albums and playlists. */
 export default function DetailHeader({
@@ -137,8 +173,19 @@ export default function DetailHeader({
   );
 }
 
-/** Buttons in the page's top corner. It shares the header's width, so both turn narrow together. */
+/**
+ * Buttons in the page's top corner. It shares the header's width, so both turn narrow together.
+ * On macOS they stay in the row of the window buttons; the toolbar comes first in the page for that.
+ */
 export function DetailToolbar({ children }: { children: ReactNode }) {
+  if (isMac)
+    return (
+      <div className="pointer-events-none sticky top-0 z-61 h-0 pr-5">
+        <div className="flex h-13 items-center justify-end gap-2 *:pointer-events-auto">
+          {children}
+        </div>
+      </div>
+    );
   return (
     <div className="page-content-inset pointer-events-none absolute inset-x-0 top-12 z-50">
       <div className="@container">

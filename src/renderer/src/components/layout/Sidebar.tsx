@@ -46,6 +46,8 @@ interface SidebarProps {
   activeId: string;
   onNavigate: (id: string, tab?: string) => void;
   collapsed: boolean;
+  /** Slid out of the window; macOS does this instead of folding. */
+  hidden?: boolean;
   onToggle: () => void;
   isOverlay?: boolean;
   onRequestClose?: () => void;
@@ -121,6 +123,7 @@ export default function Sidebar({
   activeId,
   onNavigate,
   collapsed: collapsedTarget,
+  hidden = false,
   onToggle,
   isOverlay = false,
   onRequestClose,
@@ -171,15 +174,29 @@ export default function Sidebar({
     }
   };
 
-  const layoutWidth = isOverlay || collapsedTarget ? 'w-[64px]' : 'w-50';
+  const collapseButton = (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={t('sidebar.collapse')}
+      disabled={collapsedTarget}
+      className="flex size-7 items-center justify-center rounded-full text-on-surface/70 hover:bg-black/6 dark:hover:bg-white/8 hover:text-on-surface disabled:opacity-0 motion-safe:transition-[background-color,color,opacity] motion-safe:duration-150"
+    >
+      <IoMenu className="text-[18px]" />
+    </button>
+  );
+
+  const layoutWidth = !isMac && (isOverlay || collapsedTarget) ? 'w-[64px]' : 'w-50';
 
   return (
     <div
+      inert={hidden}
       className={clsx(
         'absolute left-1.5 top-1.5 bottom-1.5 select-none',
         isOverlay && !collapsed ? 'z-97' : 'z-80',
-        'transition-[width] duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
+        'transition-[width,translate,visibility] duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
         layoutWidth,
+        hidden && 'invisible -translate-x-[calc(100%+12px)]',
       )}
     >
       {/* Content scrolling past the sidebar's left edge stays frosted like the sidebar itself. */}
@@ -196,73 +213,66 @@ export default function Sidebar({
         )}
       >
         <LiquidGlassSurface lens={false} blur={10} tone={pageGlassTone(appearance)} />
-        {/* macOS 的窗口按钮叠在侧栏顶部 */}
-        {isMac && <div data-tauri-drag-region className="h-7 shrink-0" />}
-        {/* 应用标识与窗口导航 */}
-        <div
-          data-tauri-drag-region
-          className={clsx(
-            'flex items-center shrink-0',
-            isOverlay && !collapsed && 'w-50',
-            collapsed
-              ? 'justify-center px-2 pt-3 pb-2 flex-col gap-1.5'
-              : 'justify-between h-12 mt-1 pl-3 pr-3',
-          )}
-        >
-          {!collapsed ? (
-            <>
-              <button
-                type="button"
-                onClick={() => handleNavigate('home')}
-                aria-label={t('sidebar.appHome')}
-                className="flex min-w-0 items-center gap-2 px-2 py-1 text-left rounded-md focus-visible:outline-2 focus-visible:outline-primary"
-              >
-                <span className="flex size-6 shrink-0 items-center justify-center">
-                  <AppLogo alt="" className="size-5 object-contain" />
-                </span>
-                <span
-                  className={clsx(
-                    'truncate text-[14px] font-medium tracking-tight text-on-surface motion-safe:transition-opacity motion-safe:duration-150',
-                    collapsedTarget && 'opacity-0',
-                  )}
+        {isMac ? (
+          // 与 macOS 自带应用一致：顶部只有窗口按钮，应用标识已在菜单栏和 Dock 中。
+          <div data-tauri-drag-region className="flex h-12 shrink-0 justify-end pt-1.5 pr-3">
+            {isOverlay && collapseButton}
+          </div>
+        ) : (
+          /* 应用标识与窗口导航 */
+          <div
+            data-tauri-drag-region
+            className={clsx(
+              'flex items-center shrink-0',
+              isOverlay && !collapsed && 'w-50',
+              collapsed
+                ? 'justify-center px-2 pt-3 pb-2 flex-col gap-1.5'
+                : 'justify-between h-12 mt-1 pl-3 pr-3',
+            )}
+          >
+            {!collapsed ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('home')}
+                  aria-label={t('sidebar.appHome')}
+                  className="flex min-w-0 items-center gap-2 px-2 py-1 text-left rounded-md focus-visible:outline-2 focus-visible:outline-primary"
                 >
-                  Cerise Music
-                </span>
-              </button>
-              <div className="flex items-center gap-0.5">
-                {isOverlay && (
-                  <button
-                    type="button"
-                    onClick={onToggle}
-                    aria-label={t('sidebar.collapse')}
-                    disabled={collapsedTarget}
-                    className="flex size-7 items-center justify-center rounded-full text-on-surface/70 hover:bg-black/6 dark:hover:bg-white/8 hover:text-on-surface disabled:opacity-0 motion-safe:transition-[background-color,color,opacity] motion-safe:duration-150"
+                  <span className="flex size-6 shrink-0 items-center justify-center">
+                    <AppLogo alt="" className="size-5 object-contain" />
+                  </span>
+                  <span
+                    className={clsx(
+                      'truncate text-[14px] font-medium tracking-tight text-on-surface motion-safe:transition-opacity motion-safe:duration-150',
+                      collapsedTarget && 'opacity-0',
+                    )}
                   >
-                    <IoMenu className="text-[18px]" />
-                  </button>
-                )}
+                    Cerise Music
+                  </span>
+                </button>
+                <div className="flex items-center gap-0.5">{isOverlay && collapseButton}</div>
+              </>
+            ) : (
+              <div className="flex flex-col items-center gap-1">
+                <button
+                  type="button"
+                  onClick={onToggle}
+                  aria-label={t('sidebar.expand')}
+                  className="group grid size-8 place-items-center rounded-lg text-on-surface/80 hover:bg-black/6 dark:hover:bg-white/8 transition-colors"
+                >
+                  <AppLogo
+                    alt=""
+                    className="col-start-1 row-start-1 size-5 object-contain group-hover:opacity-0 group-focus-visible:opacity-0 motion-safe:transition-opacity motion-safe:duration-150"
+                  />
+                  <IoMenu
+                    aria-hidden="true"
+                    className="col-start-1 row-start-1 text-[20px] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 motion-safe:transition-opacity motion-safe:duration-150"
+                  />
+                </button>
               </div>
-            </>
-          ) : (
-            <div className="flex flex-col items-center gap-1">
-              <button
-                type="button"
-                onClick={onToggle}
-                aria-label={t('sidebar.expand')}
-                className="group grid size-8 place-items-center rounded-lg text-on-surface/80 hover:bg-black/6 dark:hover:bg-white/8 transition-colors"
-              >
-                <AppLogo
-                  alt=""
-                  className="col-start-1 row-start-1 size-5 object-contain group-hover:opacity-0 group-focus-visible:opacity-0 motion-safe:transition-opacity motion-safe:duration-150"
-                />
-                <IoMenu
-                  aria-hidden="true"
-                  className="col-start-1 row-start-1 text-[20px] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 motion-safe:transition-opacity motion-safe:duration-150"
-                />
-              </button>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         {/* Navigation List (.navigation__scrollable-container) */}
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scrollbar-hidden px-3 pb-3">

@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { IoSearch, IoClose } from 'react-icons/io5';
 import { circleButtonSurface } from '@/components/common/circleButton';
 import CustomTooltip from '@/components/common/CustomTooltip';
+import { isMac } from '@/utils/platform';
 
 interface PlaylistSearchControlProps {
   isSearchOpen: boolean;
@@ -38,7 +39,7 @@ export default function PlaylistSearchControl({
       disabled={isSearchOpen}
       className={clsx(
         'min-w-0 transition-all duration-300 ease-[cubic-bezier(0.2,0,0,1)]',
-        !isSearchOpen ? 'w-8' : circle ? 'w-64 @max-[720px]:w-full' : 'mr-1 w-56',
+        !isSearchOpen ? 'w-8' : isMac ? 'w-56' : circle ? 'w-64 @max-[720px]:w-full' : 'mr-1 w-56',
       )}
     >
       <div
@@ -50,7 +51,9 @@ export default function PlaylistSearchControl({
             ? 'bg-on-surface/6 focus-within:bg-on-surface/9'
             : circle
               ? circleButtonSurface
-              : 'text-on-surface-variant hover:bg-menu-hover hover:text-on-surface',
+              : isMac
+                ? 'text-on-surface hover:bg-menu-hover'
+                : 'text-on-surface-variant hover:bg-menu-hover hover:text-on-surface',
         )}
         onClick={() => !isSearchOpen && setIsSearchOpen(true)}
       >

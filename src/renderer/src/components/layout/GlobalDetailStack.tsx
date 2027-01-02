@@ -47,6 +47,8 @@ import RecentHistoryPage from '@/features/home/RecentHistoryPage';
 import ListeningStatsPage from '@/features/settings/ListeningStatsPage';
 import { getDetailMotion, getDetailStackExitMotion, getPageMotion } from '@/utils/viewTransition';
 import type { CoverTransitionSource, DetailStackExitContext } from '@/utils/viewTransition';
+import clsx from 'clsx';
+import { isMac } from '@/utils/platform';
 
 type OverlayTransitionDirection = 'push' | 'pop' | 'idle';
 interface OverlayTransitionContext extends DetailStackExitContext {
@@ -239,7 +241,10 @@ function GlobalDetailStack({
             >
               <div
                 data-tauri-drag-region
-                className="absolute top-0 left-0 right-36 h-6 z-100 bg-transparent"
+                className={clsx(
+                  'absolute top-0 left-0 h-6 z-100 bg-transparent',
+                  isMac ? 'right-0' : 'right-36',
+                )}
               />
               <ScrollArea
                 className="h-full"

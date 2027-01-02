@@ -5,6 +5,7 @@ import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingTo
 import clsx from 'clsx';
 import { circleButtonClassName } from '@/components/common/circleButton';
 import CustomTooltip from '@/components/common/CustomTooltip';
+import ToolbarGroup from '@/components/layout/ToolbarGroup';
 
 interface LibraryToolbarProps {
   /** Plays everything the page lists; omitted where there is no such action. */
@@ -19,7 +20,7 @@ export default function LibraryToolbar({ onPlay, sortControl }: LibraryToolbarPr
   return (
     <div className="flex items-center gap-2">
       {onPlay && (
-        <>
+        <ToolbarGroup>
           <CustomTooltip text={t('common.play')} placement="bottom">
             <button
               type="button"
@@ -40,9 +41,9 @@ export default function LibraryToolbar({ onPlay, sortControl }: LibraryToolbarPr
               <ShuffleIcon className="text-[15px]" />
             </button>
           </CustomTooltip>
-        </>
+        </ToolbarGroup>
       )}
-      {sortControl}
+      <ToolbarGroup>{sortControl}</ToolbarGroup>
     </div>
   );
 }

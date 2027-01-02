@@ -347,6 +347,7 @@ export default {
     removeArtwork: '删除自定义封面',
     search: '搜索播放列表...',
     searchIn: '搜索播放列表内...',
+    findIn: '在播放列表中查找',
     empty: '暂无播放列表',
     dateAdded: '添加日期',
     lastPlayed: '上次播放日期',

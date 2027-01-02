@@ -68,6 +68,8 @@ import OverflowTooltip from '@/components/common/OverflowTooltip';
 import { PlaybackRuntime } from '@/features/player/runtime/usePlaybackRuntime';
 import { useAutoUpdateCheck } from '@/hooks/useAutoUpdateCheck';
 import { useOnlineSession } from '@/features/online-music/useOnlineSession';
+import clsx from 'clsx';
+import CompactNavigation from '@/components/layout/CompactNavigation';
 
 const FULL_PLAYER_MIN_WIDTH = 820;
 const CONTENT_QUEUE_WIDTH = 300;
@@ -272,15 +274,20 @@ function App() {
       if (compact && !wasCompact.current) setSidebarCollapsed(true);
       wasCompact.current = compact;
       const nextSidebarOffset =
-        compact || sidebarCollapsed ? SIDEBAR_COLLAPSED_OFFSET : SIDEBAR_EXPANDED_OFFSET;
+        compact || (sidebarCollapsed && !isMac)
+          ? SIDEBAR_COLLAPSED_OFFSET
+          : SIDEBAR_EXPANDED_OFFSET;
       if (window.innerWidth - nextSidebarOffset < FULL_PLAYER_MIN_WIDTH) setIsQueueOpen(false);
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, [sidebarCollapsed]);
 
+  // macOS only hides the sidebar in a narrow window, where the compact navigation replaces it.
+  const isSidebarFolded = sidebarCollapsed && !isMac;
+  const isCompactNavigation = isMac && isSidebarOverlay;
   const sidebarOffset =
-    isSidebarOverlay || sidebarCollapsed ? SIDEBAR_COLLAPSED_OFFSET : SIDEBAR_EXPANDED_OFFSET;
+    isSidebarOverlay || isSidebarFolded ? SIDEBAR_COLLAPSED_OFFSET : SIDEBAR_EXPANDED_OFFSET;
   const mainContentWidth = windowWidth - sidebarOffset;
   const canShowQueue = mainContentWidth >= FULL_PLAYER_MIN_WIDTH;
   const queueOffset = isQueueOpen && canShowQueue ? CONTENT_QUEUE_WIDTH : 0;
@@ -354,10 +361,13 @@ function App() {
       role="presentation"
       onClick={clearSelectionOnBackgroundClick}
     >
-      <ContentBackButton left={sidebarOffset - 6} onBack={handleBack} />
+      {!isCompactNavigation && <ContentBackButton left={sidebarOffset - 6} onBack={handleBack} />}
       <div
         data-tauri-drag-region
-        className="pointer-events-none absolute top-0 left-0 right-36 h-8 z-40 bg-transparent"
+        className={clsx(
+          'pointer-events-none absolute top-0 left-0 h-8 z-40 bg-transparent',
+          isMac ? 'right-0' : 'right-36',
+        )}
       />
 
       <div className="flex-1 min-h-0 relative z-0 overflow-hidden">
@@ -413,6 +423,14 @@ function App() {
         suspendAlbumVideo={isBaseLayerFrozen}
         pageEntered={currentPage === displayedPage}
       />
+      {/* After the drag regions above, which would otherwise cover it. */}
+      {isCompactNavigation && (
+        <CompactNavigation
+          onNavigate={handleNavigate}
+          onOpenSidebar={() => setSidebarCollapsed(false)}
+          onBack={handleBack}
+        />
+      )}
     </div>
   );
 
@@ -439,7 +457,8 @@ function App() {
               <Sidebar
                 activeId={currentPage}
                 onNavigate={handleNavigate}
-                collapsed={sidebarCollapsed}
+                collapsed={isSidebarFolded}
+                hidden={isCompactNavigation && sidebarCollapsed}
                 onToggle={() => {
                   setSidebarCollapsed((prev) => !prev);
                   if (windowWidth - SIDEBAR_EXPANDED_OFFSET < FULL_PLAYER_MIN_WIDTH)
@@ -472,7 +491,10 @@ function App() {
                       <div className="absolute inset-y-0 left-0 flex flex-col w-75 pt-10">
                         <div
                           data-tauri-drag-region
-                          className="absolute left-0 right-36 top-0 h-8"
+                          className={clsx(
+                            'absolute left-0 top-0 h-8',
+                            isMac ? 'right-0' : 'right-36',
+                          )}
                         />
                         <Activity mode={isBaseLayerFrozen ? 'hidden' : 'visible'}>
                           <NowPlayingQueue

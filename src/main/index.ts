@@ -79,6 +79,10 @@ function readWindowState() {
   return { ...defaults, bounds: undefined };
 }
 
+/** Puts the macOS window buttons in line with the app's toolbar row; macOS 26 draws them larger. */
+const windowButtonPosition = (): Electron.Point =>
+  parseInt(process.getSystemVersion()) >= 26 ? { x: 12, y: 19 } : { x: 15, y: 18 };
+
 async function createWindow(): Promise<void> {
   const state = readWindowState();
   const { workArea } = state.bounds
@@ -101,7 +105,7 @@ async function createWindow(): Promise<void> {
     icon: systemIcon(),
     // macOS keeps its own window buttons, which the sidebar leaves room for.
     ...(isMac
-      ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 12, y: 15 } }
+      ? { titleBarStyle: 'hidden' as const, trafficLightPosition: windowButtonPosition() }
       : { frame: false }),
     backgroundColor: '#fafafa',
     show: false,

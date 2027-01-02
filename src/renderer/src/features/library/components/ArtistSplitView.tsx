@@ -24,6 +24,7 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import { useNavigationStore } from '@/store/useNavigationStore';
 import type { FavoriteArtist } from '@/types';
 import { errorMessage } from '@/utils/errorMessage';
+import { isMac } from '@/utils/platform';
 
 // Below this width the artist list takes the whole page and an artist opens on its own page.
 const SPLIT_MIN_WIDTH = 700;
@@ -161,7 +162,10 @@ export default function ArtistSplitView({
           // Portraits line up with the page title; the rows' highlight reaches past them.
           isNarrow
             ? '-mx-2 min-w-0 flex-1'
-            : 'sticky top-21 -ml-2 h-[calc(100vh-84px)] w-[clamp(200px,26%,264px)] shrink-0 border-r border-black/8 dark:border-white/8',
+            : clsx(
+                'sticky -ml-2 w-[clamp(200px,26%,264px)] shrink-0 border-r border-black/8 dark:border-white/8',
+                isMac ? 'top-13 h-[calc(100vh-52px)]' : 'top-21 h-[calc(100vh-84px)]',
+              ),
         )}
       >
         <nav

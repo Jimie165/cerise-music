@@ -22,6 +22,7 @@ import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSe
 import { ShuffleIcon } from '@/features/player/now-playing/controls/NowPlayingToggleIcon';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import type { CoverTransitionSource } from '@/utils/viewTransition';
+import { isMac } from '@/utils/platform';
 
 const actionButtonClassName = clsx(circleButtonClassName, 'size-7');
 const wideButtonClassName =
@@ -136,12 +137,18 @@ export default function ArtistAlbums({
       ) : (
         <div
           data-artist-header
-          className="sticky top-21 z-45 flex items-start justify-between gap-x-4 pt-3 pb-4"
+          className={clsx(
+            'sticky z-45 flex items-start justify-between gap-x-4 pt-3 pb-4',
+            isMac ? 'top-13' : 'top-21',
+          )}
         >
           {/* Reaches up behind the page title, so the albums pass under a single blur. */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-21 -right-5 bottom-0 -left-6 -z-10 bg-background/70 backdrop-blur-xl"
+            className={clsx(
+              'pointer-events-none absolute -right-5 bottom-0 -left-6 -z-10 bg-background/70 backdrop-blur-xl',
+              isMac ? '-top-13' : '-top-21',
+            )}
           />
           <h2 className="min-w-0">{title}</h2>
           <div className="mt-px flex shrink-0 items-center gap-2">
