@@ -258,7 +258,7 @@ app
       ipcMain.handle('window:is-pointer-over-buttons', (event) => {
         const { x, y } = senderWindow(event).getContentBounds();
         const pointer = screen.getCursorScreenPoint();
-        return pointer.x >= x && pointer.x < x + 96 && pointer.y >= y && pointer.y < y + 52;
+        return pointer.x >= x && pointer.x < x + 101 && pointer.y >= y && pointer.y < y + 52;
       });
     }
     ipcMain.handle('menu:set', (event, items: AppMenuItem[]) => {
