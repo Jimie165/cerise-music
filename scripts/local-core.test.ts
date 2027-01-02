@@ -3158,8 +3158,7 @@ await test('gapless: late queue is rejected and advancement history uses confirm
   };
   let session = await call<number>('audio.beginLoad');
   await call('audio.play', { path, session, position: 3.95 });
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  assert.equal((await call<{ status: string }>('audio.snapshot')).status, 'ended');
+  await until(async () => (await call<{ status: string }>('audio.snapshot')).status === 'ended');
   await prepare();
   assert.equal(await call('audio.queueNext', { path, session, token: 'too-late' }), false);
   await call('audio.stop');
