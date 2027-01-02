@@ -1,32 +1,63 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow } from 'electron';
-const chinese = '思念跟影子在傍晚一起被拉长';
-const japanese = '今ならば意味も素直にわかるよ';
-const system =
-  '/System/Library/PrivateFrameworks/FontServices.framework/Resources/Reserved/PingFangUI.ttc';
-console.log('CHROMIUM file', existsSync(system));
-const faces = {
-  file: `url('${pathToFileURL(system)}')`,
-  fileSC: `url('${pathToFileURL(system)}#PingFangSC-Semibold')`,
-  kaku: "local('.HiraKakuInterface-W6')",
-  w6: "local('HiraginoSans-W6')",
+const texts = {
+  en: ['-apple-system', 'Painting over shadows 0:55'],
+  zh: ['zh', '思念跟影子在傍晚一起被拉长'],
+  ja: ['ja', '今ならば意味も素直にわかるよ'],
+};
+const face = (name, weight, font, adjust) =>
+  `@font-face{font-family:${name};font-weight:${weight};src:local('${font}');size-adjust:${adjust}%}`;
+const faces = [
+  face('zh', 400, 'PingFangSC-Regular', 95),
+  face('zh', 500, 'PingFangSC-Medium', 95),
+  face('zh', '600 900', 'PingFangSC-Semibold', 95),
+  face('ja', 400, 'HiraginoSans-W4', 92.34),
+  face('ja', 500, 'HiraginoSans-W5', 92.34),
+  face('ja', '600 900', 'HiraginoSans-W6', 92.34),
+];
+const modes = {
+  antialiased: '-webkit-font-smoothing:antialiased',
+  auto: '',
+  'auto layer': 'will-change:transform,opacity;opacity:.999',
+  'auto stroke': '-webkit-text-stroke:.005em',
+  'auto stroke2': '-webkit-text-stroke:.01em',
+  canvas: 'canvas',
+  'canvas antialiased': 'canvas;-webkit-font-smoothing:antialiased',
+  offscreen: 'offscreen',
 };
 const rows = [];
-const add = (family, weight, text, extra = '') => rows.push({ family, weight, text, extra });
-for (const family of ['file', 'fileSC'])
-  for (const weight of [400, 600, 700, 800]) add(family, weight, chinese);
-for (const weight of [600, 700]) add("'PingFang SC'", weight, chinese);
-for (const stroke of [0, 0.01, 0.015, 0.02, 0.025, 0.03])
-  add("'PingFang SC'", 700, chinese, `letter-spacing:-.055em;-webkit-text-stroke:${stroke}em`);
-for (const family of ['kaku', 'w6', "'Hiragino Sans'", 'file'])
-  for (const weight of [600, 700, 800]) add(family, weight, japanese);
-const html = `<meta charset=utf-8><style>${Object.entries(faces)
-  .map(([name, src]) => `@font-face{font-family:${name};font-weight:100 900;src:${src}}`)
-  .join('')}
-body{margin:0;background:#fff;color:#000;-webkit-font-smoothing:antialiased}div{height:64px;display:flex;align-items:center;white-space:nowrap}small{width:252px;padding-left:8px;font:12px monospace;white-space:normal;flex:none}p{margin:0;font-size:46px}</style>
-${rows.map((r) => `<div><small>${r.family.replaceAll("'", '')} ${r.weight} ${r.extra}</small><p style="font-family:${r.family},Courier;font-weight:${r.weight};${r.extra}">${r.text}</p></div>`).join('')}`;
+for (const [size, weight] of [
+  [46, 700],
+  [46, 500],
+  [20, 700],
+  [15, 400],
+])
+  for (const mode of Object.keys(modes))
+    for (const language of Object.keys(texts)) {
+      const [family, text] = texts[language];
+      rows.push({ family, weight, text, size, mode });
+    }
+const html = `<meta charset=utf-8><style>${faces.join('')}
+body{margin:0;background:rgb(102,51,51);color:#fff}div{height:64px;display:flex;align-items:center;white-space:nowrap}small{width:252px;padding-left:8px;font:12px monospace;flex:none}p{margin:0}canvas{width:740px;height:64px}</style>
+${rows
+  .map((r) => {
+    const style = modes[r.mode];
+    const label = `<small>${r.family} ${r.weight} ${r.size} ${r.mode}</small>`;
+    return /^(canvas|offscreen)/.test(style)
+      ? `<div>${label}<canvas width=1480 height=128 style="${style.split(';')[1] ?? ''}" data-kind=${style.slice(0, 6)} data-font="${r.weight} ${r.size * 2}px ${r.family}">${r.text}</canvas></div>`
+      : `<div>${label}<p style="font-family:${r.family};font-weight:${r.weight};font-size:${r.size}px;${style}">${r.text}</p></div>`;
+  })
+  .join('')}<script>document.fonts.ready.then(() => {
+  for (const canvas of document.querySelectorAll('canvas')) {
+    const target = canvas.dataset.kind === 'offscr' ? new OffscreenCanvas(1480, 128) : canvas;
+    const context = target.getContext('2d');
+    context.font = canvas.dataset.font;
+    context.fillStyle = '#fff';
+    context.fillText(canvas.textContent, 0, 96);
+    if (target !== canvas) canvas.getContext('2d').drawImage(target, 0, 0);
+  }
+})</script>`;
 app
   .whenReady()
   .then(async () => {
