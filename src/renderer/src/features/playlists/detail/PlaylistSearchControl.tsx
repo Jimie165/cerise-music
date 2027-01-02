@@ -12,7 +12,10 @@ interface PlaylistSearchControlProps {
   setSearchQuery: (value: string) => void;
   suppressTooltip: boolean;
   setSuppressTooltip: (value: boolean) => void;
-  /** In a detail page's toolbar: a tinted circle that opens across the whole row when narrow. */
+  /**
+   * In a detail page's toolbar: a tinted circle that opens across the whole row when narrow.
+   * On macOS the capsule around it is the surface.
+   */
   circle?: boolean;
   /** How many songs match, shown in the field. */
   resultCount?: number;
@@ -49,10 +52,10 @@ export default function PlaylistSearchControl({
           'flex h-8 w-full items-center transition-all duration-300 ease-[cubic-bezier(0.2,0,0,1)] overflow-hidden rounded-full',
           isSearchOpen
             ? 'bg-on-surface/6 focus-within:bg-on-surface/9'
-            : circle
-              ? circleButtonSurface
-              : isMac
-                ? 'text-on-surface hover:bg-menu-hover'
+            : isMac
+              ? 'text-on-surface hover:bg-menu-hover'
+              : circle
+                ? circleButtonSurface
                 : 'text-on-surface-variant hover:bg-menu-hover hover:text-on-surface',
         )}
         onClick={() => !isSearchOpen && setIsSearchOpen(true)}

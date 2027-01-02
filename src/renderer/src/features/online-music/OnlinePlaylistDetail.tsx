@@ -11,7 +11,6 @@ import DetailHeader, {
   DetailPlayButtons,
   DetailToolbar,
   detailCoverClassName,
-  detailToolbarClearance,
 } from '@/components/common/DetailHeader';
 import LoadingRing from '@/components/common/LoadingRing';
 import CoverImage from '@/components/common/CoverImage';
@@ -38,7 +37,6 @@ import { recommendationKey, sourceTitle, type Recommendation } from '@/utils/rec
 import { savedCoverArt } from '@/features/home/personalCoverArt';
 import { errorMessage } from '@/utils/errorMessage';
 import ToolbarGroup from '@/components/layout/ToolbarGroup';
-import { isMac } from '@/utils/platform';
 import { useListSearch } from '@/hooks/useListSearch';
 import { ListSearchButton } from '@/components/layout/CompactNavigation';
 import { useCompactNavigation } from '@/hooks/useCompactNavigation';
@@ -261,7 +259,7 @@ export default function OnlinePlaylistDetail({
               <ListSearchButton label={t('playlists.findIn')} onClick={() => setSearchOpen(true)} />
             ) : (
               <PlaylistSearchControl
-                circle={!isMac}
+                circle
                 isSearchOpen={searchOpen}
                 setIsSearchOpen={setSearchOpen}
                 searchQuery={query}
@@ -286,7 +284,7 @@ export default function OnlinePlaylistDetail({
           />
         ) : (
           <DetailHeader
-            className={isMac ? undefined : detailToolbarClearance}
+            hasToolbar
             title={name}
             cover={
               <SharedCover source={transitionSource} className={detailCoverClassName}>

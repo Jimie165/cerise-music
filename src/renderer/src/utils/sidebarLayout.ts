@@ -7,6 +7,9 @@ export const SIDEBAR_CONTENT_GAP = 10;
 export const SIDEBAR_COLLAPSED_WIDTH = 64;
 export const SIDEBAR_EXPANDED_WIDTH = 200;
 
+/** From the left window edge to the first button beside the window buttons of macOS. */
+export const WINDOW_BUTTONS_INSET = 96;
+
 /** macOS hides the sidebar instead of folding it. */
 export const SIDEBAR_COLLAPSED_OFFSET = isMac
   ? SIDEBAR_CONTENT_GAP

@@ -8,6 +8,7 @@ import { circleButtonClassName } from '@/components/common/circleButton';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import ContentBackButton from '@/components/layout/ContentBackButton';
 import ToolbarGroup from '@/components/layout/ToolbarGroup';
+import { WINDOW_BUTTONS_INSET } from '@/utils/sidebarLayout';
 import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSettings';
 import { useFullscreen } from '@/hooks/useFullscreen';
 import { useListSearchStore, type ListSearch } from '@/hooks/useListSearch';
@@ -161,7 +162,7 @@ export default function CompactNavigation({
   const search = useListSearchStore((state) => state.search);
   const transition = useRowTransition();
   // The system hides the window buttons in fullscreen.
-  const isFullscreen = useFullscreen();
+  const leadingInset = useFullscreen() ? 20 : WINDOW_BUTTONS_INSET;
 
   const root = playlist?.root ? playlist : null;
   const current =
@@ -180,7 +181,7 @@ export default function CompactNavigation({
   return (
     <AnimatePresence initial={false}>
       {search?.isOpen ? (
-        <ListSearchField key="search" search={search} left={isFullscreen ? 20 : 96} />
+        <ListSearchField key="search" search={search} left={leadingInset} />
       ) : (
         <motion.div
           key="navigation"
@@ -197,19 +198,12 @@ export default function CompactNavigation({
           exit={{ y: -64 }}
           transition={transition}
         >
-          <ContentBackButton left={isFullscreen ? 20 : 96} onBack={onBack} />
+          <ContentBackButton left={leadingInset} onBack={onBack} />
           <div className="absolute inset-x-0 top-2 flex">
             <div
-              className={clsx(
-                'flex-1 basis-0',
-                isFullscreen
-                  ? canGoBack
-                    ? 'min-w-14'
-                    : 'min-w-5'
-                  : canGoBack
-                    ? 'min-w-[130px]'
-                    : 'min-w-24',
-              )}
+              className="flex-1 basis-0"
+              // The back button is 28px wide, 6px before the capsule.
+              style={{ minWidth: leadingInset + (canGoBack ? 34 : 0) }}
             />
             <ToolbarGroup
               data-navigation-capsule

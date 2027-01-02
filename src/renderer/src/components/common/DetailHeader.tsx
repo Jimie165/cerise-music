@@ -56,6 +56,7 @@ export function DetailPlayButtons({
 export default function DetailHeader({
   ref,
   className,
+  hasToolbar = false,
   cover,
   title,
   subtitle,
@@ -70,6 +71,8 @@ export default function DetailHeader({
 }: {
   ref?: Ref<HTMLDivElement>;
   className?: string;
+  /** The page has a DetailToolbar, which a narrow header leaves room for above its centered cover. */
+  hasToolbar?: boolean;
   cover: ReactNode;
   title: string;
   subtitle?: ReactNode;
@@ -94,6 +97,8 @@ export default function DetailHeader({
       <header
         className={clsx(
           'flex flex-col items-center text-center @min-[720px]:flex-row @min-[720px]:items-stretch @min-[720px]:text-left gap-5 @min-[720px]:gap-7 mb-7 pt-6 relative z-10',
+          // On macOS the toolbar is above the header.
+          hasToolbar && !isMac && '@max-[720px]:pt-14',
           className,
         )}
       >
@@ -194,6 +199,3 @@ export function DetailToolbar({ children }: { children: ReactNode }) {
     </div>
   );
 }
-
-/** Room above the centered cover of a narrow header for the toolbar. */
-export const detailToolbarClearance = '@max-[720px]:pt-14';

@@ -15,7 +15,6 @@ import DetailHeader, {
   DetailPlayButtons,
   DetailToolbar,
   detailCoverClassName,
-  detailToolbarClearance,
 } from '@/components/common/DetailHeader';
 import { useContentArtworkTheme } from '@/hooks/useContentArtworkTheme';
 
@@ -484,7 +483,7 @@ export default function PlaylistDetail({
     <ListSearchButton label={t('playlists.findIn')} onClick={() => setIsSearchOpen(true)} />
   ) : (
     <PlaylistSearchControl
-      circle={!isMac}
+      circle
       isSearchOpen={isSearchOpen}
       setIsSearchOpen={setIsSearchOpen}
       searchQuery={searchQuery}
@@ -581,7 +580,7 @@ export default function PlaylistDetail({
           />
         ) : (
           <DetailHeader
-            className={isMac ? undefined : detailToolbarClearance}
+            hasToolbar
             cover={
               <SharedCover source={transitionSource} className={detailCoverClassName}>
                 {isFavorites ? (

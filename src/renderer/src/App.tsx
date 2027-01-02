@@ -367,10 +367,7 @@ function App() {
       {!isCompactNavigation && <ContentBackButton left={sidebarOffset - 6} onBack={handleBack} />}
       <div
         data-tauri-drag-region
-        className={clsx(
-          'pointer-events-none absolute top-0 left-0 h-8 z-40 bg-transparent',
-          isMac ? 'right-0' : 'right-36',
-        )}
+        className="pointer-events-none absolute top-0 left-0 h-8 z-40 bg-transparent right-(--window-controls-width)"
       />
 
       <div className="flex-1 min-h-0 relative z-0 overflow-hidden">
@@ -499,10 +496,7 @@ function App() {
                       <div className="absolute inset-y-0 left-0 flex flex-col w-75 pt-10">
                         <div
                           data-tauri-drag-region
-                          className={clsx(
-                            'absolute left-0 top-0 h-8',
-                            isMac ? 'right-0' : 'right-36',
-                          )}
+                          className="absolute left-0 top-0 h-8 right-(--window-controls-width)"
                         />
                         <Activity mode={isBaseLayerFrozen ? 'hidden' : 'visible'}>
                           <NowPlayingQueue

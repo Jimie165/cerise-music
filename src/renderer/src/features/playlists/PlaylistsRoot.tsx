@@ -6,8 +6,6 @@ import ScrollArea from '@/components/common/ScrollArea';
 import PlaylistDetail from '@/features/playlists/detail/PlaylistDetail';
 import PlaylistList from '@/features/playlists/PlaylistList';
 import { useNavigationStore } from '@/store/useNavigationStore';
-import clsx from 'clsx';
-import { isMac } from '@/utils/platform';
 
 export default function PlaylistsRoot({ isPageVisible }: { isPageVisible: boolean }) {
   const activePlaylistDetail = useNavigationStore((state) => state.activePlaylistDetail);
@@ -120,10 +118,7 @@ export function PlaylistDetailOverlay({
         >
           <div
             data-tauri-drag-region
-            className={clsx(
-              'absolute top-0 left-0 h-6 z-100 bg-transparent',
-              isMac ? 'right-0' : 'right-36',
-            )}
+            className="absolute top-0 left-0 h-6 z-100 bg-transparent right-(--window-controls-width)"
           />
           <ScrollArea
             className="h-full"
