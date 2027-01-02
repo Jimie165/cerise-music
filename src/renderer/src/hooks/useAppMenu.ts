@@ -6,6 +6,7 @@ import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
 import { useFullscreen } from '@/hooks/useFullscreen';
 import { SEEK_STEP_SECONDS, VOLUME_STEP } from '@/hooks/useKeyboardShortcuts';
 import type { KeyboardShortcutActions } from '@/hooks/useKeyboardShortcuts';
+import { systemService } from '@/services/systemService';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { selectCanGoBack, useNavigationStore } from '@/store/useNavigationStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -121,9 +122,12 @@ export function useAppMenu({
               showsWindow: true,
             },
             separator,
+            // Not the role: AppKit adds a hidden copy of that item, which Electron then shows.
             {
-              role: 'togglefullscreen',
+              command: 'toggle-fullscreen',
               label: isFullscreen ? t('player.exitFullScreen') : t('player.enterFullScreen'),
+              accelerator: 'Ctrl+Cmd+F',
+              showsWindow: true,
             },
           ],
         },
@@ -244,6 +248,7 @@ export function useAppMenu({
       'repeat-off': () => player.setRepeatState('off'),
       'repeat-all': () => player.setRepeatState('all'),
       'repeat-one': () => player.setRepeatState('one'),
+      'toggle-fullscreen': () => systemService.setFullscreen(!isFullscreen),
       repository: () => window.open(REPOSITORY_URL),
     };
     const navigation: Partial<Record<AppMenuCommand, () => void>> = {

@@ -30,7 +30,7 @@ setupCrashLog();
 const isMac = process.platform === 'darwin';
 const directory = fileURLToPath(new URL('.', import.meta.url));
 
-// AppKit does not recognise Electron's full screen item and would add its own next to it.
+// The menu has its own full screen item, which AppKit does not recognise as one.
 if (isMac) systemPreferences.registerDefaults({ NSFullScreenMenuItemEverywhere: false });
 
 function senderWindow(event: IpcMainInvokeEvent): BrowserWindow {
