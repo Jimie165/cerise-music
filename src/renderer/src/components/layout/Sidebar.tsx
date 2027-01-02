@@ -231,7 +231,7 @@ export default function Sidebar({
         data-glass-tone={appearance}
         aria-label={t('sidebar.label')}
         className={clsx(
-          'relative isolate flex flex-col h-full overflow-hidden rounded-3xl transition-[width] duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
+          'relative isolate flex flex-col h-full overflow-hidden rounded-[18px] transition-[width] duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
           isOverlay && !collapsedTarget ? 'w-50' : 'w-full',
         )}
       >
