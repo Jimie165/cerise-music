@@ -4,7 +4,16 @@ import type { OnlineAccounts } from '@main/online/accounts.js';
 import type { LocalBackend } from '@main/local-backend.js';
 import { rememberMessages, setupCrashLog } from '@main/crash-log.js';
 import { checkForUpdate, downloadUpdate, installUpdate } from '@main/updater.js';
-import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme, screen, shell } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Menu,
+  nativeImage,
+  nativeTheme,
+  screen,
+  shell,
+} from 'electron';
 import type { IpcMainInvokeEvent, Rectangle } from 'electron';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,6 +25,7 @@ import darkIconPath from '@resources/icon-dark.png?asset';
 if (!app.requestSingleInstanceLock()) app.exit(0);
 setupCrashLog();
 
+const isMac = process.platform === 'darwin';
 const directory = fileURLToPath(new URL('.', import.meta.url));
 
 function senderWindow(event: IpcMainInvokeEvent): BrowserWindow {
@@ -89,7 +99,10 @@ async function createWindow(): Promise<void> {
     minHeight: minWindowSize,
     title: 'Cerise Music',
     icon: systemIcon(),
-    frame: false,
+    // macOS keeps its own window buttons, which the sidebar leaves room for.
+    ...(isMac
+      ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 12, y: 15 } }
+      : { frame: false }),
     backgroundColor: '#fafafa',
     show: false,
     webPreferences: {
@@ -116,9 +129,11 @@ async function createWindow(): Promise<void> {
     }
   });
   // The window and taskbar icon follows the system's light/dark appearance.
-  const updateIcon = (): void => window.setIcon(systemIcon());
-  nativeTheme.on('updated', updateIcon);
-  window.once('closed', () => nativeTheme.off('updated', updateIcon));
+  if (!isMac) {
+    const updateIcon = (): void => window.setIcon(systemIcon());
+    nativeTheme.on('updated', updateIcon);
+    window.once('closed', () => nativeTheme.off('updated', updateIcon));
+  }
   const notifyMaximized = (value: boolean): void => {
     maximized = value;
     window.webContents.send('window:maximized-changed', maximized);
@@ -149,7 +164,7 @@ async function createWindow(): Promise<void> {
       const isF12 = input.key === 'F12';
       const isInspect =
         input.key.toLowerCase() === 'i' &&
-        (process.platform === 'darwin' ? input.meta && input.alt : input.control && input.shift);
+        (isMac ? input.meta && input.alt : input.control && input.shift);
       if (!isF12 && !isInspect) return;
       event.preventDefault();
       window.webContents.toggleDevTools();
@@ -169,6 +184,11 @@ app.setAppUserModelId('io.github.jimie165.cerise-music');
 app
   .whenReady()
   .then(async () => {
+    if (isMac)
+      // Editing shortcuts only work through a menu on macOS.
+      Menu.setApplicationMenu(
+        Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]),
+      );
     ipcMain.handle('window:background-playback-sync', (event, enabled: unknown) => {
       if (typeof enabled !== 'boolean') throw new Error('Invalid background playback setting');
       senderWindow(event).webContents.setBackgroundThrottling(!enabled);
@@ -228,5 +248,5 @@ app.on('activate', () => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (!isMac) app.quit();
 });

@@ -111,6 +111,8 @@ Cerise Music 将本地音乐与多个在线平台整合于同一桌面界面，�
 - [uv](https://docs.astral.sh/uv/)（首次构建时用于转换智能混音模型）
 - Visual Studio 或 Visual Studio Build Tools，安装“使用 C++ 的桌面开发”工作负载（含 x64 MSVC、Windows SDK、CMake 与 Ninja）；格式化和静态分析另需 clang-format 与 clang-tidy（可使用 VS 自带的 LLVM 工具或 `PATH` 中的独立安装）
 
+在 macOS 14 及以上构建时（实验性，尚未发布）：安装 Xcode 26 或更新版本，以及 Homebrew 的 `cmake ninja pkgconf nasm`，首次构建会从源码编译 FFmpeg。智能混音、空间音频与自动更新暂不可用；运行测试另需 `PATH` 中的 `ffmpeg`。打包使用 `pnpm package:mac`，产物未经公证。
+
 ### 快速开始
 
 ```powershell

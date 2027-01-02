@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { useState, useEffect, useMemo } from 'react';
 import { usePageAppearance } from '@/hooks/usePageAppearance';
 import { pageGlassTone } from '@/utils/liquidGlass';
+import { isMac } from '@/utils/platform';
 import type { ReactNode } from 'react';
 import clsx from 'clsx';
 import AppLogo from '@/components/common/AppLogo';
@@ -195,6 +196,8 @@ export default function Sidebar({
         )}
       >
         <LiquidGlassSurface lens={false} blur={10} tone={pageGlassTone(appearance)} />
+        {/* macOS 的窗口按钮叠在侧栏顶部 */}
+        {isMac && <div data-tauri-drag-region className="h-7 shrink-0" />}
         {/* 应用标识与窗口导航 */}
         <div
           data-tauri-drag-region

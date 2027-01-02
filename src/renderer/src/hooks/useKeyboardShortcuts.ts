@@ -4,7 +4,12 @@ import { selectCanGoBack, useNavigationStore } from '@/store/useNavigationStore'
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import { getSelectAll } from '@/hooks/useItemSelection';
-import { getShortcut, hasOpenOverlay, isTextInput } from '@/utils/keyboardShortcuts';
+import {
+  getShortcut,
+  hasOpenOverlay,
+  hasPrimaryModifier,
+  isTextInput,
+} from '@/utils/keyboardShortcuts';
 
 const SEEK_STEP_SECONDS = 1;
 const VOLUME_STEP = 5;
@@ -93,7 +98,7 @@ export function useKeyboardShortcuts(actions: KeyboardShortcutActions) {
 
     // 按住 Ctrl 或 Shift 时点击只会选中，样式据此去掉项目内链接的悬停效果。
     const updateSelecting = (event: KeyboardEvent) => {
-      root.toggleAttribute('data-selecting', event.ctrlKey || event.shiftKey);
+      root.toggleAttribute('data-selecting', hasPrimaryModifier(event) || event.shiftKey);
     };
     const stopSelecting = () => root.removeAttribute('data-selecting');
 
@@ -101,7 +106,7 @@ export function useKeyboardShortcuts(actions: KeyboardShortcutActions) {
       updateSelecting(event);
       // 方向键只在滑块和菜单内算键盘操作；在别处用来滚动页面，不改变焦点来源。
       if (
-        !event.ctrlKey &&
+        !hasPrimaryModifier(event) &&
         !event.altKey &&
         (event.key === 'Tab' ||
           (event.key.startsWith('Arrow') &&

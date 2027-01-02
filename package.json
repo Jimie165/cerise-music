@@ -25,6 +25,7 @@
     "bump": "pnpm version --no-git-tag-version --no-git-checks",
     "package:dir": "pnpm native:build release && pnpm build && electron-builder --dir --publish never",
     "package:win": "pnpm native:build release && pnpm build && electron-builder --win --publish never",
+    "package:mac": "pnpm native:build release && pnpm build && electron-builder --mac --publish never",
     "postinstall": "install-electron",
     "prepare": "simple-git-hooks",
     "native:deps": "node scripts/native-deps.ts",
@@ -90,7 +91,7 @@
       "oxlint --config .oxlintrc.staged.json --deny-warnings"
     ],
     "*.{json,jsonc,yaml,yml,css,html,md}": "oxfmt --write",
-    "*.{cpp,cc,cxx,h,hpp,hxx}": "node scripts/native.ts format"
+    "*.{cpp,cc,cxx,mm,h,hpp,hxx}": "node scripts/native.ts format"
   },
   "engines": {
     "node": ">=26",

@@ -1,4 +1,5 @@
 #include "library/library.hpp"
+#include "platform/system.hpp"
 #include "platform/text.hpp"
 #include <algorithm>
 #include <array>
@@ -7,7 +8,6 @@
 #include <fstream>
 #include <map>
 #include <print>
-#include <ranges>
 #include <set>
 
 namespace cerise {
@@ -23,10 +23,6 @@ std::int64_t nowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::system_clock::now().time_since_epoch())
         .count();
-}
-std::int64_t tzOffsetMinutes() {
-    const auto info = std::chrono::current_zone()->get_info(std::chrono::system_clock::now());
-    return std::chrono::duration_cast<std::chrono::minutes>(info.offset).count();
 }
 // Playback session IDs restart with each core process; the run ID keeps them distinct on disk.
 const std::int64_t coreRun = nowMs();
@@ -114,7 +110,7 @@ std::string loudnessStamp(const std::string& key) {
     if (error)
         return "unavailable";
     const auto written = fs::last_write_time(file, error);
-    return error ? "unavailable" : std::format("{}:{}", size, written.time_since_epoch().count());
+    return error ? "unavailable" : std::format("{}:{}", size, ticks(written));
 }
 } // namespace
 Library::Library(const fs::path& data, Emit emit) : media_(data), emit_(std::move(emit)) {
@@ -488,7 +484,7 @@ Json Library::scan(bool refresh, bool restore, const std::atomic_bool& stopping)
             if (!existing.empty() && existing[0]["status"] == "excluded" && !restore)
                 continue;
             try {
-                const auto stamp = fs::last_write_time(canonical).time_since_epoch().count();
+                const auto stamp = ticks(fs::last_write_time(canonical));
                 const bool unchanged =
                     !existing.empty() && existing[0].value("file_stamp", std::int64_t{}) == stamp &&
                     existing[0].value("size", std::uintmax_t{}) == fs::file_size(canonical);
@@ -907,7 +903,7 @@ Json Library::history(std::string_view method, const Json& a) {
               "pause_count,trigger,context_type,context_ref,user_queued,shuffle,repeat_mode) "
               "VALUES(?,?,(SELECT id FROM songs WHERE path=?),?,?,?,?,?,?,?,?,0,0,?,?,?,?,?,?)",
               {coreRun, a.at("session"), a.at("path"), a.at("path"), stamp, stamp,
-               tzOffsetMinutes(), a.at("start_position_ms"), a.at("start_position_ms"),
+               utcOffsetMinutes(), a.at("start_position_ms"), a.at("start_position_ms"),
                a.at("listened_ms"), a.at("duration_ms"),
                oneOf(info.at("trigger"), triggers, "trigger"), type, ref,
                info.at("user_queued").get<bool>(), info.at("shuffle").get<bool>(),
@@ -1826,9 +1822,10 @@ Json Library::dispatchImpl(std::string_view method, const Json& a,
                 received.insert(item.get<std::int64_t>());
             if (ids.size() != current.size() || expected != received)
                 throw Error("INVALID_INPUT", "Playlist item IDs changed; reload before reordering");
-            for (auto [i, id] : ids | std::views::enumerate)
+            std::int64_t position = 0;
+            for (const auto& item : ids)
                 query("UPDATE playlist_items SET position=? WHERE playlist_id=? AND id=?",
-                      {i, playlist, id});
+                      {position++, playlist, item});
             query("UPDATE playlists SET updated_at=? WHERE id=?", {now(), playlist});
             return Json{};
         });

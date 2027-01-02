@@ -26,14 +26,17 @@ const root = mkdtempSync(resolve('build/local-backend-test-'));
 const music = join(root, '音乐目录');
 const nested = join(music, '重叠子目录');
 mkdirSync(nested, { recursive: true });
-const tools = resolve(
-  process.env['CERISE_MEDIA_TEST_DIR'] ?? 'build/deps/ffmpeg-9.1-full_build-shared/bin',
-);
+const suffix = process.platform === 'win32' ? '.exe' : '';
+// macOS has no pinned tools and uses those on PATH.
+const tools =
+  process.env['CERISE_MEDIA_TEST_DIR'] ??
+  (process.platform === 'win32' ? 'build/deps/ffmpeg-9.1-full_build-shared/bin' : undefined);
+const mediaTool = (name: 'ffmpeg' | 'ffprobe') => (tools ? resolve(tools, name + suffix) : name);
 const executable = resolve(
-  process.env['CERISE_NATIVE_TEST_EXE'] ?? 'build/native/release/cerise-core.exe',
+  process.env['CERISE_NATIVE_TEST_EXE'] ?? `build/native/release/cerise-core${suffix}`,
 );
 function ffmpeg(args: string[]) {
-  execFileSync(join(tools, 'ffmpeg.exe'), ['-v', 'error', '-nostdin', ...args], {
+  execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-nostdin', ...args], {
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -570,7 +573,7 @@ await test('static, square video and portrait video artwork are stored separatel
       size,
     })) as string;
     const dimensions = execFileSync(
-      join(tools, 'ffprobe.exe'),
+      mediaTool('ffprobe'),
       ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', thumbnail],
       { encoding: 'utf8', windowsHide: true },
     );
@@ -2967,7 +2970,7 @@ await test('gapless: captured device PCM preserves every sample across track bou
         path,
       ]);
       const pcm = execFileSync(
-        join(tools, 'ffmpeg.exe'),
+        mediaTool('ffmpeg'),
         ['-v', 'error', '-i', path, '-ar', '48000', '-ac', '2', '-f', 'f32le', '-'],
         { windowsHide: true },
       );

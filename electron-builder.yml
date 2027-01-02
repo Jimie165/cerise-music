@@ -8,34 +8,35 @@ files:
   - resources/*.png
   - package.json
 extraResources:
-  - from: build/native/release
-    to: native
-    filter:
-      [
-        'cerise-core.exe',
-        'cerise-analyze.exe',
-        'onnxruntime*.dll',
-        'DirectML.dll',
-        'av*.dll',
-        'swresample-*.dll',
-        'swscale-*.dll',
-      ]
-  - from: build/deps/automix-models
-    to: native/automix-models
-    filter: ['beat_this.onnx', 'mel-filterbank.bin', 'UVR-MDX-NET-Voc_FT.onnx']
-  - from: build/deps/onnxruntime-directml-1.24.4/LICENSE
-    to: native/ONNXRuntime-LICENSE.txt
-  - from: build/deps/onnxruntime-directml-1.24.4/ThirdPartyNotices.txt
-    to: native/ONNXRuntime-ThirdPartyNotices.txt
-  - from: build/deps/directml-1.15.4/LICENSE.txt
-    to: native/DirectML-LICENSE.txt
-  - from: build/deps/directml-1.15.4/ThirdPartyNotices.txt
-    to: native/DirectML-ThirdPartyNotices.txt
-  - from: build/deps/ffmpeg-9.1-full_build-shared/LICENSE
-    to: native/FFmpeg-LICENSE.txt
   - from: native/DEPENDENCIES.md
     to: native/DEPENDENCIES.md
 win:
+  extraResources:
+    - from: build/native/release
+      to: native
+      filter:
+        [
+          'cerise-core.exe',
+          'cerise-analyze.exe',
+          'onnxruntime*.dll',
+          'DirectML.dll',
+          'av*.dll',
+          'swresample-*.dll',
+          'swscale-*.dll',
+        ]
+    - from: build/deps/automix-models
+      to: native/automix-models
+      filter: ['beat_this.onnx', 'mel-filterbank.bin', 'UVR-MDX-NET-Voc_FT.onnx']
+    - from: build/deps/onnxruntime-directml-1.24.4/LICENSE
+      to: native/ONNXRuntime-LICENSE.txt
+    - from: build/deps/onnxruntime-directml-1.24.4/ThirdPartyNotices.txt
+      to: native/ONNXRuntime-ThirdPartyNotices.txt
+    - from: build/deps/directml-1.15.4/LICENSE.txt
+      to: native/DirectML-LICENSE.txt
+    - from: build/deps/directml-1.15.4/ThirdPartyNotices.txt
+      to: native/DirectML-ThirdPartyNotices.txt
+    - from: build/deps/ffmpeg-9.1-full_build-shared/LICENSE
+      to: native/FFmpeg-LICENSE.txt
   icon: resources/icon.ico
   target:
     - target: nsis
@@ -46,6 +47,24 @@ nsis:
   allowToChangeInstallationDirectory: true
   # GitHub renames uploads with spaces, and latest.yml has to match.
   artifactName: Cerise-Music-Setup-${version}.${ext}
+mac:
+  category: public.app-category.music
+  icon: src/renderer/src/assets/logo.png
+  minimumSystemVersion: '14.0'
+  # No Apple developer certificate: ad-hoc signed, which Apple silicon needs to run at all.
+  # The hardened runtime would reject libraries signed this way.
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  target: [dmg]
+  extraResources:
+    - from: build/native/release
+      to: native
+      filter: ['cerise-core', '*.dylib']
+    - from: build/deps/ffmpeg-9.1-macos/LICENSE
+      to: native/FFmpeg-LICENSE.txt
+dmg:
+  artifactName: Cerise-Music-${version}-${arch}.${ext}
 publish:
   provider: github
   owner: Jimie165

@@ -1,4 +1,5 @@
 #include "platform/system.hpp"
+#include <chrono>
 #include <format>
 #include <windows.h>
 
@@ -19,6 +20,10 @@ std::string fileIdentity(const fs::path& file) {
                        identity.ftCreationTime.dwLowDateTime);
 }
 unsigned long processId() { return GetCurrentProcessId(); }
+std::int64_t utcOffsetMinutes() {
+    const auto info = std::chrono::current_zone()->get_info(std::chrono::system_clock::now());
+    return std::chrono::duration_cast<std::chrono::minutes>(info.offset).count();
+}
 void enterBackgroundMode() { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN); }
 std::FILE* openDescriptor(int descriptor) { return _fdopen(descriptor, "w"); }
 } // namespace cerise

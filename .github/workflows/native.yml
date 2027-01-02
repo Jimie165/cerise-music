@@ -1,6 +1,7 @@
 name: Native
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - native/**
@@ -48,3 +49,34 @@ jobs:
         env:
           CLANG_TIDY: clang-tidy
       - run: node --test scripts/audio-pipeline.test.ts
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      SKIP_INSTALL_SIMPLE_GIT_HOOKS: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/cache@v6
+        with:
+          path: build/deps
+          key: native-deps-${{ matrix.os }}-${{ hashFiles('scripts/native-deps.ts') }}
+      - run: brew install ninja pkgconf nasm ffmpeg
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm package:mac
+      - run: pnpm local:test
+      - run: node --test scripts/automix-playback.test.ts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cerise-music-${{ matrix.os }}
+          path: dist/*.dmg
+          retention-days: 7

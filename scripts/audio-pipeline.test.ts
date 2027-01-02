@@ -4,8 +4,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 await test('native sample rates, PCM queue and lookahead limiter invariants', (t) => {
+  const suffix = process.platform === 'win32' ? '.exe' : '';
   const directory = dirname(
-    resolve(process.env['CERISE_NATIVE_TEST_EXE'] ?? 'build/native/release/cerise-core.exe'),
+    resolve(process.env['CERISE_NATIVE_TEST_EXE'] ?? `build/native/release/cerise-core${suffix}`),
   );
   const fixtures = mkdtempSync(resolve('build/audio-pipeline-test-'));
   t.after(() => rmSync(fixtures, { recursive: true, force: true }));
@@ -29,7 +30,7 @@ await test('native sample rates, PCM queue and lookahead limiter invariants', (t
     return input;
   });
   // A failed check exits with an error, which throws here.
-  execFileSync(join(directory, 'cerise-audio-tests.exe'), inputs, {
+  execFileSync(join(directory, `cerise-audio-tests${suffix}`), inputs, {
     windowsHide: true,
     timeout: 30000,
   });

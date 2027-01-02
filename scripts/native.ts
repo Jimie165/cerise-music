@@ -9,6 +9,7 @@ const command = process.argv[2];
 const preset = process.argv[3] ?? 'debug';
 const environment = { ...process.env };
 const depsReady = () =>
+  process.platform === 'win32' &&
   existsSync(join(root, 'build/deps/nlohmann/json.hpp')) &&
   existsSync(
     join(
@@ -126,6 +127,9 @@ function configureNative(buildPreset: string): string {
         args.push('--fresh');
     }
     args.push('-U', 'CERISE_CLANG_TIDY');
+  } else if (!environment['CLANG_TIDY']) {
+    // Xcode has no clang-tidy.
+    args.push('-D', 'CERISE_ENABLE_CLANG_TIDY=OFF');
   }
   run(executable, args, nativeRoot);
   return executable;
@@ -135,7 +139,7 @@ function cppFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) return cppFiles(path);
-    return /\.(?:cpp|cc|cxx|h|hpp|hxx)$/u.test(entry.name) ? [path] : [];
+    return /\.(?:cpp|cc|cxx|mm|h|hpp|hxx)$/u.test(entry.name) ? [path] : [];
   });
 }
 
@@ -167,7 +171,9 @@ if (command === 'format' || command === 'format-check') {
     });
   const executable = environment['CLANG_TIDY'] ?? clangTool('clang-tidy');
   run(executable, ['--verify-config', `--config-file=${join(root, '.clang-tidy')}`]);
-  const files = cppFiles(nativeRoot).filter((path) => /\.(?:cpp|cc|cxx)$/u.test(path));
+  const files = cppFiles(nativeRoot).filter(
+    (path) => /\.(?:cpp|cc|cxx)$/u.test(path) && !/[\\/]platform[\\/]macos[\\/]/u.test(path),
+  );
   if (files.length) {
     configureNative('debug');
     const database = join(root, 'build/native/debug');

@@ -9,6 +9,7 @@ import {
 import ContentBackButton from '@/components/layout/ContentBackButton';
 import { coveredPageExit, getPageMotion } from '@/utils/viewTransition';
 import { pageGlassTone } from '@/utils/liquidGlass';
+import { isMac } from '@/utils/platform';
 import { Activity, memo, useState, useEffect, useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
@@ -518,7 +519,7 @@ function App() {
         onClosed={handleFullScreenPlayerClosed}
         mainContentWidth={mainContentWidth}
       />
-      {!isFullScreen && <TitleBar />}
+      {!isFullScreen && !isMac && <TitleBar />}
       <Toaster
         position="bottom-center"
         // Above dialogs, which stay open when an action in them fails.

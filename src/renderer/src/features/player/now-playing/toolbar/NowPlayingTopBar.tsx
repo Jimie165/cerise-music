@@ -17,6 +17,7 @@ import VolumeIcon from '@/components/common/VolumeIcon';
 import { SettingsSlider } from '@/features/settings/components/SettingsControls';
 import { nowPlayingGlassTone } from '@/features/player/now-playing/shared/glass';
 import { isKeyboardFocused } from '@/utils/keyboardShortcuts';
+import { isMac } from '@/utils/platform';
 
 interface NowPlayingTopBarProps {
   isFullscreen: boolean;
@@ -144,7 +145,11 @@ export default function NowPlayingTopBar({
           transition: `--glass-fade ${visible ? 360 : 200}ms cubic-bezier(0.22, 0.61, 0.36, 1)`,
         } as CSSProperties
       }
-      className="relative z-50 flex h-(--np-top-bar-height) w-full shrink-0 items-start justify-between px-4 pt-(--np-top-capsule-top)"
+      className={clsx(
+        'relative z-50 flex h-(--np-top-bar-height) w-full shrink-0 items-start justify-between pr-4 pt-(--np-top-capsule-top)',
+        // 让开 macOS 的窗口按钮；全屏时系统会隐藏它们。
+        isMac && !isFullscreen ? 'pl-20' : 'pl-4',
+      )}
     >
       {!isFullscreen && (
         <div data-tauri-drag-region aria-hidden="true" className="absolute inset-0" />

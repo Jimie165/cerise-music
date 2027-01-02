@@ -200,5 +200,5 @@ export class LocalCore {
 }
 
 export function localExecutable(root: string): string {
-  return join(root, 'cerise-core.exe');
+  return join(root, `cerise-core${process.platform === 'win32' ? '.exe' : ''}`);
 }
