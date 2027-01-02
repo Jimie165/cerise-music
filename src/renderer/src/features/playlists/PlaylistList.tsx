@@ -21,6 +21,12 @@ import { useLoad } from '@/hooks/useLoad';
 import { sortPlaylists } from '@/features/playlists/playlistSorting';
 import type { PlaylistListItem, PlaylistSortKey } from '@/features/playlists/playlistSorting';
 import { sortSongs, type SortOrder } from '@/utils/songSort';
+import ToolbarGroup from '@/components/layout/ToolbarGroup';
+import { isMac } from '@/utils/platform';
+import clsx from 'clsx';
+import { useListSearch } from '@/hooks/useListSearch';
+import { ListSearchButton } from '@/components/layout/CompactNavigation';
+import { useCompactNavigation } from '@/hooks/useCompactNavigation';
 
 export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
   const { t } = useTranslation();
@@ -312,17 +318,72 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
     await updatePlaylistDetails(target, name, description, coverPath);
   };
 
+  const contentRef = useRef<HTMLDivElement>(null);
+  const compact = useCompactNavigation();
+  const searching = useListSearch({
+    active: isVisible,
+    contentRef,
+    isOpen: isSearchOpen,
+    setIsOpen: setIsSearchOpen,
+    query: searchQuery,
+    setQuery: setSearchQuery,
+    placeholder: t('playlists.search'),
+  });
+  const search = compact ? (
+    <ListSearchButton label={t('playlists.search')} onClick={() => setIsSearchOpen(true)} />
+  ) : (
+    <PlaylistSearchControl
+      isSearchOpen={isSearchOpen}
+      setIsSearchOpen={setIsSearchOpen}
+      searchQuery={searchQuery}
+      setSearchQuery={setSearchQuery}
+      suppressTooltip={suppressSearchTooltip}
+      setSuppressTooltip={setSuppressSearchTooltip}
+      placeholder={t('playlists.search')}
+    />
+  );
+  const sortMenu = (
+    <SortMenu
+      circleSize={isMac ? 'size-7' : undefined}
+      value={sortKey}
+      onChange={(key) => {
+        setSortKey(key);
+        setSortOrder(key === 'type' || key === 'name' ? 'asc' : 'desc');
+      }}
+      order={{ value: sortOrder, onChange: setSortOrder }}
+      options={[
+        { value: 'name', label: t('common.name') },
+        { value: 'created_at', label: t('playlists.dateAdded') },
+        { value: 'last_played_at', label: t('playlists.lastPlayed') },
+        { value: 'updated_at', label: t('playlists.dateUpdated') },
+        { value: 'type', label: t('playlists.type'), directional: false },
+      ]}
+    />
+  );
+
   return (
     <PageContainer
       title={t('common.playlists')}
       compactHeader
       className="library-inset"
       actions={
-        <PlaylistListActions
-          setIsCreateOpen={(open) => {
-            if (open) setPlaylistDialog({ isOpen: true, mode: 'create', playlist: null });
-          }}
-        />
+        !searching && (
+          <>
+            <ToolbarGroup>
+              <PlaylistListActions
+                setIsCreateOpen={(open) => {
+                  if (open) setPlaylistDialog({ isOpen: true, mode: 'create', playlist: null });
+                }}
+              />
+            </ToolbarGroup>
+            {isMac && (
+              <>
+                <ToolbarGroup>{search}</ToolbarGroup>
+                <ToolbarGroup>{sortMenu}</ToolbarGroup>
+              </>
+            )}
+          </>
+        )
       }
     >
       {/* confirm dialog removed, handled by useSongOperations globally */}
@@ -338,36 +399,22 @@ export default function PlaylistList({ isVisible }: { isVisible: boolean }) {
       />
 
       {/* Toolbar */}
-      <div className="mb-5 flex h-14 items-center justify-between gap-3 pb-2">
+      <div
+        ref={contentRef}
+        className={clsx(
+          'flex items-center justify-between gap-3',
+          isMac ? 'mb-4' : 'mb-5 h-14 pb-2',
+        )}
+      >
         <div className="min-w-0 truncate text-sm font-medium text-on-surface-variant">
           {t('playlists.count', { count: filteredPlaylists.length })}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <PlaylistSearchControl
-            isSearchOpen={isSearchOpen}
-            setIsSearchOpen={setIsSearchOpen}
-            searchQuery={searchQuery}
-            setSearchQuery={setSearchQuery}
-            suppressTooltip={suppressSearchTooltip}
-            setSuppressTooltip={setSuppressSearchTooltip}
-            placeholder={t('playlists.search')}
-          />
-          <SortMenu
-            value={sortKey}
-            onChange={(key) => {
-              setSortKey(key);
-              setSortOrder(key === 'type' || key === 'name' ? 'asc' : 'desc');
-            }}
-            order={{ value: sortOrder, onChange: setSortOrder }}
-            options={[
-              { value: 'name', label: t('common.name') },
-              { value: 'created_at', label: t('playlists.dateAdded') },
-              { value: 'last_played_at', label: t('playlists.lastPlayed') },
-              { value: 'updated_at', label: t('playlists.dateUpdated') },
-              { value: 'type', label: t('playlists.type'), directional: false },
-            ]}
-          />
-        </div>
+        {!isMac && (
+          <div className="flex shrink-0 items-center gap-2">
+            {search}
+            {sortMenu}
+          </div>
+        )}
       </div>
 
       <PlaylistCardsGrid

@@ -15,7 +15,7 @@ interface SelectionState {
   select: (
     items: SelectableItem[],
     id: string,
-    modifiers: { ctrlKey: boolean; shiftKey: boolean },
+    modifiers: { adding: boolean; shiftKey: boolean },
   ) => void;
   replaceSelection: (items: SelectableItem[]) => void;
   /** Drops selected items that are not in `items` and puts the rest in its order. */
@@ -29,10 +29,10 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
   selectedItems: new Map(),
   anchorId: null,
 
-  select: (items, id, { ctrlKey, shiftKey }) => {
+  select: (items, id, { adding, shiftKey }) => {
     const { selectedItems, anchorId } = get();
-    // Ctrl adds to what is selected in this list; songs since filtered out or removed drop out.
-    const isKept = (item: SelectableItem) => ctrlKey && selectedItems.has(item.id);
+    // Adding keeps what is selected in this list; songs since filtered out or removed drop out.
+    const isKept = (item: SelectableItem) => adding && selectedItems.has(item.id);
     if (shiftKey) {
       const clicked = items.findIndex((item) => item.id === id);
       const anchor = items.findIndex((item) => item.id === anchorId);

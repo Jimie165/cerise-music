@@ -64,6 +64,10 @@
   .search-page [data-compact-page-header] > [data-compact-page-actions]:empty {
     display: none;
   }
+  /* Below the compact navigation. */
+  [data-mac] .search-page [data-compact-page-header] {
+    padding-block: 54px 10px;
+  }
   .search-page .search-input {
     grid-column: 1;
     grid-row: 1;

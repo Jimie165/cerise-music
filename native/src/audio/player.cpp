@@ -11,7 +11,6 @@
 #include <format>
 #include <numbers>
 #include <print>
-#include <ranges>
 #include <utility>
 namespace cerise {
 namespace {
@@ -722,9 +721,9 @@ void Player::createDevice(bool start) {
     };
     activeDevice_.reset();
     if (preference_) {
-        for (auto [device, id] : std::views::zip(devices_, deviceIds_))
-            if (device["id"] == *preference_) {
-                config.playback.pDeviceID = &id;
+        for (std::size_t i = 0; i < deviceIds_.size(); ++i)
+            if (devices_[i]["id"] == *preference_) {
+                config.playback.pDeviceID = &deviceIds_[i];
                 activeDevice_ = *preference_;
                 break;
             }

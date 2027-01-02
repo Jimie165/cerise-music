@@ -9,3 +9,14 @@ BreakBeforeBraces: Attach
 PointerAlignment: Left
 DerivePointerAlignment: false
 SortIncludes: CaseSensitive
+---
+BasedOnStyle: LLVM
+Language: ObjC
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 100
+BreakBeforeBraces: Attach
+PointerAlignment: Left
+DerivePointerAlignment: false
+SortIncludes: CaseSensitive

@@ -1,5 +1,13 @@
 @import 'tailwindcss';
 
+/* macos.css has the values of macOS. */
+:root {
+  /* The sticky header of a compact page starts at 2.5rem and is 2.75rem tall. */
+  --compact-header-height: 5.25rem;
+  /* The window buttons in the right corner, which drag regions leave free. */
+  --window-controls-width: 9rem;
+}
+
 /* Section content sits 13px below its heading; horizontal shelves already pad 4px at the top. */
 :root {
   --section-heading-space: 13px;
@@ -63,8 +71,7 @@
 
 [data-compact-page],
 [data-compact-page] + .overlay-scrollbar {
-  /* The sticky header starts at 2.5rem and is 2.75rem tall. */
-  --compact-header-bottom: 5.25rem;
+  --compact-header-bottom: var(--compact-header-height);
 }
 
 /* The artist header draws one background for itself and the page title above it. */
@@ -538,6 +545,13 @@ body {
       inset 0.5px 0.5px 0 rgb(255 255 255 / 0.5),
       inset -0.5px -0.5px 0 rgb(255 255 255 / 0.3),
       var(--player-liquid-shadow);
+  }
+
+  /* The open sidebar casts no shadow, so neither does its glass on the way there. */
+  [data-morphing] > .liquid-glass-surface > .liquid-glass-chrome[data-rim] {
+    box-shadow:
+      inset 0.5px 0.5px 0 rgb(255 255 255 / 0.5),
+      inset -0.5px -0.5px 0 rgb(255 255 255 / 0.3);
   }
 
   @media (prefers-reduced-transparency: reduce) {

@@ -9,10 +9,15 @@ import type { LocalMethod, InternalLocalMethod } from '@shared/local-api.js';
 const { LocalCore } = (await import(pathToFileURL(resolve('src/main/local-core.ts')).href)) as {
   LocalCore: typeof CoreType;
 };
+const suffix = process.platform === 'win32' ? '.exe' : '';
+// macOS has no pinned tools and uses those on PATH.
+const tools =
+  process.env['CERISE_MEDIA_TEST_DIR'] ??
+  (process.platform === 'win32' ? 'build/deps/ffmpeg-9.1-full_build-shared/bin' : undefined);
+const ffmpeg = tools ? resolve(tools, 'ffmpeg' + suffix) : 'ffmpeg';
 const executable = resolve(
-  process.env['CERISE_NATIVE_TEST_EXE'] ?? 'build/native/release/cerise-core.exe',
+  process.env['CERISE_NATIVE_TEST_EXE'] ?? `build/native/release/cerise-core${suffix}`,
 );
-const ffmpeg = resolve('build/deps/ffmpeg-9.1-full_build-shared/bin/ffmpeg.exe');
 function tone(file: string, frequency: number, duration: number) {
   execFileSync(
     ffmpeg,

@@ -10,6 +10,7 @@ import {
 } from '@/features/settings/components/SettingsControls';
 import { useThemeStore } from '@/store/useThemeStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
+import { isMac } from '@/utils/platform';
 
 export default function GeneralSettingsSection() {
   const { t } = useTranslation();
@@ -47,47 +48,52 @@ export default function GeneralSettingsSection() {
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title={t('settings.general.playback')}>
-        <SettingsRow label={t('settings.general.autoMix')}>
-          <SettingsSwitch
-            label={t('settings.general.autoMix')}
-            checked={autoMixEnabled}
-            onChange={setAutoMixEnabled}
-          />
-        </SettingsRow>
-        <AnimatePresence initial={false}>
-          {autoMixEnabled && (
-            <motion.div
-              key="automix-style"
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.22, ease: 'easeInOut' }}
-              className="overflow-hidden"
-            >
-              <SettingsRow
-                label={t('settings.general.autoMixStyle')}
-                description={
-                  {
-                    conservative: t('settings.general.autoMixConservativeInfo'),
-                    standard: t('settings.general.autoMixStandardInfo'),
-                    aggressive: t('settings.general.autoMixAggressiveInfo'),
-                  }[autoMixMode]
-                }
-              >
-                <SettingsSegmented
-                  label={t('settings.general.autoMixStyle')}
-                  value={autoMixMode}
-                  onChange={setAutoMixMode}
-                  options={[
-                    { value: 'conservative', label: t('settings.general.autoMixConservative') },
-                    { value: 'standard', label: t('settings.general.autoMixStandard') },
-                    { value: 'aggressive', label: t('settings.general.autoMixAggressive') },
-                  ]}
-                />
-              </SettingsRow>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {/* 智能混音的分析目前只能在 Windows 上运行 */}
+        {!isMac && (
+          <>
+            <SettingsRow label={t('settings.general.autoMix')}>
+              <SettingsSwitch
+                label={t('settings.general.autoMix')}
+                checked={autoMixEnabled}
+                onChange={setAutoMixEnabled}
+              />
+            </SettingsRow>
+            <AnimatePresence initial={false}>
+              {autoMixEnabled && (
+                <motion.div
+                  key="automix-style"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.22, ease: 'easeInOut' }}
+                  className="overflow-hidden"
+                >
+                  <SettingsRow
+                    label={t('settings.general.autoMixStyle')}
+                    description={
+                      {
+                        conservative: t('settings.general.autoMixConservativeInfo'),
+                        standard: t('settings.general.autoMixStandardInfo'),
+                        aggressive: t('settings.general.autoMixAggressiveInfo'),
+                      }[autoMixMode]
+                    }
+                  >
+                    <SettingsSegmented
+                      label={t('settings.general.autoMixStyle')}
+                      value={autoMixMode}
+                      onChange={setAutoMixMode}
+                      options={[
+                        { value: 'conservative', label: t('settings.general.autoMixConservative') },
+                        { value: 'standard', label: t('settings.general.autoMixStandard') },
+                        { value: 'aggressive', label: t('settings.general.autoMixAggressive') },
+                      ]}
+                    />
+                  </SettingsRow>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </>
+        )}
         <SettingsRow label={t('settings.general.crossfade')}>
           <SettingsSwitch
             label={t('settings.general.crossfade')}

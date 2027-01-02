@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-hot-toast';
 import { IoLogoGithub, IoOpenOutline } from 'react-icons/io5';
-import { REPOSITORY_URL } from '@shared/desktop-api';
+import { RELEASES_URL, REPOSITORY_URL } from '@shared/desktop-api';
 import AppLogo from '@/components/common/AppLogo';
 import RefreshIcon from '@/components/common/RefreshIcon';
 import {
@@ -11,6 +11,7 @@ import {
 } from '@/features/settings/components/SettingsControls';
 import { useUpdateStore } from '@/store/useUpdateStore';
 import { errorMessage } from '@/utils/errorMessage';
+import { isMac } from '@/utils/platform';
 
 const buttonClassName =
   'settings-control flex items-center gap-1 rounded-md px-3 py-1 text-[13px] font-medium text-on-surface transition-transform active:scale-[0.97] disabled:cursor-wait disabled:text-on-surface-variant';
@@ -70,8 +71,9 @@ export default function AboutSection() {
               type="button"
               disabled={status === 'downloading'}
               onClick={() => {
+                if (isMac) window.open(RELEASES_URL);
                 // The row shows a failure, here and below.
-                downloadUpdate().catch(console.error);
+                else downloadUpdate().catch(console.error);
               }}
               className={buttonClassName}
             >

@@ -118,7 +118,7 @@ export function PlaylistDetailOverlay({
         >
           <div
             data-tauri-drag-region
-            className="absolute top-0 left-0 right-36 h-6 z-100 bg-transparent"
+            className="absolute top-0 left-0 h-6 z-100 bg-transparent right-(--window-controls-width)"
           />
           <ScrollArea
             className="h-full"

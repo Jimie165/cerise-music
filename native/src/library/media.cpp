@@ -99,15 +99,15 @@ Probe probe(const std::string& input) {
 }
 std::string hash(const std::ranges::input_range auto& bytes) {
     std::uint64_t value = 14695981039346656037ULL;
-    for (const unsigned char c : bytes) {
-        value ^= c;
+    for (const auto byte : bytes) {
+        value ^= static_cast<unsigned char>(byte);
         value *= 1099511628211ULL;
     }
     return std::format("{:016x}", value);
 }
 std::string key(const fs::path& file) {
     const auto input = utf8(file) + std::to_string(fs::file_size(file)) +
-                       std::to_string(fs::last_write_time(file).time_since_epoch().count());
+                       std::to_string(ticks(fs::last_write_time(file)));
     return hash(input);
 }
 // Covers keep their original bytes, named by content so songs sharing a cover share one file.
@@ -142,7 +142,7 @@ Json Media::metadata(const fs::path& file) const {
     const auto& tags = media.tags;
     Json result{{"path", utf8(file)},
                 {"file_identity", identity},
-                {"file_modified_ticks", fs::last_write_time(file).time_since_epoch().count()},
+                {"file_modified_ticks", ticks(fs::last_write_time(file))},
                 {"release_date", tags.value("date", "")},
                 {"language", tags.value("language", "")},
                 {"isrc", tags.value("isrc", "")},

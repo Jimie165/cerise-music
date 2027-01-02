@@ -1,6 +1,7 @@
 name: Native
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - native/**
@@ -48,3 +49,56 @@ jobs:
         env:
           CLANG_TIDY: clang-tidy
       - run: node --test scripts/audio-pipeline.test.ts
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      SKIP_INSTALL_SIMPLE_GIT_HOOKS: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/cache/restore@v6
+        id: deps
+        with:
+          path: build/deps
+          key: native-deps-${{ matrix.os }}-${{ hashFiles('scripts/native-deps.ts') }}
+      # The image already has Ninja and pkgconf.
+      - run: brew install nasm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm native:deps
+      # Saved before anything can fail: building FFmpeg takes most of the job.
+      - if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: build/deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - run: pnpm package:mac
+        env:
+          # electron-builder skips signing for pull requests, and Apple silicon runs nothing unsigned.
+          CSC_FOR_PULL_REQUEST: true
+      - run: codesign --verify --deep --strict dist/mac*/*.app
+      # The other tests generate their audio with FFmpeg, which Homebrew no longer prebuilds for Intel.
+      - if: ${{ !cancelled() && runner.arch == 'X64' }}
+        run: node --test scripts/audio-pipeline.test.ts
+      - if: ${{ !cancelled() && runner.arch == 'ARM64' }}
+        run: |
+          brew install ffmpeg-full
+          echo "CERISE_MEDIA_TEST_DIR=$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_ENV"
+      - if: ${{ !cancelled() && runner.arch == 'ARM64' }}
+        run: pnpm local:test
+      - if: ${{ !cancelled() && runner.arch == 'ARM64' }}
+        run: node --test scripts/automix-playback.test.ts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cerise-music-${{ matrix.os }}
+          path: dist/*.dmg
+          retention-days: 7

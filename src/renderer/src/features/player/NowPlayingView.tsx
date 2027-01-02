@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
+import type { AppMenuCommand } from '@shared/desktop-api';
 
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -20,6 +21,7 @@ import { useImmersivePlaybackControls } from '@/features/player/now-playing/hook
 import { useNarrowPanelControls } from '@/features/player/now-playing/hooks/useNarrowPanelControls';
 import { usePulseLevel } from '@/features/player/now-playing/hooks/usePulseLevel';
 import { getShortcut, hasOpenOverlay } from '@/utils/keyboardShortcuts';
+import { isMac } from '@/utils/platform';
 import { NARROW_CONTENT_WIDTH } from '@/utils/sidebarLayout';
 
 export default function NowPlayingView({
@@ -182,6 +184,12 @@ export default function NowPlayingView({
     window.addEventListener('keydown', listener, { capture: true });
     return () => window.removeEventListener('keydown', listener, { capture: true });
   }, []);
+  const handleMenuCommand = useEffectEvent((command: AppMenuCommand) => {
+    if (!isOpen || hasOpenOverlay()) return;
+    if (command === 'toggle-queue') handleToggleQueue();
+    if (command === 'toggle-lyrics') handleToggleLyrics();
+  });
+  useEffect(() => (isMac ? window.cerise.menu.onCommand(handleMenuCommand) : undefined), []);
   const handlePlayPrev = useCallback(() => {
     void playPrev(usePlayerStore.getState().currentTime);
   }, [playPrev]);
@@ -285,6 +293,7 @@ export default function NowPlayingView({
       />
 
       <NowPlayingTopBar
+        isOpen={isOpen}
         isFullscreen={isFullscreen}
         volume={volume}
         onVolumeChange={handleVolumeChange}

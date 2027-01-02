@@ -1,6 +1,6 @@
 import type { FileDialogOptions, LocalEvent, LocalMethod } from '@shared/local-api.js';
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopApi, Rectangle } from '@shared/desktop-api.js';
+import type { AppMenuCommand, AppMenuItem, DesktopApi, Rectangle } from '@shared/desktop-api.js';
 import type { CoverThumbnailSize } from '@shared/online-artwork.js';
 
 const api = {
@@ -53,6 +53,30 @@ const api = {
       ipcRenderer.on('window:maximized-changed', listener);
       return () => {
         ipcRenderer.removeListener('window:maximized-changed', listener);
+      };
+    },
+    isFullscreen: () => ipcRenderer.invoke('window:is-fullscreen'),
+    setFullscreen: (fullscreen: boolean) => ipcRenderer.invoke('window:set-fullscreen', fullscreen),
+    setButtonsVisible: (visible: boolean) =>
+      ipcRenderer.invoke('window:set-buttons-visible', visible),
+    isPointerOverButtons: () => ipcRenderer.invoke('window:is-pointer-over-buttons'),
+    onFullscreenChange: (callback: (fullscreen: boolean) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, fullscreen: boolean): void =>
+        callback(fullscreen);
+      ipcRenderer.on('window:fullscreen-changed', listener);
+      return () => {
+        ipcRenderer.removeListener('window:fullscreen-changed', listener);
+      };
+    },
+  },
+  menu: {
+    set: (items: AppMenuItem[]) => ipcRenderer.invoke('menu:set', items),
+    onCommand: (callback: (command: AppMenuCommand) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, command: AppMenuCommand): void =>
+        callback(command);
+      ipcRenderer.on('menu:command', listener);
+      return () => {
+        ipcRenderer.removeListener('menu:command', listener);
       };
     },
   },

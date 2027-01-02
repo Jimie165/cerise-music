@@ -4,13 +4,13 @@ import {
   playlistLibrarySource,
   usePlaylistLibraryAction,
 } from '@/features/online-music/addSongsToLibrary';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import DetailScrollHeader from '@/components/common/DetailScrollHeader';
 import DetailHeader, {
+  DetailPlayButtons,
   DetailToolbar,
   detailCoverClassName,
-  detailToolbarClearance,
 } from '@/components/common/DetailHeader';
 import LoadingRing from '@/components/common/LoadingRing';
 import CoverImage from '@/components/common/CoverImage';
@@ -36,6 +36,19 @@ import type { SongMetadata } from '@/types';
 import { recommendationKey, sourceTitle, type Recommendation } from '@/utils/recommendation';
 import { savedCoverArt } from '@/features/home/personalCoverArt';
 import { errorMessage } from '@/utils/errorMessage';
+import ToolbarGroup from '@/components/layout/ToolbarGroup';
+import { useListSearch } from '@/hooks/useListSearch';
+import { ListSearchButton } from '@/components/layout/CompactNavigation';
+import { useCompactNavigation } from '@/hooks/useCompactNavigation';
+
+const matchingSongs = (songs: SongMetadata[], query: string) => {
+  const keyword = query.trim().toLocaleLowerCase();
+  return songs.filter(
+    (track) =>
+      !keyword ||
+      `${track.title} ${track.artist} ${track.album}`.toLocaleLowerCase().includes(keyword),
+  );
+};
 
 /** A generated collection already carries its songs; a platform playlist is fetched. */
 const playlistTracks = (
@@ -128,15 +141,24 @@ export default function OnlinePlaylistDetail({
     };
   }, [provider, target.id, playlist, onlineTracks, reload]);
 
+  const contentRef = useRef<HTMLDivElement>(null);
+  const compact = useCompactNavigation();
+  const updateQuery = useCallback((value: string) => {
+    setQuery(value);
+    useSelectionStore.getState().clearSelection();
+  }, []);
+  const searching = useListSearch({
+    active,
+    contentRef,
+    isOpen: searchOpen,
+    setIsOpen: setSearchOpen,
+    query,
+    setQuery: updateQuery,
+    placeholder: t('playlists.findIn'),
+  });
+
   const available = useMemo(() => personal ?? tracks.map(onlineTrackMetadata), [personal, tracks]);
-  const songs = useMemo(() => {
-    const keyword = query.trim().toLocaleLowerCase();
-    return available.filter(
-      (track) =>
-        !keyword ||
-        `${track.title} ${track.artist} ${track.album}`.toLocaleLowerCase().includes(keyword),
-    );
-  }, [available, query]);
+  const songs = useMemo(() => matchingSongs(available, query), [available, query]);
 
   // Recommendation cards may omit the total. Once loaded, the actual track list is authoritative.
   const trackCount = error
@@ -212,7 +234,7 @@ export default function OnlinePlaylistDetail({
         : target.songs;
       if (!complete.length) throw new Error('NO_SONGS: 歌单中暂无歌曲');
       await (mode === 'shuffle' ? shufflePlay : playList)({
-        songs: complete,
+        songs: searching ? matchingSongs(complete, query) : complete,
         options: {
           recentItem:
             !provider || snapshot
@@ -229,86 +251,99 @@ export default function OnlinePlaylistDetail({
   };
 
   return (
-    <div className="relative min-h-full w-full">
+    <div ref={contentRef} className="relative min-h-full w-full">
+      {!searching && (
+        <DetailToolbar>
+          <ToolbarGroup>
+            {compact ? (
+              <ListSearchButton label={t('playlists.findIn')} onClick={() => setSearchOpen(true)} />
+            ) : (
+              <PlaylistSearchControl
+                circle
+                isSearchOpen={searchOpen}
+                setIsSearchOpen={setSearchOpen}
+                searchQuery={query}
+                setSearchQuery={updateQuery}
+                suppressTooltip={suppressTooltip}
+                setSuppressTooltip={setSuppressTooltip}
+                placeholder={t('online.searchIn')}
+                resultCount={songs.length}
+              />
+            )}
+          </ToolbarGroup>
+        </DetailToolbar>
+      )}
       <DetailScrollHeader />
-      <DetailToolbar>
-        <PlaylistSearchControl
-          circle
-          isSearchOpen={searchOpen}
-          setIsSearchOpen={setSearchOpen}
-          searchQuery={query}
-          setSearchQuery={(value) => {
-            setQuery(value);
-            useSelectionStore.getState().clearSelection();
-          }}
-          suppressTooltip={suppressTooltip}
-          setSuppressTooltip={setSuppressTooltip}
-          placeholder={t('online.searchIn')}
-          resultCount={songs.length}
-        />
-      </DetailToolbar>
 
       <section className="page-content-inset">
-        <DetailHeader
-          className={detailToolbarClearance}
-          title={name}
-          cover={
-            <SharedCover source={transitionSource} className={detailCoverClassName}>
-              {provider ? (
-                <OnlineMusicCover
-                  path={cover ?? ''}
-                  provider={provider}
-                  playlistId={target.id}
-                  fallbackCover={tracks.find((track) => track.cover)?.cover ?? ''}
-                  thumbnail={768}
-                  className="size-full"
-                />
-              ) : (
-                <CoverImage src={cover} thumbnail={768} />
-              )}
-            </SharedCover>
-          }
-          metadata={
-            playlist && (
-              <span>
-                {snapshot
-                  ? t('online.forYou')
-                  : playlist.owned === undefined
-                    ? t('online.onlinePlaylist')
-                    : playlist.owned
-                      ? t('online.myPlaylist')
-                      : t('online.subscribedPlaylist')}
-                {trackCount !== undefined && ` · ${t('common.songCount', { count: trackCount })}`}
-              </span>
-            )
-          }
-          playing={playing}
-          disabled={!available.length || loading}
-          onPlay={() => void play('play')}
-          onShuffle={() => void play('shuffle')}
-          actions={<LibraryButton {...libraryAction} />}
-          menu={
-            <CollectionMenu
-              songs={available}
-              disabled={!complete}
-              context={context}
-              type="playlist"
-              savedPlaylist={savedPlaylist}
-              libraryAction={libraryAction}
-              refresh={
-                snapshot
-                  ? undefined
-                  : {
-                      label: t('online.refreshPlaylist'),
-                      disabled: loading || prefetching,
-                      onClick: refresh,
-                    }
-              }
-              onPlay={() => void play('play')}
-              onShuffle={() => void play('shuffle')}
-            />
-          }
-        />
+        {searching ? (
+          <DetailPlayButtons
+            disabled={!songs.length || loading || playing}
+            onPlay={() => void play('play')}
+            onShuffle={() => void play('shuffle')}
+          />
+        ) : (
+          <DetailHeader
+            hasToolbar
+            title={name}
+            cover={
+              <SharedCover source={transitionSource} className={detailCoverClassName}>
+                {provider ? (
+                  <OnlineMusicCover
+                    path={cover ?? ''}
+                    provider={provider}
+                    playlistId={target.id}
+                    fallbackCover={tracks.find((track) => track.cover)?.cover ?? ''}
+                    thumbnail={768}
+                    className="size-full"
+                  />
+                ) : (
+                  <CoverImage src={cover} thumbnail={768} />
+                )}
+              </SharedCover>
+            }
+            metadata={
+              playlist && (
+                <span>
+                  {snapshot
+                    ? t('online.forYou')
+                    : playlist.owned === undefined
+                      ? t('online.onlinePlaylist')
+                      : playlist.owned
+                        ? t('online.myPlaylist')
+                        : t('online.subscribedPlaylist')}
+                  {trackCount !== undefined && ` · ${t('common.songCount', { count: trackCount })}`}
+                </span>
+              )
+            }
+            playing={playing}
+            disabled={!available.length || loading}
+            onPlay={() => void play('play')}
+            onShuffle={() => void play('shuffle')}
+            actions={<LibraryButton {...libraryAction} />}
+            menu={
+              <CollectionMenu
+                songs={available}
+                disabled={!complete}
+                context={context}
+                type="playlist"
+                savedPlaylist={savedPlaylist}
+                libraryAction={libraryAction}
+                refresh={
+                  snapshot
+                    ? undefined
+                    : {
+                        label: t('online.refreshPlaylist'),
+                        disabled: loading || prefetching,
+                        onClick: refresh,
+                      }
+                }
+                onPlay={() => void play('play')}
+                onShuffle={() => void play('shuffle')}
+              />
+            }
+          />
+        )}
 
         {error && (
           <div

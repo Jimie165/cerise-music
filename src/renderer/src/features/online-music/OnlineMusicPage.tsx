@@ -53,6 +53,7 @@ import LoadingRing from '@/components/common/LoadingRing';
 import RefreshButton from '@/components/common/RefreshButton';
 import { errorMessage } from '@/utils/errorMessage';
 import { useThemeStore } from '@/store/useThemeStore';
+import ToolbarGroup from '@/components/layout/ToolbarGroup';
 
 function PlatformPanel({
   provider,
@@ -412,7 +413,7 @@ function PlatformPanel({
     <PageContainer
       title={t('common.onlineMusic')}
       compactHeader
-      actions={actions}
+      actions={<ToolbarGroup>{actions}</ToolbarGroup>}
       className="library-inset text-on-surface"
     >
       <AnimatePresence>

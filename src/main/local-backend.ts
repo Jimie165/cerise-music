@@ -96,7 +96,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
     : join(app.getAppPath(), 'build/native/release');
   const built = localExecutable(native);
   // In development the core runs from a copy, so the linker can replace the built binary.
-  const executable = app.isPackaged ? built : join(native, 'cerise-core.dev.exe');
+  const executable = app.isPackaged ? built : built.replace(/(?=\.exe$)|$/, '.dev');
   const createCore = () =>
     new LocalCore(executable, data, (name, payload) => {
       if (name === 'audio:mix-refresh') {
@@ -150,7 +150,12 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
       for (const window of BrowserWindow.getAllWindows())
         window.webContents.send('local:event', { name, payload: forwarded });
     });
-  if (!app.isPackaged) await copyFile(built, executable);
+  // macOS refuses to run a signed binary that was overwritten in place.
+  const copyCore = async () => {
+    await rm(executable, { force: true });
+    await copyFile(built, executable);
+  };
+  if (!app.isPackaged) await copyCore();
   let core = createCore();
   // The folder is needed before the renderer starts, so the main process keeps the choice.
   const cacheSettings = join(data, 'audio-cache.json');
@@ -316,7 +321,7 @@ export async function setupLocalBackend(accounts: OnlineAccounts): Promise<Local
             if (closed) return;
             await core.close();
 
-            await copyFile(built, executable);
+            await copyCore();
             core = createCore();
             console.log('[local-core] restarted with the rebuilt binary');
             for (const window of BrowserWindow.getAllWindows()) window.webContents.reload();

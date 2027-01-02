@@ -17,8 +17,11 @@ import VolumeIcon from '@/components/common/VolumeIcon';
 import { SettingsSlider } from '@/features/settings/components/SettingsControls';
 import { nowPlayingGlassTone } from '@/features/player/now-playing/shared/glass';
 import { isKeyboardFocused } from '@/utils/keyboardShortcuts';
+import { isMac } from '@/utils/platform';
+import { systemService } from '@/services/systemService';
 
 interface NowPlayingTopBarProps {
+  isOpen: boolean;
   isFullscreen: boolean;
   onClose: () => void;
   toggleFullscreen: () => void;
@@ -65,6 +68,7 @@ function RevealArea({ className }: { className: string }) {
 }
 
 export default function NowPlayingTopBar({
+  isOpen,
   isFullscreen,
   onClose,
   toggleFullscreen,
@@ -108,15 +112,40 @@ export default function NowPlayingTopBar({
   useEffect(() => () => window.clearTimeout(leaveTimerRef.current), []);
   const visible =
     controlsVisible || pointerInside || keyboardFocused || (compactVolume && volumeExpanded);
+  // macOS 的窗口按钮和胶囊一起隐藏；全屏时由系统管理。
+  const windowButtonsHidden = isMac && isOpen && !isFullscreen && !visible;
+  useEffect(() => {
+    if (!windowButtonsHidden) return;
+    void systemService.setWindowButtonsVisible(false).catch(console.error);
+    return () => void systemService.setWindowButtonsVisible(true).catch(console.error);
+  }, [windowButtonsHidden]);
+
+  const hideAfterLeave = () => {
+    const timer = window.setTimeout(() => {
+      if (!isMac) {
+        setPointerInside(false);
+        return;
+      }
+      // 指针移到原生的窗口按钮上时网页也会收到离开事件，此时按钮要留着。
+      void systemService
+        .isPointerOverWindowButtons()
+        .then((over) => {
+          if (leaveTimerRef.current !== timer) return;
+          if (over) hideAfterLeave();
+          else setPointerInside(false);
+        })
+        .catch(console.error);
+    }, POINTER_LEAVE_DELAY);
+    leaveTimerRef.current = timer;
+  };
   // 只由按钮及其周围唤出：两侧之间的拖动区域不触发，拖动窗口时不会带出按钮。
   const revealProps = {
     onPointerEnter: () => {
       window.clearTimeout(leaveTimerRef.current);
+      leaveTimerRef.current = undefined;
       setPointerInside(true);
     },
-    onPointerLeave: () => {
-      leaveTimerRef.current = window.setTimeout(() => setPointerInside(false), POINTER_LEAVE_DELAY);
-    },
+    onPointerLeave: hideAfterLeave,
     onFocus: (event: FocusEvent<HTMLDivElement>) =>
       setKeyboardFocused(isKeyboardFocused(event.target)),
     onBlur: () => setKeyboardFocused(false),
@@ -144,7 +173,11 @@ export default function NowPlayingTopBar({
           transition: `--glass-fade ${visible ? 360 : 200}ms cubic-bezier(0.22, 0.61, 0.36, 1)`,
         } as CSSProperties
       }
-      className="relative z-50 flex h-(--np-top-bar-height) w-full shrink-0 items-start justify-between px-4 pt-(--np-top-capsule-top)"
+      className={clsx(
+        'relative z-50 flex h-(--np-top-bar-height) w-full shrink-0 items-start justify-between pr-4 pt-(--np-top-capsule-top)',
+        // 让开 macOS 的窗口按钮；全屏时系统会隐藏它们。
+        isMac && !isFullscreen ? 'pl-(--np-window-buttons-inset)' : 'pl-4',
+      )}
     >
       {!isFullscreen && (
         <div data-tauri-drag-region aria-hidden="true" className="absolute inset-0" />
@@ -153,7 +186,11 @@ export default function NowPlayingTopBar({
         {...revealProps}
         className="gap-[calc(var(--np-top-capsule-height)*5/36)] px-[calc(var(--np-top-capsule-height)*5/36)]"
       >
-        {compactVolume && <RevealArea className="-right-8 -left-4" />}
+        {compactVolume && (
+          <RevealArea
+            className={clsx('-right-8', isMac ? '-left-(--np-window-buttons-inset)' : '-left-4')}
+          />
+        )}
         <button
           data-glass-fade-item
           onClick={onClose}

@@ -16,7 +16,7 @@ import * as ResEdit from 'resedit';
 // Runs electron-vite dev and rebuilds the native core whenever its sources change.
 // The main process notices the new binary and restarts the core in place.
 const root = fileURLToPath(new URL('..', import.meta.url));
-const sources = /\.(?:c|cpp|h|hpp)$|(?:^|[\\/])CMake(?:Lists\.txt|Presets\.json)$/u;
+const sources = /\.(?:c|cpp|mm|h|hpp)$|(?:^|[\\/])CMake(?:Lists\.txt|Presets\.json)$/u;
 
 function buildNative(): Promise<boolean> {
   return new Promise((resolve, reject) => {
@@ -74,7 +74,7 @@ function brandedElectron(): string {
   return executable;
 }
 
-const electronPath = brandedElectron();
+const electronPath = process.platform === 'win32' ? brandedElectron() : undefined;
 
 if (!(await buildNative())) process.exit(1);
 
@@ -111,7 +111,7 @@ const electronVite = spawn(
   {
     cwd: root,
     stdio: 'inherit',
-    env: { ...process.env, ELECTRON_EXEC_PATH: electronPath },
+    env: { ...process.env, ...(electronPath && { ELECTRON_EXEC_PATH: electronPath }) },
   },
 );
 electronVite.on('close', (code) => {

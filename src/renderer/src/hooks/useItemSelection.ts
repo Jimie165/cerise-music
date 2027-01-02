@@ -2,6 +2,7 @@ import { useCallback, useEffect } from 'react';
 import type { MouseEvent, RefObject } from 'react';
 import { useSelectionStore } from '@/store/useSelectionStore';
 import type { SelectableItem } from '@/store/useSelectionStore';
+import { hasPrimaryModifier } from '@/utils/keyboardShortcuts';
 import type { MusicItem } from '@/utils/musicItemUtils';
 
 interface SelectableList {
@@ -45,7 +46,7 @@ export function getSelectAll(): (() => void) | undefined {
 }
 
 /**
- * Selecting in a list as on the desktop: Ctrl adds or removes an item, Shift selects up to it.
+ * Selecting in a list as on the desktop: Ctrl (Command on macOS) adds or removes an item, Shift selects up to it.
  * `getId` must be stable.
  */
 export function useItemSelection<T extends MusicItem>(
@@ -94,11 +95,12 @@ export function useItemSelection<T extends MusicItem>(
     (event: MouseEvent, id: string) => {
       // Menus opened from the item are in a portal, whose events React also passes through here.
       if (!event.currentTarget.contains(event.target as Node)) return;
-      if (!event.ctrlKey && !event.shiftKey) return;
+      const adding = hasPrimaryModifier(event);
+      if (!adding && !event.shiftKey) return;
       if ((event.target as Element).closest('[data-song-cover]')) return;
       event.preventDefault();
       event.stopPropagation();
-      useSelectionStore.getState().select(getItems(), id, event);
+      useSelectionStore.getState().select(getItems(), id, { adding, shiftKey: event.shiftKey });
     },
     [getItems],
   );
@@ -108,7 +110,7 @@ export function useItemSelection<T extends MusicItem>(
     'data-selectable': true,
     onClickCapture: (event: MouseEvent) => {
       if (!event.currentTarget.contains(event.target as Node)) return;
-      if (event.ctrlKey || event.shiftKey) selectWithModifiers(event, id);
+      if (hasPrimaryModifier(event) || event.shiftKey) selectWithModifiers(event, id);
       else useSelectionStore.getState().clearSelection();
     },
     onContextMenuCapture: (event: MouseEvent) => {

@@ -1,0 +1,106 @@
+/* Loaded after index.css, whose rules it overrides. */
+
+/* Without window buttons on the right, macOS keeps every page's buttons in the top row, 3.25rem tall. */
+:root[data-mac] {
+  --compact-header-height: 3.25rem;
+  --window-controls-width: 0px;
+}
+
+[data-mac] .song-list-sticky-header {
+  top: var(--compact-header-height);
+}
+
+/* Content dissolves under the buttons instead of passing below a bar. */
+.window-scroll-edge {
+  background: color-mix(in srgb, var(--color-background) 80%, transparent);
+  mask-image: linear-gradient(#000 30%, transparent);
+}
+
+[data-artwork-theme] .window-scroll-edge {
+  background: color-mix(in srgb, var(--color-surface) 70%, transparent);
+}
+
+[data-shared-song-header] > .window-scroll-edge {
+  mask-image: none;
+}
+
+/*
+ * The macOS system font draws Chinese and Japanese with its own faces, closed to web pages: smaller
+ * than the public ones, Chinese only from about 20px up. Scaled, the public ones match it.
+ */
+@font-face {
+  font-family: 'Mac Large Chinese';
+  font-weight: 400;
+  src: local('PingFangSC-Regular');
+  size-adjust: 95%;
+}
+
+@font-face {
+  font-family: 'Mac Large Chinese';
+  font-weight: 500;
+  src: local('PingFangSC-Medium');
+  size-adjust: 95%;
+}
+
+@font-face {
+  font-family: 'Mac Large Chinese';
+  font-weight: 600 900;
+  src: local('PingFangSC-Semibold');
+  size-adjust: 95%;
+}
+
+@font-face {
+  font-family: 'Mac Japanese';
+  font-weight: 400;
+  src: local('HiraginoSans-W4');
+  size-adjust: 92.3%;
+}
+
+@font-face {
+  font-family: 'Mac Japanese';
+  font-weight: 500 600;
+  src: local('HiraginoSans-W5');
+  size-adjust: 92.3%;
+}
+
+@font-face {
+  font-family: 'Mac Japanese';
+  font-weight: 700 900;
+  src: local('HiraginoSans-W6');
+  size-adjust: 92.3%;
+}
+
+/* Native text on macOS is drawn slightly bolder than its outlines. */
+[data-mac] body {
+  -webkit-font-smoothing: auto;
+}
+
+[data-mac] :is([data-lyrics-panel], [data-lyrics-annotation='translation']) {
+  font-family: BlinkMacSystemFont, 'Mac Large Chinese', var(--font-sans);
+}
+
+/* Kanji included, which Chromium would otherwise take from the Chinese system font. */
+[data-mac] :is([data-kana], [data-lyrics-panel]:lang(ja)) {
+  font-family: BlinkMacSystemFont, 'Mac Japanese', var(--font-sans);
+}
+
+/* The capsule is the surface of the buttons it groups. */
+.toolbar-capsule .circle-button {
+  --color-primary: var(--color-on-surface);
+  width: 1.75rem;
+  height: 1.75rem;
+  box-shadow: none;
+}
+
+.toolbar-capsule .circle-button:not(:hover, [data-open]) {
+  background-color: transparent;
+}
+
+[data-mac] [data-now-playing-root] {
+  --np-window-buttons-inset: 101px;
+}
+
+/* The top bar lines up with the window buttons. */
+[data-mac] [data-now-playing-root]:not([data-narrow]) {
+  --np-top-capsule-top: 8px;
+}

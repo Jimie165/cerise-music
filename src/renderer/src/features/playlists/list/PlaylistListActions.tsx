@@ -1,5 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { IoAdd } from 'react-icons/io5';
+import { circleButtonClassName } from '@/components/common/circleButton';
+import CustomTooltip from '@/components/common/CustomTooltip';
+import { isMac } from '@/utils/platform';
 
 interface PlaylistListActionsProps {
   setIsCreateOpen: (value: boolean) => void;
@@ -7,6 +10,19 @@ interface PlaylistListActionsProps {
 
 export default function PlaylistListActions({ setIsCreateOpen }: PlaylistListActionsProps) {
   const { t } = useTranslation();
+  if (isMac)
+    return (
+      <CustomTooltip text={t('playlists.new')} placement="bottom">
+        <button
+          type="button"
+          aria-label={t('playlists.new')}
+          onClick={() => setIsCreateOpen(true)}
+          className={`${circleButtonClassName} size-7`}
+        >
+          <IoAdd className="text-[20px]" />
+        </button>
+      </CustomTooltip>
+    );
   return (
     <button
       onClick={() => setIsCreateOpen(true)}

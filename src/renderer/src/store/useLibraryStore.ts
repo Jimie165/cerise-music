@@ -28,6 +28,7 @@ import { useOnlineMusicSettings } from '@/features/online-music/useOnlineMusicSe
 import { libraryService } from '@/services/libraryService';
 import { historyService } from '@/services/historyService';
 import type { QueueContext } from '@/utils/historyContext';
+import { isMac } from '@/utils/platform';
 import { usePlayerStore } from '@/store/usePlayerStore';
 
 const recordQueue = (type: 'queue_add' | 'queue_remove', songs: SongMetadata[]) => {
@@ -266,7 +267,7 @@ export const useLibraryStore = create<LibraryState>()(
           const paths = new Map<string, string>();
           const addPath = (path?: string) => {
             if (path && !path.startsWith('online://'))
-              paths.set(normalizePath(path), path.replaceAll('/', '\\'));
+              paths.set(normalizePath(path), isMac ? path : path.replaceAll('/', '\\'));
           };
           addPath(usePlayerStore.getState().metadata?.path);
           for (const queue of [playlist, originalPlaylist])

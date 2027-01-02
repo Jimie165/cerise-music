@@ -26,14 +26,17 @@ const root = mkdtempSync(resolve('build/local-backend-test-'));
 const music = join(root, '音乐目录');
 const nested = join(music, '重叠子目录');
 mkdirSync(nested, { recursive: true });
-const tools = resolve(
-  process.env['CERISE_MEDIA_TEST_DIR'] ?? 'build/deps/ffmpeg-9.1-full_build-shared/bin',
-);
+const suffix = process.platform === 'win32' ? '.exe' : '';
+// macOS has no pinned tools and uses those on PATH.
+const tools =
+  process.env['CERISE_MEDIA_TEST_DIR'] ??
+  (process.platform === 'win32' ? 'build/deps/ffmpeg-9.1-full_build-shared/bin' : undefined);
+const mediaTool = (name: 'ffmpeg' | 'ffprobe') => (tools ? resolve(tools, name + suffix) : name);
 const executable = resolve(
-  process.env['CERISE_NATIVE_TEST_EXE'] ?? 'build/native/release/cerise-core.exe',
+  process.env['CERISE_NATIVE_TEST_EXE'] ?? `build/native/release/cerise-core${suffix}`,
 );
 function ffmpeg(args: string[]) {
-  execFileSync(join(tools, 'ffmpeg.exe'), ['-v', 'error', '-nostdin', ...args], {
+  execFileSync(mediaTool('ffmpeg'), ['-v', 'error', '-nostdin', ...args], {
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -121,6 +124,15 @@ const invoke = async <T>(
   args: Record<string, unknown> = {},
 ): Promise<T> => (await core.invoke(method, args)) as T;
 const songs = () => invoke<Song[]>('library.getLibrarySongs');
+/** Waits for something the core does on its own, and returns how many milliseconds that took. */
+async function until(happened: () => boolean | Promise<boolean>) {
+  const started = performance.now();
+  while (!(await happened())) {
+    assert.ok(performance.now() - started < 2000, 'did not happen within 2 s');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  return Math.round(performance.now() - started);
+}
 const hash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 await test('surround PCM keeps channel order, folds down and leaves stereo on the fronts', async (t) => {
   const fixture = (width: number) => join(root, 'layout-' + width + '.wav');
@@ -570,7 +582,7 @@ await test('static, square video and portrait video artwork are stored separatel
       size,
     })) as string;
     const dimensions = execFileSync(
-      join(tools, 'ffprobe.exe'),
+      mediaTool('ffprobe'),
       ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', thumbnail],
       { encoding: 'utf8', windowsHide: true },
     );
@@ -899,14 +911,14 @@ await test('local player: all five codecs, pause/seek/volume/end, cancellation a
   assert.equal(await invoke('audio.seek', { position: 2 }), 2);
   await invoke('audio.resume');
   await invoke('audio.setReactive', { enabled: true });
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.ok(
+  const pulse = await until(() =>
     events.some(
       (event) =>
         event.name === 'audio:pulse' &&
         Array.isArray((event.payload as { reports: unknown[] }).reports),
     ),
   );
+  t.diagnostic(`first background pulse: ${pulse} ms`);
   await invoke('audio.seek', { position: 3.8 });
   await new Promise((resolve) => setTimeout(resolve, 500));
   assert.equal((await snapshot()).status, 'ended');
@@ -2390,10 +2402,12 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   await invoke('history.setEnabled', { enabled: false });
   assert.equal((await invoke<{ enabled: boolean }>('history.getSettings')).enabled, false);
   assert.deepEqual((await profile()).listens, []);
-  await wait(100);
+  const findStopped = (history: HistoryExport) =>
+    history.play_events.find((event) => event.session_id === playing.session_id)!;
+  const ended = await until(async () => findStopped(await exported()).end_reason === 'history_off');
+  t.diagnostic(`listen ended after recording was turned off: ${ended} ms`);
   const before = await exported();
-  const stopped = before.play_events.find((event) => event.session_id === playing.session_id)!;
-  assert.equal(stopped.end_reason, 'history_off');
+  const stopped = findStopped(before);
   const unrecorded = await start(ogg, info('select', 'switch', 0));
   await wait(300);
   assert.equal(await invoke('library.toggleFavorite', { id: wav.id }), false);
@@ -2418,10 +2432,13 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   await invoke('library.toggleFavorite', { id: wav.id });
   // Turning recording back on starts a new listen for the song playing now, from where it is.
   await invoke('history.setEnabled', { enabled: true });
-  await wait(150);
-  const resumedRecording = (await exported()).play_events.find(
-    (event) => event.session_id === unrecorded,
-  )!;
+  let resumedRecording!: PlayEvent;
+  const begun = await until(async () => {
+    const event = (await exported()).play_events.find((item) => item.session_id === unrecorded);
+    if (event) resumedRecording = event;
+    return !!event;
+  });
+  t.diagnostic(`listen begun after recording was turned on: ${begun} ms`);
   assert.equal(resumedRecording.end_reason, null);
   assert.ok(resumedRecording.start_position_ms > 0);
   assert.ok(resumedRecording.listened_ms < 300);
@@ -2967,7 +2984,7 @@ await test('gapless: captured device PCM preserves every sample across track bou
         path,
       ]);
       const pcm = execFileSync(
-        join(tools, 'ffmpeg.exe'),
+        mediaTool('ffmpeg'),
         ['-v', 'error', '-i', path, '-ar', '48000', '-ac', '2', '-f', 'f32le', '-'],
         { windowsHide: true },
       );
@@ -3141,8 +3158,7 @@ await test('gapless: late queue is rejected and advancement history uses confirm
   };
   let session = await call<number>('audio.beginLoad');
   await call('audio.play', { path, session, position: 3.95 });
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  assert.equal((await call<{ status: string }>('audio.snapshot')).status, 'ended');
+  await until(async () => (await call<{ status: string }>('audio.snapshot')).status === 'ended');
   await prepare();
   assert.equal(await call('audio.queueNext', { path, session, token: 'too-late' }), false);
   await call('audio.stop');
@@ -3232,8 +3248,9 @@ await test('gapless: native history survives missing confirmation, stop, replace
       assert.equal('token' in slim, false);
       if (action === 'end') {
         await call('audio.seek', { session: advanced, position: 3.95 });
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        assert.equal((await call<{ status: string }>('audio.snapshot')).status, 'ended');
+        await until(
+          async () => (await call<{ status: string }>('audio.snapshot')).status === 'ended',
+        );
       } else if (action === 'stop') {
         await call('audio.stop');
         assert.equal(
@@ -4094,13 +4111,11 @@ await test('a measurement that cannot be stored does not stop later ones', async
     }
   };
   t.after(unlock);
-  // Held past the library's 5 s busy timeout: this measurement cannot be stored, and says so.
-  const first = assert.rejects(
+  // Held until the library gives up waiting: this measurement cannot be stored, and says so.
+  await assert.rejects(
     call('loudness.measure', { key: 'online://qq/first#M800first.mp3@1', path: file }),
   );
-  await new Promise((resolve) => setTimeout(resolve, 6500));
   unlock();
-  await first;
   const key = 'online://qq/second#M800second.mp3@1';
   await call('loudness.measure', { key, path: file });
   assert.equal((await call<{ measured?: boolean }>('loudness.get', { key })).measured, true);

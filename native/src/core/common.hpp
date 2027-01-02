@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <nlohmann/json.hpp>
@@ -22,6 +23,10 @@ inline fs::path path(const std::string& value) {
 inline std::string utf8(const fs::path& value) {
     const auto text = value.u8string();
     return {text.begin(), text.end()};
+}
+/// The clock's period and epoch differ between platforms, so ticks only compare on the same one.
+inline std::int64_t ticks(fs::file_time_type time) {
+    return static_cast<std::int64_t>(time.time_since_epoch().count());
 }
 inline void localFile(const fs::path& value) {
     if (!value.is_absolute() || !fs::is_regular_file(value))

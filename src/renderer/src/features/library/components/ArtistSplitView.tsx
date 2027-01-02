@@ -161,7 +161,7 @@ export default function ArtistSplitView({
           // Portraits line up with the page title; the rows' highlight reaches past them.
           isNarrow
             ? '-mx-2 min-w-0 flex-1'
-            : 'sticky top-21 -ml-2 h-[calc(100vh-84px)] w-[clamp(200px,26%,264px)] shrink-0 border-r border-black/8 dark:border-white/8',
+            : 'sticky top-(--compact-header-height) -ml-2 h-[calc(100vh-var(--compact-header-height))] w-[clamp(200px,26%,264px)] shrink-0 border-r border-black/8 dark:border-white/8',
         )}
       >
         <nav

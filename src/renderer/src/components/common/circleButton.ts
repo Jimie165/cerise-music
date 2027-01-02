@@ -4,7 +4,7 @@ export const circleButtonShadow =
 export const circleButtonSurface = `${circleButtonShadow} bg-black/6 text-primary hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/16`;
 
 /** Round tinted icon button; the caller adds its size. */
-export const circleButtonClassName = `${circleButtonSurface} flex items-center justify-center rounded-full transition-[background-color,scale] active:scale-95`;
+export const circleButtonClassName = `circle-button ${circleButtonSurface} flex items-center justify-center rounded-full transition-[background-color,scale] active:scale-95`;
 
 /** Grey play and shuffle buttons of a page that is not tinted by its cover. */
 export const basePlayButtonColors =

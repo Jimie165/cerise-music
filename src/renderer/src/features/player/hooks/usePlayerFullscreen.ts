@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import { useFullscreen } from '@/hooks/useFullscreen';
 import { systemService } from '@/services/systemService';
 
 export function usePlayerFullscreen(isOpen: boolean) {
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const isFullscreen = useFullscreen();
+  // The player leaves fullscreen on closing only if it was the one to enter it.
+  const enteredRef = useRef(false);
   const transitionRef = useRef<Promise<void> | null>(null);
 
   const changeFullscreen = useCallback((fullscreen: boolean) => {
     const change = async () => {
-      if ((await systemService.isFullscreen()) !== fullscreen) {
-        await systemService.setFullscreen(fullscreen);
-      }
-      setIsFullscreen(await systemService.isFullscreen());
+      enteredRef.current = fullscreen;
+      await systemService.setFullscreen(fullscreen);
     };
 
     // Closing the player must wait for an in-flight entry before leaving fullscreen.
@@ -36,28 +37,11 @@ export function usePlayerFullscreen(isOpen: boolean) {
   }, [changeFullscreen]);
 
   useEffect(() => {
-    let cancelled = false;
-    const sync = async () => {
-      try {
-        const fullscreen = await systemService.isFullscreen();
-        if (!cancelled) setIsFullscreen(fullscreen);
-      } catch (error) {
-        console.error('Failed to check fullscreen status', error);
-      }
-    };
-    void sync();
-    const handleFullscreenChange = () => {
-      void sync();
-    };
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-    return () => {
-      cancelled = true;
-      document.removeEventListener('fullscreenchange', handleFullscreenChange);
-    };
-  }, []);
+    if (!isFullscreen) enteredRef.current = false;
+  }, [isFullscreen]);
 
   useEffect(() => {
-    if (!isOpen) {
+    if (!isOpen && enteredRef.current) {
       void exitFullscreen().catch((error) => console.error('Failed to exit fullscreen', error));
     }
   }, [isOpen, exitFullscreen]);

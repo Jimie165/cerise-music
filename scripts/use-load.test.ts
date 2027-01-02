@@ -186,6 +186,7 @@ window.runScenario = async () => {
           if (
             source === '@/hooks/useLoad' ||
             source === '@/utils/songSort' ||
+            source === '@/utils/platform' ||
             source === '@/features/playlists/playlistSorting'
           )
             return resolve('src/renderer/src', source.slice(2) + '.ts');
@@ -227,7 +228,11 @@ window.runScenario = async () => {
           if (name === 'errorMessage') return 'export const errorMessage = () => "";';
           if (name === 'time') return 'export const formatTotalDuration = () => "";';
           if (name === 'DetailHeader')
-            return `import {createElement} from 'react'; export const detailCoverClassName = ''; export const detailToolbarClearance = ''; export const DetailToolbar = ({children}) => createElement('div', null, children); export default ({menu}) => createElement('div', {'data-component':'DetailHeader'}, menu);`;
+            return `import {createElement} from 'react'; export const detailCoverClassName = ''; export const detailToolbarClearance = ''; export const DetailPlayButtons = () => null; export const DetailToolbar = ({children}) => createElement('div', null, children); export default ({menu}) => createElement('div', {'data-component':'DetailHeader'}, menu);`;
+          if (name === 'useCompactNavigation')
+            return 'export const useCompactNavigation = () => false;';
+          if (name === 'useListSearch') return 'export const useListSearch = () => false;';
+          if (name === 'CompactNavigation') return 'export const ListSearchButton = () => null;';
           if (name === 'NowPlayingToggleIcon') return 'export const ShuffleIcon = () => null;';
           if (name === 'circleButton') return `export const playButtonColors = '';`;
           if (name === 'SortMenu')
