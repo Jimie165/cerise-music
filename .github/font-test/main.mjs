@@ -1,63 +1,29 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { app, BrowserWindow } from 'electron';
-const texts = {
-  en: ['-apple-system', 'Painting over shadows 0:55'],
-  zh: ['zh', '思念跟影子在傍晚一起被拉长'],
-  ja: ['ja', '今ならば意味も素直にわかるよ'],
-};
-const face = (name, weight, font, adjust) =>
-  `@font-face{font-family:${name};font-weight:${weight};src:local('${font}');size-adjust:${adjust}%}`;
-const faces = [
-  face('zh', 400, 'PingFangSC-Regular', 95),
-  face('zh', 500, 'PingFangSC-Medium', 95),
-  face('zh', '600 900', 'PingFangSC-Semibold', 95),
-  face('ja', 400, 'HiraginoSans-W4', 92.34),
-  face('ja', 500, 'HiraginoSans-W5', 92.34),
-  face('ja', '600 900', 'HiraginoSans-W6', 92.34),
+const css = readFileSync('src/renderer/src/index.css', 'utf8');
+const fonts = css.match(/@font-face \{[^}]*\}/g).join('');
+const sans = css.match(/--font-sans:[^;]*;/)[0];
+const rules = css.slice(css.indexOf('/* Native text on macOS'), css.indexOf('/* The capsule is'));
+const texts = [
+  ['', 'Painting over shadows 0:55'],
+  ['', '思念跟影子在傍晚一起被拉长'],
+  ['data-kana', '今ならば意味も素直にわかるよ'],
+  ['data-kana', '今 Painting 素直 0:55 说'],
 ];
-const modes = {
-  antialiased: '-webkit-font-smoothing:antialiased',
-  auto: '',
-  'auto layer': 'will-change:transform,opacity;opacity:.999',
-  'auto stroke': '-webkit-text-stroke:.005em',
-  'auto stroke2': '-webkit-text-stroke:.01em',
-  canvas: 'canvas',
-  'canvas antialiased': 'canvas;-webkit-font-smoothing:antialiased',
-  offscreen: 'offscreen',
-};
 const rows = [];
-for (const [size, weight] of [
-  [46, 700],
-  [46, 500],
-  [20, 700],
-  [15, 400],
-])
-  for (const mode of Object.keys(modes))
-    for (const language of Object.keys(texts)) {
-      const [family, text] = texts[language];
-      rows.push({ family, weight, text, size, mode });
-    }
-const html = `<meta charset=utf-8><style>${faces.join('')}
-body{margin:0;background:rgb(102,51,51);color:#fff}div{height:64px;display:flex;align-items:center;white-space:nowrap}small{width:252px;padding-left:8px;font:12px monospace;flex:none}p{margin:0}canvas{width:740px;height:64px}</style>
+for (const size of [46, 28, 15])
+  for (const weight of [400, 500, 700])
+    for (const [mark, text] of texts) rows.push({ family: mark, weight, text, size });
+const html = `<html data-mac lang="zh-CN"><meta charset=utf-8><style>:root{${sans}}${fonts}
+body{margin:0;background:rgb(102,51,51);color:#fff;font-family:var(--font-sans);-webkit-font-smoothing:antialiased}${rules}
+div{height:64px;display:flex;align-items:center;white-space:nowrap}small{width:260px;flex:none}p{margin:0}</style>
 ${rows
-  .map((r) => {
-    const style = modes[r.mode];
-    const label = `<small>${r.family} ${r.weight} ${r.size} ${r.mode}</small>`;
-    return /^(canvas|offscreen)/.test(style)
-      ? `<div>${label}<canvas width=1480 height=128 style="${style.split(';')[1] ?? ''}" data-kind=${style.slice(0, 6)} data-font="${r.weight} ${r.size * 2}px ${r.family}">${r.text}</canvas></div>`
-      : `<div>${label}<p style="font-family:${r.family};font-weight:${r.weight};font-size:${r.size}px;${style}">${r.text}</p></div>`;
-  })
-  .join('')}<script>document.fonts.ready.then(() => {
-  for (const canvas of document.querySelectorAll('canvas')) {
-    const target = canvas.dataset.kind === 'offscr' ? new OffscreenCanvas(1480, 128) : canvas;
-    const context = target.getContext('2d');
-    context.font = canvas.dataset.font;
-    context.fillStyle = '#fff';
-    context.fillText(canvas.textContent, 0, 96);
-    if (target !== canvas) canvas.getContext('2d').drawImage(target, 0, 0);
-  }
-})</script>`;
+  .map(
+    (r) =>
+      `<div ${r.size > 20 ? 'data-lyrics-panel' : ''}><small>${r.weight} ${r.size}</small><p ${r.family} style="font-weight:${r.weight};font-size:${r.size}px">${r.text}</p></div>`,
+  )
+  .join('')}`;
 app
   .whenReady()
   .then(async () => {

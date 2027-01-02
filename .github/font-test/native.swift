@@ -12,7 +12,7 @@ func line(_ text: String, _ size: CGFloat, _ weight: NSFont.Weight, _ language: 
 }
 var rows: [(String, CTLine)] = []
 let english = "Painting over shadows 0:55"
-for size in [46, 20, 15] as [CGFloat] {
+for size in [46, 28, 15] as [CGFloat] {
   for weight in [weights[0], weights[1], weights[3]] {
     for (text, language) in [(english, nil), (chinese, nil), (japanese, "ja")] as [(String, String?)] {
       rows.append(("\(weight.0) \(Int(size))", line(text, size, weight.1, language)))
