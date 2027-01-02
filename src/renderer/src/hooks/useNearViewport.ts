@@ -3,6 +3,8 @@ import { startTransition, useLayoutEffect, useRef, useState } from 'react';
 // Keep a screen ahead in either direction, including on return.
 const NEAR = 1;
 const REST_DELAY_MS = 400;
+// Chromium can hold an idle callback on a still page until something asks for a frame.
+const IDLE_OPTIONS = { timeout: 1000 };
 
 type Job = () => void;
 const queues = new WeakMap<Element, ReturnType<typeof createQueue>>();
@@ -29,12 +31,12 @@ function createQueue(viewport: Element) {
     const next = jobs.values().next().value!;
     remove(next);
     startTransition(next);
-    if (jobs.size) idle = requestIdleCallback(createNext);
+    if (jobs.size) idle = requestIdleCallback(createNext, IDLE_OPTIONS);
   };
   const postpone = () => {
     cancel();
     timer = window.setTimeout(() => {
-      idle = requestIdleCallback(createNext);
+      idle = requestIdleCallback(createNext, IDLE_OPTIONS);
     }, REST_DELAY_MS);
   };
   viewport.addEventListener('scroll', postpone, { passive: true });
