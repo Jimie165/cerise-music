@@ -313,6 +313,10 @@ export default function LyricsPanel({
     });
     return shifts;
   }, [activeIndices, backgroundHeights, displayItems, exitingInterludeIndex, renderCurrentMs]);
+  // 收起的和声与间奏仍占列表高度，其后的行靠位移上移；列表按未位移的位置决定挂载哪些行，
+  // 因此下方要多渲染累计的位移量，否则行已进入画面却还没挂载。
+  const collapsedHeight = Math.max(0, -(visualInterludeShifts.at(-1) ?? 0));
+  const overscan = useMemo(() => ({ top: 520, bottom: 520 + collapsedHeight }), [collapsedHeight]);
   const getVisualInterludeShift = useCallback(
     (displayIndex: number) => visualInterludeShifts[displayIndex] ?? 0,
     [visualInterludeShifts],
@@ -589,7 +593,7 @@ export default function LyricsPanel({
             components={{ Header, Footer }}
             defaultItemHeight={90}
             skipAnimationFrameInResizeObserver
-            increaseViewportBy={{ top: 520, bottom: 520 }}
+            increaseViewportBy={overscan}
             itemContent={(displayIndex, item) => {
               const interludeShift = getVisualInterludeShift(displayIndex);
               const interludeShiftDelayMs = getLineSlideDelayMs(displayIndex, activeDisplayIndex);
