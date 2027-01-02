@@ -1,0 +1,32 @@
+name: Font test
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  fonts:
+    runs-on: macos-26
+    timeout-minutes: 10
+    env:
+      SKIP_INSTALL_SIMPLE_GIT_HOOKS: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          defaults write -g AppleLanguages '("zh-Hans-CN", "en-US")'
+          defaults write -g AppleLocale zh_CN
+      - run: swift .github/font-test/native.swift
+      - run: pnpm exec electron .github/font-test/main.mjs
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fonts
+          path: font-test-*
+          retention-days: 1
