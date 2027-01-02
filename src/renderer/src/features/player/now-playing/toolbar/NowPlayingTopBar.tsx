@@ -176,7 +176,7 @@ export default function NowPlayingTopBar({
       className={clsx(
         'relative z-50 flex h-(--np-top-bar-height) w-full shrink-0 items-start justify-between pr-4 pt-(--np-top-capsule-top)',
         // 让开 macOS 的窗口按钮；全屏时系统会隐藏它们。
-        isMac && !isFullscreen ? 'pl-20' : 'pl-4',
+        isMac && !isFullscreen ? 'pl-24' : 'pl-4',
       )}
     >
       {!isFullscreen && (
@@ -187,7 +187,7 @@ export default function NowPlayingTopBar({
         className="gap-[calc(var(--np-top-capsule-height)*5/36)] px-[calc(var(--np-top-capsule-height)*5/36)]"
       >
         {compactVolume && (
-          <RevealArea className={clsx('-right-8', isMac ? '-left-20' : '-left-4')} />
+          <RevealArea className={clsx('-right-8', isMac ? '-left-24' : '-left-4')} />
         )}
         <button
           data-glass-fade-item

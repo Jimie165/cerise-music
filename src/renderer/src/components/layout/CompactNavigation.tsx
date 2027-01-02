@@ -176,7 +176,7 @@ export default function CompactNavigation({
   return (
     <AnimatePresence initial={false}>
       {search?.isOpen ? (
-        <ListSearchField key="search" search={search} left={isFullscreen ? 20 : 84} />
+        <ListSearchField key="search" search={search} left={isFullscreen ? 20 : 91} />
       ) : (
         <motion.div
           key="navigation"
@@ -186,7 +186,7 @@ export default function CompactNavigation({
           exit={{ y: -64 }}
           transition={transition}
         >
-          <ContentBackButton left={isFullscreen ? 20 : 82} onBack={onBack} />
+          <ContentBackButton left={isFullscreen ? 20 : 89} onBack={onBack} />
           <div className="absolute inset-x-0 top-2 flex">
             <div
               className={clsx(
@@ -196,8 +196,8 @@ export default function CompactNavigation({
                     ? 'min-w-14'
                     : 'min-w-5'
                   : canGoBack
-                    ? 'min-w-29'
-                    : 'min-w-21',
+                    ? 'min-w-31'
+                    : 'min-w-23',
               )}
             />
             <ToolbarGroup className="pointer-events-auto min-w-0 shrink! gap-0.5!">

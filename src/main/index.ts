@@ -85,7 +85,7 @@ function readWindowState() {
 
 /** Puts the macOS window buttons in line with the app's toolbar row; macOS 26 draws them larger. */
 const windowButtonPosition = (): Electron.Point =>
-  parseInt(process.getSystemVersion()) >= 26 ? { x: 12, y: 19 } : { x: 15, y: 18 };
+  parseInt(process.getSystemVersion()) >= 26 ? { x: 19, y: 19 } : { x: 15, y: 18 };
 
 async function createWindow(): Promise<void> {
   const state = readWindowState();
@@ -258,7 +258,7 @@ app
       ipcMain.handle('window:is-pointer-over-buttons', (event) => {
         const { x, y } = senderWindow(event).getContentBounds();
         const pointer = screen.getCursorScreenPoint();
-        return pointer.x >= x && pointer.x < x + 80 && pointer.y >= y && pointer.y < y + 52;
+        return pointer.x >= x && pointer.x < x + 96 && pointer.y >= y && pointer.y < y + 52;
       });
     }
     ipcMain.handle('menu:set', (event, items: AppMenuItem[]) => {
