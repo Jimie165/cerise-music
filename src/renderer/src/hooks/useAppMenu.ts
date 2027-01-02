@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { REPOSITORY_URL } from '@shared/desktop-api';
 import type { AppMenuCommand } from '@shared/desktop-api';
 import { usePlaybackActions } from '@/hooks/playback/usePlaybackActions';
+import { useFullscreen } from '@/hooks/useFullscreen';
 import { SEEK_STEP_SECONDS, VOLUME_STEP } from '@/hooks/useKeyboardShortcuts';
 import type { KeyboardShortcutActions } from '@/hooks/useKeyboardShortcuts';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -22,6 +23,7 @@ export function useAppMenu({
 }: KeyboardShortcutActions & { isQueueOpen: boolean; canShowQueue: boolean }) {
   const { isPlayerOpen } = actions;
   const { t } = useTranslation();
+  const isFullscreen = useFullscreen();
   const hasSong = usePlayerStore((state) => state.metadata !== null);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const isShuffling = usePlayerStore((state) => state.isShuffling);
@@ -119,7 +121,10 @@ export function useAppMenu({
               showsWindow: true,
             },
             separator,
-            { role: 'togglefullscreen', label: t('player.enterFullScreen') },
+            {
+              role: 'togglefullscreen',
+              label: isFullscreen ? t('player.exitFullScreen') : t('player.enterFullScreen'),
+            },
           ],
         },
         {
@@ -210,6 +215,7 @@ export function useAppMenu({
       .catch(console.error);
   }, [
     t,
+    isFullscreen,
     hasSong,
     isPlaying,
     isShuffling,

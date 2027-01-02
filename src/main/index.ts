@@ -13,6 +13,7 @@ import {
   nativeTheme,
   screen,
   shell,
+  systemPreferences,
 } from 'electron';
 import type { IpcMainInvokeEvent, Rectangle } from 'electron';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -28,6 +29,9 @@ setupCrashLog();
 
 const isMac = process.platform === 'darwin';
 const directory = fileURLToPath(new URL('.', import.meta.url));
+
+// AppKit does not recognise Electron's full screen item and would add its own next to it.
+if (isMac) systemPreferences.registerDefaults({ NSFullScreenMenuItemEverywhere: false });
 
 function senderWindow(event: IpcMainInvokeEvent): BrowserWindow {
   if (event.senderFrame !== event.sender.mainFrame) throw new Error('Untrusted frame');
