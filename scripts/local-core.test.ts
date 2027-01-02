@@ -3249,8 +3249,9 @@ await test('gapless: native history survives missing confirmation, stop, replace
       assert.equal('token' in slim, false);
       if (action === 'end') {
         await call('audio.seek', { session: advanced, position: 3.95 });
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        assert.equal((await call<{ status: string }>('audio.snapshot')).status, 'ended');
+        await until(
+          async () => (await call<{ status: string }>('audio.snapshot')).status === 'ended',
+        );
       } else if (action === 'stop') {
         await call('audio.stop');
         assert.equal(

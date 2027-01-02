@@ -82,6 +82,26 @@ jobs:
           path: build/deps
           key: ${{ steps.deps.outputs.cache-primary-key }}
       - run: pnpm package:mac
+        env:
+          # electron-builder skips signing for pull requests, and Apple silicon runs nothing unsigned.
+          CSC_FOR_PULL_REQUEST: true
+      - run: codesign --verify --deep --strict dist/mac*/*.app
+      # TEMPORARY diagnosis
+      - if: ${{ !cancelled() }}
+        run: |
+          node native/probe.ts
+          app=$(ls -d dist/mac*/*.app); codesign -dv "$app" 2>&1 | head; ls "$app/Contents/Resources/native"
+          otool -L "$app/Contents/Resources/native/cerise-core" | head -20
+          system_profiler SPAudioDataType | head -20
+          ("$app/Contents/MacOS/$(defaults read "$PWD/$app/Contents/Info" CFBundleExecutable)" > app.txt 2>&1 &)
+          sleep 20; screencapture -x shot.png || true
+          ps ax -o pid,stat,%cpu,command | grep -i cerise | grep -v grep | cut -c1-200
+          head -40 app.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: shot-${{ matrix.os }}
+          path: shot.png
       # The other tests generate their audio with FFmpeg, which Homebrew no longer prebuilds for Intel.
       - if: ${{ !cancelled() && runner.arch == 'X64' }}
         run: node --test scripts/audio-pipeline.test.ts
