@@ -4097,13 +4097,11 @@ await test('a measurement that cannot be stored does not stop later ones', async
     }
   };
   t.after(unlock);
-  // Held past the library's 5 s busy timeout: this measurement cannot be stored, and says so.
-  const first = assert.rejects(
+  // Held until the library gives up waiting: this measurement cannot be stored, and says so.
+  await assert.rejects(
     call('loudness.measure', { key: 'online://qq/first#M800first.mp3@1', path: file }),
   );
-  await new Promise((resolve) => setTimeout(resolve, 6500));
   unlock();
-  await first;
   const key = 'online://qq/second#M800second.mp3@1';
   await call('loudness.measure', { key, path: file });
   assert.equal((await call<{ measured?: boolean }>('loudness.get', { key })).measured, true);

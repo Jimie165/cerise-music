@@ -38,7 +38,12 @@ int main(int argc, char* argv[]) {
         // Media keys arrive on the main thread's event loop. No Dock icon or menu bar.
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
+        // Without a window in front, App Nap would slow playback down.
+        const id activity = [NSProcessInfo.processInfo
+            beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
+                              reason:@"Audio playback"];
         std::jthread server([argc, argv] { std::exit(run(argc, argv)); });
         [NSApp run];
+        [NSProcessInfo.processInfo endActivity:activity];
     }
 }

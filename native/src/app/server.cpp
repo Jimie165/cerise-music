@@ -129,6 +129,7 @@ int serve(int argc, char* argv[]) {
     // Its first request reads weeks of activity, which must not hold up opening an album.
     auto profiler = serveLibrary(profileQueue, profileRepository);
     std::jthread audio([&](std::stop_token stop) {
+        enterPlaybackMode();
         try {
             Player player(emit, argc > 3 && std::string_view(argv[3]) == "--null-audio");
             // The audio thread owns the listening history, since only it sees what was heard.

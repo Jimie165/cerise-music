@@ -25,5 +25,7 @@ std::int64_t utcOffsetMinutes() {
     return std::chrono::duration_cast<std::chrono::minutes>(info.offset).count();
 }
 void enterBackgroundMode() { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN); }
+// Short waits are not delayed here.
+void enterPlaybackMode() {}
 std::FILE* openDescriptor(int descriptor) { return _fdopen(descriptor, "w"); }
 } // namespace cerise

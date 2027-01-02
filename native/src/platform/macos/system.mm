@@ -32,5 +32,7 @@ std::int64_t utcOffsetMinutes() {
     return local.tm_gmtoff / 60;
 }
 void enterBackgroundMode() { pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0); }
+// At the default class the system may delay a wait by tens of milliseconds to save power.
+void enterPlaybackMode() { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0); }
 std::FILE* openDescriptor(int descriptor) { return fdopen(descriptor, "w"); }
 } // namespace cerise

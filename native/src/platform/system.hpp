@@ -11,6 +11,8 @@ unsigned long processId();
 std::int64_t utcOffsetMinutes();
 /// Yields CPU, disk and memory to other work for the rest of the calling thread's life.
 void enterBackgroundMode();
+/// Keeps the timed waits of the calling thread punctual for the rest of its life.
+void enterPlaybackMode();
 /// Opens an inherited file descriptor for writing; null when it is unavailable.
 std::FILE* openDescriptor(int descriptor);
 } // namespace cerise
