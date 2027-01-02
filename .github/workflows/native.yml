@@ -56,7 +56,7 @@ jobs:
       matrix:
         os: [macos-26, macos-26-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 30
     env:
       SKIP_INSTALL_SIMPLE_GIT_HOOKS: 1
     steps:
@@ -71,7 +71,8 @@ jobs:
         with:
           path: build/deps
           key: native-deps-${{ matrix.os }}-${{ hashFiles('scripts/native-deps.ts') }}
-      - run: brew install ninja pkgconf nasm ffmpeg
+      # The image already has Ninja and pkgconf.
+      - run: brew install nasm
       - run: pnpm install --frozen-lockfile
       - run: pnpm native:deps
       # Saved before anything can fail: building FFmpeg takes most of the job.
@@ -81,10 +82,16 @@ jobs:
           path: build/deps
           key: ${{ steps.deps.outputs.cache-primary-key }}
       - run: pnpm package:mac
-      - if: ${{ !cancelled() }}
-        run: pnpm local:test
-      - if: ${{ !cancelled() }}
-        run: node --test scripts/automix-playback.test.ts
+      # The other tests generate their audio with FFmpeg, which Homebrew no longer prebuilds for Intel.
+      - if: ${{ !cancelled() && runner.arch == 'X64' }}
+        run: node --test scripts/audio-pipeline.test.ts
+      - if: ${{ !cancelled() && runner.arch == 'ARM64' }}
+        run: |
+          brew install ffmpeg-full
+          export CERISE_MEDIA_TEST_DIR="$(brew --prefix ffmpeg-full)/bin"
+          pnpm local:test & local=$!
+          node --test scripts/automix-playback.test.ts
+          wait $local
       - uses: actions/upload-artifact@v7
         with:
           name: cerise-music-${{ matrix.os }}
