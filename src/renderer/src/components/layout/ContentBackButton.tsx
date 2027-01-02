@@ -21,7 +21,7 @@ export default function ContentBackButton({ left, onBack }: { left: number; onBa
       className="content-back-button pointer-events-auto absolute top-3 z-96 isolate flex size-7 items-center justify-center rounded-full text-on-surface after:absolute after:inset-0 after:-z-1 after:rounded-full after:transition-colors hover:after:bg-on-surface/8 focus-visible:outline-2 focus-visible:outline-primary"
     >
       <LiquidGlassSurface refraction={8} tone={pageGlassTone(appearance)} />
-      <IoChevronBack className="text-lg" />
+      <IoChevronBack data-glass-fade-item className="text-lg" />
     </button>
   );
 }

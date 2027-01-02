@@ -1,6 +1,6 @@
 import { useFullscreen } from '@/hooks/useFullscreen';
 import { useTranslation } from 'react-i18next';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { usePageAppearance } from '@/hooks/usePageAppearance';
 import { pageGlassTone } from '@/utils/liquidGlass';
 import { isMac } from '@/utils/platform';
@@ -9,6 +9,7 @@ import clsx from 'clsx';
 import AppLogo from '@/components/common/AppLogo';
 import CustomTooltip from '@/components/common/CustomTooltip';
 import LiquidGlassSurface from '@/components/common/LiquidGlassSurface';
+import { useSidebarMorph } from '@/components/layout/useSidebarMorph';
 import {
   IoAlbumsOutline,
   IoAppsOutline,
@@ -47,7 +48,7 @@ interface SidebarProps {
   activeId: string;
   onNavigate: (id: string, tab?: string) => void;
   collapsed: boolean;
-  /** Slid out of the window; macOS does this instead of folding. */
+  /** Folded into the navigation capsule; macOS does this instead of folding to icons. */
   hidden?: boolean;
   onToggle: () => void;
   isOverlay?: boolean;
@@ -143,6 +144,8 @@ export default function Sidebar({
     return () => window.clearTimeout(timer);
   }, [collapsedTarget]);
   const collapsed = collapsedTarget && folded;
+  const panelRef = useRef<HTMLElement>(null);
+  useSidebarMorph(panelRef, hidden);
   const appearance = usePageAppearance();
   const isFullscreen = useFullscreen();
   const onlineEnabled = useOnlineMusicSettings((state) => state.enabled);
@@ -217,185 +220,201 @@ export default function Sidebar({
       className={clsx(
         'absolute left-1.5 top-1.5 bottom-1.5 select-none',
         isOverlay && !collapsed ? 'z-97' : 'z-80',
-        'transition-[width,translate,visibility] duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
+        // On macOS it stays visible until it has folded into the capsule.
+        isMac
+          ? 'motion-safe:transition-[visibility] motion-safe:duration-380'
+          : 'transition-[width] duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
         layoutWidth,
-        hidden && 'invisible -translate-x-[calc(100%+12px)]',
+        hidden && 'invisible',
       )}
     >
       {/* Content scrolling past the sidebar's left edge stays frosted like the sidebar itself. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-1.5 -bottom-1.5 -left-1.5 w-7.5 backdrop-blur-[10px]"
+        className={clsx(
+          'pointer-events-none absolute -top-1.5 -bottom-1.5 -left-1.5 w-7.5 backdrop-blur-[10px]',
+          isMac && 'motion-safe:transition-opacity motion-safe:duration-200',
+          hidden && 'opacity-0',
+        )}
       />
       <aside
+        ref={panelRef}
         data-glass-tone={appearance}
         aria-label={t('sidebar.label')}
         className={clsx(
-          'relative isolate flex flex-col h-full overflow-hidden rounded-[18px] transition-[width] duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
+          'relative isolate h-full overflow-hidden rounded-[18px] data-morphing:overflow-visible transition-[width] duration-250 ease-[cubic-bezier(0.2,0,0,1)]',
           isOverlay && !collapsedTarget ? 'w-50' : 'w-full',
         )}
       >
         <LiquidGlassSurface lens={false} blur={10} tone={pageGlassTone(appearance)} />
-        {isMac ? (
-          // 与 macOS 自带应用一致：顶部只有窗口按钮；全屏时系统会隐藏它们，由应用标识代替。
-          <div data-tauri-drag-region className="flex h-12 shrink-0 items-start pt-1.5 pr-3 pl-3">
-            {isFullscreen && brand}
-            {isOverlay && <div className="ml-auto">{collapseButton}</div>}
-          </div>
-        ) : (
-          /* 应用标识与窗口导航 */
-          <div
-            data-tauri-drag-region
-            className={clsx(
-              'flex items-center shrink-0',
-              isOverlay && !collapsed && 'w-50',
-              collapsed
-                ? 'justify-center px-2 pt-3 pb-2 flex-col gap-1.5'
-                : 'justify-between h-12 mt-1 pl-3 pr-3',
-            )}
-          >
-            {!collapsed ? (
-              <>
-                {brand}
-                <div className="flex items-center gap-0.5">{isOverlay && collapseButton}</div>
-              </>
-            ) : (
-              <div className="flex flex-col items-center gap-1">
-                <button
-                  type="button"
-                  onClick={onToggle}
-                  aria-label={t('sidebar.expand')}
-                  className="group grid size-8 place-items-center rounded-lg text-on-surface/80 hover:bg-black/6 dark:hover:bg-white/8 transition-colors"
-                >
-                  <AppLogo
-                    alt=""
-                    className="col-start-1 row-start-1 size-5 object-contain group-hover:opacity-0 group-focus-visible:opacity-0 motion-safe:transition-opacity motion-safe:duration-150"
-                  />
-                  <IoMenu
-                    aria-hidden="true"
-                    className="col-start-1 row-start-1 text-[20px] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 motion-safe:transition-opacity motion-safe:duration-150"
-                  />
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Navigation List (.navigation__scrollable-container) */}
-        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scrollbar-hidden px-3 pb-3">
-          <div className="flex flex-col">
-            <SidebarEntry
-              icon={<IoSearch />}
-              label={t('sidebar.search')}
-              isActive={activeId === 'search'}
-              collapsed={collapsedTarget}
-              onClick={() => handleNavigate('search')}
-            />
-            <SidebarEntry
-              icon={<IoHomeOutline />}
-              label={t('sidebar.home')}
-              isActive={activeId === 'home'}
-              collapsed={collapsedTarget}
-              onClick={() => handleNavigate('home')}
-            />
+        <div data-sidebar-content className="flex h-full flex-col">
+          {isMac ? (
+            // 与 macOS 自带应用一致：顶部只有窗口按钮；全屏时系统会隐藏它们，由应用标识代替。
+            <div data-tauri-drag-region className="flex h-12 shrink-0 items-start pt-1.5 pr-3 pl-3">
+              {isFullscreen && brand}
+              {isOverlay && <div className="ml-auto">{collapseButton}</div>}
+            </div>
+          ) : (
+            /* 应用标识与窗口导航 */
             <div
-              inert={!onlineEnabled}
+              data-tauri-drag-region
               className={clsx(
-                'overflow-hidden motion-safe:transition-[height,opacity] motion-safe:duration-250 motion-safe:ease-[cubic-bezier(0.2,0,0,1)]',
-                onlineEnabled ? 'h-10' : 'h-0 opacity-0',
+                'flex items-center shrink-0',
+                isOverlay && !collapsed && 'w-50',
+                collapsed
+                  ? 'justify-center px-2 pt-3 pb-2 flex-col gap-1.5'
+                  : 'justify-between h-12 mt-1 pl-3 pr-3',
               )}
             >
+              {!collapsed ? (
+                <>
+                  {brand}
+                  <div className="flex items-center gap-0.5">{isOverlay && collapseButton}</div>
+                </>
+              ) : (
+                <div className="flex flex-col items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={onToggle}
+                    aria-label={t('sidebar.expand')}
+                    className="group grid size-8 place-items-center rounded-lg text-on-surface/80 hover:bg-black/6 dark:hover:bg-white/8 transition-colors"
+                  >
+                    <AppLogo
+                      alt=""
+                      className="col-start-1 row-start-1 size-5 object-contain group-hover:opacity-0 group-focus-visible:opacity-0 motion-safe:transition-opacity motion-safe:duration-150"
+                    />
+                    <IoMenu
+                      aria-hidden="true"
+                      className="col-start-1 row-start-1 text-[20px] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 motion-safe:transition-opacity motion-safe:duration-150"
+                    />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Navigation List (.navigation__scrollable-container) */}
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scrollbar-hidden px-3 pb-3">
+            <div className="flex flex-col">
               <SidebarEntry
-                icon={<IoCloudOutline />}
-                label={t('common.onlineMusic')}
-                isActive={activeId === 'online-music'}
+                icon={<IoSearch />}
+                label={t('sidebar.search')}
+                isActive={activeId === 'search'}
                 collapsed={collapsedTarget}
-                onClick={() => handleNavigate('online-music')}
+                onClick={() => handleNavigate('search')}
               />
+              <SidebarEntry
+                icon={<IoHomeOutline />}
+                label={t('sidebar.home')}
+                isActive={activeId === 'home'}
+                collapsed={collapsedTarget}
+                onClick={() => handleNavigate('home')}
+              />
+              <div
+                inert={!onlineEnabled}
+                className={clsx(
+                  'overflow-hidden motion-safe:transition-[height,opacity] motion-safe:duration-250 motion-safe:ease-[cubic-bezier(0.2,0,0,1)]',
+                  onlineEnabled ? 'h-10' : 'h-0 opacity-0',
+                )}
+              >
+                <SidebarEntry
+                  icon={<IoCloudOutline />}
+                  label={t('common.onlineMusic')}
+                  isActive={activeId === 'online-music'}
+                  collapsed={collapsedTarget}
+                  onClick={() => handleNavigate('online-music')}
+                />
+              </div>
+            </div>
+
+            {/* Library Section (.navigation-items__header) */}
+            <SidebarSectionLabel collapsed={collapsedTarget}>
+              {t('common.library')}
+            </SidebarSectionLabel>
+            <div className="flex flex-col">
+              <SidebarEntry
+                icon={<IoMusicalNoteOutline />}
+                label={t('common.songs')}
+                isActive={activeId === 'library' && currentTab === 'songs'}
+                collapsed={collapsedTarget}
+                onClick={() => handleNavigate('library', 'songs')}
+              />
+              <SidebarEntry
+                icon={<IoAlbumsOutline />}
+                label={t('common.albums')}
+                isActive={activeId === 'library' && currentTab === 'albums'}
+                collapsed={collapsedTarget}
+                onClick={() => handleNavigate('library', 'albums')}
+              />
+              <SidebarEntry
+                icon={<IoMicOutline />}
+                label={t('common.artists')}
+                isActive={activeId === 'library' && currentTab === 'artists'}
+                collapsed={collapsedTarget}
+                onClick={() => handleNavigate('library', 'artists')}
+              />
+            </div>
+
+            {/* Playlists Section (.navigation-items__header) */}
+            <SidebarSectionLabel collapsed={collapsedTarget}>
+              {t('common.playlists')}
+            </SidebarSectionLabel>
+            <div className="flex flex-col">
+              <SidebarEntry
+                icon={<IoAppsOutline />}
+                label={t('sidebar.allPlaylists')}
+                isActive={activeId === 'playlists' && activePlaylistDetail === null}
+                collapsed={collapsedTarget}
+                onClick={() => handleNavigate('playlists')}
+              />
+              <SidebarEntry
+                icon={<FavoritesIcon />}
+                label={t('common.favoriteSongs')}
+                isActive={activeId === 'playlists' && activePlaylistDetail?.id === 'favorites'}
+                collapsed={collapsedTarget}
+                onClick={() => handleOpenPlaylist('favorites', t('common.favoriteSongs'))}
+              />
+              {!collapsed && (
+                <div
+                  inert={collapsedTarget}
+                  className={clsx(
+                    'flex flex-col motion-safe:transition-opacity motion-safe:duration-150',
+                    collapsedTarget ? 'opacity-0' : 'opacity-100 motion-safe:starting:opacity-0',
+                  )}
+                >
+                  {userPlaylists.map((playlist) => (
+                    <SidebarEntry
+                      key={playlist.id}
+                      icon={
+                        onlinePlaylistSource(playlist.source) ? (
+                          <IoCloudOutline />
+                        ) : (
+                          <IoListOutline />
+                        )
+                      }
+                      label={playlist.name}
+                      isActive={
+                        activeId === 'playlists' && activePlaylistDetail?.id === playlist.id
+                      }
+                      collapsed={collapsedTarget}
+                      onClick={() => handleOpenPlaylist(playlist.id, playlist.name)}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Library Section (.navigation-items__header) */}
-          <SidebarSectionLabel collapsed={collapsedTarget}>
-            {t('common.library')}
-          </SidebarSectionLabel>
-          <div className="flex flex-col">
+          {/* Bottom Settings */}
+          <div className="shrink-0 border-t border-black/6 dark:border-white/6 px-3 py-2">
             <SidebarEntry
-              icon={<IoMusicalNoteOutline />}
-              label={t('common.songs')}
-              isActive={activeId === 'library' && currentTab === 'songs'}
+              icon={<IoSettingsOutline />}
+              label={t('settings.title')}
+              isActive={activeId === 'settings'}
               collapsed={collapsedTarget}
-              onClick={() => handleNavigate('library', 'songs')}
-            />
-            <SidebarEntry
-              icon={<IoAlbumsOutline />}
-              label={t('common.albums')}
-              isActive={activeId === 'library' && currentTab === 'albums'}
-              collapsed={collapsedTarget}
-              onClick={() => handleNavigate('library', 'albums')}
-            />
-            <SidebarEntry
-              icon={<IoMicOutline />}
-              label={t('common.artists')}
-              isActive={activeId === 'library' && currentTab === 'artists'}
-              collapsed={collapsedTarget}
-              onClick={() => handleNavigate('library', 'artists')}
+              onClick={() => handleNavigate('settings')}
             />
           </div>
-
-          {/* Playlists Section (.navigation-items__header) */}
-          <SidebarSectionLabel collapsed={collapsedTarget}>
-            {t('common.playlists')}
-          </SidebarSectionLabel>
-          <div className="flex flex-col">
-            <SidebarEntry
-              icon={<IoAppsOutline />}
-              label={t('sidebar.allPlaylists')}
-              isActive={activeId === 'playlists' && activePlaylistDetail === null}
-              collapsed={collapsedTarget}
-              onClick={() => handleNavigate('playlists')}
-            />
-            <SidebarEntry
-              icon={<FavoritesIcon />}
-              label={t('common.favoriteSongs')}
-              isActive={activeId === 'playlists' && activePlaylistDetail?.id === 'favorites'}
-              collapsed={collapsedTarget}
-              onClick={() => handleOpenPlaylist('favorites', t('common.favoriteSongs'))}
-            />
-            {!collapsed && (
-              <div
-                inert={collapsedTarget}
-                className={clsx(
-                  'flex flex-col motion-safe:transition-opacity motion-safe:duration-150',
-                  collapsedTarget ? 'opacity-0' : 'opacity-100 motion-safe:starting:opacity-0',
-                )}
-              >
-                {userPlaylists.map((playlist) => (
-                  <SidebarEntry
-                    key={playlist.id}
-                    icon={
-                      onlinePlaylistSource(playlist.source) ? <IoCloudOutline /> : <IoListOutline />
-                    }
-                    label={playlist.name}
-                    isActive={activeId === 'playlists' && activePlaylistDetail?.id === playlist.id}
-                    collapsed={collapsedTarget}
-                    onClick={() => handleOpenPlaylist(playlist.id, playlist.name)}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Bottom Settings */}
-        <div className="shrink-0 border-t border-black/6 dark:border-white/6 px-3 py-2">
-          <SidebarEntry
-            icon={<IoSettingsOutline />}
-            label={t('settings.title')}
-            isActive={activeId === 'settings'}
-            collapsed={collapsedTarget}
-            onClick={() => handleNavigate('settings')}
-          />
         </div>
       </aside>
     </div>

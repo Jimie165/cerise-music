@@ -42,6 +42,7 @@ function NavigationTab({
   return (
     <button
       type="button"
+      data-glass-fade-item
       aria-label={label}
       aria-current={isActive ? 'page' : undefined}
       onClick={onClick}
@@ -138,10 +139,13 @@ function ListSearchField({ search, left }: { search: ListSearch; left: number })
  * own buttons leave room for that.
  */
 export default function CompactNavigation({
+  isSidebarOpen,
   onNavigate,
   onOpenSidebar,
   onBack,
 }: {
+  /** The open sidebar has grown out of the capsule and takes its place. */
+  isSidebarOpen: boolean;
   onNavigate: (page: string, tab?: string) => void;
   onOpenSidebar: () => void;
   onBack: () => void;
@@ -180,7 +184,14 @@ export default function CompactNavigation({
       ) : (
         <motion.div
           key="navigation"
-          className="pointer-events-none absolute inset-x-0 top-0 z-95"
+          inert={isSidebarOpen}
+          data-glass-fade-group
+          className={clsx(
+            'pointer-events-none absolute inset-x-0 top-0 z-95',
+            isSidebarOpen
+              ? '[--glass-fade:0] motion-safe:[transition:--glass-fade_120ms_ease-out]'
+              : 'motion-safe:[transition:--glass-fade_160ms_ease-out_200ms]',
+          )}
           initial={{ y: -64 }}
           animate={{ y: 0 }}
           exit={{ y: -64 }}
@@ -200,7 +211,10 @@ export default function CompactNavigation({
                     : 'min-w-23',
               )}
             />
-            <ToolbarGroup className="pointer-events-auto min-w-0 shrink! gap-0.5!">
+            <ToolbarGroup
+              data-navigation-capsule
+              className="pointer-events-auto min-w-0 shrink! gap-0.5!"
+            >
               <CustomTooltip text={t('sidebar.expand')} placement="bottom">
                 <NavigationTab
                   iconOnly

@@ -9,14 +9,17 @@ import { isMac } from '@/utils/platform';
 export default function ToolbarGroup({
   className,
   children,
+  ...props
 }: {
   className?: string;
   children: ReactNode;
+  'data-navigation-capsule'?: boolean;
 }) {
   const appearance = usePageAppearance();
   if (!isMac) return children;
   return (
     <div
+      {...props}
       data-tauri-drag-region="false"
       data-glass-tone={appearance}
       className={clsx(

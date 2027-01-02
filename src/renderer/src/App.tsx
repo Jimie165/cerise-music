@@ -429,6 +429,7 @@ function App() {
       {/* After the drag regions above, which would otherwise cover it. */}
       {isCompactNavigation && (
         <CompactNavigation
+          isSidebarOpen={!sidebarCollapsed}
           onNavigate={handleNavigate}
           onOpenSidebar={() => setSidebarCollapsed(false)}
           onBack={handleBack}
@@ -449,10 +450,14 @@ function App() {
         <ContentTheme>
           <div className="app-shell-background absolute inset-0 flex">
             <ContentSurface>
-              {isSidebarOverlay && !sidebarCollapsed && (
+              {isSidebarOverlay && (isMac || !sidebarCollapsed) && (
                 <div
                   role="presentation"
-                  className="absolute inset-0 z-96"
+                  className={clsx(
+                    'absolute inset-0 z-96',
+                    isMac && 'bg-black/15 motion-safe:transition-opacity motion-safe:duration-300',
+                    sidebarCollapsed && 'pointer-events-none opacity-0',
+                  )}
                   onClick={() => setSidebarCollapsed(true)}
                 />
               )}
