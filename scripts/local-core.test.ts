@@ -124,6 +124,15 @@ const invoke = async <T>(
   args: Record<string, unknown> = {},
 ): Promise<T> => (await core.invoke(method, args)) as T;
 const songs = () => invoke<Song[]>('library.getLibrarySongs');
+/** Waits for something the core does on its own, and returns how many milliseconds that took. */
+async function until(happened: () => boolean | Promise<boolean>) {
+  const started = performance.now();
+  while (!(await happened())) {
+    assert.ok(performance.now() - started < 2000, 'did not happen within 2 s');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  return Math.round(performance.now() - started);
+}
 const hash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 await test('surround PCM keeps channel order, folds down and leaves stereo on the fronts', async (t) => {
   const fixture = (width: number) => join(root, 'layout-' + width + '.wav');
@@ -902,14 +911,14 @@ await test('local player: all five codecs, pause/seek/volume/end, cancellation a
   assert.equal(await invoke('audio.seek', { position: 2 }), 2);
   await invoke('audio.resume');
   await invoke('audio.setReactive', { enabled: true });
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.ok(
+  const pulse = await until(() =>
     events.some(
       (event) =>
         event.name === 'audio:pulse' &&
         Array.isArray((event.payload as { reports: unknown[] }).reports),
     ),
   );
+  t.diagnostic(`first background pulse: ${pulse} ms`);
   await invoke('audio.seek', { position: 3.8 });
   await new Promise((resolve) => setTimeout(resolve, 500));
   assert.equal((await snapshot()).status, 'ended');
@@ -2393,10 +2402,12 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   await invoke('history.setEnabled', { enabled: false });
   assert.equal((await invoke<{ enabled: boolean }>('history.getSettings')).enabled, false);
   assert.deepEqual((await profile()).listens, []);
-  await wait(100);
+  const findStopped = (history: HistoryExport) =>
+    history.play_events.find((event) => event.session_id === playing.session_id)!;
+  const ended = await until(async () => findStopped(await exported()).end_reason === 'history_off');
+  t.diagnostic(`listen ended after recording was turned off: ${ended} ms`);
   const before = await exported();
-  const stopped = before.play_events.find((event) => event.session_id === playing.session_id)!;
-  assert.equal(stopped.end_reason, 'history_off');
+  const stopped = findStopped(before);
   const unrecorded = await start(ogg, info('select', 'switch', 0));
   await wait(300);
   assert.equal(await invoke('library.toggleFavorite', { id: wav.id }), false);
@@ -2421,10 +2432,13 @@ await test('listening history: v1 migration, end reasons, failures, feedback, sw
   await invoke('library.toggleFavorite', { id: wav.id });
   // Turning recording back on starts a new listen for the song playing now, from where it is.
   await invoke('history.setEnabled', { enabled: true });
-  await wait(150);
-  const resumedRecording = (await exported()).play_events.find(
-    (event) => event.session_id === unrecorded,
-  )!;
+  let resumedRecording!: PlayEvent;
+  const begun = await until(async () => {
+    const event = (await exported()).play_events.find((item) => item.session_id === unrecorded);
+    if (event) resumedRecording = event;
+    return !!event;
+  });
+  t.diagnostic(`listen begun after recording was turned on: ${begun} ms`);
   assert.equal(resumedRecording.end_reason, null);
   assert.ok(resumedRecording.start_position_ms > 0);
   assert.ok(resumedRecording.listened_ms < 300);
