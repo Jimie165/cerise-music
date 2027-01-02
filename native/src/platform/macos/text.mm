@@ -26,7 +26,7 @@ NSString* string(std::u16string_view text) {
 // Tags without a declared encoding mostly come from Windows taggers, which write the code page of
 // the user's language. macOS has no such setting, so the preferred language stands in for it.
 CFStringEncoding legacyEncoding() {
-    NSString* const language = NSLocale.preferredLanguages.firstObject ?: @"";
+    NSString* const language = NSLocale.preferredLanguages.firstObject;
     if ([language hasPrefix:@"zh-Hant"] || [language hasPrefix:@"zh-TW"] ||
         [language hasPrefix:@"zh-HK"])
         return kCFStringEncodingDOSChineseTrad;

@@ -12,7 +12,7 @@ namespace {
 // The media center is used from the main thread, whose event loop also delivers the commands.
 void onMain(dispatch_block_t block) { dispatch_async(dispatch_get_main_queue(), block); }
 NSString* text(const Json& item, const char* key) {
-    return @(item.value(key, std::string{}).c_str()) ?: @"";
+    return @(item.value(key, std::string{}).c_str());
 }
 } // namespace
 struct SystemMedia::Impl {
